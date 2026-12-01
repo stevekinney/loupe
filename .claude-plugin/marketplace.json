@@ -1,0 +1,13 @@
+{
+  "name": "loupe",
+  "description": "Loupe: interface quality rules and checks for coding agents.",
+  "owner": { "name": "Steve Kinney", "url": "https://github.com/stevekinney" },
+  "plugins": [
+    {
+      "name": "loupe",
+      "source": "./plugins/loupe",
+      "description": "Interface quality rules and checks for coding agents: 263 known UI defects, each with its fix and one check with an exact pass condition.",
+      "category": "development"
+    }
+  ]
+}

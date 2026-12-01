@@ -1,0 +1,127 @@
+[
+  {
+    "key": "overflow",
+    "name": "Overflow and clipping",
+    "summary": "Content that escapes, gets cut off, or pushes its neighbors around."
+  },
+  {
+    "key": "alignment",
+    "name": "Alignment and spacing",
+    "summary": "Edges, gaps, and rhythm that drift because nothing shared a system."
+  },
+  {
+    "key": "type",
+    "name": "Typography",
+    "summary": "Text that is harder to read than it needs to be."
+  },
+  {
+    "key": "color",
+    "name": "Color and contrast",
+    "summary": "Color that hides information or carries it alone."
+  },
+  {
+    "key": "forms",
+    "name": "Forms",
+    "summary": "Inputs that make people guess, retype, or fail."
+  },
+  {
+    "key": "controls",
+    "name": "Buttons and controls",
+    "summary": "Actions that are hard to find, hit, or trust."
+  },
+  {
+    "key": "feedback",
+    "name": "Feedback and states",
+    "summary": "Empty, loading, saving, and error moments left unhandled."
+  },
+  {
+    "key": "navigation",
+    "name": "Navigation and layout",
+    "summary": "Wayfinding and page chrome that get in the way."
+  },
+  {
+    "key": "data",
+    "name": "Tables and data",
+    "summary": "Numbers, dates, and charts that mislead or slow reading."
+  },
+  {
+    "key": "patterns",
+    "name": "Anti-patterns",
+    "summary": "Designs that work against the person using them."
+  },
+  {
+    "key": "modals",
+    "name": "Modals and overlays",
+    "summary": "Layers that trap people, cover things, or throw away their work."
+  },
+  {
+    "key": "a11y",
+    "name": "Accessibility",
+    "summary": "Interfaces that only work for people who see, point, and move like the designer."
+  },
+  {
+    "key": "touch",
+    "name": "Touch and mobile",
+    "summary": "Desktop assumptions that fall apart on a phone."
+  },
+  {
+    "key": "i18n",
+    "name": "Internationalization",
+    "summary": "Text, names, and numbers that only work in one language or country."
+  },
+  {
+    "key": "media",
+    "name": "Images and media",
+    "summary": "Pictures, video, and icons that crop, blur, blare, or clash."
+  },
+  {
+    "key": "copy",
+    "name": "Microcopy",
+    "summary": "Words in the interface that confuse, blame, or say nothing."
+  },
+  {
+    "key": "focus",
+    "name": "Keyboard and focus",
+    "summary": "Focus that gets clipped, hidden, lost, or sent somewhere the person can't see."
+  },
+  {
+    "key": "formmech",
+    "name": "Form mechanics",
+    "summary": "Form wiring that looks right and behaves wrong: the wrong button submits, the wrong field turns red."
+  },
+  {
+    "key": "async",
+    "name": "State and timing",
+    "summary": "Interfaces that tell the wrong story once requests are slow, fail, or arrive out of order."
+  },
+  {
+    "key": "values",
+    "name": "Data integrity",
+    "summary": "Numbers that are formatted, sorted, or masked into something untrue."
+  },
+  {
+    "key": "display",
+    "name": "Zoom and display settings",
+    "summary": "Layouts that break when people zoom, enlarge text, or turn on high contrast."
+  },
+  {
+    "key": "layers",
+    "name": "Layers and scrolling",
+    "summary": "Stacking, sticking, and scrolling that behave differently from what anyone intended."
+  },
+  {
+    "key": "rich",
+    "name": "Rich inputs",
+    "summary": "Uploads, pickers, and specialty fields that make simple input slow or impossible."
+  },
+  {
+    "key": "search",
+    "name": "Search and lists",
+    "summary": "Finding, filtering, and acting on many items at once."
+  },
+  {
+    "key": "prompts",
+    "name": "Prompts and notifications",
+    "summary": "Interruptions that ask at the wrong time, nag, or never go away."
+  }
+]

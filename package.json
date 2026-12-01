@@ -1,0 +1,16 @@
+{
+  "name": "loupe",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "generate": "bun src/generate/generate.ts",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit",
+    "validate": "claude plugin validate plugins/loupe && claude plugin validate .",
+    "check": "bun run typecheck && bun test && bun run validate"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "typescript": "^7.0.2"
+  }
+}

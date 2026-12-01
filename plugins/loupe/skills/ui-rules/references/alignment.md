@@ -1,0 +1,88 @@
+# Alignment and spacing
+
+Edges, gaps, and rhythm that drift because nothing shared a system. Each rule names the defect, the fix, and one check with its pass condition.
+
+### UI-011 Icons sit off the text's center line
+
+- **Why it fails**: An inline icon on the text baseline floats above the text's visual center, and nudging each one by hand never matches.
+- **Fix**: inline-flex with align-items: center lines icon and text up.
+- **Check** (Rendered measurement): For each icon-plus-text pair, compare the vertical center of the icon's bounding rect with the vertical center of the text's Range rect.
+- **Passes when**: |iconCenterY - textCenterY| <= 1px for every pair.
+
+### UI-012 Siblings with inconsistent padding
+
+- **Why it fails**: Each item was styled on its own, so the text starts at a different edge in each one.
+- **Fix**: One padding value for every item in the list.
+- **Check** (Rendered measurement): For each list, collect the computed padding-top, padding-right, padding-bottom and padding-left of every item and count the distinct tuples.
+- **Passes when**: Exactly 1 distinct padding tuple per list of sibling items.
+
+### UI-013 Labels and fields on ragged edges
+
+- **Why it fails**: Each input starts wherever its label happens to end.
+- **Fix**: Put the labels in a shared column, or stack them above the fields.
+- **Check** (Rendered measurement): For each form, read getBoundingClientRect().left of every input, select and textarea, at 375px and 1280px.
+- **Passes when**: Max minus min left edge <= 1px across all fields in a form (1px for sub-pixel rounding).
+
+### UI-014 Button labels sag below center
+
+- **Why it fails**: Uneven top and bottom padding, added to compensate for one font's metrics, leaves the label sitting low.
+- **Fix**: Symmetric padding and a set line height center the label in any font.
+- **Check** (Rendered measurement): Wait for document.fonts.ready so the production font is applied, then compare each button's computed padding-top and padding-bottom, and the vertical center of its label Range rect with the button's center.
+- **Passes when**: padding-top == padding-bottom, and |labelCenterY - buttonCenterY| <= 1px, with the production font loaded.
+
+### UI-015 Uneven gaps between stacked items
+
+- **Why it fails**: Margins set item by item come out unequal, and in normal flow they collapse, so the spacing drifts.
+- **Fix**: Let the parent own spacing with gap.
+- **Check** (Rendered measurement): For each stacked list, compute the gaps between consecutive sibling bounding boxes. As a pre-filter, grep stylesheets for margin rules on list children.
+- **Passes when**: Max gap minus min gap <= 1px within each list (1px for sub-pixel rounding).
+
+### UI-016 Cards of uneven height with drifting buttons
+
+- **Why it fails**: Content length sets each card's height, so the actions land at different heights.
+- **Fix**: Stretch cards to the row and push actions to the bottom with margin-top: auto.
+- **Check** (Rendered measurement): Render a row with one card holding 3 lines of text and another holding 30, then read each card's rect and its action button's rect.
+- **Passes when**: All cards in the row have equal height within 1px, and all action buttons share the same getBoundingClientRect().bottom within 1px.
+
+### UI-017 One orphan stranded in the last row
+
+- **Why it fails**: Four items in a three-column grid leave one tile alone on its own row.
+- **Fix**: Choose a column count the items fill.
+- **Check** (Rendered measurement): For each grid, seed 5, 7 and 11 items and, at 320px, 768px and 1280px, group items by getBoundingClientRect().top to count items per row.
+- **Passes when**: The last row holds at least 2 items whenever the grid holds more than 1 item.
+
+### UI-018 Labels closer to the wrong field
+
+- **Why it fails**: Each label sits nearer the field above it than the one it names, so the groups read wrong.
+- **Fix**: Keep a label tight to its field and put the larger space between groups.
+- **Check** (Rendered measurement): For each label-and-field group in a form, measure the gap from the label to its own field and the gap from that field to the next group's label.
+- **Passes when**: gap(label to own field) < gap(own field to next group's label) for every group.
+
+### UI-019 Stretched avatars
+
+- **Why it fails**: Forcing an image into the wrong aspect ratio distorts the face.
+- **Fix**: object-fit: cover crops the image instead of stretching it.
+- **Check** (Rendered measurement): Load a tall (300x600) and a wide (600x300) test image into every avatar img, then read the rendered box ratio, naturalWidth/naturalHeight and computed object-fit.
+- **Passes when**: Rendered width/height within 1% of 1:1, and either computed object-fit is not fill or the box ratio is within 1% of naturalWidth/naturalHeight.
+- **Also**: stylelint: declaration-property-value-disallowed-list (flag object-fit: fill)
+
+### UI-020 Nested corners that don't nest
+
+- **Why it fails**: The inner and outer radius match, so the gap at the corners is wider than along the sides.
+- **Fix**: Set the inner radius to the outer radius minus the padding.
+- **Check** (Rendered measurement): For each parent with a non-zero border-radius whose direct child also has a non-zero border-radius, read both computed radii and the parent's padding and border width.
+- **Passes when**: |childRadius - max(0, parentRadius - parentPadding - parentBorderWidth)| <= 1px.
+
+### UI-162 Controls of different heights lined up on their bottoms
+
+- **Why it fails**: A tall select, a medium button, and a short link sit on a shared bottom edge, so their text lands on three different lines.
+- **Fix**: Align mixed-height controls on their centers, or better, give sibling controls one height.
+- **Check** (Rendered measurement): Put an input, a select and a button in one row and read each control's bounding rect height.
+- **Passes when**: Max minus min height <= 1px across sibling controls in a row.
+
+### UI-163 A long label squeezes its icon
+
+- **Why it fails**: The icon is a flex item that's allowed to shrink, so a long account ID crushes it into a sliver.
+- **Fix**: Give the icon flex-shrink: 0 and let the text wrap at a separator instead.
+- **Check** (Rendered measurement): Measure each icon's bounding rect with a short label, then replace the label with a 60-character unbroken string and measure again.
+- **Passes when**: Icon width and height each change by <= 1px, and the width stays above 0.

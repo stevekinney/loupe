@@ -1,0 +1,83 @@
+---
+name: ui-rules
+description: Use while writing or editing user-interface code, styles, or interface copy in a web project, such as components, pages, forms, dialogs, tables, and CSS. Reads the project's rule overrides, then only the reference cards for the areas being touched. Each rule gives the defect, its fix, and one check with an exact pass condition.
+---
+
+# Interface rules
+
+This skill holds 263 rules for interface work, one per known defect, grouped into reference cards by area. Each rule says why the defect fails, what the fix does, and how to check for it, with a pass condition you can measure or a question a reviewer can answer.
+
+## Precedence
+
+- **The person's instructions** win over everything here.
+- **The project override file** comes next: `ui.rules.md` at the repository root, when it exists. It may change taste values (type scale, radii, casing, motion timing, spacing steps) and record accepted debt, each entry with a reason. Read it before the cards.
+- **These cards** apply to everything the override file doesn't address.
+- **Accessibility floors never yield to taste**: contrast ratios, target sizes, visible focus, accessible names, and keyboard operation stay as the cards state them, whatever an override says.
+
+## How to use it
+
+Before editing, list the areas the change touches and read only those cards from the table below. A form change reads Forms, Form mechanics, and Microcopy, not all twenty-five.
+
+While writing, apply the fix for every rule in those cards that the change could break. Take the earliest fix that works: delete the thing, use the platform's own element, reuse an existing component or token, correct the value, and only then add new code.
+
+Before saying the work is done, check the rules you touched, using each rule's tier:
+
+| Tier                 | How to run it                                                                                         |
+| :------------------- | :---------------------------------------------------------------------------------------------------- |
+| Source pattern       | Search the changed files for the pattern the check names                                              |
+| Rendered measurement | Load the page in a real browser (Playwright when it is available) and read the values the check names |
+| Accessibility engine | Run axe-core with the rule the check names                                                            |
+| Scripted interaction | Drive the page with keyboard, pointer, network, or clock as the check describes, then assert          |
+| Human judgment       | Look at the rendered screen and answer the reviewer's question with yes or no                         |
+
+Report each touched rule by its ID with one of three results: passed, failed, or not verified. A check that could not run is not verified, never passed. Judge from the rendered screen, not from reading the code.
+
+## Cards
+
+| Card | Rules | Covers |
+| :-- | --: | :-- |
+| [Overflow and clipping](references/overflow.md) | 11 | Content that escapes, gets cut off, or pushes its neighbors around. |
+| [Alignment and spacing](references/alignment.md) | 12 | Edges, gaps, and rhythm that drift because nothing shared a system. |
+| [Typography](references/type.md) | 10 | Text that is harder to read than it needs to be. |
+| [Color and contrast](references/color.md) | 10 | Color that hides information or carries it alone. |
+| [Forms](references/forms.md) | 10 | Inputs that make people guess, retype, or fail. |
+| [Buttons and controls](references/controls.md) | 10 | Actions that are hard to find, hit, or trust. |
+| [Feedback and states](references/feedback.md) | 10 | Empty, loading, saving, and error moments left unhandled. |
+| [Navigation and layout](references/navigation.md) | 15 | Wayfinding and page chrome that get in the way. |
+| [Tables and data](references/data.md) | 15 | Numbers, dates, and charts that mislead or slow reading. |
+| [Anti-patterns](references/patterns.md) | 10 | Designs that work against the person using them. |
+| [Modals and overlays](references/modals.md) | 10 | Layers that trap people, cover things, or throw away their work. |
+| [Accessibility](references/a11y.md) | 10 | Interfaces that only work for people who see, point, and move like the designer. |
+| [Touch and mobile](references/touch.md) | 10 | Desktop assumptions that fall apart on a phone. |
+| [Internationalization](references/i18n.md) | 10 | Text, names, and numbers that only work in one language or country. |
+| [Images and media](references/media.md) | 10 | Pictures, video, and icons that crop, blur, blare, or clash. |
+| [Microcopy](references/copy.md) | 10 | Words in the interface that confuse, blame, or say nothing. |
+| [Keyboard and focus](references/focus.md) | 10 | Focus that gets clipped, hidden, lost, or sent somewhere the person can't see. |
+| [Form mechanics](references/formmech.md) | 10 | Form wiring that looks right and behaves wrong: the wrong button submits, the wrong field turns red. |
+| [State and timing](references/async.md) | 10 | Interfaces that tell the wrong story once requests are slow, fail, or arrive out of order. |
+| [Data integrity](references/values.md) | 10 | Numbers that are formatted, sorted, or masked into something untrue. |
+| [Zoom and display settings](references/display.md) | 10 | Layouts that break when people zoom, enlarge text, or turn on high contrast. |
+| [Layers and scrolling](references/layers.md) | 10 | Stacking, sticking, and scrolling that behave differently from what anyone intended. |
+| [Rich inputs](references/rich.md) | 10 | Uploads, pickers, and specialty fields that make simple input slow or impossible. |
+| [Search and lists](references/search.md) | 10 | Finding, filtering, and acting on many items at once. |
+| [Prompts and notifications](references/prompts.md) | 10 | Interruptions that ask at the wrong time, nag, or never go away. |
+
+## The override file
+
+A project that wants different taste values or has accepted debt adds `ui.rules.md` at its root:
+
+```markdown
+# Interface rule overrides
+
+## Values
+
+- Body text: 16px, line height 1.5
+- Radii: 4px controls, 8px cards
+- Casing: sentence case for buttons and headings
+
+## Accepted debt
+
+- UI-118 in the legacy billing pages: replaced in the billing redesign; reviewed when that ships
+```
+
+Each accepted-debt entry names the rule ID, where the exception applies, and when it will be reviewed.
