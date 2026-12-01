@@ -1,0 +1,870 @@
+import type { Finding, Probe, ProbeResult } from "../types";
+
+type Raw = { message: string; element?: string };
+
+function verdict(findings: Raw[], seen: number, noun: string): ProbeResult {
+  if (findings.length > 0) {
+    return { status: "fail", findings: findings as Finding[] };
+  }
+  return seen === 0
+    ? { status: "not-applicable", reason: `No ${noun} in scope.` }
+    : { status: "pass" };
+}
+
+export const probes: Probe[] = [
+  {
+    id: "UI-224",
+    tier: "behavior",
+    calibration: { representable: true },
+    async run({ page, scope }) {
+      const out = await scope.evaluate(async (root) => {
+        const findings: { message: string; element: string }[] = [];
+        const settle = () =>
+          new Promise<void>((resolve) => setTimeout(resolve, 150));
+        // Open the menus the page offers behind a trigger.
+        const opened: HTMLElement[] = [];
+        for (const trigger of root.querySelectorAll<HTMLElement>(
+          "[aria-haspopup]:not([aria-haspopup=false]):not([aria-haspopup=dialog])",
+        )) {
+          if (trigger.getAttribute("aria-expanded") === "true") continue;
+          trigger.click();
+          opened.push(trigger);
+        }
+        if (opened.length > 0) await settle();
+        const visible = (element: Element) =>
+          (element as HTMLElement).checkVisibility?.({
+            checkVisibilityCSS: true,
+          }) ?? true;
+        const menus = new Set<HTMLElement>();
+        for (const menu of root.querySelectorAll<HTMLElement>(
+          "[role=menu], [role=listbox], [popover]",
+        )) {
+          if (visible(menu)) menus.add(menu);
+        }
+        // A menu with no ARIA: a floating, positioned list of two or more sibling items.
+        for (const element of root.querySelectorAll<HTMLElement>("*")) {
+          const position = getComputedStyle(element).position;
+          if (position !== "absolute" && position !== "fixed") continue;
+          if (!visible(element)) continue;
+          const children = [...element.children].filter(
+            (child) => (child.textContent ?? "").trim() !== "",
+          );
+          if (
+            children.length >= 2 &&
+            children.every((child) => child.tagName === children[0]?.tagName) &&
+            children.every(
+              (child) => (child.textContent ?? "").trim().length < 40,
+            )
+          ) {
+            menus.add(element);
+          }
+        }
+        let seen = 0;
+        for (const menu of menus) {
+          const items = [
+            ...menu.querySelectorAll<HTMLElement>(
+              "[role=menuitem], [role=menuitemcheckbox], [role=menuitemradio], [role=option]",
+            ),
+          ];
+          const targets =
+            items.length > 0 ? items : ([...menu.children] as HTMLElement[]);
+          for (const item of targets) {
+            const rect = item.getBoundingClientRect();
+            if (rect.width === 0 || rect.height === 0) continue;
+            const x = rect.left + rect.width / 2;
+            const y = rect.top + rect.height / 2;
+            if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) continue;
+            // An item cut off by a clipping ancestor is clipped, not layered under something.
+            let clipped = false;
+            for (
+              let ancestor = item.parentElement;
+              ancestor && ancestor !== document.body;
+              ancestor = ancestor.parentElement
+            ) {
+              const ancestorStyle = getComputedStyle(ancestor);
+              if (
+                ancestorStyle.overflowX === "visible" &&
+                ancestorStyle.overflowY === "visible"
+              )
+                continue;
+              const box = ancestor.getBoundingClientRect();
+              if (
+                x < box.left ||
+                x > box.right ||
+                y < box.top ||
+                y > box.bottom
+              ) {
+                clipped = true;
+                break;
+              }
+            }
+            if (clipped) continue;
+            seen++;
+            const hit = document.elementFromPoint(x, y);
+            if (!hit || !menu.contains(hit)) {
+              const name = hit
+                ? `${hit.tagName.toLowerCase()}${hit.id ? `#${hit.id}` : ""}`
+                : "nothing";
+              findings.push({
+                message: `menu item "${(item.textContent ?? "").trim().slice(0, 30)}" center (${Math.round(x)}, ${Math.round(y)}) hit-tests to ${name}, not the menu`,
+                element: item.tagName.toLowerCase(),
+              });
+            }
+          }
+        }
+        for (const trigger of opened) {
+          if (trigger.getAttribute("aria-expanded") === "true") trigger.click();
+        }
+        return { findings, seen };
+      });
+      await page.keyboard.press("Escape");
+      return verdict(out.findings, out.seen, "open menu or dropdown");
+    },
+  },
+  {
+    id: "UI-225",
+    tier: "dom",
+    calibration: {
+      representable: false,
+      reason:
+        "The fixed control replaces the position:fixed widget with a position:absolute one, so it contains no fixed element and the probe correctly returns not-applicable there instead of pass.",
+    },
+    async run({ page, scope }) {
+      const out = await scope.evaluate((root) => {
+        const findings: { message: string; element: string }[] = [];
+        const fixed: { element: HTMLElement; top: number; left: number }[] = [];
+        for (const element of root.querySelectorAll<HTMLElement>("*")) {
+          if (getComputedStyle(element).position !== "fixed") continue;
+          const rect = element.getBoundingClientRect();
+          fixed.push({ element, top: rect.top, left: rect.left });
+          const bad: string[] = [];
+          for (
+            let ancestor = element.parentElement;
+            ancestor;
+            ancestor = ancestor.parentElement
+          ) {
+            const style = getComputedStyle(ancestor);
+            const reasons: string[] = [];
+            if (style.transform !== "none")
+              reasons.push(`transform ${style.transform.slice(0, 24)}`);
+            if (style.filter !== "none") reasons.push(`filter ${style.filter}`);
+            if (style.backdropFilter && style.backdropFilter !== "none")
+              reasons.push(`backdrop-filter ${style.backdropFilter}`);
+            if (style.perspective !== "none")
+              reasons.push(`perspective ${style.perspective}`);
+            if (/paint|layout|strict|content/.test(style.contain))
+              reasons.push(`contain ${style.contain}`);
+            if (/transform|filter|perspective/.test(style.willChange))
+              reasons.push(`will-change ${style.willChange}`);
+            if (reasons.length > 0) {
+              bad.push(
+                `<${ancestor.tagName.toLowerCase()}> ${reasons.join(", ")}`,
+              );
+            }
+          }
+          if (bad.length > 0) {
+            findings.push({
+              message: `position:fixed element sits under an ancestor that becomes its containing block: ${bad.join("; ")}`,
+              element: element.tagName.toLowerCase(),
+            });
+          }
+        }
+        return {
+          findings,
+          seen: fixed.length,
+          positions: fixed.map(({ top, left }) => ({ top, left })),
+        };
+      });
+      if (out.seen > 0) {
+        const range = await page.evaluate(
+          () => document.documentElement.scrollHeight - innerHeight,
+        );
+        if (range > 100) {
+          const original = await page.evaluate(() => scrollY);
+          try {
+            await page.evaluate(() =>
+              scrollTo({ top: 600, behavior: "instant" }),
+            );
+            const after = await scope.evaluate((root) =>
+              [...root.querySelectorAll<HTMLElement>("*")]
+                .filter(
+                  (element) => getComputedStyle(element).position === "fixed",
+                )
+                .map((element) => {
+                  const rect = element.getBoundingClientRect();
+                  return { top: rect.top, left: rect.left };
+                }),
+            );
+            const scrolled = await page.evaluate(() => scrollY);
+            after.forEach((position, index) => {
+              const before = out.positions[index];
+              if (!before) return;
+              const dy = Math.abs(position.top - before.top);
+              const dx = Math.abs(position.left - before.left);
+              if (dy > 1 || dx > 1) {
+                out.findings.push({
+                  message: `fixed element moved ${dy.toFixed(1)}px vertically and ${dx.toFixed(1)}px horizontally after scrolling to ${scrolled}px, limit 1px`,
+                  element: "position:fixed",
+                });
+              }
+            });
+          } finally {
+            await page.evaluate(
+              (y) => scrollTo({ top: y, behavior: "instant" }),
+              original,
+            );
+          }
+        }
+      }
+      return verdict(out.findings, out.seen, "position:fixed element");
+    },
+  },
+  {
+    id: "UI-226",
+    tier: "dom",
+    calibration: {
+      representable: false,
+      reason:
+        "The check needs classic scrollbars that take layout space (Chromium launched without --hide-scrollbars) and a whole page that changes between non-scrolling and scrolling; the specimen fakes the bar with a padding difference on two boxes, and the harness runs headless with hidden scrollbars.",
+    },
+    async run({ page }) {
+      const out = await page.evaluate(async () => {
+        const root = document.documentElement;
+        const gutter = getComputedStyle(root).scrollbarGutter;
+        const main =
+          document.querySelector<HTMLElement>("main, [role=main]") ??
+          [...document.body.children]
+            .filter(
+              (child): child is HTMLElement => child instanceof HTMLElement,
+            )
+            .sort(
+              (a, b) =>
+                b.getBoundingClientRect().width -
+                a.getBoundingClientRect().width,
+            )[0] ??
+          null;
+        if (!main) return { kind: "none" as const };
+        const frame = () =>
+          new Promise<void>((resolve) =>
+            requestAnimationFrame(() => resolve()),
+          );
+        // overflow-y: scroll on the viewport (the root, or the body when the root is visible) keeps the bar on
+        // permanently, which is the other standard fix for the jump.
+        const viewportOverflow =
+          getComputedStyle(root).overflowY !== "visible"
+            ? getComputedStyle(root).overflowY
+            : getComputedStyle(document.body).overflowY;
+        if (viewportOverflow === "scroll") {
+          return { kind: "reserved" as const, gutter };
+        }
+        const previous = root.style.getPropertyValue("overflow-y");
+        const previousPriority = root.style.getPropertyPriority("overflow-y");
+        const measure = () => {
+          const rect = main.getBoundingClientRect();
+          return {
+            clientWidth: root.clientWidth,
+            left: rect.left,
+            width: rect.width,
+          };
+        };
+        try {
+          root.style.setProperty("overflow-y", "hidden", "important");
+          await frame();
+          const quiet = measure();
+          root.style.setProperty("overflow-y", "scroll", "important");
+          await frame();
+          const scrolling = measure();
+          const barWidth = innerWidth - root.clientWidth;
+          return {
+            kind: "measured" as const,
+            gutter,
+            quiet,
+            scrolling,
+            barWidth,
+          };
+        } finally {
+          if (previous)
+            root.style.setProperty("overflow-y", previous, previousPriority);
+          else root.style.removeProperty("overflow-y");
+        }
+      });
+      if (out.kind === "none") {
+        return {
+          status: "not-applicable",
+          reason: "No main content element found.",
+        };
+      }
+      if (out.kind === "reserved" || out.gutter.startsWith("stable"))
+        return { status: "pass" };
+      if (out.barWidth === 0) {
+        return {
+          status: "not-verified",
+          reason:
+            "Scrollbars take no layout space in this browser (overlay or hidden scrollbars); launch Chromium with ignoreDefaultArgs: ['--hide-scrollbars'] and args: ['--disable-features=OverlayScrollbar,FluentOverlayScrollbar'] to measure the shift.",
+        };
+      }
+      const findings: Raw[] = [];
+      const deltas = {
+        clientWidth: Math.abs(
+          out.scrolling.clientWidth - out.quiet.clientWidth,
+        ),
+        left: Math.abs(out.scrolling.left - out.quiet.left),
+        width: Math.abs(out.scrolling.width - out.quiet.width),
+      };
+      if (deltas.left > 0.5 || deltas.width > 0.5) {
+        findings.push({
+          message: `main content shifts when the scrollbar appears: left moves ${deltas.left.toFixed(1)}px and width ${deltas.width.toFixed(1)}px (limit 0.5px), clientWidth ${out.quiet.clientWidth} to ${out.scrolling.clientWidth}, scrollbar-gutter is "${out.gutter}"`,
+          element: "main",
+        });
+      }
+      return findings.length > 0
+        ? { status: "fail", findings: findings as Finding[] }
+        : { status: "pass" };
+    },
+  },
+  {
+    id: "UI-227",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const out = await scope.evaluate(async (root) => {
+        const findings: { message: string; element: string }[] = [];
+        let seen = 0;
+        const frame = () =>
+          new Promise<void>((resolve) =>
+            requestAnimationFrame(() => resolve()),
+          );
+        for (const sticky of root.querySelectorAll<HTMLElement>("*")) {
+          const style = getComputedStyle(sticky);
+          if (style.position !== "sticky") continue;
+          if (!sticky.checkVisibility()) continue;
+          seen++;
+          const label = `${sticky.tagName.toLowerCase()}${sticky.id ? `#${sticky.id}` : ""}`;
+          // The intended scroller is the nearest ancestor that really scrolls, else the viewport.
+          const between: HTMLElement[] = [];
+          let scroller: HTMLElement | null = null;
+          for (
+            let ancestor = sticky.parentElement;
+            ancestor &&
+            ancestor !== document.body &&
+            ancestor !== document.documentElement;
+            ancestor = ancestor.parentElement
+          ) {
+            const ancestorStyle = getComputedStyle(ancestor);
+            const scrolls =
+              /auto|scroll|overlay/.test(ancestorStyle.overflowY) &&
+              ancestor.scrollHeight > ancestor.clientHeight + 1;
+            if (scrolls) {
+              scroller = ancestor;
+              break;
+            }
+            if (
+              !["visible", "clip"].includes(ancestorStyle.overflowX) ||
+              !["visible", "clip"].includes(ancestorStyle.overflowY)
+            ) {
+              between.push(ancestor);
+            }
+          }
+          for (const blocker of between) {
+            const blockerStyle = getComputedStyle(blocker);
+            findings.push({
+              message: `ancestor <${blocker.tagName.toLowerCase()}> has overflow ${blockerStyle.overflowX}/${blockerStyle.overflowY} between the sticky element and its scroller, so it can never stick`,
+              element: label,
+            });
+          }
+          const topOffset = parseFloat(style.top);
+          if (Number.isNaN(topOffset)) continue;
+          // Scroll the scroller and confirm the element holds its offset once it is scrolled past.
+          const scrollerTop = scroller
+            ? scroller.getBoundingClientRect().top + scroller.clientTop
+            : 0;
+          const startScroll = scroller ? scroller.scrollTop : scrollY;
+          const maximum = scroller
+            ? scroller.scrollHeight - scroller.clientHeight
+            : document.documentElement.scrollHeight - innerHeight;
+          const delta = Math.min(400, maximum - startScroll);
+          if (delta < 20) continue;
+          const beforeTop = sticky.getBoundingClientRect().top;
+          // Instant, so a page with scroll-behavior: smooth is measured after the scroll, not during it.
+          if (scroller)
+            scroller.scrollTo({
+              top: startScroll + delta,
+              behavior: "instant",
+            });
+          else scrollTo({ top: startScroll + delta, behavior: "instant" });
+          await frame();
+          const rect = sticky.getBoundingClientRect();
+          const moved = scroller
+            ? scroller.scrollTop - startScroll
+            : scrollY - startScroll;
+          const expected = scrollerTop + topOffset;
+          const parentBottom =
+            sticky.parentElement?.getBoundingClientRect().bottom ?? Infinity;
+          const canStick =
+            beforeTop - moved < expected &&
+            parentBottom - rect.height >= expected - 1;
+          if (canStick && Math.abs(rect.top - expected) > 1) {
+            findings.push({
+              message: `after scrolling ${moved}px the sticky element is at top ${rect.top.toFixed(1)}, expected ${expected.toFixed(1)} (limit 1px)`,
+              element: label,
+            });
+          }
+          if (scroller)
+            scroller.scrollTo({ top: startScroll, behavior: "instant" });
+          else scrollTo({ top: startScroll, behavior: "instant" });
+        }
+        return { findings, seen };
+      });
+      return verdict(out.findings, out.seen, "position:sticky element");
+    },
+  },
+  {
+    id: "UI-228",
+    tier: "behavior",
+    calibration: {
+      representable: false,
+      reason:
+        "The specimen fakes the page jump with two static boxes, one given extra left padding, and has no real modal trigger, body scroll lock or classic scrollbar (the harness hides scrollbars).",
+    },
+    async run({ page, scope }) {
+      const marked = await scope.evaluate((root) => {
+        const triggers: HTMLElement[] = [];
+        for (const candidate of root.querySelectorAll<HTMLElement>(
+          "[aria-haspopup=dialog], [aria-controls], [data-modal], [data-open-modal], [commandfor]",
+        )) {
+          const targetId =
+            candidate.getAttribute("aria-controls") ??
+            candidate.getAttribute("commandfor");
+          const target = targetId ? document.getElementById(targetId) : null;
+          const isDialog =
+            candidate.getAttribute("aria-haspopup") === "dialog" ||
+            candidate.hasAttribute("data-modal") ||
+            candidate.hasAttribute("data-open-modal") ||
+            (target !== null &&
+              target.matches(
+                "dialog, [role=dialog], [role=alertdialog], [aria-modal=true]",
+              ));
+          if (isDialog && candidate.checkVisibility()) triggers.push(candidate);
+        }
+        triggers.forEach((trigger, index) =>
+          trigger.setAttribute("data-loupe-modal", String(index)),
+        );
+        const root2 = document.documentElement;
+        return {
+          count: triggers.length,
+          scrollable: root2.scrollHeight > innerHeight,
+          barWidth: innerWidth - root2.clientWidth,
+        };
+      });
+      if (marked.count === 0) {
+        return {
+          status: "not-applicable",
+          reason: "No modal trigger in scope.",
+        };
+      }
+      const clear = () =>
+        scope.evaluate((root) =>
+          root
+            .querySelectorAll("[data-loupe-modal]")
+            .forEach((element) => element.removeAttribute("data-loupe-modal")),
+        );
+      if (!marked.scrollable) {
+        await clear();
+        return {
+          status: "not-applicable",
+          reason:
+            "The page does not scroll, so opening a modal cannot remove a scrollbar.",
+        };
+      }
+      if (marked.barWidth === 0) {
+        await clear();
+        return {
+          status: "not-verified",
+          reason:
+            "Scrollbars take no layout space in this browser (overlay or hidden scrollbars); launch Chromium with ignoreDefaultArgs: ['--hide-scrollbars'] and args: ['--disable-features=OverlayScrollbar,FluentOverlayScrollbar'] to measure the shift.",
+        };
+      }
+      const findings: Raw[] = [];
+      const read = () =>
+        page.evaluate(() => {
+          const main =
+            document.querySelector<HTMLElement>("main, [role=main]") ??
+            ([...document.body.children].find(
+              (child) =>
+                child instanceof HTMLElement &&
+                !child.matches("dialog, [role=dialog], script, style"),
+            ) as HTMLElement | undefined);
+          if (!main) return null;
+          const rect = main.getBoundingClientRect();
+          return { left: rect.left, right: rect.right };
+        });
+      try {
+        for (let index = 0; index < Math.min(marked.count, 5); index++) {
+          const trigger = page.locator(`[data-loupe-modal="${index}"]`);
+          const closed = await read();
+          // A trigger that cannot be clicked (covered, or gone after the previous modal) is skipped, not a crash.
+          try {
+            await trigger.click({ timeout: 1500 });
+          } catch {
+            continue;
+          }
+          await page.waitForTimeout(350);
+          const open = await read();
+          await page.keyboard.press("Escape");
+          await page.waitForTimeout(150);
+          if (closed !== null && open !== null) {
+            const left = Math.abs(open.left - closed.left);
+            // A fluid layout loses its scrollbar on the right edge instead of the left, so both edges count.
+            const right = Math.abs(open.right - closed.right);
+            if (left > 0.5 || right > 0.5) {
+              findings.push({
+                message: `background content moved when the modal opened: left edge ${closed.left.toFixed(1)} to ${open.left.toFixed(1)}, right edge ${closed.right.toFixed(1)} to ${open.right.toFixed(1)} (limit 0.5px)`,
+                element: "main",
+              });
+            }
+          }
+        }
+      } finally {
+        await clear();
+      }
+      return findings.length > 0
+        ? { status: "fail", findings: findings as Finding[] }
+        : { status: "pass" };
+    },
+  },
+  {
+    id: "UI-231",
+    tier: "behavior",
+    calibration: {
+      representable: false,
+      reason:
+        "The specimen is a text transcript ('Scrolled to item 48, Open, Back, Now at item 1'); it holds no scrollable list, link or navigation to go back through.",
+    },
+    async run({ page, mode }) {
+      if (mode === "fixture") {
+        return {
+          status: "not-applicable",
+          reason:
+            "Back navigation is a page-level check; there is no list page in a stage.",
+        };
+      }
+      const prepared = await page.evaluate(() => {
+        const links = [
+          ...document.querySelectorAll<HTMLAnchorElement>(
+            "li a[href], article a[href], [role=listitem] a[href]",
+          ),
+        ].filter(
+          (anchor) =>
+            anchor.origin === location.origin &&
+            anchor.target !== "_blank" &&
+            anchor.href.split("#")[0] !== location.href.split("#")[0] &&
+            !anchor.closest("nav, header, footer, aside") &&
+            anchor.checkVisibility(),
+        );
+        // The list is the one container holding the most distinct links, not a sidebar or a footer.
+        const lists = new Map<Element, Map<string, HTMLAnchorElement>>();
+        for (const anchor of links) {
+          const container =
+            anchor.closest("ul, ol, [role=list]") ??
+            anchor.closest("article")?.parentElement ??
+            anchor.parentElement;
+          if (!container) continue;
+          const members =
+            lists.get(container) ?? new Map<string, HTMLAnchorElement>();
+          if (!members.has(anchor.href)) members.set(anchor.href, anchor);
+          lists.set(container, members);
+        }
+        const distinct = [
+          ...([...lists.values()]
+            .sort((a, b) => b.size - a.size)[0]
+            ?.values() ?? []),
+        ];
+        if (
+          distinct.length < 20 ||
+          document.documentElement.scrollHeight < innerHeight * 2
+        ) {
+          return null;
+        }
+        const anchor = distinct[
+          Math.min(47, distinct.length - 1)
+        ] as HTMLAnchorElement;
+        anchor.scrollIntoView({ block: "center", behavior: "instant" });
+        anchor.setAttribute("data-loupe-back", "1");
+        return { href: anchor.href, scrollY };
+      });
+      if (!prepared) {
+        return {
+          status: "not-applicable",
+          reason: "No long scrolling list of links on this page.",
+        };
+      }
+      const startUrl = page.url();
+      try {
+        await page
+          .locator("[data-loupe-back]")
+          .first()
+          .click({ timeout: 2000 });
+        await page
+          .waitForURL((url) => url.href !== startUrl, { timeout: 3000 })
+          .catch(() => undefined);
+        if (page.url() === startUrl) {
+          return {
+            status: "not-verified",
+            reason: "Clicking the list item did not navigate.",
+          };
+        }
+        await page.goBack({ waitUntil: "load", timeout: 4000 });
+        await page.waitForTimeout(600);
+        const after = await page.evaluate((href) => {
+          const anchor = [
+            ...document.querySelectorAll<HTMLAnchorElement>("a[href]"),
+          ].find((candidate) => candidate.href === href);
+          if (!anchor) return null;
+          const rect = anchor.getBoundingClientRect();
+          return {
+            intersects:
+              rect.bottom > 0 &&
+              rect.top < innerHeight &&
+              rect.right > 0 &&
+              rect.left < innerWidth,
+            scrollY,
+          };
+        }, prepared.href);
+        if (!after) {
+          return {
+            status: "not-verified",
+            reason: "The clicked item is missing after going back.",
+          };
+        }
+        const drift = Math.abs(after.scrollY - prepared.scrollY);
+        const findings: Raw[] = [];
+        if (!after.intersects || drift > 50) {
+          findings.push({
+            message: `after going back, scrollY is ${Math.round(after.scrollY)} versus ${Math.round(prepared.scrollY)} before (drift ${Math.round(drift)}px, limit 50px) and the clicked item ${after.intersects ? "is" : "is not"} in the viewport`,
+            element: "a[href]",
+          });
+        }
+        return findings.length > 0
+          ? { status: "fail", findings: findings as Finding[] }
+          : { status: "pass" };
+      } finally {
+        await page
+          .evaluate(() =>
+            document
+              .querySelector("[data-loupe-back]")
+              ?.removeAttribute("data-loupe-back"),
+          )
+          .catch(() => undefined);
+      }
+    },
+  },
+  {
+    id: "UI-232",
+    tier: "behavior",
+    calibration: {
+      representable: false,
+      reason:
+        "The specimen's tooltip is a permanently visible span with no role=tooltip and no trigger to hover, so there is no hover state to open; the probe finds tooltips through role=tooltip and aria-describedby.",
+    },
+    async run({ page, scope }) {
+      const count = await scope.evaluate((root) => {
+        let index = 0;
+        for (const tooltip of root.querySelectorAll<HTMLElement>(
+          "[role=tooltip]",
+        )) {
+          const triggers = tooltip.id
+            ? [
+                ...document.querySelectorAll<HTMLElement>(
+                  `[aria-describedby~="${CSS.escape(tooltip.id)}"]`,
+                ),
+              ]
+            : [];
+          const trigger = triggers[0];
+          if (trigger) trigger.setAttribute("data-loupe-tip", String(index));
+          tooltip.setAttribute("data-loupe-tipbox", String(index));
+          index++;
+        }
+        return index;
+      });
+      if (count === 0) {
+        return {
+          status: "not-applicable",
+          reason: "No role=tooltip element in scope.",
+        };
+      }
+      const findings: Raw[] = [];
+      let measured = 0;
+      try {
+        for (let index = 0; index < Math.min(count, 10); index++) {
+          const trigger = page.locator(`[data-loupe-tip="${index}"]`);
+          if ((await trigger.count()) > 0) {
+            await trigger
+              .first()
+              .scrollIntoViewIfNeeded({ timeout: 1000 })
+              .catch(() => undefined);
+            await trigger
+              .first()
+              .hover({ timeout: 1500 })
+              .catch(() => undefined);
+            await page.waitForTimeout(250);
+          }
+          const result = await page.evaluate((i) => {
+            const tooltip = document.querySelector<HTMLElement>(
+              `[data-loupe-tipbox="${i}"]`,
+            );
+            if (!tooltip || !tooltip.checkVisibility()) return null;
+            const rect = tooltip.getBoundingClientRect();
+            if (rect.width === 0 || rect.height === 0) return null;
+            const points: [number, number, string][] = [
+              [
+                rect.left + rect.width / 2,
+                rect.top + rect.height / 2,
+                "center",
+              ],
+              [rect.left + 2, rect.top + 2, "top-left corner"],
+              [rect.right - 2, rect.top + 2, "top-right corner"],
+              [rect.left + 2, rect.bottom - 2, "bottom-left corner"],
+              [rect.right - 2, rect.bottom - 2, "bottom-right corner"],
+            ];
+            const bad: string[] = [];
+            let checked = 0;
+            for (const [x, y, name] of points) {
+              if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight)
+                continue;
+              checked++;
+              const hit = document.elementFromPoint(x, y);
+              if (!hit || !tooltip.contains(hit)) {
+                bad.push(
+                  `${name} hits ${hit ? hit.tagName.toLowerCase() : "nothing"}`,
+                );
+              }
+            }
+            return { bad, checked };
+          }, index);
+          if (!result) continue;
+          measured++;
+          if (result.bad.length > 0) {
+            findings.push({
+              message: `tooltip ${index + 1} is covered: ${result.bad.join(", ")}`,
+              element: "[role=tooltip]",
+            });
+          }
+        }
+      } finally {
+        await page.mouse.move(0, 0);
+        await scope.evaluate((root) => {
+          root
+            .querySelectorAll("[data-loupe-tip]")
+            .forEach((element) => element.removeAttribute("data-loupe-tip"));
+          root
+            .querySelectorAll("[data-loupe-tipbox]")
+            .forEach((element) => element.removeAttribute("data-loupe-tipbox"));
+        });
+      }
+      if (findings.length > 0)
+        return { status: "fail", findings: findings as Finding[] };
+      return measured === 0
+        ? {
+            status: "not-verified",
+            reason: "No tooltip became visible on hover.",
+          }
+        : { status: "pass" };
+    },
+  },
+  {
+    id: "UI-233",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope, mode }) {
+      const out = await scope.evaluate((root, pageMode) => {
+        const findings: { message: string; element: string }[] = [];
+        let seen = 0;
+        const scrollsY = (element: HTMLElement) => {
+          const style = getComputedStyle(element);
+          return (
+            /auto|scroll|overlay/.test(style.overflowY) &&
+            element.scrollHeight > element.clientHeight + 1
+          );
+        };
+        const scrollsX = (element: HTMLElement) => {
+          const style = getComputedStyle(element);
+          return (
+            /auto|scroll|overlay/.test(style.overflowX) &&
+            element.scrollWidth > element.clientWidth + 1
+          );
+        };
+        const viewport = (document.scrollingElement ??
+          document.documentElement) as HTMLElement;
+        // The body's overflow stands in for the viewport's when the root leaves its own at visible.
+        const rootStyle = getComputedStyle(document.documentElement);
+        const viewportStyle =
+          rootStyle.overflowY === "visible" && rootStyle.overflowX === "visible"
+            ? getComputedStyle(document.body)
+            : rootStyle;
+        const viewportY =
+          pageMode &&
+          viewport.scrollHeight > viewport.clientHeight + 1 &&
+          !/hidden|clip/.test(viewportStyle.overflowY);
+        const viewportX =
+          pageMode &&
+          viewport.scrollWidth > viewport.clientWidth + 1 &&
+          !/hidden|clip/.test(viewportStyle.overflowX);
+        const nodes = [
+          root as HTMLElement,
+          ...root.querySelectorAll<HTMLElement>("*"),
+        ];
+        for (const element of nodes) {
+          if (element === document.body || element === document.documentElement)
+            continue;
+          if (element.matches("textarea, input, select")) continue;
+          for (const axis of ["y", "x"] as const) {
+            const scrolls = axis === "y" ? scrollsY : scrollsX;
+            if (!scrolls(element)) continue;
+            // A wide table or code block scrolling sideways is the allowed horizontal case.
+            if (
+              axis === "x" &&
+              element.matches("table, pre, code, [role=table], [role=grid]")
+            )
+              continue;
+            if (
+              axis === "x" &&
+              element.querySelector(
+                ":scope > table, :scope > pre, :scope > code",
+              ) &&
+              element.children.length === 1
+            )
+              continue;
+            seen++;
+            let outer: HTMLElement | null = null;
+            for (
+              let ancestor = element.parentElement;
+              ancestor;
+              ancestor = ancestor.parentElement
+            ) {
+              if (
+                ancestor === document.body ||
+                ancestor === document.documentElement
+              )
+                break;
+              if (!pageMode && !root.contains(ancestor) && ancestor !== root)
+                break;
+              if (scrolls(ancestor)) {
+                outer = ancestor;
+                break;
+              }
+            }
+            const viewportScrolls = axis === "y" ? viewportY : viewportX;
+            if (outer || viewportScrolls) {
+              findings.push({
+                message: `scrolls ${axis === "y" ? "vertically" : "horizontally"} inside ${outer ? `<${outer.tagName.toLowerCase()}>` : "the page"}, which also scrolls on the same axis`,
+                element: `${element.tagName.toLowerCase()}${element.id ? `#${element.id}` : ""}`,
+              });
+            }
+          }
+        }
+        return { findings, seen };
+      }, mode === "page");
+      return verdict(out.findings, out.seen, "scrollable element");
+    },
+  },
+];

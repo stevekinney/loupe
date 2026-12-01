@@ -1,0 +1,300 @@
+import type { Finding, Probe, ProbeResult } from "../types";
+
+function verdict(findings: Finding[]): ProbeResult {
+  return findings.length > 0
+    ? { status: "fail", findings }
+    : { status: "pass" };
+}
+
+/** Selects what announces a result to the person: ARIA status, alert and live regions. */
+const messageSelector =
+  "[role=status],[role=alert],[aria-live]:not([aria-live=off]):not([aria-live=''])";
+
+export const probes: Probe[] = [
+  {
+    id: "UI-154",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const outcome = await scope.evaluate((root) => {
+        const name = (element: Element) =>
+          `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
+        const contentName = (element: Element) => {
+          const parts: string[] = [];
+          const walk = (node: Node) => {
+            if (node.nodeType === Node.TEXT_NODE) {
+              parts.push(node.textContent ?? "");
+              return;
+            }
+            if (!(node instanceof Element)) return;
+            if (
+              node.getAttribute("aria-hidden") === "true" ||
+              node.hasAttribute("hidden") ||
+              getComputedStyle(node).display === "none"
+            )
+              return;
+            if (node instanceof HTMLImageElement) {
+              parts.push(node.alt);
+              return;
+            }
+            for (const child of node.childNodes) walk(child);
+          };
+          for (const child of element.childNodes) walk(child);
+          return parts.join(" ").replace(/\s+/g, " ").trim();
+        };
+        const accessibleName = (element: HTMLElement) => {
+          const labelledBy = element.getAttribute("aria-labelledby");
+          if (labelledBy) {
+            const text = labelledBy
+              .split(/\s+/)
+              .map((id) => document.getElementById(id)?.textContent ?? "")
+              .join(" ")
+              .replace(/\s+/g, " ")
+              .trim();
+            if (text) return text;
+          }
+          const label = element.getAttribute("aria-label")?.trim();
+          if (label) return label;
+          if (element instanceof HTMLInputElement) {
+            // A submit or reset input without a value still shows the browser's default label.
+            const value = element.value.trim();
+            if (value) return value;
+            if (element.type === "submit") return "Submit";
+            if (element.type === "reset") return "Reset";
+            return "";
+          }
+          return (
+            contentName(element) || element.getAttribute("title")?.trim() || ""
+          );
+        };
+        const buttons = [
+          ...root.querySelectorAll<HTMLElement>(
+            "button,input[type=submit],input[type=button],input[type=reset],[role=button]",
+          ),
+        ].filter((button) => {
+          const rect = button.getBoundingClientRect();
+          return rect.width > 0 && rect.height > 0;
+        });
+        const generic =
+          /^(submit|ok|okay|yes|no|continue|next|confirm|done|go|proceed)$/i;
+        // Verbs that complete a payment on their own. "Order history" or "Proceed to checkout" do not take money.
+        const completesPayment =
+          /\b(pay|purchase|buy|place (?:your |the )?order|(?:complete|confirm) (?:your |the )?(?:order|payment|purchase))\b/i;
+        // These only complete a payment when the surrounding form shows a price or card fields.
+        const maybePayment = /\b(subscribe|donate|upgrade)\b/i;
+        const amount =
+          /[$€£¥₹]\s?\d|\d[\d.,]*\s?[$€£¥₹]|\b[A-Z]{3}\s?\d|\d\s?(?:USD|EUR|GBP|JPY|CAD|AUD|CHF|INR)\b/;
+        const inPaymentContext = (button: HTMLElement) => {
+          const container =
+            button.closest("form,dialog,[role=dialog],[role=alertdialog]") ??
+            button.parentElement?.parentElement ??
+            button;
+          return (
+            !!container.querySelector("input[autocomplete^=cc-]") ||
+            amount.test(container.textContent ?? "")
+          );
+        };
+        const findings: { message: string; element: string }[] = [];
+        const named = buttons
+          .map((button) => ({ button, label: accessibleName(button) }))
+          .filter((entry) => entry.label);
+        for (const { button, label } of named) {
+          if (generic.test(label)) {
+            findings.push({
+              message: `button name "${label}" is a generic label that does not say what happens`,
+              element: name(button),
+            });
+          } else if (
+            (completesPayment.test(label) ||
+              (maybePayment.test(label) && inPaymentContext(button))) &&
+            !amount.test(label)
+          ) {
+            findings.push({
+              message: `payment button "${label}" has no amount (expected a currency amount such as $48.00)`,
+              element: name(button),
+            });
+          }
+        }
+        return { count: named.length, findings };
+      });
+      if (outcome.count === 0)
+        return {
+          status: "not-applicable",
+          reason: "No named buttons in scope.",
+        };
+      return verdict(outcome.findings);
+    },
+  },
+  {
+    id: "UI-155",
+    tier: "behavior",
+    calibration: {
+      representable: false,
+      reason:
+        "The rule performs an action with a unique object name and reads the toast it produces. The specimen stage is a static div with no live region or role and no action to trigger, so the probe cannot find it by semantics, and the unique-name half of the check has nothing to run against.",
+    },
+    async run({ scope }) {
+      const outcome = await scope.evaluate((root, selector) => {
+        const name = (element: Element) =>
+          `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
+        const regions = [
+          ...root.querySelectorAll<HTMLElement>(selector),
+        ].filter((region) => {
+          const rect = region.getBoundingClientRect();
+          return (
+            rect.width > 0 && rect.height > 0 && !!region.textContent?.trim()
+          );
+        });
+        // The catalog's own pattern for a message that says nothing.
+        const generic =
+          /^\W*(success|successful|done|saved|ok|operation completed successfully)\W*$/i;
+        const findings: { message: string; element: string }[] = [];
+        for (const region of regions) {
+          const text = (region.textContent ?? "").replace(/\s+/g, " ").trim();
+          if (generic.test(text)) {
+            findings.push({
+              message: `success message "${text}" matches the generic pattern and names no object`,
+              element: name(region),
+            });
+          }
+        }
+        return { count: regions.length, findings };
+      }, messageSelector);
+      if (outcome.findings.length > 0) return verdict(outcome.findings);
+      return {
+        status: "not-verified",
+        reason:
+          outcome.count === 0
+            ? "No status or alert region with text is present; perform an action with a recognisable object name and read its toast."
+            : "No status message is generic, but whether each one contains the object's unique name can only be checked by performing the action with a known name.",
+      };
+    },
+  },
+  {
+    id: "UI-158",
+    tier: "behavior",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const outcome = await scope.evaluate((root) => {
+        const name = (element: Element) =>
+          `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
+        // Leaf text blocks: elements whose own text is the whole message.
+        const blocks = [...root.querySelectorAll<HTMLElement>("*")].filter(
+          (element) => {
+            if (element.closest("script,style,template,code,pre")) return false;
+            const rect = element.getBoundingClientRect();
+            if (rect.width === 0 || rect.height === 0) return false;
+            return [...element.childNodes].some(
+              (node) =>
+                node.nodeType === Node.TEXT_NODE && node.textContent?.trim(),
+            );
+          },
+        );
+        // The catalog's pattern for a message that hides which items failed.
+        const vague = /\bsome (items|files|records|rows)\b/i;
+        // A message about part of a batch: a failure verb, a plural noun, and a quantifier that is not a number.
+        const failure =
+          /\b(could not|couldn't|can't|cannot|failed|weren't|wasn't|were not|was not|not (?:imported|uploaded|saved|processed|sent))\b/i;
+        const noun =
+          /\b(items|files|records|rows|entries|contacts|lines|attachments|photos|messages|users|documents)\b/i;
+        const partial =
+          /\b(some|several|a few|certain|not all|others|the rest|the remaining|one or more)\b/i;
+        const findings: { message: string; element: string }[] = [];
+        let messages = 0;
+        for (const block of blocks) {
+          const text = (block.textContent ?? "").replace(/\s+/g, " ").trim();
+          const isVague = vague.test(text);
+          const isPartial =
+            failure.test(text) && noun.test(text) && partial.test(text);
+          const isCounted =
+            failure.test(text) && noun.test(text) && /\d/.test(text);
+          if (!isVague && !isPartial && !isCounted) continue;
+          messages++;
+          if (isVague) {
+            findings.push({
+              message: `"${text}" matches the pattern "some items/files/records/rows" instead of naming the failures`,
+              element: name(block),
+            });
+          } else if (isPartial && !/\d/.test(text)) {
+            findings.push({
+              message: `partial-failure message "${text}" contains no failure count`,
+              element: name(block),
+            });
+          }
+        }
+        return { messages, findings };
+      });
+      if (outcome.messages === 0)
+        return {
+          status: "not-verified",
+          reason:
+            "No partial-failure message is present; trigger a partial failure with a known number of named items and read the message.",
+        };
+      return verdict(outcome.findings);
+    },
+  },
+  {
+    id: "UI-159",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const outcome = await scope.evaluate((root) => {
+        const name = (element: Element) =>
+          `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
+        const leak =
+          /\{\{|\}\}|\$\{|<%|\[object Object\]|\bundefined\b|\bnull\b|\bNaN\b/g;
+        // Code samples legitimately show null and undefined; they are not template output.
+        const literal =
+          "code,pre,kbd,samp,var,textarea,script,style,noscript,template";
+        const findings: { message: string; element: string }[] = [];
+        const matches = new Set<string>();
+        let characters = 0;
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          const parent = node.parentElement;
+          if (!parent || parent.closest(literal)) continue;
+          if (!parent.checkVisibility({ visibilityProperty: true })) continue;
+          const text = node.textContent ?? "";
+          characters += text.trim().length;
+          for (const match of text.match(leak) ?? []) matches.add(match);
+        }
+        if (matches.size > 0) {
+          findings.push({
+            message: `rendered text contains leaked placeholder(s): ${[...matches].map((match) => JSON.stringify(match)).join(", ")}`,
+            element: name(root),
+          });
+        }
+        const attributes = ["title", "alt", "placeholder", "aria-label"];
+        const withAttributes = [
+          root,
+          ...root.querySelectorAll(attributes.map((a) => `[${a}]`).join(",")),
+        ].filter((element) => attributes.some((a) => element.hasAttribute(a)));
+        for (const element of withAttributes) {
+          if (element.closest("code,pre,kbd,samp,script,style,template"))
+            continue;
+          for (const attribute of attributes) {
+            const hits = new Set(
+              (element.getAttribute(attribute) ?? "").match(leak) ?? [],
+            );
+            if (hits.size > 0) {
+              findings.push({
+                message: `${attribute} attribute contains leaked placeholder(s): ${[...hits].map((match) => JSON.stringify(match)).join(", ")}`,
+                element: name(element),
+              });
+            }
+          }
+        }
+        return {
+          empty: characters === 0 && withAttributes.length === 0,
+          findings,
+        };
+      });
+      if (outcome.empty)
+        return {
+          status: "not-applicable",
+          reason: "No rendered text or text attributes in scope.",
+        };
+      return verdict(outcome.findings);
+    },
+  },
+];

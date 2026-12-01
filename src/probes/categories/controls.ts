@@ -1,0 +1,827 @@
+import type { Page } from "playwright";
+import type { Finding, Probe, ProbeResult } from "../types";
+
+const done = (findings: Finding[]): ProbeResult =>
+  findings.length > 0 ? { status: "fail", findings } : { status: "pass" };
+
+const styleSnapshot = (element: Element) => {
+  const style = getComputedStyle(element);
+  return {
+    backgroundColor: style.backgroundColor,
+    color: style.color,
+    boxShadow: style.boxShadow,
+    borderColor: style.borderTopColor,
+    transform: style.transform,
+    textDecoration: style.textDecorationLine,
+  };
+};
+
+// A state change shows up in computed style the moment a transition starts, so a short wait is enough to see it.
+const settle = (page: Page) => page.waitForTimeout(120);
+
+const changed = (
+  first: Record<string, string>,
+  second: Record<string, string>,
+  keys: string[],
+) => keys.filter((key) => first[key] !== second[key]);
+
+export const probes: Probe[] = [
+  {
+    id: "UI-051",
+    tier: "dom",
+    calibration: {
+      representable: false,
+      reason:
+        "The specimen dialogs are plain divs with no dialog element, open attribute or dialog/alertdialog role, so role-based selection finds no dialog in either stage.",
+    },
+    async run({ scope }) {
+      const result = await scope.evaluate((root) => {
+        const generic = /^(ok|okay|yes|no|confirm|continue|submit)$/i;
+        const dialogs = Array.from(
+          root.querySelectorAll(
+            'dialog[open], [role="dialog"], [role="alertdialog"]',
+          ),
+        ).filter((dialog) => (dialog as HTMLElement).checkVisibility());
+        const findings: { message: string; element: string }[] = [];
+        for (const dialog of dialogs) {
+          for (const button of Array.from(
+            dialog.querySelectorAll<HTMLElement>(
+              'button, [role="button"], input[type=submit], input[type=button]',
+            ),
+          )) {
+            const labelledby = (button.getAttribute("aria-labelledby") ?? "")
+              .split(/\s+/)
+              .map((id) => document.getElementById(id)?.textContent ?? "")
+              .join(" ");
+            const name = (
+              button.getAttribute("aria-label") ||
+              labelledby.trim() ||
+              (button as HTMLInputElement).value ||
+              button.textContent ||
+              button.title ||
+              ""
+            ).trim();
+            if (generic.test(name))
+              findings.push({
+                message: `dialog button named "${name}" matches the generic-label pattern`,
+                element: "button",
+              });
+          }
+        }
+        return { findings, count: dialogs.length };
+      });
+      if (result.count === 0)
+        return { status: "not-applicable", reason: "No dialog in scope" };
+      return done(result.findings);
+    },
+  },
+  {
+    id: "UI-053",
+    tier: "dom",
+    calibration: {
+      representable: false,
+      reason:
+        "The specimen rows are plain divs with no role, onclick or tabindex (their click behavior is not exposed), so neither stage contains a custom control the selector can find.",
+    },
+    async run({ page, scope }) {
+      const controls = scope.locator(
+        '[role="button"], [role="link"], [role="tab"], [onclick], [tabindex]:not(a, button, input, select, textarea, summary, [tabindex^="-"])',
+      );
+      const count = await controls.count();
+      const findings: Finding[] = [];
+      let tested = 0;
+      for (let index = 0; index < Math.min(count, 30); index += 1) {
+        const control = controls.nth(index);
+        await page.mouse.move(0, 0);
+        const rest = await control.evaluate((element) => {
+          const target = element as HTMLElement;
+          if (
+            !target.checkVisibility() ||
+            target.matches("a[href], button, input, select, textarea")
+          )
+            return null;
+          if (target.getAttribute("aria-disabled") === "true") return null;
+          // A bare tabindex also marks focusable scroll regions and landmarks, which are not controls.
+          const declaredControl = target.matches(
+            '[role="button"], [role="link"], [role="tab"], [onclick]',
+          );
+          if (!declaredControl) {
+            const role = target.getAttribute("role");
+            const widgetRoles = [
+              "menuitem",
+              "menuitemcheckbox",
+              "menuitemradio",
+              "option",
+              "switch",
+              "checkbox",
+              "radio",
+              "treeitem",
+              "gridcell",
+              "combobox",
+              "slider",
+            ];
+            const style = getComputedStyle(target);
+            if (
+              (role && !widgetRoles.includes(role)) ||
+              /auto|scroll|overlay/.test(
+                `${style.overflowX} ${style.overflowY}`,
+              ) ||
+              target.matches(
+                'main, section, article, dialog, pre, table, form, summary, [contenteditable]:not([contenteditable="false"])',
+              )
+            )
+              return null;
+          }
+          // A hover effect may sit on the control or on its icon and text, so read both.
+          const snapshot = () =>
+            [target, ...Array.from(target.querySelectorAll("*")).slice(0, 20)]
+              .map((node) => {
+                const s = getComputedStyle(node);
+                return `${s.backgroundColor}|${s.color}|${s.boxShadow}|${s.textDecorationLine}`;
+              })
+              .join(";");
+          return {
+            cursor: getComputedStyle(target).cursor,
+            snapshot: snapshot(),
+          };
+        });
+        if (!rest) continue;
+        tested += 1;
+        const label = await control.evaluate(
+          (element) =>
+            `${element.tagName.toLowerCase()}${element.getAttribute("role") ? `[role=${element.getAttribute("role")}]` : ""} "${(element.textContent ?? "").trim().slice(0, 30)}"`,
+        );
+        if (rest.cursor !== "pointer")
+          findings.push({
+            message: `computed cursor "${rest.cursor}" is not "pointer"`,
+            element: label,
+          });
+        try {
+          await control.hover({ timeout: 1500 });
+        } catch {
+          continue;
+        }
+        await settle(page);
+        const hovered = await control.evaluate((element) =>
+          [element, ...Array.from(element.querySelectorAll("*")).slice(0, 20)]
+            .map((node) => {
+              const s = getComputedStyle(node);
+              return `${s.backgroundColor}|${s.color}|${s.boxShadow}|${s.textDecorationLine}`;
+            })
+            .join(";"),
+        );
+        if (hovered === rest.snapshot) {
+          findings.push({
+            message:
+              "color, background-color, text-decoration and box-shadow are identical on hover",
+            element: label,
+          });
+        }
+      }
+      if (tested === 0)
+        return {
+          status: "not-applicable",
+          reason: "No custom clickable elements in scope",
+        };
+      return done(findings);
+    },
+  },
+  {
+    id: "UI-055",
+    tier: "behavior",
+    calibration: {
+      representable: false,
+      reason:
+        "Neither specimen has a switch role or switch-styled checkbox (the defect is plain spans, the fixed switch is role=img), so there is nothing clickable to flip.",
+    },
+    async run({ page, scope }) {
+      const switches = scope.locator(
+        '[role="switch"], input[type=checkbox][switch]',
+      );
+      const count = await switches.count();
+      if (count === 0)
+        return { status: "not-applicable", reason: "No switch in scope" };
+      const findings: Finding[] = [];
+      let exercised = 0;
+      for (let index = 0; index < Math.min(count, 10); index += 1) {
+        const control = switches.nth(index);
+        const read = () =>
+          control.evaluate((element) => {
+            const input = element as HTMLInputElement;
+            const labelledby = (element.getAttribute("aria-labelledby") ?? "")
+              .split(/\s+/)
+              .map((id) => document.getElementById(id)?.textContent ?? "")
+              .join(" ")
+              .trim();
+            const labelText = Array.from(input.labels ?? [])
+              .map((label) => label.textContent ?? "")
+              .join(" ")
+              .trim();
+            const name = (
+              labelledby ||
+              element.getAttribute("aria-label") ||
+              labelText ||
+              element.textContent ||
+              element.getAttribute("title") ||
+              ""
+            ).trim();
+            const state =
+              element.getAttribute("aria-checked") ?? String(input.checked);
+            return {
+              name,
+              state,
+              visible: (element as HTMLElement).checkVisibility(),
+            };
+          });
+        const before = await read();
+        if (!before.visible) continue;
+        const press = async () => {
+          try {
+            await control.click({ timeout: 1500 });
+          } catch {
+            // A visually hidden input is often covered by its own styled label, so click through it.
+            await control.click({ timeout: 1500, force: true });
+          }
+        };
+        try {
+          await press();
+        } catch {
+          continue;
+        }
+        exercised += 1;
+        await settle(page);
+        const after = await read();
+        if (before.state === after.state)
+          findings.push({
+            message: `state did not flip on click (stayed ${before.state})`,
+            element: before.name,
+          });
+        if (before.name !== after.name)
+          findings.push({
+            message: `name changed from "${before.name}" to "${after.name}"`,
+            element: before.name,
+          });
+        if (/^(disable|no|don't|do not|never|hide)\b/i.test(before.name))
+          findings.push({
+            message: `name "${before.name}" starts with a negation`,
+            element: before.name,
+          });
+        await press().catch(() => undefined);
+      }
+      if (exercised === 0)
+        return {
+          status: "not-verified",
+          reason: "No visible switch in scope could be clicked",
+        };
+      return done(findings);
+    },
+  },
+  {
+    id: "UI-056",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const result = await scope.evaluate((root) => {
+        const parse = (value: string) => {
+          const match = value.match(/rgba?\(([^)]+)\)/);
+          if (!match) return null;
+          const parts = (match[1] ?? "")
+            .split(/[,\s/]+/)
+            .filter(Boolean)
+            .map(Number);
+          return {
+            r: parts[0] ?? 0,
+            g: parts[1] ?? 0,
+            b: parts[2] ?? 0,
+            a: parts[3] ?? 1,
+          };
+        };
+        const luminance = (c: { r: number; g: number; b: number }) => {
+          const channel = (v: number) => {
+            const s = v / 255;
+            return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+          };
+          return (
+            0.2126 * channel(c.r) +
+            0.7152 * channel(c.g) +
+            0.0722 * channel(c.b)
+          );
+        };
+        const contrast = (
+          a: { r: number; g: number; b: number },
+          b: { r: number; g: number; b: number },
+        ) => {
+          const [hi, lo] = [luminance(a), luminance(b)].sort(
+            (x, y) => y - x,
+          ) as [number, number];
+          return (hi + 0.05) / (lo + 0.05);
+        };
+        const surface = (element: Element) => {
+          let node = element.parentElement;
+          while (node) {
+            const color = parse(getComputedStyle(node).backgroundColor);
+            if (color && color.a === 1) return color;
+            node = node.parentElement;
+          }
+          return { r: 255, g: 255, b: 255, a: 1 };
+        };
+        const buttons = Array.from(
+          root.querySelectorAll<HTMLElement>(
+            'button, input[type=submit], input[type=button], [role="button"]',
+          ),
+        ).filter(
+          (button) =>
+            button.checkVisibility() &&
+            button.getBoundingClientRect().width > 0,
+        );
+        const groups = new Map<Element, { name: string; ratio: number }[]>();
+        for (const button of buttons) {
+          const fill = parse(getComputedStyle(button).backgroundColor);
+          if (!fill || fill.a !== 1) continue;
+          const ratio = contrast(fill, surface(button));
+          const backdrop = surface(button);
+          if (
+            fill.r === backdrop.r &&
+            fill.g === backdrop.g &&
+            fill.b === backdrop.b
+          )
+            continue;
+          // The catalog's neutral-fill exception: a grayscale fill that stays under the 3:1 non-text contrast line
+          // against its surface (white, light gray) is a secondary action, not a competing primary one.
+          const spread =
+            Math.max(fill.r, fill.g, fill.b) - Math.min(fill.r, fill.g, fill.b);
+          if (spread <= 16 && ratio < 3) continue;
+          const dialog =
+            button.closest('dialog, [role="dialog"], [role="alertdialog"]') ??
+            root;
+          const entries = groups.get(dialog) ?? [];
+          entries.push({
+            name:
+              (button.textContent ?? "").trim() ||
+              button.getAttribute("aria-label") ||
+              "button",
+            ratio,
+          });
+          groups.set(dialog, entries);
+        }
+        const findings: { message: string; element: string }[] = [];
+        for (const [group, entries] of groups) {
+          if (entries.length > 1) {
+            findings.push({
+              message: `${entries.length} filled buttons (limit 1): ${entries.map((entry) => `"${entry.name}" ${entry.ratio.toFixed(1)}:1`).join(", ")}`,
+              element: group === root ? "view" : "dialog",
+            });
+          }
+        }
+        return { findings, buttons: buttons.length };
+      });
+      if (result.buttons === 0)
+        return { status: "not-applicable", reason: "No buttons in scope" };
+      return done(result.findings);
+    },
+  },
+  {
+    id: "UI-057",
+    tier: "dom",
+    calibration: {
+      representable: false,
+      reason:
+        "The specimen dialogs are plain divs without dialog semantics, so no open dialog can be selected and the confirm/dismiss order cannot be compared.",
+    },
+    async run({ scope }) {
+      const result = await scope.evaluate((root) => {
+        const dismiss =
+          /^(cancel|close|no|no thanks|dismiss|not now|never mind|keep editing|go back)$/i;
+        const dialogs = Array.from(
+          root.querySelectorAll(
+            'dialog[open], [role="dialog"], [role="alertdialog"]',
+          ),
+        ).filter((dialog) => (dialog as HTMLElement).checkVisibility());
+        const sides: { title: string; confirmFirst: boolean }[] = [];
+        for (const dialog of dialogs) {
+          const buttons = Array.from(
+            dialog.querySelectorAll<HTMLElement>(
+              'button, [role="button"], input[type=submit]',
+            ),
+          ).filter((button) => button.checkVisibility());
+          const name = (button: HTMLElement) =>
+            (
+              button.getAttribute("aria-label") ||
+              (button as HTMLInputElement).value ||
+              button.textContent ||
+              ""
+            ).trim();
+          const allDismiss = buttons.filter((button) =>
+            dismiss.test(name(button)),
+          );
+          // A worded dismiss button (Cancel) outranks an icon-only close box in the header.
+          const wordedDismiss = allDismiss.filter(
+            (button) => (button.textContent ?? "").trim().length > 1,
+          );
+          const dismissButtons =
+            wordedDismiss.length > 0 ? wordedDismiss : allDismiss;
+          // An icon-only close box in the header is not the confirm/dismiss pair, so confirm needs a worded name.
+          const confirmButtons = buttons.filter(
+            (button) =>
+              !dismiss.test(name(button)) && /\p{L}/u.test(name(button)),
+          );
+          // Compare the pair that shares a row; stacked buttons have no left-to-right order.
+          const rowGap = (a: HTMLElement, b: HTMLElement) => {
+            const first = a.getBoundingClientRect();
+            const second = b.getBoundingClientRect();
+            return Math.abs(
+              first.top + first.height / 2 - (second.top + second.height / 2),
+            );
+          };
+          let best: {
+            dismissButton: HTMLElement;
+            confirmButton: HTMLElement;
+          } | null = null;
+          for (const dismissCandidate of dismissButtons) {
+            for (const confirmCandidate of confirmButtons) {
+              const gap = rowGap(dismissCandidate, confirmCandidate);
+              const limit =
+                Math.min(
+                  dismissCandidate.getBoundingClientRect().height,
+                  confirmCandidate.getBoundingClientRect().height,
+                ) / 2;
+              if (gap > limit) continue;
+              if (!best || gap < rowGap(best.dismissButton, best.confirmButton))
+                best = {
+                  dismissButton: dismissCandidate,
+                  confirmButton: confirmCandidate,
+                };
+            }
+          }
+          if (!best) continue;
+          const { dismissButton, confirmButton } = best;
+          sides.push({
+            title: (
+              dialog.getAttribute("aria-label") ||
+              dialog.querySelector("h1, h2, h3, h4")?.textContent ||
+              "dialog"
+            ).trim(),
+            confirmFirst:
+              confirmButton.getBoundingClientRect().left <
+              dismissButton.getBoundingClientRect().left,
+          });
+        }
+        return { sides, dialogs: dialogs.length };
+      });
+      if (result.sides.length < 2)
+        return {
+          status: "not-applicable",
+          reason: `${result.dialogs} dialog(s) with both a confirm and a dismiss button; at least 2 are needed to compare order`,
+        };
+      const first = result.sides[0]!;
+      const findings = result.sides
+        .filter((side) => side.confirmFirst !== first.confirmFirst)
+        .map((side) => ({
+          message: `confirm is ${side.confirmFirst ? "left" : "right"} of dismiss in "${side.title}" but ${first.confirmFirst ? "left" : "right"} in "${first.title}"`,
+          element: "dialog",
+        }));
+      return done(findings);
+    },
+  },
+  {
+    id: "UI-058",
+    tier: "behavior",
+    calibration: { representable: true },
+    async run({ page, scope }) {
+      const hoverNone = await page.evaluate(
+        () => matchMedia("(hover: none)").matches,
+      );
+      if (hoverNone)
+        return {
+          status: "not-applicable",
+          reason: "Context matches (hover: none)",
+        };
+      const buttons = scope.locator(
+        'button, input[type=button], input[type=submit], [role="button"]',
+      );
+      const count = await buttons.count();
+      const findings: Finding[] = [];
+      let tested = 0;
+      const keys = [
+        "backgroundColor",
+        "color",
+        "boxShadow",
+        "borderColor",
+        "transform",
+      ];
+      for (let index = 0; index < Math.min(count, 8); index += 1) {
+        const button = buttons.nth(index);
+        const usable = await button.evaluate((element) => {
+          element.scrollIntoView({ block: "center", behavior: "instant" });
+          return (
+            (element as HTMLElement).checkVisibility() &&
+            !(element as HTMLButtonElement).disabled &&
+            element.getAttribute("aria-disabled") !== "true"
+          );
+        });
+        if (!usable) continue;
+        tested += 1;
+        const label = await button.evaluate(
+          (element) =>
+            `button "${(element.textContent ?? element.getAttribute("aria-label") ?? "").trim().slice(0, 30)}"`,
+        );
+        const snapshot = () => button.evaluate(styleSnapshot);
+        await page.mouse.move(0, 0);
+        await settle(page);
+        const rest = await snapshot();
+        try {
+          await button.hover({ timeout: 1500 });
+        } catch {
+          continue;
+        }
+        await settle(page);
+        const hovered = await snapshot();
+        const hoverDiff = changed(rest, hovered, keys);
+        if (hoverDiff.length === 0)
+          findings.push({
+            message:
+              "no hover change in background-color, color, box-shadow, border-color or transform",
+            element: label,
+          });
+        await page.mouse.down();
+        await settle(page);
+        const pressed = await snapshot();
+        await page.mouse.move(0, 0);
+        await page.mouse.up();
+        // The catalog compares both states with the rest state; the pointer is still over the button while it is pressed.
+        if (changed(rest, pressed, keys).length === 0)
+          findings.push({
+            message:
+              "pressed state is identical to the rest state in background-color, color, box-shadow, border-color and transform",
+            element: label,
+          });
+      }
+      if (tested === 0)
+        return {
+          status: "not-applicable",
+          reason: "No enabled buttons in scope",
+        };
+      return done(findings);
+    },
+  },
+  {
+    id: "UI-059",
+    tier: "behavior",
+    calibration: {
+      representable: false,
+      reason:
+        "The specimen counts clicks in local script and sends no network request, so the delayed-endpoint request count that this rule measures does not exist there.",
+    },
+    async run({ page, scope }) {
+      const submit = scope
+        .locator(
+          "form button[type=submit]:visible:enabled, form input[type=submit]:visible:enabled, form button:not([type]):visible:enabled",
+        )
+        .first();
+      if ((await submit.count()) === 0)
+        return {
+          status: "not-applicable",
+          reason: "No form submit button in scope",
+        };
+      // Hold the element itself: once the page disables the button, the :enabled locator no longer matches it.
+      const button = await submit.elementHandle({ timeout: 2000 });
+      if (!button)
+        return {
+          status: "not-verified",
+          reason: "The submit button disappeared before it could be used",
+        };
+      let requests = 0;
+      let armed = false;
+      const handler = async (route: import("playwright").Route) => {
+        const request = route.request();
+        const isDocument = request.resourceType() === "document";
+        if (
+          request.method() === "GET" &&
+          !["fetch", "xhr"].includes(request.resourceType())
+        )
+          return route.continue();
+        // Only requests the double click causes count, not polling or analytics that were already in flight.
+        if (armed) requests += 1;
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+        // Answer a form post by aborting it, so the page under test is never navigated away after the probe ends.
+        if (isDocument) return route.abort().catch(() => undefined);
+        await route
+          .fulfill({
+            status: 200,
+            contentType: "application/json",
+            headers: { "access-control-allow-origin": "*" },
+            body: "{}",
+          })
+          .catch(() => undefined);
+      };
+      await page.route("**/*", handler);
+      let timing: { click: number | null; change: number | null } | null = null;
+      try {
+        await button.evaluate((element) => {
+          // Records when the first click lands and when the button first shows a pending state, then is removed again.
+          const record = {
+            click: null as number | null,
+            change: null as number | null,
+          };
+          const pending = () =>
+            (element as HTMLButtonElement).disabled ||
+            element.getAttribute("aria-disabled") === "true" ||
+            element.getAttribute("aria-busy") === "true";
+          const onClick = () => {
+            if (record.click === null) record.click = performance.now();
+          };
+          element.addEventListener("click", onClick, true);
+          const observer = new MutationObserver(() => {
+            if (record.change === null && pending())
+              record.change = performance.now();
+          });
+          observer.observe(element, {
+            attributes: true,
+            attributeFilter: ["disabled", "aria-disabled", "aria-busy"],
+          });
+          (
+            window as unknown as { __loupeSubmitTiming?: unknown }
+          ).__loupeSubmitTiming = {
+            record,
+            stop: () => {
+              element.removeEventListener("click", onClick, true);
+              observer.disconnect();
+            },
+          };
+        });
+        armed = true;
+        try {
+          await button.dblclick({ timeout: 2000 });
+        } catch {
+          return {
+            status: "not-verified",
+            reason: "The submit button could not be double-clicked",
+          };
+        }
+        // The limit is 100ms from the first click; the mutation timestamps below say exactly when the state changed.
+        await page.waitForTimeout(100);
+        const state = await button
+          .evaluate((element) => ({
+            disabled: (element as HTMLButtonElement).disabled,
+            ariaDisabled: element.getAttribute("aria-disabled") === "true",
+            busy: element.getAttribute("aria-busy") === "true",
+          }))
+          .catch(() => null);
+        timing = await page
+          .evaluate(() => {
+            const holder = (
+              window as unknown as {
+                __loupeSubmitTiming?: {
+                  record: { click: number | null; change: number | null };
+                  stop: () => void;
+                };
+              }
+            ).__loupeSubmitTiming;
+            holder?.stop();
+            delete (window as unknown as { __loupeSubmitTiming?: unknown })
+              .__loupeSubmitTiming;
+            return holder?.record ?? null;
+          })
+          .catch(() => null);
+        await page.waitForTimeout(300);
+        if (!state)
+          return {
+            status: "not-verified",
+            reason:
+              "The submit button left the page before its state could be read",
+          };
+        if (requests === 0)
+          return {
+            status: "not-verified",
+            reason:
+              "Double-clicking submit sent no request (form validation or script handling blocked it)",
+          };
+        const findings: Finding[] = [];
+        if (requests !== 1)
+          findings.push({
+            message: `${requests} requests sent from a double click, expected exactly 1`,
+            element: "submit",
+          });
+        if (!state.disabled && !state.ariaDisabled && !state.busy)
+          findings.push({
+            message:
+              "button not disabled, aria-disabled or aria-busy 100ms after the first click (limit 100ms)",
+            element: "submit",
+          });
+        else if (timing && timing.click !== null && timing.change !== null) {
+          const elapsed = timing.change - timing.click;
+          if (elapsed > 100)
+            findings.push({
+              message: `button took ${Math.round(elapsed)}ms after the first click to show disabled, aria-disabled or aria-busy (limit 100ms)`,
+              element: "submit",
+            });
+        }
+        return done(findings);
+      } finally {
+        await page
+          .evaluate(() =>
+            (
+              window as unknown as {
+                __loupeSubmitTiming?: { stop: () => void };
+              }
+            ).__loupeSubmitTiming?.stop(),
+          )
+          .catch(() => undefined);
+        await page.unroute("**/*", handler);
+      }
+    },
+  },
+  {
+    id: "UI-060",
+    tier: "dom",
+    calibration: {
+      representable: false,
+      reason:
+        "In the defect specimen the delete control is an icon-only button with no accessible name, so the name-based selector cannot identify it; only the fixed stage would be measurable.",
+    },
+    async run({ scope }) {
+      const result = await scope.evaluate((root) => {
+        const interactive =
+          'button, a[href], [role="button"], input[type=button], input[type=submit]';
+        const nameOf = (element: HTMLElement) => {
+          const labelledby = (element.getAttribute("aria-labelledby") ?? "")
+            .split(/\s+/)
+            .map((id) => document.getElementById(id)?.textContent ?? "")
+            .join(" ")
+            .trim();
+          return (
+            labelledby ||
+            element.getAttribute("aria-label") ||
+            (element as HTMLInputElement).value ||
+            element.textContent ||
+            element.title ||
+            ""
+          ).trim();
+        };
+        const all = Array.from(
+          root.querySelectorAll<HTMLElement>(interactive),
+        ).filter((element) => element.checkVisibility());
+        const deletes = all.filter((element) =>
+          /delete|remove/i.test(nameOf(element)),
+        );
+        const findings: { message: string; element: string }[] = [];
+        for (const target of deletes) {
+          const rect = target.getBoundingClientRect();
+          const neighbors = all.filter(
+            (other) =>
+              other !== target &&
+              !deletes.includes(other) &&
+              !other.contains(target) &&
+              !target.contains(other),
+          );
+          const gap = (other: HTMLElement) => {
+            const box = other.getBoundingClientRect();
+            const dx = Math.max(
+              box.left - rect.right,
+              rect.left - box.right,
+              0,
+            );
+            const dy = Math.max(
+              box.top - rect.bottom,
+              rect.top - box.bottom,
+              0,
+            );
+            return Math.hypot(dx, dy);
+          };
+          const nearest = neighbors.sort((a, b) => gap(a) - gap(b))[0];
+          const name = nameOf(target);
+          if (!name)
+            findings.push({
+              message: "delete control has an empty accessible name",
+              element: "button",
+            });
+          if (!nearest || gap(nearest) > 80) continue;
+          const distance = gap(nearest);
+          const mine = getComputedStyle(target);
+          const theirs = getComputedStyle(nearest);
+          if (distance < 8)
+            findings.push({
+              message: `gap ${distance.toFixed(1)}px < 8px to neighbor "${nameOf(nearest)}"`,
+              element: name,
+            });
+          if (
+            mine.color === theirs.color &&
+            mine.backgroundColor === theirs.backgroundColor
+          ) {
+            findings.push({
+              message: `color and background-color match neighbor "${nameOf(nearest)}" (${mine.color} on ${mine.backgroundColor})`,
+              element: name,
+            });
+          }
+        }
+        return { findings, count: deletes.length };
+      });
+      if (result.count === 0)
+        return {
+          status: "not-applicable",
+          reason: "No delete or remove control in scope",
+        };
+      return done(result.findings);
+    },
+  },
+];

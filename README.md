@@ -26,6 +26,16 @@ Every rule's check is labeled by how it runs:
 
 The agent reports each rule it touched as passed, failed, or not verified, by rule ID. A check that couldn't run is reported as not verified, never as passed.
 
+The `ui-probe` skill runs only when you name it (`/loupe:ui-probe`). It loads a page in a headless browser and runs the 212 rules whose checks are rendered measurements or scripted interactions, using the Playwright installed in your project. It exits 0 when nothing failed and everything ran, 1 when a rule failed, and 2 when it couldn't run or some rules were not verified.
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/scripts/ui-probe.mjs" --url http://localhost:3000 --category forms,focus
+```
+
+### How far the probes are proven
+
+Each probe is checked against the catalog's own specimens: it must flag the planted defect and pass the fixed control. That holds today for 84 of the 212 probes. The other 128 measure something a specimen can't hold, such as a phone-sized viewport, a route change, a network response, or a real dialog, so they were checked against throwaway pages while being written but have no committed regression test yet.
+
 ## Adapting it to a project
 
 Add `ui.rules.md` at the repository root to change taste values (type scale, radii, casing, motion timing) or to record accepted debt with a reason. Accessibility floors such as contrast ratios, target sizes, and visible focus don't yield to overrides. The `ui-rules` skill shows the format.
@@ -35,7 +45,9 @@ Add `ui.rules.md` at the repository root to change taste values (type scale, rad
 - `.claude-plugin/marketplace.json`: the marketplace this repository publishes.
 - `plugins/loupe/`: the installable plugin. Its skill files are generated; don't edit them by hand.
 - `src/catalog/`: the defect catalog, the single source for every rule.
-- `src/generate/`: the generator that writes the skill from the catalog.
+- `src/generate/`: the generator that writes the skill, fixtures, and evals from the catalog.
+- `src/probes/`: one browser probe per rendered-measurement or scripted-interaction rule, grouped by category, with the calibration test.
+- `src/cli/`: the `ui-probe` runner, compiled to `plugins/loupe/scripts/ui-probe.mjs`.
 - `src/templates/`: the hand-written parts of the generated files.
 - `fixtures/specimens.html`: every catalog defect as a planted defect beside its fixed control, generated from the catalog. Each stage carries `data-defect-id` and `data-variant`, so a check scoped to one specimen can be shown to flag the defect and pass the fix.
 - `plugins/loupe/evals/`: routing cases for `claude plugin eval`. The `ui-rules` skill must load for five interface prompts and stay out of five others.

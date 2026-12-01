@@ -1,0 +1,1121 @@
+import type { Page } from "playwright";
+import type { Finding, Probe, ProbeResult } from "../types";
+
+function verdict(findings: Finding[]): ProbeResult {
+  return findings.length > 0
+    ? { status: "fail", findings }
+    : { status: "pass" };
+}
+
+/** Runs `measure` at each viewport width in page mode (restoring afterwards); in fixture mode runs once at the current size. */
+async function acrossViewports(
+  page: Page,
+  mode: "fixture" | "page",
+  widths: number[],
+  measure: (label: string) => Promise<Finding[]>,
+): Promise<Finding[]> {
+  if (mode !== "page") return measure("current viewport");
+  const original =
+    page.viewportSize() ??
+    (await page.evaluate(() => ({
+      width: window.innerWidth,
+      height: window.innerHeight,
+    })));
+  const findings: Finding[] = [];
+  try {
+    for (const width of widths) {
+      await page.setViewportSize({ width, height: original.height });
+      await page.evaluate(
+        () =>
+          new Promise<void>((resolve) =>
+            requestAnimationFrame(() => resolve()),
+          ),
+      );
+      findings.push(...(await measure(`${width}px viewport`)));
+    }
+  } finally {
+    await page.setViewportSize(original);
+  }
+  return findings;
+}
+
+export const probes: Probe[] = [
+  {
+    id: "UI-011",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const outcome = await scope.evaluate((root) => {
+        const name = (element: Element) =>
+          `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
+        const ownText = (element: Element) =>
+          [...element.childNodes].filter(
+            (node): node is Text =>
+              node.nodeType === Node.TEXT_NODE && !!node.textContent?.trim(),
+          );
+        const textNodesOf = (element: Element) => {
+          const walker = document.createTreeWalker(
+            element,
+            NodeFilter.SHOW_TEXT,
+          );
+          const nodes: Text[] = [];
+          for (let node = walker.nextNode(); node; node = walker.nextNode())
+            if (node.textContent?.trim()) nodes.push(node as Text);
+          return nodes;
+        };
+        const icons = [
+          ...root.querySelectorAll<Element>("svg,img,[role=img]"),
+        ].filter((icon) => {
+          if (icon.parentElement?.closest("svg")) return false;
+          const rect = icon.getBoundingClientRect();
+          // Icons are small; a bigger image beside text is a photo, not an icon.
+          return (
+            rect.width > 0 &&
+            rect.height > 0 &&
+            Math.max(rect.width, rect.height) <= 32
+          );
+        });
+        const findings: { message: string; element: string }[] = [];
+        let pairs = 0;
+        for (const icon of icons) {
+          // Climb out of wrappers that hold only the icon, then find the text it labels.
+          let anchor: Element = icon;
+          let owner: Element | null = icon.parentElement;
+          for (
+            let depth = 0;
+            owner &&
+            owner !== root.parentElement &&
+            depth < 3 &&
+            !owner.textContent?.trim();
+            depth++
+          ) {
+            anchor = owner;
+            owner = owner.parentElement;
+          }
+          if (!owner || owner === root.parentElement) continue;
+          let texts: Text[];
+          let after: boolean;
+          if (ownText(owner).length > 0) {
+            texts = ownText(owner);
+            after = !!(
+              anchor.compareDocumentPosition(texts[0]!) &
+              Node.DOCUMENT_POSITION_FOLLOWING
+            );
+          } else {
+            // The label is an adjacent element, as in an icon followed by a span.
+            const next = anchor.nextElementSibling;
+            const previous = anchor.previousElementSibling;
+            const neighbour = next?.textContent?.trim()
+              ? next
+              : previous?.textContent?.trim()
+                ? previous
+                : null;
+            if (!neighbour) continue;
+            texts = textNodesOf(neighbour);
+            after = neighbour === next;
+          }
+          if (texts.length === 0) continue;
+          const target = (after ? texts[0] : texts[texts.length - 1])!;
+          const range = document.createRange();
+          range.selectNodeContents(target);
+          const lines = [...range.getClientRects()].filter(
+            (line) => line.width > 0,
+          );
+          if (lines.length === 0) continue;
+          const line = (after ? lines[0] : lines[lines.length - 1])!;
+          const whole = range.getBoundingClientRect();
+          const iconRect = icon.getBoundingClientRect();
+          // An icon stacked above or below its label (a tab bar) shares no line with it.
+          if (iconRect.bottom <= whole.top || iconRect.top >= whole.bottom)
+            continue;
+          pairs++;
+          const iconCenter = iconRect.top + iconRect.height / 2;
+          const lineCenter = line.top + line.height / 2;
+          const wholeCenter = whole.top + whole.height / 2;
+          // A wrapped label may be aligned to its nearest line or to the middle of the whole block.
+          const difference = Math.min(
+            Math.abs(iconCenter - lineCenter),
+            Math.abs(iconCenter - wholeCenter),
+          );
+          if (difference > 1) {
+            findings.push({
+              message: `|iconCenterY ${iconCenter.toFixed(1)} - textCenterY ${lineCenter.toFixed(1)}| = ${difference.toFixed(1)}px > 1px`,
+              element: name(icon),
+            });
+          }
+        }
+        return { pairs, findings };
+      });
+      if (outcome.pairs === 0)
+        return {
+          status: "not-applicable",
+          reason: "No icon-plus-text pairs in scope.",
+        };
+      return verdict(outcome.findings);
+    },
+  },
+  {
+    id: "UI-012",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const outcome = await scope.evaluate((root) => {
+        const name = (element: Element) =>
+          `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
+        const parents = [root, ...root.querySelectorAll<Element>("*")];
+        const findings: { message: string; element: string }[] = [];
+        let lists = 0;
+        for (const parent of parents) {
+          const semantic = parent.matches(
+            "ul,ol,menu,[role=list],[role=listbox],[role=menu]",
+          );
+          const groups = new Map<string, HTMLElement[]>();
+          for (const child of parent.children) {
+            if (!(child instanceof HTMLElement)) continue;
+            if (["SCRIPT", "STYLE", "TEMPLATE"].includes(child.tagName))
+              continue;
+            // Dividers and spacers between items are not items.
+            if (
+              child.matches(
+                "[role=separator],[role=presentation],[aria-hidden=true],hr",
+              ) ||
+              (!child.textContent?.trim() &&
+                !child.querySelector(
+                  "img,svg,input,select,textarea,canvas,video",
+                ))
+            )
+              continue;
+            const style = getComputedStyle(child);
+            if (
+              style.display === "none" ||
+              style.display === "inline" ||
+              style.position === "absolute"
+            )
+              continue;
+            const key = semantic
+              ? child.tagName
+              : `${child.tagName}|${child.getAttribute("class") ?? ""}`;
+            groups.set(key, [...(groups.get(key) ?? []), child]);
+          }
+          for (const items of groups.values()) {
+            if (items.length < (semantic ? 2 : 3)) continue;
+            lists++;
+            const tuples = new Map<string, HTMLElement>();
+            for (const item of items) {
+              const style = getComputedStyle(item);
+              const tuple = [
+                style.paddingTop,
+                style.paddingRight,
+                style.paddingBottom,
+                style.paddingLeft,
+              ].join(" ");
+              if (!tuples.has(tuple)) tuples.set(tuple, item);
+            }
+            if (tuples.size > 1) {
+              findings.push({
+                message: `${items.length} sibling items have ${tuples.size} distinct padding tuples (${[...tuples.keys()].join(" | ")}), expected exactly 1`,
+                element: name(items[0]!),
+              });
+            }
+          }
+        }
+        return { lists, findings };
+      });
+      if (outcome.lists === 0)
+        return {
+          status: "not-applicable",
+          reason: "No lists of sibling items in scope.",
+        };
+      return verdict(outcome.findings);
+    },
+  },
+  {
+    id: "UI-013",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ page, scope, mode }) {
+      let applicable = false;
+      const findings = await acrossViewports(
+        page,
+        mode,
+        [375, 1280],
+        async (label) => {
+          const outcome = await scope.evaluate((root, inPageMode) => {
+            const name = (element: Element) =>
+              `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
+            const fields = [
+              ...root.querySelectorAll<HTMLElement>("input,select,textarea"),
+            ].filter((field) => {
+              if (
+                field instanceof HTMLInputElement &&
+                [
+                  "hidden",
+                  "checkbox",
+                  "radio",
+                  "submit",
+                  "button",
+                  "image",
+                  "reset",
+                  "range",
+                  "color",
+                  "file",
+                ].includes(field.type)
+              )
+                return false;
+              const rect = field.getBoundingClientRect();
+              return rect.width > 0 && rect.height > 0;
+            });
+            // Fields that share a row with another field sit side by side on purpose; only stacked fields have a left edge to share.
+            const stacked = fields.filter((field) => {
+              const rect = field.getBoundingClientRect();
+              return !fields.some((other) => {
+                if (other === field) return false;
+                const otherRect = other.getBoundingClientRect();
+                const overlap =
+                  Math.min(rect.bottom, otherRect.bottom) -
+                  Math.max(rect.top, otherRect.top);
+                return overlap > Math.min(rect.height, otherRect.height) / 2;
+              });
+            });
+            const groups = new Map<Element, HTMLElement[]>();
+            for (const field of stacked) {
+              let container: Element | null = field.closest(
+                "form,fieldset,[role=form],[role=group]",
+              );
+              if (!container) {
+                // Outside a form, the nearest ancestor that holds two stacked fields stands in for one,
+                // but never a whole page region: a header search box and a footer field are not one form.
+                container = field.parentElement;
+                while (
+                  container &&
+                  container !== root &&
+                  stacked.filter((other) => container!.contains(other)).length <
+                    2
+                ) {
+                  container = container.parentElement;
+                }
+                if (
+                  container &&
+                  (container.matches(
+                    "html,body,main,header,footer,nav,aside,[role=main],[role=banner],[role=contentinfo],[role=navigation]",
+                  ) ||
+                    (container === root && inPageMode))
+                )
+                  container = null;
+              }
+              if (!container) continue;
+              groups.set(container, [...(groups.get(container) ?? []), field]);
+            }
+            const out: { message: string; element: string }[] = [];
+            let checked = 0;
+            for (const [container, members] of groups) {
+              if (members.length < 2) continue;
+              checked++;
+              const lefts = members.map(
+                (field) => field.getBoundingClientRect().left,
+              );
+              const spread = Math.max(...lefts) - Math.min(...lefts);
+              if (spread > 1) {
+                out.push({
+                  message: `field left edges span ${spread.toFixed(1)}px (${lefts.map((left) => Math.round(left)).join(", ")}), limit 1px`,
+                  element: name(container),
+                });
+              }
+            }
+            return { checked, findings: out };
+          }, mode === "page");
+          if (outcome.checked > 0) applicable = true;
+          return outcome.findings.map((finding) => ({
+            ...finding,
+            message: `${finding.message} at ${label}`,
+          }));
+        },
+      );
+      if (!applicable)
+        return {
+          status: "not-applicable",
+          reason: "No form with two or more stacked fields in scope.",
+        };
+      return verdict(findings);
+    },
+  },
+  {
+    id: "UI-014",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ page, scope }) {
+      await page.evaluate(() => document.fonts.ready);
+      const outcome = await scope.evaluate((root) => {
+        const name = (element: Element) =>
+          `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
+        const buttons = [
+          ...root.querySelectorAll<HTMLElement>(
+            "button,[role=button],input[type=button],input[type=submit]",
+          ),
+        ].filter((button) => {
+          const rect = button.getBoundingClientRect();
+          return (
+            rect.width > 0 &&
+            rect.height > 0 &&
+            !(button instanceof HTMLInputElement) &&
+            !!button.textContent?.trim()
+          );
+        });
+        const findings: { message: string; element: string }[] = [];
+        for (const button of buttons) {
+          const style = getComputedStyle(button);
+          if (style.paddingTop !== style.paddingBottom) {
+            findings.push({
+              message: `padding-top ${style.paddingTop} != padding-bottom ${style.paddingBottom}`,
+              element: name(button),
+            });
+          }
+          // The label is all of the button's text, so a label that wraps onto two lines is measured as a block.
+          let top = Infinity;
+          let bottom = -Infinity;
+          // The same lines including their half-leading, which is part of what the padding is centered around.
+          let leadedTop = Infinity;
+          let leadedBottom = -Infinity;
+          const walker = document.createTreeWalker(
+            button,
+            NodeFilter.SHOW_TEXT,
+          );
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            if (!node.textContent?.trim()) continue;
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            const lineHeight = parseFloat(
+              getComputedStyle(node.parentElement!).lineHeight,
+            );
+            for (const line of range.getClientRects()) {
+              if (line.width === 0) continue;
+              const halfLeading = Number.isFinite(lineHeight)
+                ? Math.max(0, (lineHeight - line.height) / 2)
+                : 0;
+              top = Math.min(top, line.top);
+              bottom = Math.max(bottom, line.bottom);
+              leadedTop = Math.min(leadedTop, line.top - halfLeading);
+              leadedBottom = Math.max(leadedBottom, line.bottom + halfLeading);
+            }
+          }
+          if (!Number.isFinite(top)) continue;
+          const box = button.getBoundingClientRect();
+          const boxCenter = box.top + box.height / 2;
+          const labelCenter = (top + bottom) / 2;
+          // An icon stacked above the label moves the text off center on purpose, so the whole content block may be the centered part.
+          let contentTop = leadedTop;
+          let contentBottom = leadedBottom;
+          for (const icon of button.querySelectorAll("svg,img")) {
+            const rect = icon.getBoundingClientRect();
+            if (rect.width === 0 || rect.height === 0) continue;
+            contentTop = Math.min(contentTop, rect.top);
+            contentBottom = Math.max(contentBottom, rect.bottom);
+          }
+          const contentCenter = (contentTop + contentBottom) / 2;
+          const difference = Math.min(
+            Math.abs(labelCenter - boxCenter),
+            Math.abs(contentCenter - boxCenter),
+          );
+          if (difference > 1) {
+            findings.push({
+              message: `|labelCenterY ${labelCenter.toFixed(1)} - buttonCenterY ${boxCenter.toFixed(1)}| = ${difference.toFixed(1)}px > 1px`,
+              element: name(button),
+            });
+          }
+        }
+        return { count: buttons.length, findings };
+      });
+      if (outcome.count === 0)
+        return {
+          status: "not-applicable",
+          reason: "No buttons with a text label in scope.",
+        };
+      return verdict(outcome.findings);
+    },
+  },
+  {
+    id: "UI-015",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const outcome = await scope.evaluate((root) => {
+        const name = (element: Element) =>
+          `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
+        const findings: { message: string; element: string }[] = [];
+        let lists = 0;
+        for (const parent of [root, ...root.querySelectorAll<Element>("*")]) {
+          const semantic = parent.matches("ul,ol,menu,[role=list]");
+          // A list is a run of consecutive siblings of one kind; a heading or figure between two paragraphs ends the run.
+          const runs: HTMLElement[][] = [];
+          let run: HTMLElement[] = [];
+          let runKey = "";
+          for (const child of parent.children) {
+            if (!(child instanceof HTMLElement)) continue;
+            const style = getComputedStyle(child);
+            const rect = child.getBoundingClientRect();
+            if (
+              style.display === "none" ||
+              style.display === "inline" ||
+              style.position === "absolute" ||
+              style.position === "fixed" ||
+              rect.height === 0
+            )
+              continue;
+            const key = semantic
+              ? child.tagName
+              : `${child.tagName}|${child.getAttribute("class") ?? ""}`;
+            if (key !== runKey) {
+              if (run.length > 0) runs.push(run);
+              run = [];
+              runKey = key;
+            }
+            run.push(child);
+          }
+          if (run.length > 0) runs.push(run);
+          for (const items of runs) {
+            if (items.length < 3) continue;
+            const rects = items.map((item) => item.getBoundingClientRect());
+            const stackedInOrder = rects.every((rect, index) => {
+              if (index === 0) return true;
+              const previous = rects[index - 1]!;
+              const horizontal =
+                Math.min(rect.right, previous.right) -
+                Math.max(rect.left, previous.left);
+              return rect.top >= previous.bottom - 1 && horizontal > 0;
+            });
+            if (!stackedInOrder) continue;
+            lists++;
+            const gaps = rects
+              .slice(1)
+              .map((rect, index) => rect.top - rects[index]!.bottom);
+            const spread = Math.max(...gaps) - Math.min(...gaps);
+            if (spread > 1) {
+              findings.push({
+                message: `gaps between stacked items are ${gaps.map((gap) => gap.toFixed(1)).join(", ")}px: max minus min ${spread.toFixed(1)}px > 1px`,
+                element: name(parent),
+              });
+            }
+          }
+        }
+        return { lists, findings };
+      });
+      if (outcome.lists === 0)
+        return {
+          status: "not-applicable",
+          reason: "No stacked lists of three or more sibling items in scope.",
+        };
+      return verdict(outcome.findings);
+    },
+  },
+  {
+    id: "UI-016",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const outcome = await scope.evaluate((root) => {
+        const name = (element: Element) =>
+          `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
+        const actionSelector =
+          "button,[role=button],a[href],input[type=submit]";
+        const findings: { message: string; element: string }[] = [];
+        let rowsChecked = 0;
+        for (const parent of [root, ...root.querySelectorAll<Element>("*")]) {
+          const groups = new Map<string, HTMLElement[]>();
+          for (const child of parent.children) {
+            if (!(child instanceof HTMLElement)) continue;
+            const style = getComputedStyle(child);
+            const rect = child.getBoundingClientRect();
+            if (
+              style.display === "none" ||
+              style.position === "absolute" ||
+              rect.height === 0
+            )
+              continue;
+            if (!child.querySelector(actionSelector)) continue;
+            // A card is a box you can see: a border, a fill or a shadow. Plain columns of links are not cards.
+            const filled =
+              style.backgroundColor !== "rgba(0, 0, 0, 0)" &&
+              style.backgroundColor !== "transparent";
+            const bordered = [
+              style.borderTopWidth,
+              style.borderRightWidth,
+              style.borderBottomWidth,
+              style.borderLeftWidth,
+            ].some((width) => parseFloat(width) > 0);
+            if (!filled && !bordered && style.boxShadow === "none") continue;
+            const key = `${child.tagName}|${child.getAttribute("class") ?? ""}`;
+            groups.set(key, [...(groups.get(key) ?? []), child]);
+          }
+          for (const cards of groups.values()) {
+            if (cards.length < 2) continue;
+            const sorted = [...cards].sort(
+              (a, b) =>
+                a.getBoundingClientRect().top - b.getBoundingClientRect().top,
+            );
+            const rows: HTMLElement[][] = [];
+            for (const card of sorted) {
+              const rect = card.getBoundingClientRect();
+              const row = rows.find((candidate) => {
+                const head = candidate[0]!.getBoundingClientRect();
+                const overlap =
+                  Math.min(rect.bottom, head.bottom) -
+                  Math.max(rect.top, head.top);
+                return overlap > Math.min(rect.height, head.height) / 2;
+              });
+              if (row) row.push(card);
+              else rows.push([card]);
+            }
+            for (const row of rows) {
+              if (row.length < 2) continue;
+              rowsChecked++;
+              const heights = row.map(
+                (card) => card.getBoundingClientRect().height,
+              );
+              const bottoms = row.map((card) => {
+                const actions = card.querySelectorAll(actionSelector);
+                return actions[actions.length - 1]!.getBoundingClientRect()
+                  .bottom;
+              });
+              const heightSpread = Math.max(...heights) - Math.min(...heights);
+              const bottomSpread = Math.max(...bottoms) - Math.min(...bottoms);
+              if (heightSpread > 1) {
+                findings.push({
+                  message: `card heights ${heights.map((height) => Math.round(height)).join(", ")}px differ by ${heightSpread.toFixed(1)}px > 1px`,
+                  element: name(row[0]!),
+                });
+              }
+              if (bottomSpread > 1) {
+                findings.push({
+                  message: `action bottoms ${bottoms.map((bottom) => Math.round(bottom)).join(", ")} differ by ${bottomSpread.toFixed(1)}px > 1px`,
+                  element: name(row[0]!),
+                });
+              }
+            }
+          }
+        }
+        return { rowsChecked, findings };
+      });
+      if (outcome.rowsChecked === 0)
+        return {
+          status: "not-applicable",
+          reason: "No row of two or more cards with actions in scope.",
+        };
+      return verdict(outcome.findings);
+    },
+  },
+  {
+    id: "UI-017",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ page, scope, mode }) {
+      let applicable = false;
+      const findings = await acrossViewports(
+        page,
+        mode,
+        [320, 768, 1280],
+        async (label) => {
+          const outcome = await scope.evaluate((root) => {
+            const name = (element: Element) =>
+              `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
+            const out: { message: string; element: string }[] = [];
+            let grids = 0;
+            for (const container of [
+              root,
+              ...root.querySelectorAll<Element>("*"),
+            ]) {
+              const style = getComputedStyle(container);
+              const isGrid =
+                style.display === "grid" || style.display === "inline-grid";
+              const wraps =
+                (style.display === "flex" || style.display === "inline-flex") &&
+                style.flexWrap !== "nowrap";
+              if (!isGrid && !wraps) continue;
+              const items = [...container.children].filter((child) => {
+                const childStyle = getComputedStyle(child);
+                const rect = child.getBoundingClientRect();
+                return (
+                  childStyle.display !== "none" &&
+                  childStyle.position !== "absolute" &&
+                  rect.width > 0 &&
+                  rect.height > 0
+                );
+              });
+              if (items.length < 2) continue;
+              const widths = items.map(
+                (item) => item.getBoundingClientRect().width,
+              );
+              // Tiles of one size form a grid of equals; mixed widths are a page layout, not tiles.
+              if (Math.max(...widths) - Math.min(...widths) > 2) continue;
+              // Tiles share a row when they overlap vertically, so rows of unequal tile heights still count as rows.
+              const rows: DOMRect[] = [];
+              const counts: number[] = [];
+              const byTop = items
+                .map((item) => item.getBoundingClientRect())
+                .sort((a, b) => a.top - b.top);
+              for (const rect of byTop) {
+                const index = rows.findIndex(
+                  (head) =>
+                    Math.min(rect.bottom, head.bottom) -
+                      Math.max(rect.top, head.top) >
+                    Math.min(rect.height, head.height) / 2,
+                );
+                if (index >= 0) counts[index] = counts[index]! + 1;
+                else {
+                  rows.push(rect);
+                  counts.push(1);
+                }
+              }
+              if (Math.max(...counts) < 2) continue;
+              grids++;
+              const last = counts[counts.length - 1]!;
+              if (last < 2) {
+                out.push({
+                  message: `${items.length} items fall in rows of ${counts.join(", ")}: the last row holds ${last}, minimum 2`,
+                  element: name(container),
+                });
+              }
+            }
+            return { grids, findings: out };
+          });
+          if (outcome.grids > 0) applicable = true;
+          return outcome.findings.map((finding) => ({
+            ...finding,
+            message: `${finding.message} at ${label}`,
+          }));
+        },
+      );
+      if (!applicable)
+        return {
+          status: "not-applicable",
+          reason: "No grid of equal-width tiles in scope.",
+        };
+      return verdict(findings);
+    },
+  },
+  {
+    id: "UI-018",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const outcome = await scope.evaluate((root) => {
+        const name = (element: Element) =>
+          `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
+        const groups = [...root.querySelectorAll<HTMLLabelElement>("label")]
+          .map((label) => ({
+            label,
+            field: label.control as HTMLElement | null,
+          }))
+          .filter(
+            (group): group is { label: HTMLLabelElement; field: HTMLElement } =>
+              !!group.field &&
+              group.label.getBoundingClientRect().height > 0 &&
+              group.field.getBoundingClientRect().height > 0,
+          );
+        const findings: { message: string; element: string }[] = [];
+        let compared = 0;
+        for (let index = 0; index < groups.length - 1; index++) {
+          const current = groups[index]!;
+          const next = groups[index + 1]!;
+          const labelRect = current.label.getBoundingClientRect();
+          const fieldRect = current.field.getBoundingClientRect();
+          const nextRect = next.label.getBoundingClientRect();
+          // Only stacked groups (label above field, next label below) have vertical gaps to compare.
+          if (
+            fieldRect.top < labelRect.bottom - 1 ||
+            nextRect.top < fieldRect.bottom - 1
+          )
+            continue;
+          compared++;
+          const own = fieldRect.top - labelRect.bottom;
+          const away = nextRect.top - fieldRect.bottom;
+          if (!(own < away)) {
+            findings.push({
+              message: `gap(label to own field) ${own.toFixed(1)}px is not < gap(field to next label) ${away.toFixed(1)}px`,
+              element: name(current.label),
+            });
+          }
+        }
+        return { compared, findings };
+      });
+      if (outcome.compared === 0)
+        return {
+          status: "not-applicable",
+          reason: "No two stacked label-and-field groups in scope.",
+        };
+      return verdict(outcome.findings);
+    },
+  },
+  {
+    id: "UI-019",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const outcome = await scope.evaluate((root) => {
+        const name = (element: Element) =>
+          `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
+        const media = "img,svg,picture,canvas,video";
+        const fullyRound = (element: Element) => {
+          const style = getComputedStyle(element);
+          const rect = element.getBoundingClientRect();
+          const half = Math.min(rect.width, rect.height) / 2;
+          return [
+            "borderTopLeftRadius",
+            "borderTopRightRadius",
+            "borderBottomLeftRadius",
+            "borderBottomRightRadius",
+          ].every((corner) => {
+            const value = (style as unknown as Record<string, string>)[
+              corner
+            ]!.split(" ")[0]!;
+            const amount = parseFloat(value);
+            return value.endsWith("%")
+              ? amount >= 49
+              : amount >= half - 1 && amount > 0;
+          });
+        };
+        const candidates = new Set<HTMLElement | SVGElement>();
+        for (const element of root.querySelectorAll<HTMLElement | SVGElement>(
+          "*",
+        )) {
+          const rect = element.getBoundingClientRect();
+          if (
+            rect.width === 0 ||
+            rect.height === 0 ||
+            Math.max(rect.width, rect.height) > 240
+          )
+            continue;
+          const avatarNamed = /avatar/i.test(
+            String(element.getAttribute("class") ?? ""),
+          );
+          const isMedia = element.matches(media);
+          // A wrapper is one avatar only if it holds exactly one picture; an avatar stack holds several.
+          const wrapsMedia =
+            !isMedia &&
+            element.querySelectorAll(media).length === 1 &&
+            !element.textContent?.trim() &&
+            !element.matches("button,a,input,[role=button]");
+          if ((isMedia || wrapsMedia) && (fullyRound(element) || avatarNamed))
+            candidates.add(element);
+        }
+        const findings: { message: string; element: string }[] = [];
+        for (const avatar of candidates) {
+          const rect = avatar.getBoundingClientRect();
+          const ratio = rect.width / rect.height;
+          if (Math.abs(ratio - 1) > 0.01) {
+            findings.push({
+              message: `rendered ${rect.width.toFixed(0)}x${rect.height.toFixed(0)} (ratio ${ratio.toFixed(2)}) is not within 1% of 1:1`,
+              element: name(avatar),
+            });
+          }
+          const images =
+            avatar instanceof HTMLImageElement
+              ? [avatar]
+              : [...avatar.querySelectorAll("img")];
+          for (const image of images) {
+            if (!image.naturalWidth || !image.naturalHeight) continue;
+            const imageRect = image.getBoundingClientRect();
+            const boxRatio = imageRect.width / imageRect.height;
+            const natural = image.naturalWidth / image.naturalHeight;
+            if (
+              getComputedStyle(image).objectFit === "fill" &&
+              Math.abs(boxRatio / natural - 1) > 0.01
+            ) {
+              findings.push({
+                message: `object-fit is fill and the box ratio ${boxRatio.toFixed(2)} differs from the natural ratio ${natural.toFixed(2)}`,
+                element: name(image),
+              });
+            }
+          }
+        }
+        return { count: candidates.size, findings };
+      });
+      if (outcome.count === 0)
+        return {
+          status: "not-applicable",
+          reason: "No avatars (round image boxes) in scope.",
+        };
+      return verdict(outcome.findings);
+    },
+  },
+  {
+    id: "UI-020",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const outcome = await scope.evaluate((root) => {
+        const name = (element: Element) =>
+          `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
+        const corners = [
+          { radius: "borderTopLeftRadius", sides: ["Top", "Left"] },
+          { radius: "borderTopRightRadius", sides: ["Top", "Right"] },
+          { radius: "borderBottomRightRadius", sides: ["Bottom", "Right"] },
+          { radius: "borderBottomLeftRadius", sides: ["Bottom", "Left"] },
+        ] as const;
+        const px = (
+          style: CSSStyleDeclaration,
+          property: string,
+          rect: DOMRect,
+        ) => {
+          const value = (style as unknown as Record<string, string>)[
+            property
+          ]!.split(" ")[0]!;
+          const amount = parseFloat(value) || 0;
+          const half = Math.min(rect.width, rect.height) / 2;
+          // A radius larger than half the box (999px, 9999px) is drawn as half the box.
+          return Math.min(
+            value.endsWith("%")
+              ? (amount / 100) * Math.min(rect.width, rect.height)
+              : amount,
+            half,
+          );
+        };
+        const findings: { message: string; element: string }[] = [];
+        let pairs = 0;
+        for (const parent of [
+          root,
+          ...root.querySelectorAll<HTMLElement>("*"),
+        ]) {
+          const parentStyle = getComputedStyle(parent);
+          const parentRect = parent.getBoundingClientRect();
+          if (parentRect.width === 0) continue;
+          for (const child of parent.children) {
+            const childStyle = getComputedStyle(child);
+            const childRect = child.getBoundingClientRect();
+            if (childRect.width === 0) continue;
+            for (const corner of corners) {
+              const parentRadius = px(parentStyle, corner.radius, parentRect);
+              const childRadius = px(childStyle, corner.radius, childRect);
+              if (parentRadius <= 0 || childRadius <= 0) continue;
+              // A pill or circle is round on purpose; it has no corner to nest.
+              if (
+                childRadius >=
+                Math.min(childRect.width, childRect.height) / 2 - 0.5
+              )
+                continue;
+              const inset = (side: string) =>
+                parseFloat(
+                  (parentStyle as unknown as Record<string, string>)[
+                    `padding${side}`
+                  ]!,
+                ) +
+                parseFloat(
+                  (parentStyle as unknown as Record<string, string>)[
+                    `border${side}Width`
+                  ]!,
+                );
+              const [vertical, horizontal] = corner.sides;
+              const insetX = inset(horizontal);
+              const insetY = inset(vertical);
+              const dx =
+                horizontal === "Left"
+                  ? childRect.left - parentRect.left
+                  : parentRect.right - childRect.right;
+              const dy =
+                vertical === "Top"
+                  ? childRect.top - parentRect.top
+                  : parentRect.bottom - childRect.bottom;
+              // Only a child that sits in the parent's corner nests with it.
+              if (dx > insetX + 1 || dy > insetY + 1) continue;
+              pairs++;
+              // With unequal padding on the two sides of a corner, either inset gives a defensible nested radius.
+              const expected = Math.max(
+                0,
+                parentRadius - Math.min(insetX, insetY),
+              );
+              const expectedWide = Math.max(
+                0,
+                parentRadius - Math.max(insetX, insetY),
+              );
+              if (
+                Math.abs(childRadius - expected) > 1 &&
+                Math.abs(childRadius - expectedWide) > 1
+              ) {
+                findings.push({
+                  message: `${corner.radius}: child radius ${childRadius.toFixed(1)}px, expected ${expected.toFixed(1)}px (parent ${parentRadius.toFixed(1)}px minus inset ${Math.min(insetX, insetY)}px), tolerance 1px`,
+                  element: name(child),
+                });
+                break;
+              }
+            }
+          }
+        }
+        return { pairs, findings };
+      });
+      if (outcome.pairs === 0)
+        return {
+          status: "not-applicable",
+          reason:
+            "No rounded parent with a rounded child in its corner in scope.",
+        };
+      return verdict(outcome.findings);
+    },
+  },
+  {
+    id: "UI-162",
+    tier: "dom",
+    calibration: {
+      representable: false,
+      reason:
+        "The rule measures input, select and button controls, and the specimen builds its row from unsemantic span elements, so no role or tag-based selector can find its controls without catalog-only class names.",
+    },
+    async run({ scope }) {
+      const outcome = await scope.evaluate((root) => {
+        const name = (element: Element) =>
+          `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
+        const controls = [
+          ...root.querySelectorAll<HTMLElement>(
+            "input,select,button,[role=button],[role=combobox],[role=textbox],[role=searchbox],[role=spinbutton]",
+          ),
+        ].filter((control) => {
+          if (
+            control instanceof HTMLInputElement &&
+            [
+              "hidden",
+              "checkbox",
+              "radio",
+              "range",
+              "color",
+              "file",
+              "image",
+            ].includes(control.type)
+          )
+            return false;
+          if (
+            control.matches("[role=combobox]") &&
+            control.closest("input,select,button") !== control &&
+            control.querySelector("input,select")
+          )
+            return false;
+          const rect = control.getBoundingClientRect();
+          return rect.width > 0 && rect.height > 0;
+        });
+        const byParent = new Map<Element, HTMLElement[]>();
+        for (const control of controls) {
+          if (!control.parentElement) continue;
+          byParent.set(control.parentElement, [
+            ...(byParent.get(control.parentElement) ?? []),
+            control,
+          ]);
+        }
+        const findings: { message: string; element: string }[] = [];
+        let rows = 0;
+        for (const [parent, members] of byParent) {
+          const sorted = [...members].sort(
+            (a, b) =>
+              a.getBoundingClientRect().left - b.getBoundingClientRect().left,
+          );
+          const lines: HTMLElement[][] = [];
+          for (const control of sorted) {
+            const rect = control.getBoundingClientRect();
+            const line = lines.find((candidate) => {
+              const head = candidate[0]!.getBoundingClientRect();
+              return (
+                Math.min(rect.bottom, head.bottom) -
+                  Math.max(rect.top, head.top) >
+                Math.min(rect.height, head.height) / 2
+              );
+            });
+            if (line) line.push(control);
+            else lines.push([control]);
+          }
+          for (const line of lines) {
+            if (line.length < 2) continue;
+            rows++;
+            const heights = line.map(
+              (control) => control.getBoundingClientRect().height,
+            );
+            const spread = Math.max(...heights) - Math.min(...heights);
+            if (spread > 1) {
+              findings.push({
+                message: `sibling control heights ${heights.map((height) => height.toFixed(1)).join(", ")}px differ by ${spread.toFixed(1)}px > 1px`,
+                element: name(parent),
+              });
+            }
+          }
+        }
+        return { rows, findings };
+      });
+      if (outcome.rows === 0)
+        return {
+          status: "not-applicable",
+          reason:
+            "No row of two or more sibling input, select or button controls in scope.",
+        };
+      return verdict(outcome.findings);
+    },
+  },
+  {
+    id: "UI-163",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const outcome = await scope.evaluate((root) => {
+        const name = (element: Element) =>
+          `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
+        const icons = [
+          ...root.querySelectorAll<Element>("svg,img,[role=img]"),
+        ].filter((icon) => {
+          if (icon.parentElement?.closest("svg") || !icon.parentElement)
+            return false;
+          const rect = icon.getBoundingClientRect();
+          if (
+            rect.width === 0 ||
+            rect.height === 0 ||
+            Math.max(rect.width, rect.height) > 48
+          )
+            return false;
+          const display = getComputedStyle(icon.parentElement).display;
+          return display === "flex" || display === "inline-flex";
+        });
+        const findings: { message: string; element: string }[] = [];
+        let pairs = 0;
+        for (const icon of icons) {
+          const siblings = [...icon.parentElement!.children].filter(
+            (sibling) => sibling !== icon && sibling.textContent?.trim(),
+          );
+          const sibling = siblings[0];
+          if (!sibling) continue;
+          const walker = document.createTreeWalker(
+            sibling,
+            NodeFilter.SHOW_TEXT,
+          );
+          let textNode: Text | null = null;
+          for (
+            let node = walker.nextNode();
+            node && !textNode;
+            node = walker.nextNode()
+          ) {
+            if (node.textContent?.trim()) textNode = node as Text;
+          }
+          if (!textNode) continue;
+          pairs++;
+          const original = textNode.textContent ?? "";
+          const before = icon.getBoundingClientRect();
+          let after: DOMRect;
+          try {
+            textNode.textContent =
+              "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8S9t0U1v2W3x4Y5z6A7b8C9d0";
+            after = icon.getBoundingClientRect();
+          } finally {
+            textNode.textContent = original;
+          }
+          const widthChange = Math.abs(after.width - before.width);
+          const heightChange = Math.abs(after.height - before.height);
+          if (widthChange > 1 || heightChange > 1 || after.width <= 0) {
+            findings.push({
+              message: `with a 60-character label the icon changes ${before.width.toFixed(1)}x${before.height.toFixed(1)} to ${after.width.toFixed(1)}x${after.height.toFixed(1)}px (limit 1px each, width above 0)`,
+              element: name(icon),
+            });
+          }
+        }
+        return { pairs, findings };
+      });
+      if (outcome.pairs === 0)
+        return {
+          status: "not-applicable",
+          reason: "No icon beside a text label in a flex row in scope.",
+        };
+      return verdict(outcome.findings);
+    },
+  },
+];

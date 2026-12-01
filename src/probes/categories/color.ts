@@ -1,0 +1,642 @@
+import type { Locator, Page } from "playwright";
+import type { Finding, Probe, ProbeResult } from "../types";
+
+type Raw = { message: string; element?: string };
+
+function verdict(findings: Raw[], seen: number, noun: string): ProbeResult {
+  if (findings.length > 0) {
+    return { status: "fail", findings: findings as Finding[] };
+  }
+  return seen === 0
+    ? { status: "not-applicable", reason: `No ${noun} in scope.` }
+    : { status: "pass" };
+}
+
+/**
+ * One pass of the text-over-image measurement at the current viewport width. The text is made transparent with
+ * inline styles (a style tag could be blocked by a page's content security policy), the box it occupied is
+ * screenshotted, and the contrast between the real text color and the lightest and darkest pixels behind it is
+ * the worst case.
+ */
+async function measureTextOverImage(
+  page: Page,
+  scope: Locator,
+): Promise<{ findings: Raw[]; seen: number }> {
+  const candidates = await scope.evaluate((root) => {
+    const hasMediaBehind = (element: HTMLElement, rect: DOMRect) => {
+      let image = false;
+      let gradient = false;
+      for (
+        let ancestor: HTMLElement | null = element;
+        ancestor;
+        ancestor = ancestor.parentElement
+      ) {
+        const value = getComputedStyle(ancestor).backgroundImage;
+        if (value === "none") continue;
+        if (value.includes("url(")) image = true;
+        else gradient = true;
+      }
+      const x = rect.left + rect.width / 2;
+      const y = rect.top + rect.height / 2;
+      if (x >= 0 && y >= 0 && x < innerWidth && y < innerHeight) {
+        const hit = document
+          .elementsFromPoint(x, y)
+          .some(
+            (other) =>
+              other !== element &&
+              !other.contains(element) &&
+              !element.contains(other) &&
+              other.matches("img, video, picture, canvas"),
+          );
+        if (hit) image = true;
+      }
+      return image ? 2 : gradient ? 1 : 0;
+    };
+    const found: { element: HTMLElement; priority: number }[] = [];
+    for (const element of root.querySelectorAll<HTMLElement>("*")) {
+      if (element.closest("script, style, svg")) continue;
+      if (!element.checkVisibility()) continue;
+      const hasText = [...element.childNodes].some(
+        (child) =>
+          child.nodeType === Node.TEXT_NODE &&
+          (child.textContent ?? "").trim() !== "",
+      );
+      if (!hasText) continue;
+      const priority = hasMediaBehind(element, element.getBoundingClientRect());
+      if (priority > 0) found.push({ element, priority });
+    }
+    // Real images and video first, then gradients, then document order, capped to keep the screenshots few.
+    found.sort((a, b) => b.priority - a.priority);
+    return found.slice(0, 12).map(({ element }, index) => {
+      element.setAttribute("data-loupe-text", String(index));
+      const style = getComputedStyle(element);
+      const own = [...element.childNodes].find(
+        (child) =>
+          child.nodeType === Node.TEXT_NODE &&
+          (child.textContent ?? "").trim() !== "",
+      );
+      return {
+        index,
+        color: style.color,
+        size: parseFloat(style.fontSize),
+        weight: parseInt(style.fontWeight, 10) || 400,
+        label: (own?.textContent ?? "").trim().slice(0, 30),
+      };
+    });
+  });
+  if (candidates.length === 0) return { findings: [], seen: 0 };
+
+  const findings: Raw[] = [];
+  // Make every piece of text under the scope transparent so the screenshot shows only what is behind it.
+  await scope.evaluate((root) => {
+    const saved: [HTMLElement, string[]][] = [];
+    const properties = ["color", "-webkit-text-fill-color", "text-shadow"];
+    for (const element of [
+      root as HTMLElement,
+      ...root.querySelectorAll<HTMLElement>("*"),
+    ]) {
+      if (!element.style) continue;
+      saved.push([
+        element,
+        properties.flatMap((property) => [
+          element.style.getPropertyValue(property),
+          element.style.getPropertyPriority(property),
+        ]),
+      ]);
+      element.style.setProperty("color", "transparent", "important");
+      element.style.setProperty(
+        "-webkit-text-fill-color",
+        "transparent",
+        "important",
+      );
+      element.style.setProperty("text-shadow", "none", "important");
+    }
+    (window as unknown as { __loupeSaved?: typeof saved }).__loupeSaved = saved;
+    // Skip any color transition so the text is transparent in the very next frame.
+    for (const animation of document.getAnimations()) {
+      try {
+        animation.finish();
+      } catch {
+        // An infinite animation has no end to jump to.
+      }
+    }
+  });
+  try {
+    for (const candidate of candidates) {
+      const box = await scope.evaluate((root, index) => {
+        const element = root.querySelector<HTMLElement>(
+          `[data-loupe-text="${index}"]`,
+        );
+        if (!element) return null;
+        element.scrollIntoView({
+          block: "center",
+          inline: "center",
+          behavior: "instant",
+        });
+        const range = document.createRange();
+        let left = Infinity,
+          top = Infinity,
+          right = -Infinity,
+          bottom = -Infinity;
+        for (const child of element.childNodes) {
+          if (
+            child.nodeType !== Node.TEXT_NODE ||
+            !(child.textContent ?? "").trim()
+          )
+            continue;
+          range.selectNodeContents(child);
+          for (const rect of range.getClientRects()) {
+            if (rect.width === 0 || rect.height === 0) continue;
+            left = Math.min(left, rect.left);
+            top = Math.min(top, rect.top);
+            right = Math.max(right, rect.right);
+            bottom = Math.max(bottom, rect.bottom);
+          }
+        }
+        return Number.isFinite(left)
+          ? {
+              x: Math.max(0, left),
+              y: Math.max(0, top),
+              width: Math.min(right, innerWidth) - Math.max(0, left),
+              height: Math.min(bottom, innerHeight) - Math.max(0, top),
+            }
+          : null;
+      }, candidate.index);
+      if (!box || box.width < 1 || box.height < 1) continue;
+      const png = await page.screenshot({ clip: box });
+      const measured = await page.evaluate(
+        async ({ base64, color }) => {
+          const image = new Image();
+          image.src = `data:image/png;base64,${base64}`;
+          await image.decode();
+          const canvas = document.createElement("canvas");
+          canvas.width = image.width;
+          canvas.height = image.height;
+          const context = canvas.getContext("2d", {
+            willReadFrequently: true,
+          });
+          if (!context) return null;
+          context.drawImage(image, 0, 0);
+          const toLinear = (value: number) => {
+            const channel = value / 255;
+            return channel <= 0.04045
+              ? channel / 12.92
+              : ((channel + 0.055) / 1.055) ** 2.4;
+          };
+          const luminance = (r: number, g: number, b: number) =>
+            0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
+          const swatch = document
+            .createElement("canvas")
+            .getContext("2d", { willReadFrequently: true });
+          if (!swatch) return null;
+          swatch.fillStyle = color;
+          swatch.fillRect(0, 0, 1, 1);
+          const [tr = 0, tg = 0, tb = 0, ta = 255] = swatch.getImageData(
+            0,
+            0,
+            1,
+            1,
+          ).data;
+          const data = context.getImageData(
+            0,
+            0,
+            canvas.width,
+            canvas.height,
+          ).data;
+          let lightest = { value: -1, r: 0, g: 0, b: 0 };
+          let darkest = { value: 2, r: 0, g: 0, b: 0 };
+          for (let offset = 0; offset < data.length; offset += 4) {
+            const r = data[offset] ?? 0;
+            const g = data[offset + 1] ?? 0;
+            const b = data[offset + 2] ?? 0;
+            const value = luminance(r, g, b);
+            if (value > lightest.value) lightest = { value, r, g, b };
+            if (value < darkest.value) darkest = { value, r, g, b };
+          }
+          // Text with an alpha channel is composited over the pixel it sits on before contrast is read.
+          const alpha = ta / 255;
+          const contrastOver = (pixel: typeof lightest) => {
+            const blended = luminance(
+              tr * alpha + pixel.r * (1 - alpha),
+              tg * alpha + pixel.g * (1 - alpha),
+              tb * alpha + pixel.b * (1 - alpha),
+            );
+            return (
+              (Math.max(blended, pixel.value) + 0.05) /
+              (Math.min(blended, pixel.value) + 0.05)
+            );
+          };
+          return {
+            worst: Math.min(contrastOver(lightest), contrastOver(darkest)),
+          };
+        },
+        { base64: png.toString("base64"), color: candidate.color },
+      );
+      if (!measured) continue;
+      const large =
+        candidate.size >= 24 ||
+        (candidate.size >= 18.66 && candidate.weight >= 700);
+      const limit = large ? 3 : 4.5;
+      if (measured.worst < limit) {
+        findings.push({
+          message: `worst-case contrast ${measured.worst.toFixed(2)}:1 < ${limit}:1 for "${candidate.label}" (${candidate.size}px${large ? ", large" : ""}) over its background`,
+          element: `text "${candidate.label}"`,
+        });
+      }
+    }
+  } finally {
+    await scope.evaluate((root) => {
+      const holder = window as unknown as {
+        __loupeSaved?: [HTMLElement, string[]][];
+      };
+      const properties = ["color", "-webkit-text-fill-color", "text-shadow"];
+      for (const [element, values] of holder.__loupeSaved ?? []) {
+        properties.forEach((property, index) => {
+          const value = values[index * 2] ?? "";
+          if (value)
+            element.style.setProperty(
+              property,
+              value,
+              values[index * 2 + 1] ?? "",
+            );
+          else element.style.removeProperty(property);
+        });
+      }
+      holder.__loupeSaved = undefined;
+      root
+        .querySelectorAll("[data-loupe-text]")
+        .forEach((element) => element.removeAttribute("data-loupe-text"));
+    });
+  }
+  return { findings, seen: candidates.length };
+}
+
+export const probes: Probe[] = [
+  {
+    id: "UI-032",
+    tier: "dom",
+    calibration: {
+      representable: false,
+      reason:
+        "The probe flags the defect stage, but the fixed stage still fails the stated threshold: its 18px bold title is below the 18.66px large-text size, so it needs 4.5:1 against the lightest pixel in its box, and the scrim fades out above the title, so the lightest sampled pixel is barely darkened. Only its 12px subtitle passes. The check also repeats at each viewport width where the crop changes, which a fixed-width stage cannot do.",
+    },
+    async run({ page, scope, mode }) {
+      const viewport = await page.evaluate(() => ({
+        width: innerWidth,
+        height: innerHeight,
+        x: scrollX,
+        y: scrollY,
+      }));
+      // The image crop changes with the viewport, so a real page is measured at phone, tablet and desktop widths.
+      const widths: (number | null)[] =
+        mode === "page" ? [375, 768, 1280] : [null];
+      const findings: Raw[] = [];
+      let seen = 0;
+      try {
+        for (const width of widths) {
+          if (width !== null) {
+            await page.setViewportSize({ width, height: viewport.height });
+            await page.evaluate(
+              () =>
+                new Promise<void>((resolve) =>
+                  requestAnimationFrame(() => resolve()),
+                ),
+            );
+          }
+          const pass = await measureTextOverImage(page, scope);
+          seen += pass.seen;
+          for (const finding of pass.findings) {
+            findings.push(
+              width === null
+                ? finding
+                : {
+                    ...finding,
+                    message: `${finding.message} at ${width}px viewport`,
+                  },
+            );
+          }
+        }
+      } finally {
+        if (mode === "page") {
+          await page.setViewportSize({
+            width: viewport.width,
+            height: viewport.height,
+          });
+        }
+        await page.evaluate(
+          ({ x, y }) => scrollTo({ left: x, top: y, behavior: "instant" }),
+          viewport,
+        );
+      }
+      return verdict(
+        findings,
+        seen,
+        "text over a background image, img or video",
+      );
+    },
+  },
+  {
+    id: "UI-037",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const out = await scope.evaluate((root) => {
+        const swatch = document
+          .createElement("canvas")
+          .getContext("2d", { willReadFrequently: true });
+        const normalize = (css: string) => {
+          if (!swatch) return css;
+          swatch.clearRect(0, 0, 1, 1);
+          swatch.fillStyle = "#000";
+          swatch.fillStyle = css;
+          swatch.fillRect(0, 0, 1, 1);
+          const [r, g, b, a] = swatch.getImageData(0, 0, 1, 1).data;
+          return a === 0 ? null : `rgb(${r},${g},${b})`;
+        };
+        const colors = new Map<string, number>();
+        let seen = 0;
+        for (const button of root.querySelectorAll<HTMLElement>(
+          "button, [role=button], input[type=button], input[type=submit]",
+        )) {
+          if (!button.checkVisibility()) continue;
+          // A disabled button is a state of a button, not another button style, so its washed-out fill is not counted.
+          if (
+            (button as HTMLButtonElement).disabled ||
+            button.getAttribute("aria-disabled") === "true"
+          )
+            continue;
+          seen++;
+          const background = getComputedStyle(button).backgroundColor;
+          const match = /rgba?\(([^)]+)\)/.exec(background);
+          const alpha = match ? (match[1]?.split(/[ ,/]+/)[3] ?? "1") : "1";
+          if (match && parseFloat(alpha) === 0) continue;
+          const key = normalize(background);
+          if (key) colors.set(key, (colors.get(key) ?? 0) + 1);
+        }
+        return { seen, colors: [...colors.keys()] };
+      });
+      if (out.seen === 0)
+        return {
+          status: "not-applicable",
+          reason: "No visible buttons in scope.",
+        };
+      return out.colors.length > 3
+        ? {
+            status: "fail",
+            findings: [
+              {
+                message: `${out.colors.length} distinct button background colors > 3 (${out.colors.join(", ")})`,
+              },
+            ],
+          }
+        : { status: "pass" };
+    },
+  },
+  {
+    id: "UI-038",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ page, scope, mode }) {
+      if (mode === "page") await page.emulateMedia({ colorScheme: "dark" });
+      try {
+        const out = await scope.evaluate((root) => {
+          const swatch = document
+            .createElement("canvas")
+            .getContext("2d", { willReadFrequently: true });
+          const toLinear = (value: number) => {
+            const channel = value / 255;
+            return channel <= 0.04045
+              ? channel / 12.92
+              : ((channel + 0.055) / 1.055) ** 2.4;
+          };
+          const parse = (css: string) => {
+            if (!swatch) return null;
+            swatch.clearRect(0, 0, 1, 1);
+            swatch.fillStyle = "#000";
+            swatch.fillStyle = css;
+            swatch.fillRect(0, 0, 1, 1);
+            const [r = 0, g = 0, b = 0, a = 0] = swatch.getImageData(
+              0,
+              0,
+              1,
+              1,
+            ).data;
+            return {
+              alpha: a / 255,
+              luminance:
+                0.2126 * toLinear(r) +
+                0.7152 * toLinear(g) +
+                0.0722 * toLinear(b),
+            };
+          };
+          const opaqueSurface = (element: Element | null) => {
+            for (let node = element; node; node = node.parentElement) {
+              const parsed = parse(getComputedStyle(node).backgroundColor);
+              if (parsed && parsed.alpha >= 0.99) return parsed.luminance;
+            }
+            return null;
+          };
+          const findings: { message: string; element: string }[] = [];
+          let seen = 0;
+          // A background-color transition would be caught half way after the scheme switch; jump to its end.
+          for (const animation of document.getAnimations()) {
+            try {
+              animation.finish();
+            } catch {
+              // An infinite animation has no end to jump to.
+            }
+          }
+          for (const element of root.querySelectorAll<HTMLElement>("*")) {
+            if (
+              element.matches("img, video, canvas, svg, picture") ||
+              element.closest("svg")
+            )
+              continue;
+            if (!element.checkVisibility()) continue;
+            const own = parse(getComputedStyle(element).backgroundColor);
+            if (!own || own.alpha < 0.99) continue;
+            seen++;
+            if (own.luminance < 0.5) continue;
+            const surround = opaqueSurface(element.parentElement);
+            if (surround !== null && surround < 0.18) {
+              findings.push({
+                message: `opaque background luminance ${own.luminance.toFixed(2)} >= 0.5 sits on a dark surface of luminance ${surround.toFixed(3)} < 0.18`,
+                element: `${element.tagName.toLowerCase()}${element.className && typeof element.className === "string" ? `.${element.className.split(" ").filter(Boolean).join(".")}` : ""}`,
+              });
+            }
+          }
+          return { findings, seen };
+        });
+        return verdict(
+          out.findings,
+          out.seen,
+          "element with an opaque background",
+        );
+      } finally {
+        if (mode === "page") await page.emulateMedia({ colorScheme: null });
+      }
+    },
+  },
+  {
+    id: "UI-039",
+    tier: "behavior",
+    calibration: { representable: true },
+    async run({ page, scope }) {
+      // A key press first, so that script focus is treated as keyboard focus and :focus-visible rules apply.
+      await page.keyboard.press("Tab");
+      const out = await scope.evaluate((root) => {
+        const findings: { message: string; element: string }[] = [];
+        const selector =
+          "a[href], button, input:not([type=hidden]), select, textarea, summary, [tabindex]:not([tabindex='-1']), [contenteditable=''], [contenteditable=true]";
+        const targets = [
+          ...root.querySelectorAll<HTMLElement>(selector),
+        ].filter(
+          (element) =>
+            !(element as HTMLButtonElement).disabled &&
+            element.checkVisibility() &&
+            element.tabIndex >= 0 &&
+            // A visually hidden native input (a custom checkbox or radio) shows its focus on its label, not itself.
+            element.getBoundingClientRect().width > 1 &&
+            element.getBoundingClientRect().height > 1,
+        );
+        const snapshot = (element: HTMLElement) => {
+          // A focus transition would still be at its start value right after focus(); jump to the end.
+          for (const animation of element.getAnimations()) {
+            try {
+              animation.finish();
+            } catch {
+              // An infinite animation has no end to jump to.
+            }
+          }
+          const style = getComputedStyle(element);
+          return {
+            outlineStyle: style.outlineStyle,
+            outlineWidth: parseFloat(style.outlineWidth),
+            outline: `${style.outlineStyle} ${style.outlineWidth} ${style.outlineColor}`,
+            boxShadow: style.boxShadow,
+            backgroundColor: style.backgroundColor,
+            borderColor: `${style.borderTopColor}|${style.borderRightColor}|${style.borderBottomColor}|${style.borderLeftColor}`,
+          };
+        };
+        (document.activeElement as HTMLElement | null)?.blur();
+        const before = targets.map(snapshot);
+        targets.forEach((element, index) => {
+          element.focus();
+          const after = snapshot(element);
+          const unfocused = before[index] as ReturnType<typeof snapshot>;
+          // An outline that was already there before focus marks nothing; it has to appear or change.
+          const outline =
+            after.outlineStyle !== "none" &&
+            after.outlineWidth > 0 &&
+            after.outline !== unfocused.outline;
+          const shadow =
+            after.boxShadow !== "none" &&
+            after.boxShadow !== unfocused.boxShadow;
+          const border = after.borderColor !== unfocused.borderColor;
+          const fill = after.backgroundColor !== unfocused.backgroundColor;
+          const visible = outline || shadow || border || fill;
+          if (!visible) {
+            findings.push({
+              message: `focused with outline-style ${after.outlineStyle}, outline-width ${after.outlineWidth}px, box-shadow ${after.boxShadow}, and unchanged border color: no visible focus indicator`,
+              element: `${element.tagName.toLowerCase()}${element.id ? `#${element.id}` : ""}`,
+            });
+          }
+          element.blur();
+        });
+        return { findings, seen: targets.length };
+      });
+      return verdict(out.findings, out.seen, "focusable element");
+    },
+  },
+  {
+    id: "UI-040",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const out = await scope.evaluate((root) => {
+        const findings: { message: string; element: string }[] = [];
+        let seen = 0;
+        const read = (element: HTMLElement) => {
+          const style = getComputedStyle(element);
+          return {
+            opacity: parseFloat(style.opacity),
+            color: style.color,
+            background: style.backgroundColor,
+            filter: style.filter,
+            border: style.borderTopColor,
+          };
+        };
+        const name = (element: Element) =>
+          `${element.tagName.toLowerCase()}${(element.textContent ?? "").trim() ? ` "${(element.textContent ?? "").trim().slice(0, 24)}"` : ""}`;
+        const controls = [
+          ...root.querySelectorAll<HTMLElement>(
+            "button, input:not([type=hidden]), select, textarea, [role=button], [role=checkbox], [role=radio], [role=switch], [role=tab], [role=menuitem]",
+          ),
+        ].filter((element) => element.checkVisibility());
+        for (const control of controls) {
+          const native = control.hasAttribute("disabled");
+          const aria = control.getAttribute("aria-disabled") === "true";
+          // Disabled through a disabled fieldset: the browser's own disabled look applies and there is no attribute to flip.
+          if (!native && !aria && control.matches(":disabled")) continue;
+          if (native || aria) {
+            seen++;
+            // Compare the control with itself once it is switched back on, with transitions off so neither read is
+            // caught half way between the two looks.
+            const priorTransition =
+              control.style.getPropertyValue("transition");
+            const priorPriority =
+              control.style.getPropertyPriority("transition");
+            control.style.setProperty("transition", "none", "important");
+            const disabledLook = read(control);
+            if (native) control.toggleAttribute("disabled", false);
+            else control.setAttribute("aria-disabled", "false");
+            const enabledLook = read(control);
+            if (native) control.toggleAttribute("disabled", true);
+            else control.setAttribute("aria-disabled", "true");
+            if (priorTransition)
+              control.style.setProperty(
+                "transition",
+                priorTransition,
+                priorPriority,
+              );
+            else control.style.removeProperty("transition");
+            const differs =
+              disabledLook.opacity < 1 ||
+              disabledLook.color !== enabledLook.color ||
+              disabledLook.background !== enabledLook.background ||
+              disabledLook.filter !== enabledLook.filter ||
+              disabledLook.border !== enabledLook.border;
+            if (!differs) {
+              findings.push({
+                message: `disabled ${name(control)} renders identically to its enabled state: opacity ${disabledLook.opacity}, color ${disabledLook.color}, background ${disabledLook.background}`,
+                element: control.tagName.toLowerCase(),
+              });
+            }
+          } else {
+            // Opacity below 1 on an enabled control is only a defect for something that looks like a button or a
+            // field: a dimmed inactive tab, or a native checkbox hidden behind a custom one, is deliberate.
+            const rect = control.getBoundingClientRect();
+            if (
+              control.matches(
+                "[role=checkbox], [role=radio], [role=switch], [role=tab], [role=menuitem], input[type=checkbox], input[type=radio], input[type=file]",
+              ) ||
+              rect.width <= 1 ||
+              rect.height <= 1
+            )
+              continue;
+            seen++;
+            const look = read(control);
+            if (look.opacity !== 1) {
+              findings.push({
+                message: `enabled ${name(control)} renders at opacity ${look.opacity}, expected 1`,
+                element: control.tagName.toLowerCase(),
+              });
+            }
+          }
+        }
+        return { findings, seen };
+      });
+      return verdict(out.findings, out.seen, "control");
+    },
+  },
+];

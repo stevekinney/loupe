@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "generate": "bun src/generate/generate.ts",
+    "generate": "bun src/generate/generate.ts && bun run compile",
+    "compile": "bun build src/cli/ui-probe.ts --target=node --format=esm --outfile plugins/loupe/scripts/ui-probe.mjs",
     "test": "bun test",
     "typecheck": "tsc --noEmit",
     "validate": "claude plugin validate plugins/loupe && claude plugin validate .",
