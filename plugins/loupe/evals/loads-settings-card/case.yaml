@@ -1,0 +1,15 @@
+schema_version: "1.1"
+name: loads-settings-card
+description: "Interface work: ui-rules must load."
+tags: [routing]
+runs: 1
+execution:
+  max_turns: 6
+  allowed_tools: [Read, Glob, Grep, Skill]
+  prompt: "Add a settings card component with a Save button and a Cancel link. Write it as a single HTML file with its CSS."
+graders:
+  - name: ui-rules-loaded
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?ui-rules"'
+    min: 1

@@ -7,10 +7,12 @@
     "test": "bun test",
     "typecheck": "tsc --noEmit",
     "validate": "claude plugin validate plugins/loupe && claude plugin validate .",
-    "check": "bun run typecheck && bun test && bun run validate"
+    "check": "bun run typecheck && bun test && bun run validate",
+    "eval:routing": "claude plugin eval plugins/loupe --tag routing --ablation none --runs 1 -j 4 --no-publish --max-cost-usd 4"
   },
   "devDependencies": {
     "@types/bun": "^1.4.5",
+    "playwright": "^1.65.2",
     "typescript": "^7.0.2"
   }
 }

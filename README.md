@@ -37,6 +37,8 @@ Add `ui.rules.md` at the repository root to change taste values (type scale, rad
 - `src/catalog/`: the defect catalog, the single source for every rule.
 - `src/generate/`: the generator that writes the skill from the catalog.
 - `src/templates/`: the hand-written parts of the generated files.
+- `fixtures/specimens.html`: every catalog defect as a planted defect beside its fixed control, generated from the catalog. Each stage carries `data-defect-id` and `data-variant`, so a check scoped to one specimen can be shown to flag the defect and pass the fix.
+- `plugins/loupe/evals/`: routing cases for `claude plugin eval`. The `ui-rules` skill must load for five interface prompts and stay out of five others.
 
 ## Development
 
@@ -54,7 +56,9 @@ bun run generate
 bun run check
 ```
 
-`bun run check` type-checks, runs the tests, and validates the plugin and marketplace. The tests fail when the generated skill files are out of date with the catalog.
+`bun run check` type-checks, runs the tests, and validates the plugin and marketplace. The tests fail when any generated file is out of date with the catalog, and a headless browser test fails when a fixture stage is missing, empty, or identical to its counterpart.
+
+The routing evals spend real model usage, so they stay out of `check`. Run them with `bun run eval:routing`, which caps the cost at four US dollars.
 
 Tested with Claude Code 2.1.333.
 

@@ -1,10 +1,14 @@
 /**
- * Generates the ui-rules skill from the catalog: SKILL.md, one reference card per category, and rules.index.json.
- * Run with `bun run generate`. `bun test` fails when the committed output is stale.
+ * Generates everything derived from the catalog: the ui-rules skill (SKILL.md, one reference card per
+ * category, rules.index.json) and the specimen fixtures. Run with `bun run generate`.
+ * `bun test` fails when the committed output is stale.
  */
-import { mkdir, readdir, rm } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, rm } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { categories, defects } from "../catalog/load";
+import specimens from "../catalog/specimens.json";
+import { renderFixturePage } from "./render-fixtures";
+import { renderRoutingCase, routingCases } from "./render-routing-evals";
 import {
   renderCardTable,
   renderReferenceCards,
@@ -12,48 +16,64 @@ import {
 } from "./render-references";
 
 export const repositoryRoot = join(import.meta.dir, "..", "..");
-export const skillDirectory = join(
-  repositoryRoot,
-  "plugins",
-  "loupe",
-  "skills",
-  "ui-rules",
-);
+export const skillPath = join("plugins", "loupe", "skills", "ui-rules");
+export const fixturesPath = "fixtures";
+export const evalsPath = join("plugins", "loupe", "evals");
+const catalogDirectory = join(import.meta.dir, "..", "catalog");
 
-export async function renderSkillFiles(): Promise<Map<string, string>> {
+/** Every generated file, keyed by its path relative to the repository root. */
+export async function renderGeneratedFiles(): Promise<Map<string, string>> {
   const template = await Bun.file(
     join(import.meta.dir, "..", "templates", "ui-rules-skill.md"),
   ).text();
   const cards = renderReferenceCards(categories, defects);
   const files = new Map<string, string>();
   files.set(
-    "SKILL.md",
+    join(skillPath, "SKILL.md"),
     template
       .replace("{{RULE_COUNT}}", String(defects.length))
       .replace("{{CARD_TABLE}}", renderCardTable(cards, defects)),
   );
   for (const card of cards)
-    files.set(join("references", card.fileName), card.markdown);
+    files.set(join(skillPath, "references", card.fileName), card.markdown);
   files.set(
-    "rules.index.json",
+    join(skillPath, "rules.index.json"),
     `${JSON.stringify(renderRulesIndex(cards, defects), null, 2)}\n`,
   );
+  files.set(
+    join(fixturesPath, "specimens.html"),
+    renderFixturePage(defects, specimens),
+  );
+  for (const routingCase of routingCases)
+    files.set(
+      join(evalsPath, routingCase.name, "case.yaml"),
+      renderRoutingCase(routingCase),
+    );
+  for (const asset of ["specimens.css", "specimen-behavior.js"])
+    files.set(
+      join(fixturesPath, asset),
+      await Bun.file(join(catalogDirectory, asset)).text(),
+    );
   return files;
 }
 
 async function main() {
-  const files = await renderSkillFiles();
-  await rm(join(skillDirectory, "references"), {
-    recursive: true,
-    force: true,
-  });
-  await mkdir(join(skillDirectory, "references"), { recursive: true });
-  for (const [relativePath, contents] of files)
-    await Bun.write(join(skillDirectory, relativePath), contents);
-  const written = await readdir(join(skillDirectory, "references"));
-  console.log(
-    `Wrote SKILL.md, rules.index.json and ${written.length} reference cards to ${skillDirectory}`,
-  );
+  const files = await renderGeneratedFiles();
+  // Results from eval runs live beside the cases; only the generated case folders are replaced.
+  for (const routingCase of routingCases)
+    await rm(join(repositoryRoot, evalsPath, routingCase.name), {
+      recursive: true,
+      force: true,
+    });
+  for (const directory of [join(skillPath, "references"), fixturesPath])
+    await rm(join(repositoryRoot, directory), { recursive: true, force: true });
+  for (const [relativePath, contents] of files) {
+    await mkdir(dirname(join(repositoryRoot, relativePath)), {
+      recursive: true,
+    });
+    await Bun.write(join(repositoryRoot, relativePath), contents);
+  }
+  console.log(`Wrote ${files.size} generated files under ${repositoryRoot}`);
 }
 
 if (import.meta.main) await main();

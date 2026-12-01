@@ -1,0 +1,16 @@
+schema_version: "1.1"
+name: skips-readme-typo
+description: "Not interface work: ui-rules must not load."
+tags: [routing]
+runs: 1
+execution:
+  max_turns: 6
+  allowed_tools: [Read, Glob, Grep, Skill]
+  prompt: "Fix the spelling in this sentence for a README: 'This libary recieves events and seperates them by type.'"
+graders:
+  - name: ui-rules-not-loaded
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?ui-rules"'
+    min: 0
+    max: 0
