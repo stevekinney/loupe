@@ -1,0 +1,227 @@
+import { describe, expect, test } from "bun:test";
+import { diffBoxes } from "./boxes";
+import {
+  type Cell,
+  type Ledger,
+  type VerificationRecord,
+  assessReadiness,
+  coverageGaps,
+  findWeakenedChecks,
+} from "./record";
+
+const cell = (id: string, overrides: Partial<Cell> = {}): Cell => ({
+  id,
+  page: id.split("@")[0] ?? id,
+  url: "http://localhost:3000/",
+  width: 375,
+  theme: "light",
+  capture: `captures/${id}.png`,
+  sha256: "0".repeat(64),
+  status: 200,
+  blank: false,
+  pageErrors: [],
+  unsettled: false,
+  ...overrides,
+});
+
+const record = (
+  overrides: Partial<VerificationRecord> = {},
+): VerificationRecord => ({
+  tool: "loupe test",
+  createdAt: "2026-12-02T00:00:00.000Z",
+  commit: { sha: "a".repeat(40), dirty: false },
+  checkout: "/work/app",
+  base: null,
+  environment: {
+    platform: "darwin",
+    architecture: "arm64",
+    runtime: "Node.js 22",
+    browser: "Chromium",
+    origins: ["http://localhost:3000"],
+    listeners: {
+      "http://localhost:3000": {
+        checked: true,
+        pid: 1,
+        directory: "/work/app/web",
+        inCheckout: true,
+      },
+    },
+  },
+  tier: "quick",
+  cells: [cell("home@375-light")],
+  probes: [],
+  weakenedChecks: [],
+  notVerified: [],
+  ...overrides,
+});
+
+const judged = (
+  result: "ok" | "problem" = "ok",
+  at = "2026-12-02T00:01:00.000Z",
+): Ledger => ({
+  verdicts: { "home@375-light": { result, note: "seen", at } },
+  references: [],
+});
+
+describe("assessReadiness", () => {
+  test("is ready when every cell is judged ok and nothing failed", () => {
+    expect(assessReadiness(record(), judged()).ready).toBe(true);
+  });
+
+  test("an unjudged cell blocks", () => {
+    const readiness = assessReadiness(record(), {
+      verdicts: {},
+      references: [],
+    });
+    expect(readiness.ready).toBe(false);
+    expect(readiness.blockers).toEqual(["home@375-light: no verdict yet."]);
+  });
+
+  test("a problem verdict, a blank capture, an error status and a page error each block", () => {
+    const readiness = assessReadiness(
+      record({
+        cells: [
+          cell("home@375-light", {
+            blank: true,
+            status: 404,
+            pageErrors: ["boom"],
+          }),
+        ],
+      }),
+      judged("problem"),
+    );
+    expect(readiness.blockers).toEqual([
+      "home@375-light: the capture is blank.",
+      "home@375-light: the page answered HTTP 404.",
+      "home@375-light: page error: boom",
+      "home@375-light: judged a problem: seen",
+    ]);
+  });
+
+  test("a page served from another checkout blocks", () => {
+    const readiness = assessReadiness(
+      record({
+        environment: {
+          ...record().environment,
+          listeners: {
+            "http://localhost:3000": {
+              checked: true,
+              pid: 9,
+              directory: "/work/other-worktree",
+              inCheckout: false,
+            },
+          },
+        },
+      }),
+      judged(),
+    );
+    expect(readiness.ready).toBe(false);
+    expect(readiness.blockers[0]).toContain("/work/other-worktree");
+  });
+
+  test("a failed probe and a weakened check block; a not-verified probe is listed, not passed", () => {
+    const readiness = assessReadiness(
+      record({
+        probes: [
+          {
+            page: "home",
+            url: "http://localhost:3000/",
+            width: 1280,
+            exitCode: 1,
+            rows: [
+              { id: "UI-001", title: "", status: "fail", detail: "overflow" },
+              {
+                id: "UI-002",
+                title: "",
+                status: "not-verified",
+                detail: "no API",
+              },
+            ],
+          },
+        ],
+        weakenedChecks: [{ file: "a.test.ts", line: "test.skip('x')" }],
+      }),
+      judged(),
+    );
+    expect(readiness.blockers).toHaveLength(2);
+    expect(readiness.notVerified).toContain("UI-002 on home: no API");
+  });
+
+  test("an unchecked listener is not verified, not a blocker", () => {
+    const readiness = assessReadiness(
+      record({
+        environment: {
+          ...record().environment,
+          listeners: {
+            "http://localhost:3000": { checked: false, reason: "no lsof" },
+          },
+        },
+      }),
+      judged(),
+    );
+    expect(readiness.ready).toBe(true);
+    expect(readiness.notVerified).toEqual([
+      "Which checkout serves http://localhost:3000: no lsof",
+    ]);
+  });
+
+  test("verdicts written after the first reference was opened are reported as warm", () => {
+    const ledger = judged("ok", "2026-12-02T00:05:00.000Z");
+    ledger.references.push({
+      path: "design.png",
+      at: "2026-12-02T00:02:00.000Z",
+    });
+    expect(assessReadiness(record(), ledger).warmVerdicts).toEqual([
+      "home@375-light",
+    ]);
+  });
+});
+
+test("findWeakenedChecks returns only added lines that skip, focus or silence a check", () => {
+  const diff = [
+    "+++ b/src/form.test.ts",
+    "+  test.skip('saves', () => {});",
+    "+  it.only('loads', () => {});",
+    "-  test.todo('removed line is ignored');",
+    "+++ b/src/form.ts",
+    "+  // @ts-ignore",
+    "+  // eslint-disable-next-line no-console",
+    "+  const skipped = items.skip;",
+  ].join("\n");
+  expect(findWeakenedChecks(diff)).toEqual([
+    { file: "src/form.test.ts", line: "test.skip('saves', () => {});" },
+    { file: "src/form.test.ts", line: "it.only('loads', () => {});" },
+    { file: "src/form.ts", line: "// @ts-ignore" },
+    { file: "src/form.ts", line: "// eslint-disable-next-line no-console" },
+  ]);
+});
+
+test("coverageGaps names what the quick tier leaves out", () => {
+  const gaps = coverageGaps({
+    widths: [375, 1280],
+    themes: ["light"],
+    probesSelected: false,
+    base: null,
+  });
+  expect(gaps.some((gap) => gap.includes("320, 768, 1920"))).toBe(true);
+  expect(gaps.some((gap) => gap.includes("dark theme"))).toBe(true);
+  expect(gaps.some((gap) => gap.includes("no probes were selected"))).toBe(
+    true,
+  );
+  expect(gaps.some((gap) => gap.includes("no --base"))).toBe(true);
+});
+
+test("diffBoxes separates moved, resized, added and removed boxes and ignores sub-pixel jitter", () => {
+  const box = (x: number, y: number, width = 10, height = 10) => ({
+    x,
+    y,
+    width,
+    height,
+  });
+  expect(
+    diffBoxes(
+      { a: box(0, 0), b: box(0, 0), c: box(0, 0), d: box(0, 0) },
+      { a: box(0, 0.5), b: box(0, 4), c: box(0, 0, 12), e: box(1, 1) },
+    ).map((change) => `${change.kind} ${change.path}`),
+  ).toEqual(["moved b", "resized c", "removed d", "added e"]);
+});

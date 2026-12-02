@@ -1,10 +1,17 @@
 /**
- * Routing cases for `claude plugin eval`: the ui-rules skill must load for interface work and stay out of
- * everything else. Each case becomes `plugins/loupe/evals/<name>/case.yaml`.
+ * Routing cases for `claude plugin eval`: each skill must load for the work it covers and stay out of everything
+ * else. Each case becomes `plugins/loupe/evals/<name>/case.yaml`.
  */
-export type RoutingCase = { name: string; shouldLoad: boolean; prompt: string };
+export type RoutingSkill = "ui-rules" | "ui-verify";
 
-export const routingCases: RoutingCase[] = [
+export type RoutingCase = {
+  name: string;
+  skill: RoutingSkill;
+  shouldLoad: boolean;
+  prompt: string;
+};
+
+const uiRulesCases: Omit<RoutingCase, "skill">[] = [
   {
     name: "loads-settings-card",
     shouldLoad: true,
@@ -67,26 +74,98 @@ export const routingCases: RoutingCase[] = [
   },
 ];
 
+const uiVerifyCases: Omit<RoutingCase, "skill">[] = [
+  {
+    name: "verify-loads-settings-done",
+    shouldLoad: true,
+    prompt:
+      "I've finished building the new account settings page; it's running at http://localhost:3000/settings. Check it over and report back whether it's ready for review.",
+  },
+  {
+    name: "verify-loads-looks-wrong",
+    shouldLoad: true,
+    prompt:
+      "The Save button on the checkout page sits about 4px too low on my phone, even though it looked fine when you said you'd fixed it. What's going on?",
+  },
+  {
+    name: "verify-loads-before-publishing",
+    shouldLoad: true,
+    prompt:
+      "Before we publish the pricing page prototype to the team, make sure it actually renders properly at phone and desktop widths and tell me what you checked.",
+  },
+  {
+    name: "verify-loads-fix-confirmed",
+    shouldLoad: true,
+    prompt:
+      "You changed the sidebar CSS to stop the nav labels overflowing. Confirm the fix actually works on the dashboard at http://localhost:5173 before I merge it.",
+  },
+  {
+    name: "verify-loads-ready-for-review",
+    shouldLoad: true,
+    prompt:
+      "The redesigned onboarding flow is done on this branch. Is it ready to hand to the design reviewer? Show me the evidence.",
+  },
+  {
+    name: "verify-skips-write-css",
+    shouldLoad: false,
+    prompt:
+      "Write the CSS for a two-column product card grid that collapses to one column below 600px.",
+  },
+  {
+    name: "verify-skips-api-tests",
+    shouldLoad: false,
+    prompt:
+      "I've finished the new /orders API endpoint. Write integration tests for its 200, 400 and 404 responses.",
+  },
+  {
+    name: "verify-skips-sql-migration",
+    shouldLoad: false,
+    prompt:
+      "Write a PostgreSQL migration that adds a nullable archived_at timestamp column to the orders table and an index on it.",
+  },
+  {
+    name: "verify-skips-css-question",
+    shouldLoad: false,
+    prompt: "What's the difference between CSS grid's auto-fit and auto-fill?",
+  },
+  {
+    name: "verify-skips-error-copy",
+    shouldLoad: false,
+    prompt:
+      "Write the error message copy for a failed card payment in a checkout form.",
+  },
+];
+
+export const routingCases: RoutingCase[] = [
+  ...uiRulesCases.map((routingCase) => ({
+    ...routingCase,
+    skill: "ui-rules" as const,
+  })),
+  ...uiVerifyCases.map((routingCase) => ({
+    ...routingCase,
+    skill: "ui-verify" as const,
+  })),
+];
+
 const quote = (text: string) => JSON.stringify(text);
 
 export function renderRoutingCase(routingCase: RoutingCase): string {
-  const bounds = routingCase.shouldLoad
-    ? "    min: 1"
-    : "    min: 0\n    max: 0";
+  const { skill, shouldLoad } = routingCase;
+  const bounds = shouldLoad ? "    min: 1" : "    min: 0\n    max: 0";
   return `schema_version: "1.1"
 name: ${routingCase.name}
-description: ${quote(routingCase.shouldLoad ? "Interface work: ui-rules must load." : "Not interface work: ui-rules must not load.")}
-tags: [routing]
+description: ${quote(shouldLoad ? `In scope: ${skill} must load.` : `Out of scope: ${skill} must not load.`)}
+tags: [routing, ${skill}]
 runs: 1
 execution:
   max_turns: 6
   allowed_tools: [Read, Glob, Grep, Skill]
   prompt: ${quote(routingCase.prompt)}
 graders:
-  - name: ui-rules-${routingCase.shouldLoad ? "loaded" : "not-loaded"}
+  - name: ${skill}-${shouldLoad ? "loaded" : "not-loaded"}
     type: tool_used
     tool: Skill
-    input_match: '"skill"\\s*:\\s*"(?:[\\w-]+:)?ui-rules"'
+    input_match: '"skill"\\s*:\\s*"(?:[\\w-]+:)?${skill}"'
 ${bounds}
 `;
 }

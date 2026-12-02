@@ -1,0 +1,94 @@
+---
+name: ui-verify
+description: Use when about to report interface work as done, ready for review, or fixed, before publishing a prototype or page, and when a person says a screen looks wrong. Captures the changed pages headless, has you judge each capture cold before comparing, and reports the evidence, the environment, and what was not verified. For measuring one page against the rules use ui-probe; for writing interface code use ui-rules.
+argument-hint: "[quick|full]"
+---
+
+# Verify interface work before calling it done
+
+Interface work is not done until someone has looked at it rendered, in the environment it will run in, and written down what they saw. This skill makes that look happen and leaves evidence a script wrote, not a summary you wrote.
+
+Run the script from the project's root. It needs Playwright in the project, like `ui-probe`, and writes its record to `.loupe/verify/<time>/`. Add `.loupe/` to the project's `.gitignore` if it isn't there.
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/scripts/ui-verify.mjs" --help
+```
+
+## Capture
+
+List every page the change touched, and every state of it the change can show, each as its own named page. A state that needs a query parameter, a fixture, or a seeded record gets its own URL; a state you can't reach by URL goes in your report as not verified.
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/scripts/ui-verify.mjs" capture \
+  --page settings=http://localhost:3000/settings \
+  --page settings-error=http://localhost:3000/settings?simulate=save-error \
+  --category forms,formmech,focus \
+  --base origin/main
+```
+
+- **Tier**: the quick tier (375 and 1280 px, light theme) is the default and the only one to run on this machine unless the person asks. `--tier full` captures 320, 375, 768, 1280 and 1920 px in light and dark; run it in CI or a remote sandbox.
+- **Probes**: pass the categories the change touched with `--category`, the same ones the `ui-rules` cards cover. Without them, the record lists every measured rule as not verified.
+- **Base**: `--base <ref>` searches the diff for added `.skip`, `.only`, `.todo`, `@ts-ignore`, `@ts-expect-error` and lint-disable comments. Each one is a blocker until you remove it or say in your report why it has to stay.
+- **Served tree**: for a page on this machine, the script finds the process listening on the port and records the folder it runs from. A server started from another checkout or worktree is a blocker: you would be judging code that isn't yours.
+
+## Judge each capture cold
+
+Open each capture the script lists and write one verdict for it before you open anything to compare it with: the design, the prototype, the base capture, the issue's screenshots, or your own list of what you changed. Comparing first teaches you what to expect, and then you see that instead of the screen.
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/scripts/ui-verify.mjs" verdict --record <folder> --cell settings@375-light --result problem --note "Save button wraps to two lines and sits below the fold"
+```
+
+A verdict is `ok` or `problem` with one line saying what you saw. Look at the whole capture: overflow, clipping, overlap, alignment, spacing, hierarchy, empty or broken regions, and copy. `ok` means you would show it to the person as it is.
+
+Only then record the reference and open it:
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/scripts/ui-verify.mjs" reference --record <folder> --path designs/settings.png
+```
+
+The script refuses while any capture is unjudged, and the report lists any verdict written after the first reference. This ordering is recorded, not enforced: nothing stops you opening a file. Keep to it anyway.
+
+## A fix: compare against the base
+
+For a fix to an existing screen, capture the base the same way (check out the base in a separate worktree, serve it on another port, and capture it into its own folder), then:
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/scripts/ui-verify.mjs" compare --base <base folder> --candidate <folder>
+```
+
+It lists every box that moved, resized, appeared or disappeared. Explain each change you didn't intend, or fix it.
+
+## Review and repair
+
+For a change to more than one component or page, dispatch the `ui-reviewer` agent with the record folder after your own verdicts are written. It judges the captures in a fresh context and returns ranked findings. Fix what it finds in one batch grouped by cause, then capture again. Stop after two repair rounds and report what is left rather than going round again.
+
+While repairing:
+
+- Never quiet a check to make the record pass: no skipped test, no raised threshold, no lint-disable comment.
+- A regression test counts only if it fails with the fix reverted. Say that you checked.
+- A fix tested only in a DOM without layout (jsdom, happy-dom) isn't proof of anything visual. Name the capture or probe that proves it.
+
+## Check and report
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/scripts/ui-verify.mjs" check --record <folder>
+```
+
+It prints the report and saves it as `report.md`. It exits 0 when every capture loaded, rendered something, has an `ok` verdict, no probe failed, no weakened check was added, and the page came from this checkout. Otherwise it exits 1 and lists the blockers.
+
+Report to the person from that output:
+
+- what you captured, with the environment line exactly as the script printed it;
+- each blocker you fixed and each one left;
+- the Not verified list, in full. It is never empty in practice, so never write that everything was verified.
+
+Don't call work "pixel-perfect", "fully accessible", "matching the design", or "verified" unless the record holds the check that shows it. Say what the evidence shows and stop there.
+
+## When a person says it looks wrong
+
+Their screen is the ground truth, even when your capture looks fine. Don't answer with a measurement from your environment.
+
+- Reproduce in their environment: ask for, or match, their viewport width, device, browser, zoom, theme, and the build they were looking at (local, preview, or production).
+- If you can't reproduce it, ask for a screenshot and say exactly what you need: the full window, the URL, and the width.
+- Once reproduced, fix it, capture again at their width, and include that capture in your report.
