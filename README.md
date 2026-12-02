@@ -54,7 +54,7 @@ The bars are recall of at least 0.90 on planted judgment defects and zero false 
 - **Claude, before tuning:** the shipped Sonnet agent with a Haiku judge scored recall 0.60 with zero false alarms on those 20 (`calibration/ui-reviewer.json`). Read by hand, the misses were one the judge undercounted, two that a still can't show, and the rest real: unlabelled icon buttons, a spinner with no context, a cropped face, mixed icon sets and a scroller with no scroll cue.
 - **After tuning, scored with Codex:** the tuned prompt, with Codex as reviewer and judge, scored recall 0.90 (18 of 20) with zero false alarms (`calibration/ui-reviewer.codex.json`). It missed UI-122 (the on-screen keyboard covers the field, which a still can't show) and UI-230 (a scroller with no sign it scrolls). Twelve of the 20 fixed controls drew some other HIGH or MEDIUM finding, so expect findings beyond the planted defect.
 
-The tuned prompt hasn't been scored on the Claude agent, so `ui-reviewer` isn't calibrated on Claude yet. Run `LOUPE_CALIBRATION_SPLIT=held-out bun run calibrate:reviewer` to do that, which calls `claude -p` and spends subscription usage. Treat its findings as a second opinion, not a gate.
+The tuned prompt hasn't been scored on the Claude agent, so `ui-reviewer` isn't calibrated on Claude yet. Run `LOUPE_CALIBRATION_SPLIT=held-out with-anthropic-credentials bun run calibrate:reviewer` to do that; it calls the Anthropic API directly, not `claude -p`. Treat its findings as a second opinion, not a gate.
 
 ### How far the probes are proven
 
@@ -100,7 +100,7 @@ bun run check
 
 `bun run check` type-checks, runs the tests (about two minutes, most of it the browser proofs), and validates the plugin and marketplace. The tests fail when any generated file is out of date with the catalog, and a headless browser test fails when a fixture stage is missing, empty, or identical to its counterpart.
 
-The routing evals spend real model usage, so they stay out of `check`. Run them with `bun run eval:routing`, which caps the cost at eight US dollars. `bun run calibrate:reviewer` scores `ui-reviewer` on the 30 judgment rules' specimens, and is capped at twenty US dollars by default (set `LOUPE_CALIBRATION_BUDGET_USD` to change it). The specimens are cropped so no label shows. It measures recall (planted defects found) and false alarms (fixed controls flagged for the same defect) on a held-out two thirds of the rules.
+The routing evals spend real model usage, so they stay out of `check`. Run them with `bun run eval:routing`, which caps the cost at eight US dollars. `bun run calibrate:reviewer` scores `ui-reviewer` on the 30 judgment rules' specimens. It reads `ANTHROPIC_API_KEY` from the environment (run it under `with-anthropic-credentials` or export the key yourself), calls the API directly with the agent's prompt and Read, Grep and Glob tools over the plugin folder, and stops starting captures after 8 million tokens (set `LOUPE_CALIBRATION_BUDGET_TOKENS` to change it). Set `LOUPE_CALIBRATION_MODEL=codex` to score with Codex instead, which writes `calibration/ui-reviewer.codex.json`. The specimens are cropped so no label shows. It measures recall (planted defects found) and false alarms (fixed controls flagged for the same defect) on a held-out two thirds of the rules.
 
 Tested with Claude Code 2.1.333.
 

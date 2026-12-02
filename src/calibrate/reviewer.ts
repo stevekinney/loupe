@@ -2,8 +2,10 @@
  * Calibrates the ui-reviewer agent on the catalog's judgment-tier specimens: each planted defect must be found,
  * and each fixed control must draw no finding that describes the planted defect.
  *
- * Run with `bun run calibrate:reviewer`. It spends real model usage (about $0.25 per capture plus a Haiku judge),
- * so it is not part of `check`. Results go to calibration/ui-reviewer.json.
+ * Run with `with-anthropic-credentials bun run calibrate:reviewer`. It calls the Anthropic API directly, never
+ * `claude -p`, so it spends API credit and none of a Claude subscription's limit. It is not part of `check`. Results
+ * go to calibration/ui-reviewer.json, with the tokens spent. Set LOUPE_CALIBRATION_MODEL=codex to score with Codex
+ * instead (see below), and LOUPE_CALIBRATION_BUDGET_TOKENS to change the stop-loss.
  *
  * Captures are cropped to the specimen stage, so no rule ID or "defect"/"fixed" label is visible, and named by
  * hash. The reviewer is told nothing about which rule a capture plants. A Haiku judge reads each report against
@@ -15,8 +17,17 @@ import { join } from "node:path";
 import { chromium } from "playwright";
 import { defects } from "../catalog/load";
 import { repositoryRoot } from "../generate/generate";
+import {
+  ask,
+  judgeModel,
+  review as anthropicReview,
+  reviewerModel,
+} from "./anthropic";
 
-const budgetUsd = Number(process.env.LOUPE_CALIBRATION_BUDGET_USD ?? "20");
+/** Stops starting new captures once this many input and output tokens have been spent. */
+const budgetTokens = Number(
+  process.env.LOUPE_CALIBRATION_BUDGET_TOKENS ?? "8000000",
+);
 const concurrency = 4;
 const developmentOnly = process.env.LOUPE_CALIBRATION_SPLIT === "development";
 const heldOutOnly = process.env.LOUPE_CALIBRATION_SPLIT === "held-out";
@@ -34,62 +45,24 @@ type Outcome = Capture & {
   describesDefect: boolean | null;
   /** The report has a HIGH or MEDIUM finding of any kind. */
   seriousFinding: boolean;
-  costUsd: number;
+  /** Input and output tokens spent on this capture (0 under Codex, which does not report them). */
+  tokens: number;
   /** The reviewer's findings table, kept so a judge's call can be checked by hand. */
   findings?: string;
   error?: string;
 };
 
-let spentUsd = 0;
-
-/** Runs `claude -p` with the prompt on standard input, because a variadic flag such as `--tools` swallows a trailing prompt argument. */
-async function claude(
-  args: string[],
-  prompt: string,
-  cwd: string,
-): Promise<{ result: string; costUsd: number }> {
-  const child = Bun.spawn(
-    [
-      "claude",
-      "-p",
-      "--no-session-persistence",
-      "--output-format",
-      "json",
-      ...args,
-    ],
-    {
-      cwd,
-      stdin: new Blob([prompt]),
-      stdout: "pipe",
-      stderr: "pipe",
-    },
-  );
-  const [stdout, stderr, code] = await Promise.all([
-    new Response(child.stdout).text(),
-    new Response(child.stderr).text(),
-    child.exited,
-  ]);
-  if (code !== 0)
-    throw new Error(
-      `claude exited ${code}: ${stderr.trim().split("\n").at(-1)}`,
-    );
-  const parsed = JSON.parse(stdout) as {
-    result?: string;
-    total_cost_usd?: number;
-  };
-  const costUsd = parsed.total_cost_usd ?? 0;
-  spentUsd += costUsd;
-  return { result: parsed.result ?? "", costUsd };
-}
+let spentTokens = 0;
 
 /**
  * LOUPE_CALIBRATION_MODEL=codex scores the prompt with Codex as both reviewer and judge, which spends Codex usage
- * and no Claude usage. That measures whether the prompt works on a different model, not the shipped Claude agent,
+ * and no Anthropic usage. That measures whether the prompt works on a different model, not the shipped Claude agent,
  * so its result goes to calibration/ui-reviewer.codex.json and is never recorded as the ui-reviewer calibration.
+ * The default is the Anthropic API, with the reviewer and judge models named in ./anthropic.ts.
  */
 const useCodex = process.env.LOUPE_CALIBRATION_MODEL === "codex";
 
-/** The agent file's body with the plugin root filled in, since Codex does not substitute `${CLAUDE_PLUGIN_ROOT}`. */
+/** The agent file's body with the plugin root filled in, since neither Codex nor the API substitutes `${CLAUDE_PLUGIN_ROOT}`. */
 async function reviewerInstructions(): Promise<string> {
   const source = await Bun.file(
     join(pluginPath, "agents", "ui-reviewer.md"),
@@ -104,7 +77,7 @@ async function codex(
   prompt: string,
   cwd: string,
   image?: string,
-): Promise<{ result: string; costUsd: number }> {
+): Promise<{ result: string; tokens: number }> {
   const output = join(
     mkdtempSync(join(tmpdir(), "loupe-codex-out-")),
     "message.md",
@@ -137,7 +110,7 @@ async function codex(
     throw new Error(
       `codex exited ${code}: ${stderr.trim().split("\n").at(-1)}`,
     );
-  return { result: await Bun.file(output).text(), costUsd: 0 };
+  return { result: await Bun.file(output).text(), tokens: 0 };
 }
 
 function findingsSection(report: string): string {
@@ -151,46 +124,48 @@ function findingsSection(report: string): string {
 async function review(capture: Capture, folder: string): Promise<Outcome> {
   const defect = defects.find((candidate) => candidate.id === capture.ruleId);
   if (!defect) throw new Error(`unknown rule ${capture.ruleId}`);
-  if (spentUsd >= budgetUsd)
+  if (spentTokens >= budgetTokens)
     return {
       ...capture,
       describesDefect: null,
       seriousFinding: false,
-      costUsd: 0,
+      tokens: 0,
       error: "budget reached",
     };
   try {
     const task = `Review the capture at ${join(folder, capture.file)}. It shows one component rendered on its own, light theme. You have no record folder, references or source.`;
+    const instructions = await reviewerInstructions();
     const report = useCodex
       ? await codex(
-          `${await reviewerInstructions()}\n\n${task}`,
+          `${instructions}\n\n${task}`,
           folder,
           join(folder, capture.file),
         )
-      : await claude(
-          [
-            "--plugin-dir",
-            pluginPath,
-            "--agent",
-            "loupe:ui-reviewer",
-            "--add-dir",
-            pluginPath,
-            "--max-budget-usd",
-            "0.75",
-          ],
+      : await anthropicReview({
+          model: reviewerModel,
+          system: instructions,
           task,
-          folder,
-        );
+          imagePath: join(folder, capture.file),
+          root: pluginPath,
+        }).then(({ text, usage }) => ({
+          result: text,
+          tokens: usage.inputTokens + usage.outputTokens,
+        }));
     const findings = findingsSection(report.result);
     const judgePrompt = `A reviewer wrote these findings about a screenshot:\n\n${findings || "(no findings section)"}\n\nDoes any finding describe this specific defect, in substance if not in words?\n\nDefect: ${defect.title}. ${defect.why}\n\nAnswer with one word: yes or no.`;
     const judge = useCodex
       ? await codex(judgePrompt, folder)
-      : await claude(["--model", "haiku", "--tools", ""], judgePrompt, folder);
+      : await ask(judgeModel, judgePrompt).then(({ text, usage }) => ({
+          result: text,
+          tokens: usage.inputTokens + usage.outputTokens,
+        }));
+    const tokens = report.tokens + judge.tokens;
+    spentTokens += tokens;
     return {
       ...capture,
       describesDefect: /^\s*yes/i.test(judge.result),
       seriousFinding: /\|\s*(HIGH|MEDIUM)\s*\|/.test(findings),
-      costUsd: report.costUsd + judge.costUsd,
+      tokens,
       findings: findings.trim(),
     };
   } catch (error) {
@@ -198,7 +173,7 @@ async function review(capture: Capture, folder: string): Promise<Outcome> {
       ...capture,
       describesDefect: null,
       seriousFinding: false,
-      costUsd: 0,
+      tokens: 0,
       error: (error as Error).message,
     };
   }
@@ -264,7 +239,7 @@ async function main() {
         const outcome = await review(capture, folder);
         outcomes.push(outcome);
         console.error(
-          `${outcome.ruleId} ${outcome.variant}: ${outcome.error ?? (outcome.describesDefect ? "describes the defect" : "does not describe it")} ($${spentUsd.toFixed(2)} spent)`,
+          `${outcome.ruleId} ${outcome.variant}: ${outcome.error ?? (outcome.describesDefect ? "describes the defect" : "does not describe it")} (${spentTokens} tokens spent)`,
         );
       }
     }),
@@ -302,15 +277,9 @@ async function main() {
     mkdirSync(join(repositoryRoot, "calibration"), { recursive: true });
     writeFileSync(
       path,
-      `${JSON.stringify({ development, costUsd: Number(spentUsd.toFixed(2)), outcomes }, null, 2)}\n`,
+      `${JSON.stringify({ development, tokens: spentTokens, outcomes }, null, 2)}\n`,
     );
-    console.log(
-      JSON.stringify(
-        { development, costUsd: Number(spentUsd.toFixed(2)) },
-        null,
-        2,
-      ),
-    );
+    console.log(JSON.stringify({ development, tokens: spentTokens }, null, 2));
     console.error(`wrote ${path}`);
     return;
   }
@@ -324,14 +293,14 @@ async function main() {
       heldOut.falseAlarms === 0,
     model: useCodex
       ? "codex as reviewer and judge, with the ui-reviewer prompt body (not the Claude agent)"
-      : "sonnet (ui-reviewer frontmatter); judge haiku",
+      : `${reviewerModel} as reviewer and ${judgeModel} as judge, over the Anthropic API with the ui-reviewer prompt body and Read, Grep and Glob tools`,
     heldOut,
     development: heldOutOnly ? null : score("development"),
     excluded,
     errors: outcomes
       .filter((outcome) => outcome.error)
       .map(({ ruleId, variant, error }) => ({ ruleId, variant, error })),
-    costUsd: Number(spentUsd.toFixed(2)),
+    tokens: spentTokens,
     outcomes: outcomes.sort(
       (a, b) =>
         a.ruleId.localeCompare(b.ruleId) || a.variant.localeCompare(b.variant),
@@ -352,7 +321,7 @@ async function main() {
         meetsBars: result.meetsBars,
         heldOut,
         development: result.development,
-        costUsd: result.costUsd,
+        tokens: result.tokens,
       },
       null,
       2,
