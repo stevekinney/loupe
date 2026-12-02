@@ -19,6 +19,7 @@ import { repositoryRoot } from "../generate/generate";
 const budgetUsd = Number(process.env.LOUPE_CALIBRATION_BUDGET_USD ?? "20");
 const concurrency = 4;
 const developmentOnly = process.env.LOUPE_CALIBRATION_SPLIT === "development";
+const heldOutOnly = process.env.LOUPE_CALIBRATION_SPLIT === "held-out";
 const pluginPath = join(repositoryRoot, "plugins", "loupe");
 
 type Capture = {
@@ -81,6 +82,63 @@ async function claude(
   return { result: parsed.result ?? "", costUsd };
 }
 
+/**
+ * LOUPE_CALIBRATION_MODEL=codex scores the prompt with Codex as both reviewer and judge, which spends Codex usage
+ * and no Claude usage. That measures whether the prompt works on a different model, not the shipped Claude agent,
+ * so its result goes to calibration/ui-reviewer.codex.json and is never recorded as the ui-reviewer calibration.
+ */
+const useCodex = process.env.LOUPE_CALIBRATION_MODEL === "codex";
+
+/** The agent file's body with the plugin root filled in, since Codex does not substitute `${CLAUDE_PLUGIN_ROOT}`. */
+async function reviewerInstructions(): Promise<string> {
+  const source = await Bun.file(
+    join(pluginPath, "agents", "ui-reviewer.md"),
+  ).text();
+  return source
+    .replace(/^---\n[\s\S]*?\n---\n/, "")
+    .replaceAll("${CLAUDE_PLUGIN_ROOT}", pluginPath);
+}
+
+/** Runs `codex exec` read-only with the prompt on standard input; `-i` is variadic and would swallow a prompt argument. */
+async function codex(
+  prompt: string,
+  cwd: string,
+  image?: string,
+): Promise<{ result: string; costUsd: number }> {
+  const output = join(
+    mkdtempSync(join(tmpdir(), "loupe-codex-out-")),
+    "message.md",
+  );
+  const child = Bun.spawn(
+    [
+      "codex",
+      "exec",
+      "-s",
+      "read-only",
+      "-C",
+      cwd,
+      "--ephemeral",
+      "-o",
+      output,
+      ...(image ? ["-i", image] : []),
+    ],
+    {
+      stdin: new Blob([prompt]),
+      stdout: "ignore",
+      stderr: "pipe",
+    },
+  );
+  const [stderr, code] = await Promise.all([
+    new Response(child.stderr).text(),
+    child.exited,
+  ]);
+  if (code !== 0)
+    throw new Error(
+      `codex exited ${code}: ${stderr.trim().split("\n").at(-1)}`,
+    );
+  return { result: await Bun.file(output).text(), costUsd: 0 };
+}
+
 function findingsSection(report: string): string {
   const start = report.search(/\*\*Findings\*\*|#+\s*Findings/);
   if (start < 0) return "";
@@ -101,26 +159,32 @@ async function review(capture: Capture, folder: string): Promise<Outcome> {
       error: "budget reached",
     };
   try {
-    const report = await claude(
-      [
-        "--plugin-dir",
-        pluginPath,
-        "--agent",
-        "loupe:ui-reviewer",
-        "--add-dir",
-        pluginPath,
-        "--max-budget-usd",
-        "0.75",
-      ],
-      `Review the capture at ${join(folder, capture.file)}. It shows one component rendered on its own, light theme. You have no record folder, references or source.`,
-      folder,
-    );
+    const task = `Review the capture at ${join(folder, capture.file)}. It shows one component rendered on its own, light theme. You have no record folder, references or source.`;
+    const report = useCodex
+      ? await codex(
+          `${await reviewerInstructions()}\n\n${task}`,
+          folder,
+          join(folder, capture.file),
+        )
+      : await claude(
+          [
+            "--plugin-dir",
+            pluginPath,
+            "--agent",
+            "loupe:ui-reviewer",
+            "--add-dir",
+            pluginPath,
+            "--max-budget-usd",
+            "0.75",
+          ],
+          task,
+          folder,
+        );
     const findings = findingsSection(report.result);
-    const judge = await claude(
-      ["--model", "haiku", "--tools", ""],
-      `A reviewer wrote these findings about a screenshot:\n\n${findings || "(no findings section)"}\n\nDoes any finding describe this specific defect, in substance if not in words?\n\nDefect: ${defect.title}. ${defect.why}\n\nAnswer with one word: yes or no.`,
-      folder,
-    );
+    const judgePrompt = `A reviewer wrote these findings about a screenshot:\n\n${findings || "(no findings section)"}\n\nDoes any finding describe this specific defect, in substance if not in words?\n\nDefect: ${defect.title}. ${defect.why}\n\nAnswer with one word: yes or no.`;
+    const judge = useCodex
+      ? await codex(judgePrompt, folder)
+      : await claude(["--model", "haiku", "--tools", ""], judgePrompt, folder);
     return {
       ...capture,
       describesDefect: /^\s*yes/i.test(judge.result),
@@ -180,6 +244,7 @@ async function main() {
       const split = index % 3 === 0 ? "development" : "held-out";
       // LOUPE_CALIBRATION_SPLIT=development tunes the prompt without ever reviewing, scoring or recording held-out captures.
       if (developmentOnly && split === "held-out") continue;
+      if (heldOutOnly && split === "development") continue;
       for (const [variant, image] of images) {
         const file = `c-${new Bun.CryptoHasher("sha256").update(image).digest("hex").slice(0, 12)}.png`;
         writeFileSync(join(folder, file), image);
@@ -256,9 +321,11 @@ async function main() {
       heldOut.recall !== null &&
       heldOut.recall >= 0.9 &&
       heldOut.falseAlarms === 0,
-    model: "sonnet (ui-reviewer frontmatter); judge haiku",
+    model: useCodex
+      ? "codex as reviewer and judge, with the ui-reviewer prompt body (not the Claude agent)"
+      : "sonnet (ui-reviewer frontmatter); judge haiku",
     heldOut,
-    development: score("development"),
+    development: heldOutOnly ? null : score("development"),
     excluded,
     errors: outcomes
       .filter((outcome) => outcome.error)
@@ -271,7 +338,11 @@ async function main() {
   };
   mkdirSync(join(repositoryRoot, "calibration"), { recursive: true });
   writeFileSync(
-    join(repositoryRoot, "calibration", "ui-reviewer.json"),
+    join(
+      repositoryRoot,
+      "calibration",
+      useCodex ? "ui-reviewer.codex.json" : "ui-reviewer.json",
+    ),
     `${JSON.stringify(result, null, 2)}\n`,
   );
   console.log(
