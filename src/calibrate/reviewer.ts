@@ -18,6 +18,7 @@ import { repositoryRoot } from "../generate/generate";
 
 const budgetUsd = Number(process.env.LOUPE_CALIBRATION_BUDGET_USD ?? "20");
 const concurrency = 4;
+const developmentOnly = process.env.LOUPE_CALIBRATION_SPLIT === "development";
 const pluginPath = join(repositoryRoot, "plugins", "loupe");
 
 type Capture = {
@@ -47,7 +48,14 @@ async function claude(
   cwd: string,
 ): Promise<{ result: string; costUsd: number }> {
   const child = Bun.spawn(
-    ["claude", "-p", "--output-format", "json", ...args],
+    [
+      "claude",
+      "-p",
+      "--no-session-persistence",
+      "--output-format",
+      "json",
+      ...args,
+    ],
     {
       cwd,
       stdin: new Blob([prompt]),
@@ -170,6 +178,8 @@ async function main() {
       }
       // Every third rule is kept for tuning the prompt; the rest are held out and are the only ones scored.
       const split = index % 3 === 0 ? "development" : "held-out";
+      // LOUPE_CALIBRATION_SPLIT=development tunes the prompt without ever reviewing, scoring or recording held-out captures.
+      if (developmentOnly && split === "held-out") continue;
       for (const [variant, image] of images) {
         const file = `c-${new Bun.CryptoHasher("sha256").update(image).digest("hex").slice(0, 12)}.png`;
         writeFileSync(join(folder, file), image);
@@ -220,6 +230,24 @@ async function main() {
         .map((outcome) => outcome.ruleId),
     };
   };
+  if (developmentOnly) {
+    const development = score("development");
+    const path = join(repositoryRoot, "calibration", "development-run.json");
+    mkdirSync(join(repositoryRoot, "calibration"), { recursive: true });
+    writeFileSync(
+      path,
+      `${JSON.stringify({ development, costUsd: Number(spentUsd.toFixed(2)), outcomes }, null, 2)}\n`,
+    );
+    console.log(
+      JSON.stringify(
+        { development, costUsd: Number(spentUsd.toFixed(2)) },
+        null,
+        2,
+      ),
+    );
+    console.error(`wrote ${path}`);
+    return;
+  }
   const heldOut = score("held-out");
   const result = {
     note: "recall: planted defects a finding describes. falseAlarms: fixed controls drawing a finding that describes the planted defect. controlsWithAnySeriousFinding: fixed controls with any HIGH or MEDIUM finding, reported separately because a component shown alone can have real problems unrelated to the rule.",
