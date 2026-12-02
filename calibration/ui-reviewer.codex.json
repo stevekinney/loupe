@@ -1,0 +1,428 @@
+{
+  "note": "recall: planted defects a finding describes. falseAlarms: fixed controls drawing a finding that describes the planted defect. controlsWithAnySeriousFinding: fixed controls with any HIGH or MEDIUM finding, reported separately because a component shown alone can have real problems unrelated to the rule.",
+  "bars": {
+    "recall": 0.9,
+    "falseAlarms": 0
+  },
+  "meetsBars": true,
+  "model": "codex as reviewer and judge, with the ui-reviewer prompt body (not the Claude agent)",
+  "heldOut": {
+    "planted": 20,
+    "found": 18,
+    "recall": 0.9,
+    "controls": 20,
+    "falseAlarms": 0,
+    "controlsWithAnySeriousFinding": 12,
+    "missed": [
+      "UI-122",
+      "UI-230"
+    ],
+    "falseAlarmRules": []
+  },
+  "development": null,
+  "excluded": [],
+  "errors": [],
+  "costUsd": 0,
+  "outcomes": [
+    {
+      "file": "c-7914565e2889.png",
+      "ruleId": "UI-033",
+      "variant": "defect",
+      "split": "held-out",
+      "describesDefect": true,
+      "seriousFinding": true,
+      "costUsd": 0,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| HIGH | `c-7914565e2889`, all three status rows | `api-east` has a green dot, `api-west` an amber dot, and `worker-3` a red dot. The dots share the same shape and have no status labels. | Put the actual status in visible text beside each dot. | A person can find the service they came to check and still be unable to tell whether it needs attention if they cannot distinguish the colors. `UI-033` | `judgment` |"
+    },
+    {
+      "file": "c-07afcf8a7f17.png",
+      "ruleId": "UI-033",
+      "variant": "fixed",
+      "split": "held-out",
+      "describesDefect": false,
+      "seriousFinding": true,
+      "costUsd": 0,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n| --- | --- | --- | --- | --- | --- |\n| HIGH | `c-07afcf8a7f17`, status badges in all three rows | Sampled text contrast is 3.64:1 for Healthy, 3.72:1 for Degraded, and 4.25:1 for Down. | Darken each badge’s text color until it reaches at least 4.5:1 against its fill. | The panel’s main information is harder to read. All three labels fall below the small-text minimum. [UI-031](/Users/stevekinney/.agent-worktrees/codex/loupe-reviewer-tuning/plugins/loupe/skills/ui-rules/references/color.md:5) | `measured` from PNG pixels |"
+    },
+    {
+      "file": "c-11b7aafc6b0a.png",
+      "ruleId": "UI-034",
+      "variant": "defect",
+      "split": "held-out",
+      "describesDefect": true,
+      "seriousFinding": true,
+      "costUsd": 0,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| HIGH | `c-11b7aafc6b0a.png`, action row | “Save” and “Delete account” sit side by side with the same solid blue fill, white text, and height. | Use a filled primary button for “Save.” Place “Delete account” in a separate group with an outlined destructive treatment that remains distinct in grayscale. | Someone aiming to save changes can select account deletion by mistake. The styling and placement give no cue that one action carries a much greater consequence. `UI-034` | `judgment` |"
+    },
+    {
+      "file": "c-d65727af7af2.png",
+      "ruleId": "UI-034",
+      "variant": "fixed",
+      "split": "held-out",
+      "describesDefect": false,
+      "seriousFinding": false,
+      "costUsd": 0,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n| --- | --- | --- | --- | --- | --- |\n\nNo findings."
+    },
+    {
+      "file": "c-84b04294b584.png",
+      "ruleId": "UI-044",
+      "variant": "defect",
+      "split": "held-out",
+      "describesDefect": true,
+      "seriousFinding": true,
+      "costUsd": 0,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| HIGH | `c-84b04294b584`, both input outlines | The outlines contrast at 1.32:1 against the panel. The white fill contrasts at 1.07:1. | Darken the existing outlines to reach at least 3:1 against the panel. | The boxes show where to type. Their faint edges make the editable areas hard to locate for people with low vision. [WCAG 2.2 SC 1.4.11](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html) | `rendered` |\n| MEDIUM | `c-84b04294b584`, Street address and Postal code | Street address is 80 image pixels wide. Postal code is 230. | Give Street address the full row and size Postal code for the formats it accepts. | The narrow street field leaves little room to read back a longer address. The oversized postal field suggests it expects a longer answer. [UI-044](/Users/stevekinney/.agent-worktrees/codex/loupe-reviewer-tuning/plugins/loupe/skills/ui-rules/references/forms.md) | `judgment` |"
+    },
+    {
+      "file": "c-9c9860f121e4.png",
+      "ruleId": "UI-044",
+      "variant": "fixed",
+      "split": "held-out",
+      "describesDefect": false,
+      "seriousFinding": true,
+      "costUsd": 0,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| HIGH | `c-9c9860f121e4`, Street address and Postal code inputs | Both borders have 1.32:1 contrast against the panel. The white fills have 1.07:1 contrast against it. | Darken both input borders to at least 3:1 against the panel. | The field boundaries signal where to click or tap to edit either value. Low contrast makes that cue harder to see for people with low vision. [WCAG 2.2 SC 1.4.11](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html) | `rendered` |"
+    },
+    {
+      "file": "c-fc4ac3bda07c.png",
+      "ruleId": "UI-054",
+      "variant": "defect",
+      "split": "held-out",
+      "describesDefect": true,
+      "seriousFinding": true,
+      "costUsd": 0,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| MEDIUM | `c-fc4ac3bda07c`, first three toolbar buttons | The circular arrow could refresh or retry, the overlapping squares could copy to the clipboard or create a duplicate, and the flag could mark an item for follow-up or report it. The buttons show only icons. | Add visible verb labels that name the actual actions. | Someone trying to report a problem has to guess whether the flag sends a report or marks the item for later. `UI-054` | `judgment` |\n| MEDIUM | `c-fc4ac3bda07c`, rightmost toolbar button | The trash icon suggests removal. Its button uses the same fill, outline, and spacing as the other actions. | Give the removal action a visible label and separate it from the other buttons with a larger gap. | Someone scanning for the flag gets little visual warning that the adjacent button is the removal action. `UI-034`, `UI-060` | `judgment` |"
+    },
+    {
+      "file": "c-f560b3c3a27a.png",
+      "ruleId": "UI-054",
+      "variant": "fixed",
+      "split": "held-out",
+      "describesDefect": false,
+      "seriousFinding": true,
+      "costUsd": 0,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n| --- | --- | --- | --- | --- | --- |\n| HIGH | `c-f560b3c3a27a`, lower-right Delete button | Delete shares the white fill, pale border, dark label, and regular spacing of its neighbors. It sits directly beside Report and below Copy link. | Give Delete a distinct button treatment and separate it from the other actions with spacing that remains apparent in grayscale. | Someone scanning for a routine action can overlook the consequence of selecting Delete. `UI-034` | `judgment` |"
+    },
+    {
+      "file": "c-25fa5b18ee44.png",
+      "ruleId": "UI-066",
+      "variant": "defect",
+      "split": "held-out",
+      "describesDefect": true,
+      "seriousFinding": true,
+      "costUsd": 0,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n| --- | --- | --- | --- | --- | --- |\n| MEDIUM | `c-25fa5b18ee44`, confirmation prompt | “Save changes?” is followed by “Are you sure you want to save your changes to this document?” The prompt gives no consequence beyond saving. | For a routine save, save directly and show “Saved.” If the confirmation protects against an irreversible consequence, state that consequence in the body. | Someone trying to save has to make another decision without being told what warrants a pause. `UI-066` | judgment |\n| MEDIUM | `c-25fa5b18ee44`, dialog footer | The filled primary button says “OK.” The outlined “Cancel” offers a way to decline and leaves the next state implicit. | If the dialog stays, label the primary button “Save changes.” Use “Keep editing” if the secondary action returns to the editor with edits intact. | Someone scanning the footer has to infer which button saves and what happens to their edits if they decline. `UI-051`, `UI-157` | judgment |"
+    },
+    {
+      "file": "c-419469d6e8d8.png",
+      "ruleId": "UI-066",
+      "variant": "fixed",
+      "split": "held-out",
+      "describesDefect": false,
+      "seriousFinding": true,
+      "costUsd": 0,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n| --- | --- | --- | --- | --- | --- |\n| HIGH | `c-419469d6e8d8`, right-side “Saved” text | Solid text pixels sample at `#1F8A52` on white, giving 4.36:1 contrast. | Darken the success text to reach at least 4.5:1 on white. `#1F8052` gives 4.92:1. | The small confirmation text falls below 4.5:1, making it harder to read for people with low vision. [UI-031](/Users/stevekinney/.agent-worktrees/codex/loupe-reviewer-tuning/plugins/loupe/skills/ui-rules/references/color.md:5) | `rendered` |"
+    },
+    {
+      "file": "c-9cfc810a19a4.png",
+      "ruleId": "UI-070",
+      "variant": "defect",
+      "split": "held-out",
+      "describesDefect": true,
+      "seriousFinding": true,
+      "costUsd": 0,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| MEDIUM | `c-9cfc810a19a4`, badges on all five navigation rows | Inbox `3`, Projects `12`, Docs `1`, Billing `!`, and Settings `New` all use the same red treatment. The counts leave their purpose unclear, and `!` leaves the billing issue unnamed. | Remove `New` and any informational counts. Reserve badges for items that need attention and name the specific task in the badge or row. | Someone scanning for work that needs attention can miss the Billing alert among equally prominent badges. `UI-070` | `judgment` |"
+    },
+    {
+      "file": "c-66e437ac4fd2.png",
+      "ruleId": "UI-070",
+      "variant": "fixed",
+      "split": "held-out",
+      "describesDefect": false,
+      "seriousFinding": true,
+      "costUsd": 0,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| MEDIUM | `c-66e437ac4fd2`, navigation rows | All five destinations have the same label weight and row background. The `3` reads as an Inbox count. | When a listed section is open, give its row a visible marker and a heavier label. | Someone switching between Projects and Billing cannot tell which section is open from the menu alone. `UI-071` | rendered |\n| MEDIUM | `c-66e437ac4fd2`, Docs row | “Docs” could mean product help or workspace documents. | Name the destination explicitly, using “Product help” or “Workspace documents” according to what opens. | A first-time visitor looking for instructions or a team document has to open Docs to find out which it offers. `UI-073` | judgment |"
+    },
+    {
+      "file": "c-0f00332b5737.png",
+      "ruleId": "UI-091",
+      "variant": "defect",
+      "split": "held-out",
+      "describesDefect": true,
+      "seriousFinding": true,
+      "costUsd": 0,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n| --- | --- | --- | --- | --- | --- |\n| MEDIUM | `c-0f00332b5737`, decline link | “No thanks, I'd rather pay full price” | Shorten the label to “No thanks”. | A shopper who simply wants to dismiss the offer is asked to say they prefer paying more. That wording pressures them to accept. [UI-091](/Users/stevekinney/.agent-worktrees/codex/loupe-reviewer-tuning/plugins/loupe/skills/ui-rules/references/patterns.md:5) | `judgment` |"
+    },
+    {
+      "file": "c-0dd80f7843f6.png",
+      "ruleId": "UI-091",
+      "variant": "fixed",
+      "split": "held-out",
+      "describesDefect": false,
+      "seriousFinding": false,
+      "costUsd": 0,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n| --- | --- | --- | --- | --- | --- |\n| None | | | | | |"
+    },
+    {
+      "file": "c-5b895b6a19bd.png",
+      "ruleId": "UI-093",
+      "variant": "defect",
+      "split": "held-out",
+      "describesDefect": true,
+      "seriousFinding": true,
+      "costUsd": 0,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n| --- | --- | --- | --- | --- | --- |\n| HIGH | `c-5b895b6a19bd`, continuation label | The darkest visible pixels in “continue to cancellation” reach about 2.36:1 against white. | Darken the label to reach at least 4.5:1 against its background. | The only visible route forward is difficult to read, especially for people with low vision. `UI-031` | `rendered` |\n| MEDIUM | `c-5b895b6a19bd`, action area | “Keep my plan” is a wide filled button. “continue to cancellation” appears below it as smaller, unframed text. | Give both choices comparable size and visual weight, with a recognizable button treatment for each. | A person who wants to cancel can mistake the continuation for a footnote. `UI-093`, `UI-053` | `judgment` |\n| MEDIUM | `c-5b895b6a19bd`, heading and warning | “Before you go...” leaves the decision implicit. “You'll lose 14 projects and your custom domain” leaves the kind of loss open. | Use “Cancel your plan?” as the heading and state what cancellation does to the projects and the domain connection. | Someone deciding whether to continue needs to know whether their projects will be deleted or access will end, and what happens to the domain. `UI-157` | `judgment` |"
+    },
+    {
+      "file": "c-a31e111ee59b.png",
+      "ruleId": "UI-093",
+      "variant": "fixed",
+      "split": "held-out",
+      "describesDefect": false,
+      "seriousFinding": false,
+      "costUsd": 0,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n| --- | --- | --- | --- | --- | --- |\n| — | — | — | — | No supported findings. | — |"
+    },
+    {
+      "file": "c-4a1f1f1fc513.png",
+      "ruleId": "UI-108",
+      "variant": "defect",
+      "split": "held-out",
+      "describesDefect": true,
+      "seriousFinding": true,
+      "costUsd": 0,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| HIGH | `c-4a1f1f1fc513` · Filename field | The `#d4d9e1` outline against white measures 1.42:1 in the PNG. The field fill and dialog are both white. | Use an input outline with at least 3:1 contrast against the surrounding surface. | The outline is the only visible cue that `Budget.xlsx` is editable. A person with low vision can miss where to type. [WCAG 2.2 SC 1.4.11](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html) | `measured` |\n| MEDIUM | `c-4a1f1f1fc513` · Rename dialog and file list | A dialog with one editable field covers the middle of all three visible file rows. | Edit the filename in its row and keep the neighboring names visible. Let Enter save and Escape cancel. | Someone choosing a name loses the surrounding filenames they could use to check naming conventions. `UI-108` | `judgment` |"
+    },
+    {
+      "file": "c-b65d7090e1e3.png",
+      "ruleId": "UI-108",
+      "variant": "fixed",
+      "split": "held-out",
+      "describesDefect": false,
+      "seriousFinding": true,
+      "costUsd": 0,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| MEDIUM | `c-b65d7090e1e3`, `Brief.pdf` and `Notes.md` rows | Each row shows a filename and `2 MB`. Neither row shows a rename or file-actions control. | Expose `Rename` through a visible row action or the project’s existing file-actions menu. | The active editor shows that renaming is possible. Someone who wants to rename `Notes.md` has no visible starting point. `UI-121` visible action criterion. | `judgment` |\n| MEDIUM | `c-b65d7090e1e3`, `Budget 2026.xlsx` editor | The filename field has a checkmark beside it. There is no visible `Cancel` control or keyboard hint. | Add a secondary `Cancel` action beside the checkmark. | Someone who changes their mind has to guess how to leave the editor and keep the original name. `UI-093` cancel-path principle. | `judgment` |"
+    },
+    {
+      "file": "c-13cdce176177.png",
+      "ruleId": "UI-122",
+      "variant": "defect",
+      "split": "held-out",
+      "describesDefect": false,
+      "seriousFinding": true,
+      "costUsd": 0,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n| --- | --- | --- | --- | --- | --- |\n| MEDIUM | `c-13cdce176177`, Name, Street, and City fields | All three fields have the same outline. No caret or active-field marker is visible with the keyboard shown. | Keep a visible focus indicator on the active field while the keyboard is open. | A person needs to know where the next character will go before typing or switching fields. `UI-039` | judgment |\n| MEDIUM | `c-13cdce176177`, on-screen keyboard beneath Street | The keyboard shows letters and `space`. There is no visible number switch or Backspace key. | Use the platform text keyboard with its number switch and Backspace. | The shown keys leave a person guessing how to enter a house number or erase a typo. `UI-124` | judgment |"
+    },
+    {
+      "file": "c-4e5201900118.png",
+      "ruleId": "UI-122",
+      "variant": "fixed",
+      "split": "held-out",
+      "describesDefect": false,
+      "seriousFinding": true,
+      "costUsd": 0,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| HIGH | `c-4e5201900118`, Street and City | The `#D4D9E1` borders against white have about 1.4:1 contrast in the PNG. | Use a border color that reaches at least 3:1 against white. | The outline shows where each editable area begins and ends. People with low vision may miss where to tap. [WCAG 1.4.11](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html) | `rendered` |\n| MEDIUM | `c-4e5201900118`, all three address fields | `Street`, `City`, and `Postcode` appear only inside the editable boxes. | Put a visible, associated label above each field. | When entering or reviewing an address, a person needs to see each field name alongside its value (`UI-041`). | `rendered` |\n| MEDIUM | `c-4e5201900118`, on-screen keyboard | The keyboard shows letter keys and `space`. A number switch and Backspace are absent from the visible keys. | Use the platform text keyboard with its number switch and Backspace. | A person entering a postcode with digits or correcting a typo has no visible key for either task. Matching the keyboard to the expected entry is the concern in `UI-124`. | `judgment` |\n| LOW | `c-4e5201900118`, Postcode | Postcode is as wide as Street. | Make Postcode visibly narrower while leaving room for supported formats. | The field width gives no cue that a postcode is a short entry (`UI-044`). | `judgment` |"
+    },
+    {
+      "file": "c-4fdd3f0ab805.png",
+      "ruleId": "UI-138",
+      "variant": "defect",
+      "split": "held-out",
+      "describesDefect": true,
+      "seriousFinding": true,
+      "costUsd": 0,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| HIGH | `c-4fdd3f0ab805`, sale banner | White offer lettering crosses the pale blue sky. The sampled white and sky colors have approximately 1.84:1 contrast. | Darken the backdrop behind the offer text so it reaches at least 4.5:1 across the full line. | Parts of the offer are harder to read where the lettering crosses the sky. UI-032. | `rendered` |\n| MEDIUM | `c-4fdd3f0ab805`, sale banner below “Bienvenue” | The greeting is in French. The only visible offer reads “SUMMER SALE 40% OFF” over the illustration. | Render the offer as live, localized text over the illustration, for example “Soldes d’été −40 %.” | A shopper who reads French needs English to understand the full offer. UI-138. | `judgment` |"
+    },
+    {
+      "file": "c-8bd66e603802.png",
+      "ruleId": "UI-138",
+      "variant": "fixed",
+      "split": "held-out",
+      "describesDefect": false,
+      "seriousFinding": true,
+      "costUsd": 0,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n| --- | --- | --- | --- | --- | --- |\n| HIGH | `c-8bd66e603802`, sale banner, especially “−40 %” | White lettering and the adjacent pale blue sky (`#9CC3E8`) sample at 1.84:1 in the PNG. The shadow leaves portions of the lettering below the contrast minimum. | Darken the artwork behind the offer so the white text reaches at least 4.5:1 across the entire line. | Readers can miss the discount amount where the lettering crosses the sky. `UI-032` | `rendered` |"
+    },
+    {
+      "file": "c-74553b0158e6.png",
+      "ruleId": "UI-142",
+      "variant": "defect",
+      "split": "held-out",
+      "describesDefect": true,
+      "seriousFinding": true,
+      "costUsd": 0,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| MEDIUM | `c-74553b0158e6`, portrait panel | The top edge cuts through the illustrated head, leaving only its lower portion above the torso. | Reframe the illustration so the full head fits inside the panel. | The crop makes the illustration harder to recognize as a person at a glance (`UI-142`). | `judgment` |"
+    },
+    {
+      "file": "c-c996af3806ec.png",
+      "ruleId": "UI-142",
+      "variant": "fixed",
+      "split": "held-out",
+      "describesDefect": false,
+      "seriousFinding": false,
+      "costUsd": 0,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|"
+    },
+    {
+      "file": "c-d7073fa42393.png",
+      "ruleId": "UI-150",
+      "variant": "defect",
+      "split": "held-out",
+      "describesDefect": true,
+      "seriousFinding": false,
+      "costUsd": 0,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| LOW | `c-d7073fa42393`, Larkspur logo | An opaque white rectangle sits behind the blue dot and wordmark on the dark card. | Use a transparent version of the Larkspur logo suited to dark backgrounds. | The bright rectangle makes the logo look like a separate tile and visually separates it from the partnership caption (`UI-150`). | judgment |"
+    },
+    {
+      "file": "c-14f172d8d5b0.png",
+      "ruleId": "UI-150",
+      "variant": "fixed",
+      "split": "held-out",
+      "describesDefect": false,
+      "seriousFinding": false,
+      "costUsd": 0,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n| --- | --- | --- | --- | --- | --- |\n| — | — | — | — | No findings. | — |"
+    },
+    {
+      "file": "c-9c9748fabb19.png",
+      "ruleId": "UI-151",
+      "variant": "defect",
+      "split": "held-out",
+      "describesDefect": true,
+      "seriousFinding": true,
+      "costUsd": 0,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| HIGH | `c-9c9748fabb19`, inline password error | “Error: you failed to enter a valid password.” | Replace the sentence with neutral recovery instructions. For password creation, name the unmet requirement. For sign-in, explain how to retry and point to password reset if available. | “You failed” blames the person, and “valid” gives them no way to tell what to change or do next. `UI-151` | judgment |"
+    },
+    {
+      "file": "c-6fa1eb848df0.png",
+      "ruleId": "UI-151",
+      "variant": "fixed",
+      "split": "held-out",
+      "describesDefect": false,
+      "seriousFinding": true,
+      "costUsd": 0,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n| --- | --- | --- | --- | --- | --- |\n| MEDIUM | `c-6fa1eb848df0`, inline password error | “Try again or reset it.” The words “reset it” have the same treatment as the surrounding error text. | Follow “Try again” with an underlined “Reset password” link to the recovery flow. | Someone who has forgotten their password has no visible starting point for recovery in the component that directs them there. `UI-064`, `UI-036`. | `judgment` |"
+    },
+    {
+      "file": "c-dafcff64383b.png",
+      "ruleId": "UI-153",
+      "variant": "defect",
+      "split": "held-out",
+      "describesDefect": true,
+      "seriousFinding": true,
+      "costUsd": 0,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n| --- | --- | --- | --- | --- | --- |\n| HIGH | `c-dafcff64383b`, menu item, confirmation prompt, and result message | “Remove” is the starting action, “Delete this project?” asks about deletion, and “Project archived” reports an archive. | Use the term that matches the actual outcome across all three surfaces. If the action archives the project, use “Archive project”, “Archive this project?”, and “Project archived”. | A person deciding whether to proceed gets conflicting answers about whether the project will still be available afterward. `UI-153` | `judgment` |"
+    },
+    {
+      "file": "c-dc2daeae9b78.png",
+      "ruleId": "UI-153",
+      "variant": "fixed",
+      "split": "held-out",
+      "describesDefect": false,
+      "seriousFinding": true,
+      "costUsd": 0,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n| --- | --- | --- | --- | --- | --- |\n| MEDIUM | `c-dc2daeae9b78`, middle confirmation prompt and bottom result toast | “Move this project to trash?” appears with no visible confirm or cancel choice. The result toast offers “Undo” for the same move. | Remove the separate prompt. Move the project when the person chooses “Move to trash,” then show the existing result toast with “Undo.” | The prompt adds a decision to a move the interface presents as reversible. Someone who reaches it has to guess how to proceed or back out. `UI-066`, `UI-157`. | judgment |"
+    },
+    {
+      "file": "c-5f34d6d94b00.png",
+      "ruleId": "UI-157",
+      "variant": "defect",
+      "split": "held-out",
+      "describesDefect": true,
+      "seriousFinding": true,
+      "costUsd": 0,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n| --- | --- | --- | --- | --- | --- |\n| MEDIUM | `c-5f34d6d94b00`, dialog heading, body, and buttons | “Notice” introduces an eight-line sentence whose consequence comes after a long preamble. “Cancel” suggests staying in the editor. The reader has to infer that “OK” leaves the page with the edits held as a draft. | Where confirmation is needed, lead with “Leave this page?” and “Your edits will be kept as a draft. Readers will see the last published version.” Label the buttons “Keep editing” and “Leave page.” | Someone who wants to leave without publishing has to read the full message and interpret “OK” before acting. `UI-157`, `UI-051`. | `judgment` |\n| MEDIUM | `c-5f34d6d94b00`, confirmation prompt | The dialog asks for confirmation to leave and says the edits can be resumed from a draft. | Once the draft is saved, let navigation proceed directly. Communicate draft status in the editor. | The prompt adds a step to a departure it describes as recoverable. `UI-066`. | `judgment` |"
+    },
+    {
+      "file": "c-83fd2b828c9a.png",
+      "ruleId": "UI-157",
+      "variant": "fixed",
+      "split": "held-out",
+      "describesDefect": false,
+      "seriousFinding": true,
+      "costUsd": 0,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| MEDIUM | `c-83fd2b828c9a`, leave confirmation | “Leave without publishing?” requires a choice between “Keep editing” and “Leave.” The body says, “Your changes stay saved as a draft.” | Let people leave directly once the draft is saved. Use the normal save feedback to acknowledge the saved draft. | The confirmation adds a decision to a routine exit from a saved draft. `UI-066` | `judgment` |"
+    },
+    {
+      "file": "c-dc627f7ac0c7.png",
+      "ruleId": "UI-203",
+      "variant": "defect",
+      "split": "held-out",
+      "describesDefect": true,
+      "seriousFinding": true,
+      "costUsd": 0,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| MEDIUM | `c-dc627f7ac0c7`, Enterprise sign-ups card | “↑ 200%” is the only value shown. The starting and ending counts are absent. | Show the two actual sign-up counts next to the percentage and label what they compare. | Someone assessing growth can tell that sign-ups rose, but cannot tell how many sign-ups the increase represents. `UI-203` | judgment |"
+    },
+    {
+      "file": "c-ec0c9ec13ca5.png",
+      "ruleId": "UI-203",
+      "variant": "fixed",
+      "split": "held-out",
+      "describesDefect": false,
+      "seriousFinding": false,
+      "costUsd": 0,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n| --- | --- | --- | --- | --- | --- |\n| None | | | | | |"
+    },
+    {
+      "file": "c-f716aefcfd95.png",
+      "ruleId": "UI-209",
+      "variant": "defect",
+      "split": "held-out",
+      "describesDefect": true,
+      "seriousFinding": true,
+      "costUsd": 0,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| HIGH | `c-f716aefcfd95` · plot and vertical scales | The traces rise almost on top of each other. The left axis spans $3.9M–$4M and the right spans 40–900. | Use a single vertical scale with both series indexed to 100 at their first observation. Label the scale with that baseline. | The overlap suggests comparable growth. On linear axes starting at zero with the same upper bounds, the printed intervals would span 2.5% and about 96% of the plot height. The apparent match depends on the scales. UI-209. | judgment |\n| MEDIUM | `c-f716aefcfd95` · series labels | “Revenue vs. tickets” names both metrics. Neither the solid blue trace nor the dashed red trace has a label or key. | Label each trace directly where both names can be read. | A reader trying to follow ticket volume has to guess which stroke represents it. UI-210. | judgment |\n| MEDIUM | `c-f716aefcfd95` · horizontal axis | The baseline has no dimension label or labeled positions. | Name what the horizontal positions represent and label at least the first and last positions. | A reader can see an increase from left to right but cannot tell which observations or period it covers. | rendered |"
+    },
+    {
+      "file": "c-94368a417a1a.png",
+      "ruleId": "UI-209",
+      "variant": "fixed",
+      "split": "held-out",
+      "describesDefect": false,
+      "seriousFinding": true,
+      "costUsd": 0,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| MEDIUM | `c-94368a417a1a`, both metric rows | `Revenue` shows `$3.9M → $4M` and `Tickets` shows `40 → 900`. Neither pair names its endpoints, and the two lines end at different horizontal positions. | Label the actual periods or scenarios. If the rows share an interval, use one pair of labels and align both lines to the same start and end positions. | A reader comparing the changes cannot tell whether they cover the same interval. `UI-209` calls for a shared horizontal axis when using separate charts for comparison. | `judgment` |\n| MEDIUM | `c-94368a417a1a`, `Tickets` row label | `Tickets` gives the count without saying what qualifies for it. | Use the actual metric name, such as `Open support tickets` for a backlog count. | A reader assessing workload cannot tell whether `900` means tickets still open, tickets received, or tickets resolved. | `judgment` |"
+    },
+    {
+      "file": "c-df4dea2860a8.png",
+      "ruleId": "UI-230",
+      "variant": "defect",
+      "split": "held-out",
+      "describesDefect": false,
+      "seriousFinding": true,
+      "costUsd": 0,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| MEDIUM | `c-df4dea2860a8`, Starter and Team cards | Each card shows only its name. “Starter” suggests an entry-level option and “Team” suggests group use. The pair gives no visible detail about what either includes or how to proceed. | State the main difference in one short line per card. If the cards open details or select an option, give that action a visible label that names the outcome. | Someone choosing for a group has to guess what Team offers and where to start. The wording leaves the destination unclear (`UI-073`), and the cards lack a visible action cue if they serve as controls (`UI-053`). | `judgment` |"
+    },
+    {
+      "file": "c-82049aed4642.png",
+      "ruleId": "UI-230",
+      "variant": "fixed",
+      "split": "held-out",
+      "describesDefect": false,
+      "seriousFinding": false,
+      "costUsd": 0,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n| --- | --- | --- | --- | --- | --- |\n| | | | | No findings supported by the capture. | |"
+    },
+    {
+      "file": "c-00dcc5a63fd5.png",
+      "ruleId": "UI-239",
+      "variant": "defect",
+      "split": "held-out",
+      "describesDefect": true,
+      "seriousFinding": true,
+      "costUsd": 0,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| MEDIUM | `c-00dcc5a63fd5`, Monthly budget input | A slider is the only visible input. “Try to set exactly $350” gives the target, while the thumb shows only a relative position. There is no visible amount readout or editable field. | Use a labeled dollar amount field that displays the current value and accepts `350` directly. | The person has to guess where $350 falls and cannot confirm the exact selection from the view shown. `UI-239` | `judgment` |"
+    },
+    {
+      "file": "c-3f33adc23d44.png",
+      "ruleId": "UI-239",
+      "variant": "fixed",
+      "split": "held-out",
+      "describesDefect": false,
+      "seriousFinding": false,
+      "costUsd": 0,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|"
+    }
+  ]
+}

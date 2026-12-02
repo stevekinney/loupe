@@ -49,13 +49,12 @@ The `ui-reviewer` agent (`loupe:ui-reviewer`) reviews captured work in a fresh c
 
 ### How far the reviewer is calibrated
 
-`ui-reviewer` doesn't meet its bars yet: recall of at least 0.90 on planted judgment defects with zero false alarms on fixed controls. In the latest run, on the 20 held-out judgment specimens, a Haiku judge scored its recall at 0.60 with zero false alarms (`calibration/ui-reviewer.json`). Read by hand, the misses break down like this:
+The bars are recall of at least 0.90 on planted judgment defects and zero false alarms on fixed controls, scored on 20 judgment rules the prompt was never tuned on.
 
-- **The judge undercounted:** one miss (UI-044) is a finding the judge failed to credit.
-- **The still can't show it:** two (UI-122, UI-126) depend on interaction a screenshot can't show.
-- **The reviewer missed it:** the rest are real misses, including unlabelled icon buttons, a spinner with no context, a cropped face, mixed icon sets, and a scroller with no scroll cue.
+- **Claude, before tuning:** the shipped Sonnet agent with a Haiku judge scored recall 0.60 with zero false alarms on those 20 (`calibration/ui-reviewer.json`). Read by hand, the misses were one the judge undercounted, two that a still can't show, and the rest real: unlabelled icon buttons, a spinner with no context, a cropped face, mixed icon sets and a scroller with no scroll cue.
+- **After tuning, scored with Codex:** the tuned prompt, with Codex as reviewer and judge, scored recall 0.90 (18 of 20) with zero false alarms (`calibration/ui-reviewer.codex.json`). It missed UI-122 (the on-screen keyboard covers the field, which a still can't show) and UI-230 (a scroller with no sign it scrolls). Twelve of the 20 fixed controls drew some other HIGH or MEDIUM finding, so expect findings beyond the planted defect.
 
-Treat its findings as a second opinion, not a gate.
+The tuned prompt hasn't been scored on the Claude agent, so `ui-reviewer` isn't calibrated on Claude yet. Run `LOUPE_CALIBRATION_SPLIT=held-out bun run calibrate:reviewer` to do that, which calls `claude -p` and spends subscription usage. Treat its findings as a second opinion, not a gate.
 
 ### How far the probes are proven
 
