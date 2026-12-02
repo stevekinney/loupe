@@ -1,7 +1,9 @@
 // src/cli/ui-probe.ts
+import { parseArgs } from "node:util";
+
+// src/cli/run-probes.ts
 import { createRequire } from "node:module";
 import { join } from "node:path";
-import { parseArgs } from "node:util";
 // src/catalog/defects.json
 var defects_default = [
   {
@@ -23094,25 +23096,14 @@ var allProbes = [
   ...probes25
 ].sort((a, b) => a.id.localeCompare(b.id));
 
-// src/cli/ui-probe.ts
-var usage = `Usage: ui-probe --url <url> [options]
-
-Options:
-  --url <url>          Page to check (http, https or file URL). Required unless --list.
-  --rules <ids>        Comma-separated rule IDs, e.g. UI-001,UI-142
-  --category <keys>    Comma-separated categories, e.g. forms,focus
-  --scope <selector>   CSS selector to limit checks to one region (default: body)
-  --width <px>         Viewport width (default 1280)
-  --height <px>        Viewport height (default 900)
-  --json               Print results as JSON
-  --list               List the available rule IDs and exit
-  --help               Show this help`;
+// src/cli/run-probes.ts
+var titleOf = (id) => defects.find((defect) => defect.id === id)?.title ?? "";
 function loadPlaywright() {
   const requireFromProject = createRequire(join(process.cwd(), "package.json"));
   try {
     return requireFromProject("playwright");
   } catch {
-    throw new Error("ui-probe needs Playwright in this project. Install it with your package manager (for example `bun add -d playwright` or `npm install -D playwright`), then `npx playwright install chromium`.");
+    throw new Error("loupe needs Playwright in this project. Install it with your package manager (for example `bun add -d playwright` or `npm install -D playwright`), then `npx playwright install chromium`.");
   }
 }
 function selectProbes(rules, category) {
@@ -23158,6 +23149,48 @@ async function runProbe(browser, shared, probe, url, options) {
       await page.close();
   }
 }
+async function runProbes(browser, url, probes, options) {
+  const shared = await browser.newPage({
+    viewport: { width: options.width, height: options.height }
+  });
+  const rows = [];
+  try {
+    await shared.goto(url, { waitUntil: "load" });
+    for (const probe of probes) {
+      const result = await runProbe(browser, shared, probe, url, options);
+      rows.push({
+        id: probe.id,
+        title: titleOf(probe.id),
+        status: result.status,
+        detail: describe(result)
+      });
+    }
+  } finally {
+    await shared.close();
+  }
+  return rows;
+}
+function probeExitCode(rows) {
+  if (rows.some((row) => row.status === "fail"))
+    return 1;
+  if (rows.some((row) => row.status === "not-verified"))
+    return 2;
+  return 0;
+}
+
+// src/cli/ui-probe.ts
+var usage = `Usage: ui-probe --url <url> [options]
+
+Options:
+  --url <url>          Page to check (http, https or file URL). Required unless --list.
+  --rules <ids>        Comma-separated rule IDs, e.g. UI-001,UI-142
+  --category <keys>    Comma-separated categories, e.g. forms,focus
+  --scope <selector>   CSS selector to limit checks to one region (default: body)
+  --width <px>         Viewport width (default 1280)
+  --height <px>        Viewport height (default 900)
+  --json               Print results as JSON
+  --list               List the available rule IDs and exit
+  --help               Show this help`;
 async function main() {
   const { values } = parseArgs({
     options: {
@@ -23179,7 +23212,7 @@ async function main() {
   const probes = selectProbes(values.rules, values.category);
   if (values.list) {
     for (const probe of probes)
-      console.log(`${probe.id}	${probe.tier}	${defects.find((defect) => defect.id === probe.id)?.title ?? ""}`);
+      console.log(`${probe.id}	${probe.tier}	${titleOf(probe.id)}`);
     return 0;
   }
   if (!values.url) {
@@ -23190,48 +23223,31 @@ async function main() {
     console.error("No probes match those rules or categories. Run with --list to see them.");
     return 2;
   }
-  const options = {
-    scope: values.scope,
-    width: Number(values.width),
-    height: Number(values.height)
-  };
   const { chromium } = loadPlaywright();
   const browser = await chromium.launch({ headless: true });
-  const rows = [];
+  let rows;
   try {
-    const shared = await browser.newPage({
-      viewport: { width: options.width, height: options.height }
+    rows = await runProbes(browser, values.url, probes, {
+      scope: values.scope,
+      width: Number(values.width),
+      height: Number(values.height)
     });
-    await shared.goto(values.url, { waitUntil: "load" });
-    for (const probe of probes) {
-      const result = await runProbe(browser, shared, probe, values.url, options);
-      rows.push({
-        id: probe.id,
-        title: defects.find((defect) => defect.id === probe.id)?.title ?? "",
-        status: result.status,
-        detail: describe(result)
-      });
-    }
   } finally {
     await browser.close();
   }
   if (values.json)
     console.log(JSON.stringify(rows, null, 2));
-  else
+  else {
     for (const row of rows)
       console.log(`${row.status.padEnd(14)} ${row.id}  ${row.title}${row.detail ? `
                ${row.detail}` : ""}`);
-  const counts = new Map;
-  for (const row of rows)
-    counts.set(row.status, (counts.get(row.status) ?? 0) + 1);
-  if (!values.json)
+    const counts = new Map;
+    for (const row of rows)
+      counts.set(row.status, (counts.get(row.status) ?? 0) + 1);
     console.log(`
 ${rows.length} checks: ${[...counts].map(([status, count]) => `${count} ${status}`).join(", ")}`);
-  if (counts.get("fail"))
-    return 1;
-  if (counts.get("not-verified"))
-    return 2;
-  return 0;
+  }
+  return probeExitCode(rows);
 }
 main().then((code) => {
   process.exitCode = code;

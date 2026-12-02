@@ -1,0 +1,280 @@
+/**
+ * The verification record ui-verify writes and checks. The capture command writes `record.json` from what it
+ * measured; the agent's cold verdicts go into `ledger.json` only through the `verdict` command, which stamps them.
+ * Nothing here touches the file system, so every rule about readiness is testable on plain objects.
+ */
+import type { ProbeRow } from "../cli/run-probes";
+
+export type Theme = "light" | "dark";
+
+export type Cell = {
+  /** `<page>@<width>-<theme>`, e.g. `settings@375-light`. */
+  id: string;
+  page: string;
+  url: string;
+  width: number;
+  theme: Theme;
+  /** Path of the full-page PNG, relative to the record folder. */
+  capture: string;
+  sha256: string;
+  /** HTTP status of the main document, or null for file URLs. */
+  status: number | null;
+  /** No visible text and no visible image, SVG, canvas or video. */
+  blank: boolean;
+  /** Uncaught exceptions and console errors seen while loading. */
+  pageErrors: string[];
+  /** The DOM was still changing when the capture was taken. */
+  unsettled: boolean;
+};
+
+export type Listener =
+  | { checked: true; pid: number; directory: string; inCheckout: boolean }
+  | { checked: false; reason: string };
+
+export type ProbeRun = {
+  page: string;
+  url: string;
+  width: number;
+  exitCode: 0 | 1 | 2;
+  rows: ProbeRow[];
+};
+
+export type WeakenedCheck = { file: string; line: string };
+
+export type VerificationRecord = {
+  tool: string;
+  createdAt: string;
+  commit: { sha: string; dirty: boolean } | null;
+  checkout: string;
+  base: string | null;
+  environment: {
+    platform: string;
+    architecture: string;
+    runtime: string;
+    browser: string;
+    origins: string[];
+    listeners: Record<string, Listener>;
+  };
+  tier: "quick" | "full";
+  cells: Cell[];
+  probes: ProbeRun[];
+  /** Added lines that skip, focus, or silence a check, from `git diff <base>`. Null when no base was given. */
+  weakenedChecks: WeakenedCheck[] | null;
+  notVerified: string[];
+};
+
+export type Verdict = {
+  result: "ok" | "problem";
+  note: string;
+  at: string;
+};
+
+export type Ledger = {
+  verdicts: Record<string, Verdict>;
+  references: { path: string; at: string }[];
+};
+
+export const emptyLedger = (): Ledger => ({ verdicts: {}, references: [] });
+
+export const quickWidths = [375, 1280];
+export const fullWidths = [320, 375, 768, 1280, 1920];
+
+export const cellId = (page: string, width: number, theme: Theme) =>
+  `${page}@${width}-${theme}`;
+
+/** Lines a diff adds that skip, focus, or silence a test, type check, or lint rule. */
+const weakenedPattern =
+  /\b(?:it|test|describe)\.(?:skip|only|todo|fixme)\b|\bx(?:it|describe)\(|\bfit\(|@ts-ignore|@ts-nocheck|@ts-expect-error|eslint-disable|oxlint-disable|biome-ignore/;
+
+/** Reads `git diff --unified=0` output and returns each added line that weakens a check. */
+export function findWeakenedChecks(diff: string): WeakenedCheck[] {
+  const hits: WeakenedCheck[] = [];
+  let file = "";
+  for (const line of diff.split("\n")) {
+    if (line.startsWith("+++ ")) {
+      file = line.replace(/^\+\+\+ (?:b\/)?/, "");
+      continue;
+    }
+    if (line.startsWith("+") && weakenedPattern.test(line))
+      hits.push({ file, line: line.slice(1).trim() });
+  }
+  return hits;
+}
+
+/** What the capture did not cover, from the options it ran with. */
+export function coverageGaps(options: {
+  widths: number[];
+  themes: Theme[];
+  probesSelected: boolean;
+  base: string | null;
+}): string[] {
+  const gaps: string[] = [];
+  const missingWidths = fullWidths.filter(
+    (width) => !options.widths.includes(width),
+  );
+  if (missingWidths.length)
+    gaps.push(
+      `Widths ${missingWidths.join(", ")} px were not captured (quick tier).`,
+    );
+  if (!options.themes.includes("dark"))
+    gaps.push("The dark theme was not captured.");
+  if (!options.themes.includes("light"))
+    gaps.push("The light theme was not captured.");
+  gaps.push(
+    "Hover, pressed, focus-visible and drag states are not in still captures; only probes that script them cover them.",
+  );
+  gaps.push(
+    "States other than the pages listed (empty, loading, error, very long content) were not captured unless listed as their own page.",
+  );
+  if (!options.probesSelected)
+    gaps.push(
+      "Rendered-measurement and interaction rules: no probes were selected (pass --category or --rules).",
+    );
+  if (!options.base)
+    gaps.push(
+      "Weakened checks: no --base was given, so the diff was not searched for added skip, only, todo, @ts-ignore or eslint-disable.",
+    );
+  return gaps;
+}
+
+export type Readiness = {
+  ready: boolean;
+  blockers: string[];
+  /** Verdicts written after the first reference was opened, so they were not cold. */
+  warmVerdicts: string[];
+  notVerified: string[];
+};
+
+/** Ready means every cell was captured cleanly and judged ok, nothing failed, and the page came from this checkout. */
+export function assessReadiness(
+  record: VerificationRecord,
+  ledger: Ledger,
+): Readiness {
+  const blockers: string[] = [];
+  for (const cell of record.cells) {
+    if (cell.blank) blockers.push(`${cell.id}: the capture is blank.`);
+    if (cell.status !== null && (cell.status < 200 || cell.status >= 400))
+      blockers.push(`${cell.id}: the page answered HTTP ${cell.status}.`);
+    for (const error of cell.pageErrors)
+      blockers.push(`${cell.id}: page error: ${error}`);
+    const verdict = ledger.verdicts[cell.id];
+    if (!verdict) blockers.push(`${cell.id}: no verdict yet.`);
+    else if (verdict.result === "problem")
+      blockers.push(`${cell.id}: judged a problem: ${verdict.note}`);
+  }
+  for (const run of record.probes)
+    for (const row of run.rows)
+      if (row.status === "fail")
+        blockers.push(`${row.id} failed on ${run.page}: ${row.detail}`);
+  for (const [origin, listener] of Object.entries(record.environment.listeners))
+    if (listener.checked && !listener.inCheckout)
+      blockers.push(
+        `${origin} is served from ${listener.directory}, not from this checkout (${record.checkout}).`,
+      );
+  for (const hit of record.weakenedChecks ?? [])
+    blockers.push(
+      `${hit.file} adds a weakened check: ${hit.line} (remove it, or state why it is needed).`,
+    );
+  const firstReference = ledger.references
+    .map((reference) => reference.at)
+    .sort()[0];
+  const warmVerdicts = firstReference
+    ? Object.entries(ledger.verdicts)
+        .filter(([, verdict]) => verdict.at > firstReference)
+        .map(([id]) => id)
+    : [];
+  const notVerified = [...record.notVerified];
+  for (const run of record.probes)
+    for (const row of run.rows)
+      if (row.status === "not-verified")
+        notVerified.push(`${row.id} on ${run.page}: ${row.detail}`);
+  for (const [origin, listener] of Object.entries(record.environment.listeners))
+    if (!listener.checked)
+      notVerified.push(`Which checkout serves ${origin}: ${listener.reason}`);
+  for (const cell of record.cells)
+    if (cell.unsettled)
+      notVerified.push(
+        `${cell.id}: the DOM was still changing when it was captured.`,
+      );
+  return {
+    ready: blockers.length === 0,
+    blockers,
+    warmVerdicts,
+    notVerified,
+  };
+}
+
+export function environmentLine(record: VerificationRecord): string {
+  const { environment, commit } = record;
+  const revision = commit
+    ? `${commit.sha.slice(0, 12)}${commit.dirty ? " with uncommitted changes" : ""}`
+    : "no git commit";
+  const served = Object.entries(environment.listeners)
+    .map(([origin, listener]) =>
+      listener.checked
+        ? `${origin} served from ${listener.directory}`
+        : `${origin} (serving checkout not verified)`,
+    )
+    .join("; ");
+  return `${revision}; ${environment.platform} ${environment.architecture}; ${environment.runtime}; ${environment.browser}; ${served}; ${record.tier} tier`;
+}
+
+/** The Markdown report `check` prints and saves. */
+export function renderReport(
+  record: VerificationRecord,
+  ledger: Ledger,
+  comparisons: string[] = [],
+): string {
+  const readiness = assessReadiness(record, ledger);
+  const lines = [
+    `# UI verification: ${readiness.ready ? "ready" : "not ready"}`,
+    "",
+    `Environment: ${environmentLine(record)}`,
+    "",
+    "## Captures",
+    "",
+    "| Cell | Verdict | Note | Capture |",
+    "| --- | --- | --- | --- |",
+    ...record.cells.map((cell) => {
+      const verdict = ledger.verdicts[cell.id];
+      return `| ${cell.id} | ${verdict?.result ?? "unjudged"} | ${(verdict?.note ?? "").replaceAll("|", "\\|")} | ${cell.capture} (sha256 ${cell.sha256.slice(0, 12)}) |`;
+    }),
+    "",
+  ];
+  if (record.probes.length) {
+    lines.push("## Probes", "");
+    for (const run of record.probes) {
+      const counts = new Map<string, number>();
+      for (const row of run.rows)
+        counts.set(row.status, (counts.get(row.status) ?? 0) + 1);
+      lines.push(
+        `- ${run.page} at ${run.width} px: exit ${run.exitCode}, ${[...counts].map(([status, count]) => `${count} ${status}`).join(", ")}`,
+      );
+    }
+    lines.push("");
+  }
+  if (comparisons.length)
+    lines.push("## Against the base", "", ...comparisons, "");
+  lines.push("## Blockers", "");
+  lines.push(
+    ...(readiness.blockers.length
+      ? readiness.blockers.map((blocker) => `- ${blocker}`)
+      : ["None."]),
+    "",
+  );
+  if (readiness.warmVerdicts.length)
+    lines.push(
+      "## Verdicts written after a reference was opened",
+      "",
+      ...readiness.warmVerdicts.map((id) => `- ${id}`),
+      "",
+    );
+  lines.push("## Not verified", "");
+  lines.push(
+    ...(readiness.notVerified.length
+      ? readiness.notVerified.map((item) => `- ${item}`)
+      : ["None."]),
+    "",
+  );
+  return lines.join("\n");
+}

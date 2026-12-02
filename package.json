@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "generate": "bun src/generate/generate.ts && bun run compile",
-    "compile": "bun build src/cli/ui-probe.ts --target=node --format=esm --outfile plugins/loupe/scripts/ui-probe.mjs",
+    "compile": "bun build src/cli/ui-probe.ts --target=node --format=esm --outfile plugins/loupe/scripts/ui-probe.mjs && bun build src/cli/ui-verify.ts --target=node --format=esm --outfile plugins/loupe/scripts/ui-verify.mjs",
     "test": "bun test",
     "typecheck": "tsc --noEmit",
     "validate": "claude plugin validate plugins/loupe && claude plugin validate .",
