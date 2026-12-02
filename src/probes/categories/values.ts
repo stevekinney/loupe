@@ -28,6 +28,31 @@ const zeroAsMissingProbe: Probe = {
         }
         return texts;
       });
+    // Data drawn by a fetch after load must be on screen before either read, or "before" catches an empty table.
+    const settle = async () => {
+      await page
+        .waitForLoadState("networkidle", { timeout: 5000 })
+        .catch(() => undefined);
+      await page
+        .waitForFunction(
+          () =>
+            new Promise<boolean>((done) => {
+              let timer = setTimeout(() => done(true), 300);
+              new MutationObserver(() => {
+                clearTimeout(timer);
+                timer = setTimeout(() => done(true), 300);
+              }).observe(document.body, {
+                subtree: true,
+                childList: true,
+                characterData: true,
+              });
+            }),
+          undefined,
+          { timeout: 5000 },
+        )
+        .catch(() => undefined);
+    };
+    await settle();
     const before = await leafTexts(page);
     let mutated = 0;
     const zeroOut = (value: unknown, key = ""): unknown => {
@@ -79,7 +104,7 @@ const zeroAsMissingProbe: Probe = {
     await page.route("**/*", handler);
     try {
       await page.reload({ waitUntil: "load" });
-      await page.waitForTimeout(800);
+      await settle();
       if (mutated === 0) {
         return {
           status: "not-applicable",

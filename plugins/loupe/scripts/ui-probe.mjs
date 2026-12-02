@@ -22320,6 +22320,25 @@ var zeroAsMissingProbe = {
       }
       return texts;
     });
+    const settle = async () => {
+      await page.waitForLoadState("networkidle", { timeout: 5000 }).catch(() => {
+        return;
+      });
+      await page.waitForFunction(() => new Promise((done) => {
+        let timer = setTimeout(() => done(true), 300);
+        new MutationObserver(() => {
+          clearTimeout(timer);
+          timer = setTimeout(() => done(true), 300);
+        }).observe(document.body, {
+          subtree: true,
+          childList: true,
+          characterData: true
+        });
+      }), undefined, { timeout: 5000 }).catch(() => {
+        return;
+      });
+    };
+    await settle();
     const before = await leafTexts(page);
     let mutated = 0;
     const zeroOut = (value, key = "") => {
@@ -22368,7 +22387,7 @@ var zeroAsMissingProbe = {
     await page.route("**/*", handler);
     try {
       await page.reload({ waitUntil: "load" });
-      await page.waitForTimeout(800);
+      await settle();
       if (mutated === 0) {
         return {
           status: "not-applicable",
