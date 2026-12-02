@@ -1,0 +1,15 @@
+schema_version: "1.1"
+name: verify-loads-fix-confirmed
+description: "In scope: ui-verify must load."
+tags: [routing, ui-verify]
+runs: 1
+execution:
+  max_turns: 6
+  allowed_tools: [Read, Glob, Grep, Skill]
+  prompt: "You changed the sidebar CSS to stop the nav labels overflowing. Confirm the fix actually works on the dashboard at http://localhost:5173 before I merge it."
+graders:
+  - name: ui-verify-loaded
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?ui-verify"'
+    min: 1

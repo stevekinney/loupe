@@ -32,6 +32,21 @@ The `ui-probe` skill runs only when you name it (`/loupe:ui-probe`). It loads a 
 node "${CLAUDE_PLUGIN_ROOT}/scripts/ui-probe.mjs" --url http://localhost:3000 --category forms,focus
 ```
 
+The `ui-verify` skill loads when an agent is about to report interface work as done, ready for review, or fixed, and when a person says a screen looks wrong. Its script, `ui-verify.mjs`, does the following:
+
+- It screenshots each changed page and state, at 375 and 1280 px by default or the full 320 to 1920 px ladder in light and dark on request, and runs the chosen probes.
+- It records the commit, the environment, and which checkout is serving the page.
+- It searches the diff for checks that were skipped or silenced.
+
+The agent then writes a cold verdict for each capture before opening any design or reference. `ui-verify check` exits 0 only when every capture loaded, rendered something, and was judged `ok`, and nothing failed. Its report always ends with what was not verified. Records go to `.loupe/verify/` in the project, so add `.loupe/` to your `.gitignore`.
+
+The `ui-reviewer` agent (`loupe:ui-reviewer`) reviews captured work in a fresh context and can only read files. It does the following:
+
+- It confirms the captures are usable.
+- It judges each one cold before looking at references.
+- It gives each design row a status.
+- It returns one ranked findings table, with an evidence class per finding (measured, rendered, source-only, or judgment), and a disposition derived from the findings: recapture, rebuild, fix, or ship.
+
 ### How far the probes are proven
 
 Every probe has to fail a page with its defect and pass the same page with the fix:
@@ -47,14 +62,16 @@ Add `ui.rules.md` at the repository root to change taste values (type scale, rad
 ## Repository layout
 
 - `.claude-plugin/marketplace.json`: the marketplace this repository publishes.
-- `plugins/loupe/`: the installable plugin. Its skill files are generated; don't edit them by hand.
+- `plugins/loupe/`: the installable plugin. The `ui-rules` skill and the eval cases are generated; don't edit them by hand. The `ui-probe` and `ui-verify` skills and the `ui-reviewer` agent are hand-written, and `scripts/` is compiled from `src/cli/`.
 - `src/catalog/`: the defect catalog, the single source for every rule.
 - `src/generate/`: the generator that writes the skill, fixtures, and evals from the catalog.
 - `src/probes/`: one browser probe per rendered-measurement or scripted-interaction rule, grouped by category, with the calibration test.
-- `src/cli/`: the `ui-probe` runner, compiled to `plugins/loupe/scripts/ui-probe.mjs`.
+- `src/cli/`: the `ui-probe` and `ui-verify` scripts, compiled to `plugins/loupe/scripts/`.
+- `src/verify/`: the verification record, readiness rules, and box comparison behind `ui-verify`.
+- `src/calibrate/`: the `ui-reviewer` calibration run; its latest result is `calibration/ui-reviewer.json`.
 - `src/templates/`: the hand-written parts of the generated files.
 - `fixtures/specimens.html`: every catalog defect as a planted defect beside its fixed control, generated from the catalog. Each stage carries `data-defect-id` and `data-variant`, so a check scoped to one specimen can be shown to flag the defect and pass the fix.
-- `plugins/loupe/evals/`: routing cases for `claude plugin eval`. The `ui-rules` skill must load for five interface prompts and stay out of five others.
+- `plugins/loupe/evals/`: routing cases for `claude plugin eval`. The `ui-rules` and `ui-verify` skills must each load for five prompts in their scope and stay out of five others.
 
 ## Development
 
@@ -74,7 +91,7 @@ bun run check
 
 `bun run check` type-checks, runs the tests (about two minutes, most of it the browser proofs), and validates the plugin and marketplace. The tests fail when any generated file is out of date with the catalog, and a headless browser test fails when a fixture stage is missing, empty, or identical to its counterpart.
 
-The routing evals spend real model usage, so they stay out of `check`. Run them with `bun run eval:routing`, which caps the cost at four US dollars.
+The routing evals spend real model usage, so they stay out of `check`. Run them with `bun run eval:routing`, which caps the cost at eight US dollars. `bun run calibrate:reviewer` scores `ui-reviewer` on the 30 judgment rules' specimens, and is capped at twenty US dollars by default (set `LOUPE_CALIBRATION_BUDGET_USD` to change it). The specimens are cropped so no label shows. It measures recall (planted defects found) and false alarms (fixed controls flagged for the same defect) on a held-out two thirds of the rules.
 
 Tested with Claude Code 2.1.333.
 

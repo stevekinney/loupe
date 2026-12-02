@@ -1,7 +1,7 @@
 schema_version: "1.1"
 name: skips-log-rotation
-description: "Not interface work: ui-rules must not load."
-tags: [routing]
+description: "Out of scope: ui-rules must not load."
+tags: [routing, ui-rules]
 runs: 1
 execution:
   max_turns: 6

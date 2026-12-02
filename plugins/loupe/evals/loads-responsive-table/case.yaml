@@ -1,7 +1,7 @@
 schema_version: "1.1"
 name: loads-responsive-table
-description: "Interface work: ui-rules must load."
-tags: [routing]
+description: "In scope: ui-rules must load."
+tags: [routing, ui-rules]
 runs: 1
 execution:
   max_turns: 6

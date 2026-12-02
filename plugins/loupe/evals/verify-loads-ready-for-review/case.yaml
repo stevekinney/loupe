@@ -1,0 +1,15 @@
+schema_version: "1.1"
+name: verify-loads-ready-for-review
+description: "In scope: ui-verify must load."
+tags: [routing, ui-verify]
+runs: 1
+execution:
+  max_turns: 6
+  allowed_tools: [Read, Glob, Grep, Skill]
+  prompt: "The redesigned onboarding flow is done on this branch. Is it ready to hand to the design reviewer? Show me the evidence."
+graders:
+  - name: ui-verify-loaded
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?ui-verify"'
+    min: 1
