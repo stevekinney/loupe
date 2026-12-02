@@ -117,6 +117,7 @@ async function codex(
       "read-only",
       "-C",
       cwd,
+      "--skip-git-repo-check",
       "--ephemeral",
       "-o",
       output,
