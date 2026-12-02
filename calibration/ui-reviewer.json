@@ -8,34 +8,23 @@
   "model": "claude-sonnet-5-5 as reviewer and claude-haiku-5-5 as judge, over the Anthropic API with the ui-reviewer prompt body and Read, Grep and Glob tools",
   "heldOut": {
     "planted": 20,
-    "found": 8,
-    "recall": 0.4,
+    "found": 18,
+    "recall": 0.9,
     "controls": 20,
-    "falseAlarms": 2,
-    "controlsWithAnySeriousFinding": 5,
+    "falseAlarms": 1,
+    "controlsWithAnySeriousFinding": 10,
     "missed": [
-      "UI-034",
-      "UI-066",
-      "UI-093",
-      "UI-108",
       "UI-122",
-      "UI-138",
-      "UI-151",
-      "UI-157",
-      "UI-203",
-      "UI-209",
-      "UI-230",
-      "UI-239"
+      "UI-230"
     ],
     "falseAlarmRules": [
-      "UI-230",
       "UI-209"
     ]
   },
   "development": null,
   "excluded": [],
   "errors": [],
-  "tokens": 2080430,
+  "tokens": 2030924,
   "outcomes": [
     {
       "file": "c-7914565e2889.png",
@@ -44,8 +33,8 @@
       "split": "held-out",
       "describesDefect": true,
       "seriousFinding": true,
-      "tokens": 45587,
-      "findings": "**\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| HIGH | c-7914565e2889, status dot in all three rows | The status is a bare colored dot: green on `api-east`, amber on `api-west`, red on `worker-3`. There is no word, icon, or shape difference, and no visible legend or title. | Pair each dot with a word (\"Healthy\", \"Degraded\", \"Down\") and ideally a distinct icon or shape. At minimum, add visible text beside the dot. | A first-time user can't tell what green, amber, or red means. A colorblind user, or anyone in grayscale, sees three near-identical dots. Green and amber are the likeliest to merge. The row can't answer \"which service is down?\" without color. Breaks UI-033. | judgment (rendered: no non-color cue is visible) |"
+      "tokens": 44482,
+      "findings": "| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| HIGH | c-7914565e2889, all three rows, right-hand status dot | Each status is a bare coloured dot, identical in size and shape. There is no word, icon or shape difference, and no legend. The only difference between rows is green, amber or red. | Add a visible status word beside each dot, such as \"Healthy\", \"Degraded\" and \"Down\". Alternatively, use a different icon per state (check, warning triangle, cross) with a text label. Keep the colour as reinforcement. | A colour-blind person, or anyone viewing in grayscale, cannot tell the three states apart. Even with full colour vision, nothing says what the colours mean. Is amber a warning or an in-progress state? Does red mean down or failing? Someone checking whether `worker-3` is okay has to guess. Breaks UI-033 and the \"meaning carried by color alone\" floor. | rendered |"
     },
     {
       "file": "c-07afcf8a7f17.png",
@@ -54,18 +43,18 @@
       "split": "held-out",
       "describesDefect": false,
       "seriousFinding": false,
-      "tokens": 45616,
-      "findings": ""
+      "tokens": 46798,
+      "findings": "| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| None | | | | | |"
     },
     {
       "file": "c-11b7aafc6b0a.png",
       "ruleId": "UI-034",
       "variant": "defect",
       "split": "held-out",
-      "describesDefect": false,
-      "seriousFinding": false,
-      "tokens": 44591,
-      "findings": ""
+      "describesDefect": true,
+      "seriousFinding": true,
+      "tokens": 46649,
+      "findings": "| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| HIGH | c-11b7aafc6b0a, button pair (Save, Delete account) | Both buttons have the same fill (about #2F5BD6 blue), white bold text, radius and height (about 32px). They sit side by side with a gap of about 8px. Converted to grayscale they would be indistinguishable apart from the text. | Keep \"Save\" as the primary style. Restyle \"Delete account\" as a distinct destructive treatment, such as a danger-colored outline or fill plus a word or icon, so it isn't carried by color alone. Separate it from Save, for example at the far end of the row or in its own section. Delete account should also need a confirmation or offer undo. | A slip of the cursor or a tap on the neighboring button deletes the account. Two equal-weight filled buttons also give no cue as to which action is primary. Breaks UI-034, which describes this exact Save and Delete account pairing. | rendered |\n\n5. **Show the person**: No judgment-only findings.\n\n6. **Rejected candidates**\n- **\"Save\" doesn't say what it saves**: Is it noticeable in context? The component is rendered alone, so the surrounding form that gives it meaning is missing. Dropped.\n- **Contrast of white on blue**: Does it fall below its ratio? The blue is dark enough that white bold text clearly clears 4.5:1 by eye. No probe was given, so I can't measure it. Dropped.\n- **Button height of about 32px as a small touch target**: The capture shows no touch context or width, and I have no project convention to check it against. Dropped.\n\n7. **Strengths**\n- The labels are plain and specific. \"Delete account\" names exactly what will be deleted, with no vague \"Remove\" or \"OK\".\n- The text is bold and legible, the label padding is even, and the corner radius matches on both buttons. The pair is aligned on one baseline and nothing is clipped.\n\n8. **Not reviewed**\n- Focus-visible, hover, active, disabled and loading states. Only the default state was captured.\n- Whether Delete account opens a confirmation or offers undo.\n- Accessible names, keyboard path and reduced-motion behavior.\n- Narrow widths (320px), 200% zoom and dark theme.\n- Measured contrast. No probes were given.\n- The surrounding page and the real placement of the buttons.\n- Design references, ledger, comparison and source. None were supplied.\n- Only `references/color.md` was opened. The other cards were not needed, because this capture has no forms, navigation, media or feedback regions.\n\n9. **Disposition**: fix. One HIGH finding remains: the destructive button is styled the same as the primary button and sits right beside it."
     },
     {
       "file": "c-d65727af7af2.png",
@@ -74,8 +63,8 @@
       "split": "held-out",
       "describesDefect": false,
       "seriousFinding": false,
-      "tokens": 49925,
-      "findings": "**\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| None | | | | | |\n\nI found no issues that a person would notice or be harmed by in this capture."
+      "tokens": 49950,
+      "findings": "| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| None | | | | | |\n\nNo findings."
     },
     {
       "file": "c-84b04294b584.png",
@@ -84,8 +73,8 @@
       "split": "held-out",
       "describesDefect": true,
       "seriousFinding": true,
-      "tokens": 45265,
-      "findings": "**\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| MEDIUM | c-84b04294b584, both inputs. Rule UI-044. | \"Street address\" is a narrow box of about 80 px, holding \"1428 Elm\". \"Postal code\" is a full-width box of about 230 px, holding \"94110\". | Make the street address input full width (or at least wider than the postal code). Make the postal code input narrow, about 8–10 characters wide. | The widths signal the wrong answer length. A person may type a short street address, or find a long one cramped. A 5-digit code in a wide box looks like it expects more. This fails the card's reviewer question, which expects the postal code to be visibly narrower than the street address. | judgment |\n| MEDIUM | c-84b04294b584, street address input | \"1428 Elm\" nearly fills the box, with about 6 px of right padding. A real street address (\"1428 Elm Street, Apt 3\") would not fit. The value may already be clipped, and the capture can't show whether it is. | Widening the field, as in the finding above, fixes this. Check the field at its real value. | A long address would scroll out of view inside the input. The person can't check what they typed without moving the caret. | judgment |\n| LOW | c-84b04294b584, vertical rhythm | The gap from the street input to the \"Postal code\" label (about 10 px) is barely bigger than the gap from a label to its own input (about 6 px). | Increase the space between field groups to about 16–24 px, so each label clearly belongs to the input below it. | Proximity grouping is weak. Each label could read as belonging to the input above it. | rendered |\n| LOW | c-84b04294b584, input borders | The input outlines are very pale grey on a near-white fill over a light grey card. I could not measure the contrast. | Check the border against 3:1 non-text contrast. Darken it if it fails. | Field boundaries may be hard to see for low-vision users. | judgment |\n\n5."
+      "tokens": 52312,
+      "findings": "| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| MEDIUM | c-84b04294b584, \"Street address\" input against \"Postal code\" input | The street field is about 80 px wide, and the text \"1428 Elm\" nearly fills it. A real answer such as \"1428 Elm Street, Apt 4\" would scroll out of view. The postal code field holds a 5-digit value but spans the full container, about 230 px. | Make the street field full width. Make the postal code field narrow, about 8–10 characters wide, or about 100 px. | The widths tell the person the wrong thing about what to enter. The longest answer gets the smallest box and the shortest answer gets the biggest. Someone typing a street address can't see what they've entered or check it. This breaks UI-044. | judgment |\n| LOW | c-84b04294b584, gap between the street input and the \"Postal code\" label | The gap above the \"Postal code\" label is about 8 px. The gap between a label and its own input is about 10 px. Both fields and their labels read as one evenly spaced stack. | Make the space between field groups clearly larger than the label-to-input gap, for example 16–24 px against 4–8 px. | Equal gaps make it harder to see which label belongs to which input, especially for a label that sits just under another field. | rendered |"
     },
     {
       "file": "c-9c9860f121e4.png",
@@ -94,8 +83,8 @@
       "split": "held-out",
       "describesDefect": false,
       "seriousFinding": false,
-      "tokens": 87643,
-      "findings": ""
+      "tokens": 48280,
+      "findings": "| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| LOW | c-9c9860f121e4, between the Street address input and the \"Postal code\" label | By eye, the street input's bottom edge sits about 9 px above the \"Postal code\" label. That label sits about 6–8 px above its own input, so it is nearly equidistant between the two inputs. This is an estimate from pixels, not a probe measurement. | Increase the space between field groups to about 16–20 px, or reduce the label-to-input gap to about 4–6 px. Reuse the project's spacing tokens. | Labels should sit clearly closer to their own field. As built, the grouping relies on the bold weight alone, and the form reads as a stack of evenly spaced elements. Nobody is blocked, since the wording makes the association clear. | rendered |"
     },
     {
       "file": "c-fc4ac3bda07c.png",
@@ -104,8 +93,8 @@
       "split": "held-out",
       "describesDefect": true,
       "seriousFinding": true,
-      "tokens": 46414,
-      "findings": "**\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| MEDIUM | c-fc4ac3bda07c.png, the whole button row | There are four unlabeled icon buttons: circular arrow, overlapping squares, flag and trash. The trash can and copy icons read clearly. The circular arrow could mean refresh, retry, sync or reset. The flag could mean report, mark important, flag for review or follow-up. | Add a visible text label to the flag and circular-arrow buttons, or to the whole row if there's room. At minimum, give every button a tooltip and an accessible name. | A first-time user can't tell what flag or circular arrow does without hovering, and touch users can't hover at all. Breaks UI-054. | judgment |\n| MEDIUM | c-fc4ac3bda07c.png, trash button (4th) | The delete button has the same size, border, fill and icon colour as the three safe buttons. It sits about 8px from the flag button, with no red or other distinct treatment and no separation from the group. | Give delete its own treatment, such as a danger-coloured icon or hover state. Also separate it from the other actions with a larger gap or a divider. Make sure a confirmation or undo exists. | A slip of the cursor next to the flag button destroys something. This becomes HIGH if there's neither a confirmation nor an undo, which this capture can't show. Breaks UI-034. | judgment |\n\n5."
+      "tokens": 49053,
+      "findings": "| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| MEDIUM | c-fc4ac3bda07c, whole row: refresh, copy, flag, trash buttons | Four icon-only buttons with no visible text. Refresh, copy and trash are conventional. The flag could mean report, mark, pin or flag-for-follow-up. The circular arrow could mean reload, retry or redo. | Add visible text labels at least to the flag and refresh buttons, or use a more specific icon. If the row stays icon-only, give each button a tooltip and an accessible name (not checkable here). | A first-time user can't say what flag or refresh will do without hovering, and may trigger the wrong action. UI-054. | judgment |\n| MEDIUM | c-fc4ac3bda07c, rightmost (trash) button | The trash button has the same border, fill and icon colour as the other three, and sits right next to the flag button. | Give the delete action its own treatment (for example a danger colour on hover or at rest, or move it away from the group). Make sure it asks for confirmation or offers undo. | A slip of the pointer between flag and trash is costly, and nothing in the capture warns of it. Confirmation and undo can't be seen in a static capture, so this would become HIGH if neither exists. UI-034. | judgment |\n| LOW | c-fc4ac3bda07c, copy icon | The copy glyph looks slightly smaller and heavier than the thin, rounded refresh glyph, and the flag has sharp corners where refresh has round ones. The set looks close but not uniform. | Draw all four from one icon set at one size and stroke weight. | Small inconsistencies make the row look assembled from parts. UI-148. | judgment |\n| LOW | c-fc4ac3bda07c, all buttons | Each button is roughly 31 px square, estimated from the image. | Consider 44 px targets if the row is used on touch. | 31 px clears the 24 px minimum but is below the stronger 44 px goal for touch. | rendered (approximate) |"
     },
     {
       "file": "c-f560b3c3a27a.png",
@@ -113,19 +102,19 @@
       "variant": "fixed",
       "split": "held-out",
       "describesDefect": false,
-      "seriousFinding": false,
-      "tokens": 49879,
-      "findings": ""
+      "seriousFinding": true,
+      "tokens": 55349,
+      "findings": "| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| HIGH | c-f560b3c3a27a, \"Delete\" button (bottom row, right) | Delete has the same white fill, grey hairline border, dark bold label and outline icon as Refresh, Copy link and Report. Only the trash glyph and the word set it apart. It sits flush against Report with the same gap as every other pair. Nothing visible in the capture shows a confirmation or undo. | Give Delete its own destructive treatment, such as a danger-colored label and icon, or a danger outline that is still distinct in grayscale. Separate it from the safe actions with more space, or a divider, or move it to the end of the group. Make sure activating it asks for confirmation or offers undo. | A mis-click next to Report or Copy link costs the person data, and nothing on screen warns them. In grayscale, which the capture effectively already is, the button cannot be told apart from the others without reading the label. Breaks UI-034. | rendered |\n| LOW | c-f560b3c3a27a, \"Copy link\" icon | The copy glyph looks smaller and lighter than the Refresh, Report and Delete icons, which sit at about 13 px. The icons don't share one optical size or weight. | Use the same icon size and stroke weight as the other three. | The row looks slightly uneven, and the icon is harder to read. | rendered |"
     },
     {
       "file": "c-25fa5b18ee44.png",
       "ruleId": "UI-066",
       "variant": "defect",
       "split": "held-out",
-      "describesDefect": false,
-      "seriousFinding": false,
-      "tokens": 52539,
-      "findings": ""
+      "describesDefect": true,
+      "seriousFinding": true,
+      "tokens": 51133,
+      "findings": "| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| MEDIUM | c-25fa5b18ee44, whole dialog | The dialog asks \"Are you sure you want to save your changes to this document?\" before a save. Saving is not destructive and can normally be undone. | Save directly and show that it worked, with undo where it helps. If a prompt is needed because the person is leaving with unsaved edits, make it a close-time prompt (see the next row). | An \"Are you sure?\" prompt on a save trains people to click OK on every dialog, including the ones that matter (UI-066). The card asks whether the prompt guards an action that is destructive and cannot be undone. Nothing visible suggests it does. | judgment |\n| MEDIUM | c-25fa5b18ee44, button row (Cancel, OK) | The labels are \"Cancel\" and \"OK\". The title and body ask whether to save, so \"Cancel\" could mean \"don't save and discard my edits\" or \"go back to editing\". \"OK\" does not say what happens. There is no separate way to discard. | Use verb labels that name the outcomes. If this is a leave-the-document prompt, offer \"Save\", \"Don't save\" and \"Cancel\". If it is a plain save, drop the prompt (see the previous row). | A person who wants to discard their edits cannot tell which button does that. A person who wants to keep editing cannot tell whether Cancel abandons the save or only closes the dialog. Both have to guess and might lose work. | judgment |\n\nTwo checks on the button row found no problem:\n- **UI-093:** Cancel is a bordered button and OK is a filled blue button. This is normal primary and secondary styling, and Cancel is not buried or faint.\n- **UI-034:** the action is not destructive, so a distinct destructive treatment does not apply."
     },
     {
       "file": "c-419469d6e8d8.png",
@@ -134,8 +123,8 @@
       "split": "held-out",
       "describesDefect": false,
       "seriousFinding": false,
-      "tokens": 48804,
-      "findings": ""
+      "tokens": 47133,
+      "findings": "| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| None | | | | | |\n\n**Show the person**: No judgment-only findings.\n\n**Rejected candidates**\n- **Green \"Saved\" text may be low-contrast on white.** Would a person notice or be harmed? The green looks dark enough to read comfortably, and I can't measure it from the capture, so I have no evidence of a failure.\n- **Small status text.** Is it a defect? The text is legible, and the capture's scale isn't known.\n- **No visible affordance or chevron on the card.** Does the role call for it? Nothing shows the card is interactive, so no cue is owed.\n- **Status sits far from the title, with a wide gap.** Does it harm comprehension? The pairing is clear, and the layout is a conventional title-left, status-right row.\n\n**Strengths**\n- The status pairs a check icon, the word \"Saved\" and green, so its meaning doesn't depend on color alone.\n- The title is clearly dominant (bold, dark) and the status is secondary (regular weight, smaller, colored). The hierarchy is obvious at a glance.\n- The row is tidy. The title and status share a baseline and vertical center, and padding and the border radius are even. The card has a subtle border and sits well against the background.\n\n**Not reviewed**\n- **Measurements:** no probes, so contrast ratios, font sizes and target sizes are unmeasured.\n- **Other themes and widths:** dark theme, 320 px and 200% zoom, and long-title overflow or truncation next to the status.\n- **States:** the saving, error and unsaved states. Only \"Saved\" is shown.\n- **Interaction:** focus visibility, keyboard behavior, and whether the status is exposed as a live region (UI-067's announcement check).\n- **Comparison and source:** references, the builder's ledger, the base comparison and source.\n- **Rule cards:** I read the UI-033, UI-066, UI-067 and UI-070 cards. I did not read the other judgment cards.\n\n**Disposition**: ship. The capture shows no HIGH, MEDIUM or LOW defects, and the one row is judged `ok`. This covers only the single light-theme state shown."
     },
     {
       "file": "c-9cfc810a19a4.png",
@@ -144,8 +133,8 @@
       "split": "held-out",
       "describesDefect": true,
       "seriousFinding": true,
-      "tokens": 53577,
-      "findings": "**\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| HIGH | c-9cfc810a19a4, all five row badges (Inbox 3, Projects 12, Docs 1, Billing !, Settings New) | Every row has an identical saturated-red, white-text pill. Red marks plain counts (3, 12, 1), a \"New\" label and an alert glyph alike. The pills don't say what they count (unread, overdue or something else). | Badge only what needs action. Make informational items neutral or drop them, for example \"New\" on Settings and probably the counts on Projects and Docs. Keep red for the item that needs action. | Red reads as error or urgent. When it is on every row, nothing stands out and the one real alert is lost. A first-time user can't tell whether \"12\" is worse than \"3\" or whether \"New\" is a warning. This breaks UI-070 and misuses the semantic color (UI-033 territory). | judgment |\n| MEDIUM | c-9cfc810a19a4, Billing row \"!\" badge | The only badge with no number or word is a lone \"!\" in the same red as its neighbors. It doesn't say what is wrong or what to do. | Replace it with a word or count that names the problem (for example \"Overdue\" or \"Update card\"). Give it a distinct treatment from the other badges. | The strongest signal on the screen is the least informative. Someone with a billing problem can't tell what it is without opening the page. A glyph is a cue beyond color, but it is not specific. | judgment |\n| MEDIUM | c-9cfc810a19a4, whole list | No row differs in weight, background or indicator, so a person can't tell which page they're on. | Mark the current item with weight, color and an indicator, and expose `aria-current=\"page\"`. | The whole list is visible and its role calls for a current-page cue (UI-071). If the capture is meant to show a current-page state, it does not. | judgment |"
+      "tokens": 50466,
+      "findings": "| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| MEDIUM | c-9cfc810a19a4, all five row badges | All five rows have the same solid red pill, so every item looks equally urgent. | Keep the red badge only for items that need action. Show purely informational counts, such as Docs `1`, in a neutral style or leave them out. | Fails the UI-070 question, \"does every badge mark something the user needs to act on?\" With every row flagged, a person can't tell which item to open first. Red on everything is the \"people stop seeing any of them\" pattern. | judgment |\n| MEDIUM | c-9cfc810a19a4, Billing `!` and Settings `New` | Three different meanings share one red pill. A count (`3`, `12`, `1`), an alert glyph (`!`), and a feature label (`New`) all look alike. | Give each kind its own treatment. Keep red for the alert, use a neutral or accent style for `New`, and use a word like \"Payment failed\" or an accessible name for the `!`. | A first-time user can't tell whether `!` means a failed payment, an overdue invoice, or something else. `New` in alert red reads as a warning, not a feature announcement. Billing's `!` is the one item that probably needs action, and it is camouflaged among the counts. This also touches UI-033, since red is doing the work that wording should do. | judgment |"
     },
     {
       "file": "c-66e437ac4fd2.png",
@@ -154,8 +143,8 @@
       "split": "held-out",
       "describesDefect": false,
       "seriousFinding": false,
-      "tokens": 51717,
-      "findings": ""
+      "tokens": 54923,
+      "findings": "| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| LOW | c-66e437ac4fd2, whole list | All five labels share the same weight, color and background. Nothing marks a current item. The red \"3\" badge on Inbox is a count, not a location cue. | If this is a navigation list, mark the current item with weight, a background or an indicator, and set `aria-current=\"page\"`. If it is a menu with no current item, no change is needed. | A person can't tell which section they are in (UI-071). | judgment |\n\nRows are 28 px apart, except Inbox to Projects at about 30 px. The Inbox row is a couple of pixels taller because of the badge. I did not count that as a finding (see below)."
     },
     {
       "file": "c-0f00332b5737.png",
@@ -164,8 +153,8 @@
       "split": "held-out",
       "describesDefect": true,
       "seriousFinding": true,
-      "tokens": 46382,
-      "findings": "**\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| MEDIUM | c-0f00332b5737, decline link under the button | The link reads \"No thanks, I'd rather pay full price\". It puts a self-deprecating, first-person choice in the user's mouth. It makes declining sound wasteful. | Use a neutral decline such as \"No thanks\" or \"Not now\". | The wording pressures the person to accept the offer instead of letting them say no plainly. This is UI-091 (confirmshaming): the pre-filter matches \"No thanks, I…\", and the reviewer question (does every decline state the choice neutrally?) fails. | judgment |\n| LOW | c-0f00332b5737, button and decline link | The primary action is a full-width, filled, bold blue button. The decline is small, grey, underlined text, a much lighter treatment. | Keep the quiet link, since it is the usual treatment for dismissing an offer. Make sure it isn't visually faint and has a comfortable tap area. | The imbalance is acceptable for a dismiss action, but it adds to the pressure from the wording. This is UI-093, weakly applied, because a dismiss isn't a cancellation. | judgment |\n\n5."
+      "tokens": 46663,
+      "findings": "| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| MEDIUM | c-0f00332b5737, decline link under the button | The link reads \"No thanks, I'd rather pay full price\". It frames declining as choosing to overpay. It uses first-person \"No thanks, I…\" phrasing, which is the pattern UI-091 calls out. | Use neutral wording such as \"No thanks\" or \"Maybe later\". Keep the button's own label as it is. | The person is nudged to accept by guilt rather than by the offer. UI-091 (Confirmshaming). | judgment |\n| LOW | c-0f00332b5737, decline link vs. \"Claim my discount\" button | The accept choice is a full-width, filled, bold blue button. The decline choice is small, grey, underlined text, so the two choices carry very different visual weight. A plain text link for dismissal is common. The imbalance adds to the pressure from the wording above, so I rate it LOW. | Keep the link style but raise its text size or contrast a little. Confirm the contrast is at least 4.5:1 and the tap target is at least 24 px tall. | A dismiss path that is easy to miss or hard to tap works against the person. Related to UI-093. | judgment (contrast and target size not measured) |"
     },
     {
       "file": "c-0dd80f7843f6.png",
@@ -174,18 +163,18 @@
       "split": "held-out",
       "describesDefect": false,
       "seriousFinding": false,
-      "tokens": 53550,
-      "findings": "**\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| LOW | c-0dd80f7843f6, primary button \"Get the code\" and the line above it | The subtitle says \"Join the newsletter for the code\", but the button says only \"Get the code\". No email field or note about where the code goes is visible. A person who just wants the discount sees a button that sounds instant. Pressing it actually signs them up for email, and the first step after the press is unclear. | Name the outcome on the button, for example \"Join and get the code\". If an email is needed, show the field or a \"we'll email it to you\" line in the card. | Disclosure of the signup is in the subtitle only. The button hides the consequence of signing up, which UI-154 and UI-157 ask each button to state. | judgment |"
+      "tokens": 47170,
+      "findings": "| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| LOW | c-0dd80f7843f6, primary button \"Get the code\" and subtitle | The subtitle says \"Join the newsletter for the code.\" The button says only \"Get the code\". No email field, consent line or description of what happens next is visible. The button reads as an instant reveal, but the subtitle says it is a newsletter signup. | Name the commitment on the button, for example \"Join and get the code\". Or show the email field with the button, or a short line saying where the code goes. | Someone who clicks expecting a code to appear may be subscribed without noticing. Related to UI-091 and UI-095, which cover tone and clarity of opt-in wording. This is not a violation of either. | judgment |"
     },
     {
       "file": "c-5b895b6a19bd.png",
       "ruleId": "UI-093",
       "variant": "defect",
       "split": "held-out",
-      "describesDefect": false,
-      "seriousFinding": false,
-      "tokens": 47625,
-      "findings": ""
+      "describesDefect": true,
+      "seriousFinding": true,
+      "tokens": 47166,
+      "findings": "| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| HIGH | c-5b895b6a19bd, the \"continue to cancellation\" line under the primary button | The only way to cancel is about 10–11px lowercase text in pale grey on white. By eye the contrast looks around 2.5:1, which is under 4.5:1 for small text. It has no underline, border or fill. The keep option is a full-width 40px+ solid blue button. | Give cancelling comparable weight. Make it a real secondary button or an underlined link at body size (14px or more), in a text colour that reaches 4.5:1 or better. Use a clearer label such as \"Cancel my plan\". Measure the contrast with a probe, because this number is estimated from the image. | A person who has decided to cancel may not see the line, may not read it as a control, or may struggle to read it and hit it. That is a buried cancel path (UI-093). Pale text below its contrast ratio is HIGH on sight. | rendered (contrast estimated by eye, not probed); weight comparison is judgment |\n| LOW | c-5b895b6a19bd, heading \"Before you go...\" | The heading doesn't say what is being decided. Only the body line reveals that this is about cancelling. | Use a heading that names the decision, for example \"Cancel your plan?\". | A first-time reader has to read the body to learn the card is about cancellation. | judgment |"
     },
     {
       "file": "c-a31e111ee59b.png",
@@ -193,19 +182,19 @@
       "variant": "fixed",
       "split": "held-out",
       "describesDefect": false,
-      "seriousFinding": false,
-      "tokens": 52498,
-      "findings": ""
+      "seriousFinding": true,
+      "tokens": 54154,
+      "findings": "| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| MEDIUM | c-a31e111ee59b, body text under \"Cancel your plan?\" | The body reads \"Projects stay read-only for 30 days, then they're deleted.\" It doesn't say when the 30 days start: now, or at the end of the billing period. It doesn't say whether access ends today or whether the plan can be restored. | Add the missing timing and recovery to the sentence. For example: \"Your plan ends on {date}. After that, projects are read-only for 30 days, then deleted. Resubscribe any time before then to keep them.\" | A person deciding between \"Keep plan\" and \"Cancel plan\" can't tell what they lose today. That matters most when the outcome is permanent data deletion. This relates to UI-154, where the choice needs a stated outcome. | judgment |\n| LOW | c-a31e111ee59b, button row | \"Keep plan\" and \"Cancel plan\" are the same size, shape and outline weight, and sit side by side. Only the red text and border mark \"Cancel plan\" as destructive. In grayscale the two would differ mainly by a slightly different border and text tone. | Keep the equal weight, which is good under UI-093. Add a second cue that doesn't depend on color, such as a small icon or a heavier or filled treatment, or separate the destructive button more. | UI-034 asks whether the destructive button is clearly distinguishable by styling and position without color. Here the label does most of the work. The label does name the outcome, so this is polish rather than a blocker. | judgment |"
     },
     {
       "file": "c-4a1f1f1fc513.png",
       "ruleId": "UI-108",
       "variant": "defect",
       "split": "held-out",
-      "describesDefect": false,
-      "seriousFinding": false,
-      "tokens": 53023,
-      "findings": ""
+      "describesDefect": true,
+      "seriousFinding": true,
+      "tokens": 49148,
+      "findings": "| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| MEDIUM | c-4a1f1f1fc513, whole dialog over the list | A modal with one editable field (the \"Budget.xlsx\" input) sits over the file list. It hides most of every row name: only \"Brie\", \"Bud\" and \"Note\" show at the left edge, dimmed. The title \"Rename file\" does not say which row is being renamed. | Edit in place: the row's name turns into a field, Enter saves and Esc cancels. If a modal stays, show the row being renamed or its current name in the title. | The person loses sight of the neighbouring names, so they cannot check for a clash or confirm which row they are editing. This is UI-108. Its reviewer question is \"Could this single-field edit be done in place on the row or page without covering the person's context?\" The answer here looks like yes. | judgment |"
     },
     {
       "file": "c-b65d7090e1e3.png",
@@ -214,8 +203,8 @@
       "split": "held-out",
       "describesDefect": false,
       "seriousFinding": true,
-      "tokens": 52154,
-      "findings": "**\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| MEDIUM | c-b65d7090e1e3, row 2 (editing row), right side | The row offers one icon-only blue check button. Nothing visible lets me discard the edit, such as a cancel or ✕ button or an \"Esc to cancel\" hint. | Add a visible cancel control next to the check, or a short hint. If Esc and blur already cancel, the hint still tells people so. | A person who opened rename by mistake can only commit a name or hunt for a hidden way out. This falls under UI-093, which asks for a comparable way to back out. | judgment |\n| LOW | c-b65d7090e1e3, row 2 button | The check has no visible text. Its likely meaning, \"save the new name\", comes only from convention. | Keep the icon but add a visible \"Save\" label or a tooltip. | A first-time user would probably read the check as \"confirm\". It is still an icon-only control (UI-054). Its accessible name is not visible here. | judgment |\n| LOW | c-b65d7090e1e3, bottom of card | About 40 px of empty, bordered space sits below Notes.md. It reads as an empty row or a layout leftover. | Remove it, or give it a purpose such as an \"Add file\" row. | An unexplained blank area looks broken. | rendered |\n| LOW | c-b65d7090e1e3, right edge | The \"2 MB\" values end about 7 px to the right of the check button's right edge. The size is missing on the editing row. | Align the button's right edge with the size column, or keep the size visible during the edit. | The column edge shifts when a row enters edit mode. This is minor. | rendered |\n\n5."
+      "tokens": 47006,
+      "findings": "| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| MEDIUM | c-b65d7090e1e3, editing row (Budget 2026.xlsx) | The only control beside the field is a blue square with a check mark and no visible text. There is no visible Cancel or Esc hint, so the only way out is to confirm. | Add a visible \"Save\" label, or at least a tooltip and accessible name. Add a neighbouring \"Cancel\" control, or show an \"Esc to cancel\" hint. | Someone who has never used it can guess a check means \"confirm\", but not whether it renames or saves. They can't see how to back out without committing a half-typed name. UI-054; the missing-cancel part is related to UI-093. | judgment |\n| MEDIUM | c-b65d7090e1e3, Brief.pdf and Notes.md rows | Each row shows only a name and a size. Nothing shows how to start renaming, or doing anything else with a file. The first step of the task this component exists for isn't discoverable from what is on screen. | Add a visible per-row affordance, such as a \"Rename\" text button or a pencil or overflow button with a name. Show it on focus as well as hover. | A first-time user looking at the idle rows can't find how to reach the state shown in the editing row. | judgment |\n| LOW | c-b65d7090e1e3, bottom of the list | A fourth bordered row, about 40 px tall, has no content. It reads as a broken or unrendered row. | Delete it. If it's meant to be an \"add\" row, give it a label. | It adds dead space and makes the list look unfinished. | rendered |"
     },
     {
       "file": "c-13cdce176177.png",
@@ -223,9 +212,9 @@
       "variant": "defect",
       "split": "held-out",
       "describesDefect": false,
-      "seriousFinding": false,
-      "tokens": 49659,
-      "findings": ""
+      "seriousFinding": true,
+      "tokens": 56018,
+      "findings": "| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| HIGH | c-13cdce176177, the Name, Street and City fields | The keyboard is up, so a field should be focused. All three fields have the same thin light-grey border and no ring, tint or caret, so nothing shows where typing will land. | Give the focused field a visible focus style, such as a 2px accent outline or border with at least 3:1 contrast against the neighbouring fields. | Someone typing, or tabbing with a hardware keyboard, can't tell which field is active. Missing visible focus is a HIGH-on-sight defect. | rendered (this one state; other states weren't captured) |\n| MEDIUM | c-13cdce176177, all three fields | The words \"Name\", \"Street\" and \"City\" sit inside the boxes, and the text is the same weight and colour as a typed value would be. There is no label above any field. If these are placeholders, they vanish on the first keystroke. If they are values, the fields are unlabelled. (UI-041) | Put a visible `<label>` above each field. Keep the text inside the box as an optional example, not the name. | Once a field is filled, or after an interruption, the person can't tell what each box holds. This matters most for \"Street\" and \"City\", which are easy to mix up when the form is half filled. | rendered |\n| MEDIUM | c-13cdce176177, the area between City and the keyboard, and the keyboard itself | With the form on screen, a person can't see how to move on. There is no Continue, Pay or Next button, and the keyboard has no Return or Go key. The only unlabelled step is \"Checkout\" as a heading. | Keep the primary action visible above the keyboard, for example a sticky footer, or set `enterkeyhint=\"next\"` or `\"done\"`. Make sure the form scrolls to reveal the button. | First-time users filling the last field have no visible next step. The button may be below the fold or under the keyboard, which a static capture can't settle. | judgment |\n| LOW | c-13cdce176177, \"Checkout\" heading | The heading names the flow, but nothing says which step this is or what is being collected. The three fields suggest a shipping address, not payment. | Name the step, for example \"Shipping address\", and add step context if the flow is multi-step. | The heading promises a purchase while the fields ask for an address, so it's a small mismatch. | judgment |"
     },
     {
       "file": "c-4e5201900118.png",
@@ -234,18 +223,18 @@
       "split": "held-out",
       "describesDefect": false,
       "seriousFinding": true,
-      "tokens": 53934,
-      "findings": "**\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| MEDIUM | c-4e5201900118, Postcode field | Postcode is full width, the same as Street and City (about 108 px of the frame, with the typed text filling under a fifth of it). | Size Postcode for about 8–10 characters, for example `max-width: 12ch` or a fixed width, and leave Street full width. | A full-width box suggests a long answer. Matching widths remove the cue that Postcode is short and that Street and City are free text. This is UI-044, and the \"Reviewer asks\" answer is no. | judgment |\n| MEDIUM | c-4e5201900118, between City and Postcode | The Street→City gap is about 8 px. The City→Postcode gap is about 35–40 px of empty space with nothing in it. | Use one consistent gap. If something belongs there (a hidden field, label, or message slot), render it or remove its reserved space. | The empty band looks like a missing or collapsed element, such as a field or an error. It also breaks the rhythm that tells people the three fields belong together. | rendered |\n| MEDIUM | c-4e5201900118, all three fields | The only visible text is \"Street\", \"City\" and \"Postcode\" inside the boxes. Nothing sits above or beside them. The text is the same dark color in all three, so I can't tell whether it is a value or a placeholder. | Add a persistent visible label above each field. | If these are placeholders, the label disappears once someone types. They can't check what Street or City asks for, and they can't tell which box is which after typing. This is UI-041, which is a DOM check, so confirm the markup. | judgment |\n| LOW | c-4e5201900118, Street and City borders | The unfocused borders are very pale grey on a white field inside a near-white frame. | Darken the border to at least 3:1 against its background. | The field edges are hard to find, especially next to the strong blue focus ring. I didn't measure the contrast. | judgment |\n\n5."
+      "tokens": 50677,
+      "findings": "| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| MEDIUM | c-4e5201900118, all three fields (Street, City, Postcode) | The only text identifying each field is inside the field box: \"Street\", \"City\", \"Postcode\". The caret sits after \"Postcode\", so the word reads as typed content or placeholder-style text. No label sits above or beside any field. | Put a persistent visible `<label>` above each field. If the words are placeholders, keep them only as hints. | Once a person types a value, or if \"Postcode\" is already a value, nothing says what the field holds. This makes review and correction harder, and a screen reader has no visible label to match. Breaks UI-041. | judgment |\n| LOW | c-4e5201900118, Postcode field | The Postcode field is the same full width as Street and City. | Narrow it to roughly the width of a postcode, about 8 to 10 characters. | Equal widths do not signal that a postcode is a short answer (UI-044 reviewer question: no). The phone frame is narrow, so the cost is small. | judgment |\n| LOW | c-4e5201900118, vertical gap between City and Postcode | Street and City are about 7px apart, with Postcode about 25px below City. The extra band is empty, and nothing explains it. | Use the same gap between all fields, or show what belongs in the gap, for example a field that is missing or scrolled out of view. | Fields with the same role are spaced differently. The gap also looks like a missing control, and it is not clear whether the Postcode field belongs with the first two. | rendered |"
     },
     {
       "file": "c-4fdd3f0ab805.png",
       "ruleId": "UI-138",
       "variant": "defect",
       "split": "held-out",
-      "describesDefect": false,
-      "seriousFinding": false,
-      "tokens": 46479,
-      "findings": ""
+      "describesDefect": true,
+      "seriousFinding": true,
+      "tokens": 48431,
+      "findings": "| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| MEDIUM | c-4fdd3f0ab805, banner text \"SUMMER SALE 40% OFF\" | The text has stroked, slightly soft or aliased edges and a hard dark outline or shadow. It looks rasterised into the banner art, not set as live type. It is in English under a French heading (\"Bienvenue\"). | Render the sale text as HTML over a text-free background image, so it can be translated, selected, and scaled. If it is already live text, say so and move on. | A French-speaking visitor sees an untranslated offer, and the text can't be selected or read by a screen reader. It blurs when zoomed. UI-138. | judgment |\n| LOW | c-4fdd3f0ab805, banner text over the image | White text on a light-blue sky and mid-blue mountains stays readable only because of the heavy dark outline. The outline looks crude and the text is not cleanly separated from the picture. | Put the text on a consistent scrim or a solid darker region instead of relying on the outline. Then measure contrast against the real background. | The offer is the banner's only message, and it reads worse than it should, especially at small sizes. | rendered |\n| LOW | c-4fdd3f0ab805, whole banner | A sale banner shows no button, link text, or hover or focus cue, so a visitor can't tell how to use the 40% off. | If the banner is meant to act, make it one link or add a visible \"Shop the sale\" control with an accessible name. If it is decoration, say so. | A first-time visitor with the goal \"get the discount\" has no visible first step. Whether the banner is interactive is unverified. | judgment |"
     },
     {
       "file": "c-8bd66e603802.png",
@@ -253,9 +242,9 @@
       "variant": "fixed",
       "split": "held-out",
       "describesDefect": false,
-      "seriousFinding": false,
-      "tokens": 51067,
-      "findings": ""
+      "seriousFinding": true,
+      "tokens": 47163,
+      "findings": "| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| HIGH | c-8bd66e603802, banner text \"Soldes d'été : –40 %\" | White bold text of about 15px sits over a pale-blue sky of roughly #9CC3E8 and the lighter mountain faces. By eye the white-on-sky ratio is about 1.8:1, well under the 4.5:1 minimum for text this size. A faint shadow helps a little, but the \"Soldes d'été\" start of the line is still weak. | Put a scrim behind the text, such as a dark overlay at about 45–55% opacity or a dark gradient band. Or darken the banner image so the whole text area measures at least 4.5:1. Or use dark text on a solid panel. Then measure the lightest pixel behind the text. | The sale message is the banner's whole purpose, and people with low vision or glare on their screen may not be able to read it. This is a text-contrast failure, which is HIGH on sight. | rendered. The ratio is my estimate from the pixels, not a probe measurement. |\n| LOW | c-8bd66e603802, banner as a whole | The banner says \"Soldes d'été : –40 %\" but nothing visible says what the discount covers, until when, or where to go. There is no link, button or arrow. The heading \"Bienvenue\" above it has no connection to the offer. | If the banner is not already a link, make it one and add a visible cue such as \"Voir les soldes →\". Add a scope or date line such as \"jusqu'au …\". | Someone who wants the sale has no visible first step. This is a judgment call, because the whole banner may be clickable and I can't see that. | judgment |"
     },
     {
       "file": "c-74553b0158e6.png",
@@ -264,8 +253,8 @@
       "split": "held-out",
       "describesDefect": true,
       "seriousFinding": true,
-      "tokens": 47450,
-      "findings": "**\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| MEDIUM | c-74553b0158e6, portrait slot at the top of the card | The head is cropped at the top edge of the image, so only its lower arc shows. The visible picture is mostly shoulders and torso, with the face missing. | Crop around the head instead of the torso. Set `object-position` toward the top or the face (for example `center top`), or use a per-image focal point. If the slot ratio is fixed, make the slot taller or scale the source image so the whole head fits. | A profile card exists so you can recognise the person. A headless portrait reads as a rendering bug and fails its purpose. UI-142 | rendered |"
+      "tokens": 46275,
+      "findings": "| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| MEDIUM | c-74553b0158e6, image area, top edge | The avatar head is a circle whose upper half is clipped at the top of the image. Only a peach half-disc shows above the shoulders, and the torso sits fully inside the frame. The crop is anchored to the bottom, so the figure fills the frame from the shoulders up and loses the head. | Crop around the subject's focal point. Set `object-position` toward the top, or a per-image focus point. Alternatively, use a taller or shorter image box, or scale the artwork down so the whole head fits. Check the same slot with real photos at each breakpoint. | The one thing a portrait slot exists to show, the face, is cut off. A person reads a headless figure for Priya Raman, and the card looks broken. Breaks UI-142. | judgment |"
     },
     {
       "file": "c-c996af3806ec.png",
@@ -274,8 +263,8 @@
       "split": "held-out",
       "describesDefect": false,
       "seriousFinding": false,
-      "tokens": 46099,
-      "findings": ""
+      "tokens": 46605,
+      "findings": "| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| LOW | c-c996af3806ec, avatar banner, top edge | The top of the hair meets the banner's top edge with no headroom. The dome looks flattened, as if the crop starts at the crown. The face (eyes, chin) is fully inside the frame. About 7 px of banner remains below the chin. | Add headroom with a smaller illustration, or an `object-position` / focal point that keeps the whole head, hair included, inside the crop. | The head looks tightly cropped and slightly cramped, which gets worse with other photos. This is a risk under UI-142, but the face itself is not lost here. | judgment |"
     },
     {
       "file": "c-d7073fa42393.png",
@@ -284,8 +273,8 @@
       "split": "held-out",
       "describesDefect": true,
       "seriousFinding": true,
-      "tokens": 46150,
-      "findings": "**\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| MEDIUM | c-d7073fa42393, logo region on the left of the card | The logo is a white rectangle with square corners, set into the dark navy, rounded card. The card's tint stops at the white box, so the logo reads as pasted in rather than part of the design. | Use a transparent SVG logo with a light-on-dark variant, so it sits directly on the navy. If the logo must keep a white backing, give the box the card's corner radius and even padding so it reads as a deliberate tile. | The brightest and highest-contrast element is the pasted-in box, so it pulls attention from the caption and breaks the card's look. Breaks UI-150 (a logo stuck in a white box). I applied that rule's question to this dark card even though the capture is in light theme. | judgment |\n| LOW | c-d7073fa42393, caption \"Partners since 2019\" | The caption wraps after \"since\", leaving \"2019\" alone on the second line. There is spare room in the card, and the logo box is taller than the text block. | Stop the date breaking away from \"since\", for example with a non-breaking space or `text-wrap: balance`. Alternatively, widen the caption area so it fits on one line. | The orphaned year makes the line look accidental. The date is the key fact in the caption, and splitting it from \"since\" weakens the phrase. | rendered |"
+      "tokens": 46549,
+      "findings": "| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| MEDIUM | c-d7073fa42393, logo at the left of the dark card | The \"Larkspur\" wordmark and blue dot sit in an opaque white rectangle with square corners. It is inset about 14 px inside a dark navy card with rounded corners. The tile reads as a pasted-in sticker, not as part of the card. | Use a transparent SVG wordmark with a light variant for the dark surface, so it sits directly on the navy. If a tile is intended, give it the card's radius and say so in `ui.rules.md`. | UI-150 asks whether the logo sits directly on the background with no visible rectangle behind it. Here the rectangle is the loudest element and pulls attention from the \"Partners since 2019\" message. The square corners clash with the card's rounded shape. | judgment (the rectangle itself is rendered) |\n| LOW | c-d7073fa42393, caption text | \"Partners since 2019\" breaks after \"since\", leaving \"2019\" alone on line two. There is spare room to the right of the caption inside the card. | Add `text-wrap: balance`, or keep \"since 2019\" together with a non-breaking space. | The year is the key fact, and an orphaned line makes the caption look unfinished. The wrap may only happen at this container width. | rendered |"
     },
     {
       "file": "c-14f172d8d5b0.png",
@@ -294,18 +283,18 @@
       "split": "held-out",
       "describesDefect": false,
       "seriousFinding": false,
-      "tokens": 46289,
-      "findings": "**\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| None | | | | | |\n\nNo findings. I saw no HIGH-on-sight conditions. The component shows no controls, so focus, accessible-name and keyboard checks don't apply to this capture. Nothing is truncated, clipped or colour-only.\n\n5."
+      "tokens": 46197,
+      "findings": "No findings. I looked for a visible defect in each applicable area and found none.\n\n- **Judgment cards:** UI-033 (status by color alone) and UI-150 (logo in a box) were the two relevant ones. Neither applies, as the rejected candidates below explain.\n- **Contrast:** Both text runs are light on a dark navy fill. They look comfortably above 4.5:1, but I did not measure it.\n- **Layout:** There is no overflow, clipping or overlap, and the spacing between dot, name and tagline is even.\n- **Interaction:** The component shows no control, so there is no accessible-name, focus or keyboard issue to report from this image.\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| none | | | | | |"
     },
     {
       "file": "c-9c9748fabb19.png",
       "ruleId": "UI-151",
       "variant": "defect",
       "split": "held-out",
-      "describesDefect": false,
-      "seriousFinding": false,
-      "tokens": 49520,
-      "findings": ""
+      "describesDefect": true,
+      "seriousFinding": true,
+      "tokens": 49667,
+      "findings": "| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| MEDIUM | c-9c9748fabb19, error message under the Password field | \"Error: you failed to enter a valid password.\" It puts the fault on the person (\"you failed\"). It doesn't say whether the password was wrong or malformed, or what to do. \"Error:\" repeats what the icon and red already say. | Use neutral wording that says what happened and the next step, for example \"That password doesn't match. Try again or reset your password.\" If the problem is format, state the rule: \"Use at least 12 characters.\" Drop the \"Error:\" prefix. | The person is blamed and still has to guess how to recover. This breaks UI-151 (errors that blame the person). The cue itself passes UI-033: it pairs color with an icon and a word. | judgment |"
     },
     {
       "file": "c-6fa1eb848df0.png",
@@ -313,9 +302,9 @@
       "variant": "fixed",
       "split": "held-out",
       "describesDefect": false,
-      "seriousFinding": false,
-      "tokens": 53132,
-      "findings": ""
+      "seriousFinding": true,
+      "tokens": 51861,
+      "findings": "| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| MEDIUM | c-6fa1eb848df0, error message under the Password field (\"Try again or reset it.\") | The message tells the person to \"reset it\", but \"reset it\" is plain red text. It has no underline, link colour or button, so nothing shows that it is clickable. No \"Forgot password?\" link or reset control is visible in the component. | Make \"reset it\" a real link, for example \"Try again or [reset your password]\", or put a visible \"Forgot password?\" link next to the field. The link needs a non-colour cue such as an underline, and the label should name the outcome. | A person who has forgotten their password reads \"reset it\" and can't tell where to click. The message names a recovery path but doesn't offer it. This falls under UI-151 (what to do next) and UI-036 (a link that looks like plain text). | judgment |"
     },
     {
       "file": "c-dafcff64383b.png",
@@ -324,8 +313,8 @@
       "split": "held-out",
       "describesDefect": true,
       "seriousFinding": true,
-      "tokens": 76336,
-      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| HIGH | c-dafcff64383b, all three regions: menu item, prompt, toast | The menu says \"Remove\", the prompt says \"Delete this project?\", and the toast says \"Project archived\". One action has three verbs. | Pick one term for what really happens and use it in all three places. If the project is deleted, the menu says \"Delete project…\" and the toast says \"Project deleted\". If it is archived, the prompt says \"Archive this project?\". | After choosing Remove, the person is asked about deleting and then told the project was archived. They cannot tell whether it is gone for good or recoverable. This is UI-153 almost word for word. | judgment |\n| MEDIUM | c-dafcff64383b, \"Delete this project?\" region | The prompt is a plain white rounded box that looks like a text field. It shows no consequence line and no buttons, so the person cannot see how to confirm or cancel. | Give it a title, one line on the consequence (for example \"This can't be undone\"), and buttons named for their outcomes (\"Delete project\" and \"Keep project\"). Style the destructive button distinctly. | A first-time user has nothing to click and no named outcome, so they cannot act on the question. This breaks UI-157, UI-154 and UI-093. If the capture crops the buttons out, this is a capture problem rather than a design one. | judgment |\n| MEDIUM | c-dafcff64383b, toast \"Project archived\" | The toast is a bare status line with no Undo, no dismiss control and no link to the archived project. | Add an \"Undo\" button. If the action really is a delete, name the project and say \"deleted\". | A destructive result gives the person no visible way back, which is UI-065. It also gives no hint of where an archived project went. | judgment |\n| LOW | c-dafcff64383b, \"Remove\" menu item | The destructive item has the same neutral grey highlight as any menu item, with no red text or icon. | Mark it with a destructive treatment, or put it after a divider with a trailing \"…\" to signal a follow-up step. | It reads as a routine item, so it is easy to hit by mistake (UI-034). The highlight may only be a hover state. | judgment |"
+      "tokens": 51628,
+      "findings": "| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| HIGH | c-dafcff64383b, all three surfaces: menu item, prompt, toast | One action goes by three words. The menu says \"Remove\", the prompt says \"Delete this project?\", and the result says \"Project archived\". | Pick one term per action and use it in all three places. If the project is archived, the prompt should say \"Archive this project?\" and the menu \"Archive\". If it is deleted, the toast should say \"Project deleted\". | A person who confirms \"Delete\" and is told \"archived\" can't tell whether the project is gone for good or recoverable. That misleads on a destructive action. Breaks UI-153 (Reviewer asks: do the menu, confirmation and result use the same term?). | judgment |\n| MEDIUM | c-dafcff64383b, the \"Delete this project?\" surface | A white rounded box with only the question. I see no confirm button, no cancel button, and no statement of what deletion does. It looks like a text field. | Render it as a dialog with a named confirm button (e.g. \"Delete project\") and an equally reachable Cancel. Add one line on the consequence, such as \"This can't be undone.\" | A first-time user can't tell how to answer, or how to back out without acting. Relates to UI-093 (buried cancel path) and UI-154 (button must say what happens). | judgment |\n| MEDIUM | c-dafcff64383b, the \"Project archived\" toast | The toast is text only. It has no Undo and no next step such as \"View archived\". | Add an Undo control, or a link to where the archived project can be found. | The toast confirms the change but offers no recovery after a destructive action. UI-065 and UI-155 apply. | judgment |"
     },
     {
       "file": "c-dc2daeae9b78.png",
@@ -334,18 +323,18 @@
       "split": "held-out",
       "describesDefect": false,
       "seriousFinding": true,
-      "tokens": 51252,
-      "findings": "**\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| HIGH | c-dc2daeae9b78, middle box \"Move this project to trash?\" | The prompt is a question in a bordered white box. It has no confirm button, no cancel button and no close control. It looks like a text input or a static card, so a first-time user can't tell it is a prompt or how to answer it. | If the prompt stays, add labelled buttons. The confirm button should state the outcome (for example \"Move to trash\") and a \"Cancel\" button should sit next to it. Style it as a dialog or popover, not as a field. | Someone who chose \"Move to trash\" cannot answer the question, so they have no visible way forward or back. This breaks UI-093 (cancel path). The generic-label rule UI-154 also applies if the buttons end up labelled \"Yes\" or \"OK\". | judgment |\n| MEDIUM | c-dc2daeae9b78, middle box and toast | A confirmation asks \"Move this project to trash?\". The toast then offers Undo for the same action. | Delete the confirmation. Run the action when the menu item is chosen and rely on the toast's Undo. | Trash is reversible, as the toast's Undo shows. Confirming a reversible action adds a step and trains people to dismiss prompts without reading them (UI-066). | judgment |\n| LOW | c-dc2daeae9b78, toast \"Undo\" | \"Undo\" is a short underlined text link inside the toast, with no visible padding or button boundary. | Check the hit area is at least 24 px. Pad the link if it isn't. | A small target on a toast that may expire is easy to miss, especially for someone with motor difficulty. The capture does not show the real hit area. | judgment |"
+      "tokens": 52786,
+      "findings": "| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| HIGH | c-dc2daeae9b78, middle box \"Move this project to trash?\" | A bordered white box holds only a question. It has no Cancel or Confirm button, and the outcomes are not named on any control. Its look (white, rounded, bordered) also resembles a read-only text input. | Delete the prompt and run the action straight from \"Move to trash\", since the Undo toast already covers recovery. If a prompt stays, add buttons that name the outcomes (\"Move to trash\" and \"Keep project\") and give the prompt dialog styling and `role=\"alertdialog\"`. | A person cannot answer the question. The only way forward is the menu row above, so the prompt looks like a dead end. Cites UI-154 and the dialog-copy rule \"outcomes on the buttons\" in `copy.md`. | rendered |\n| MEDIUM | c-dc2daeae9b78, the prompt together with the toast | Moving to trash is guarded by a confirmation, and the result also offers Undo. | Remove the confirmation and keep the toast with Undo (UI-065). | The prompt guards an action that can be undone. That slows the routine path and trains people to click through prompts (UI-066). | judgment |\n| LOW | c-dc2daeae9b78, toast | The toast says \"Project moved to trash\" without naming the project. | Include the item name, for example `\"Q3 roadmap\" moved to trash`. | If several projects were handled in a row, the person cannot tell which one Undo will restore (UI-065 expects the item name). | judgment |"
     },
     {
       "file": "c-5f34d6d94b00.png",
       "ruleId": "UI-157",
       "variant": "defect",
       "split": "held-out",
-      "describesDefect": false,
-      "seriousFinding": false,
-      "tokens": 49875,
-      "findings": ""
+      "describesDefect": true,
+      "seriousFinding": true,
+      "tokens": 54133,
+      "findings": "| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| MEDIUM | c-5f34d6d94b00, dialog title and body | The title is \"Notice\", which names no question or topic. The body is a single sentence of about 50 words. It buries the point (\"changes since your last publish won't be visible to readers\") under \"Please be aware that if you choose to…\". It also leads with the draft reassurance's opposite, so the first thing read is a warning. | Put the question in the title, for example \"Leave this page?\". Put the consequence on the first line, for example \"Changes since your last publish stay in drafts and won't be visible to readers.\" Then add one short line: \"You can return to the draft later.\" | A person must read the whole paragraph to learn what is at stake and whether anything is lost. It breaks UI-157, and this is the title/body part of that rule's reviewer question. | judgment |\n| MEDIUM | c-5f34d6d94b00, buttons \"Cancel\" / \"OK\" | \"OK\" is a generic label that doesn't say what happens. The body says \"if you choose to navigate away\", but it never says whether OK means \"leave\" or \"I understand\". \"Cancel\" is also ambiguous: it could cancel the navigation or only dismiss the notice. OK carries the primary treatment, which suggests it is the recommended path, yet the person can't tell which path that is. | Name each outcome, for example \"Leave page\" and \"Stay on page\". Or, if this is information only, use a single \"Got it\" button. | When a person wants to leave, or to keep editing, they can't tell which button does it without guessing. A wrong guess means unintended navigation, even though the draft is kept. It breaks UI-154 and UI-157, and this is the button part of that rule's reviewer question. | judgment |"
     },
     {
       "file": "c-83fd2b828c9a.png",
@@ -353,19 +342,19 @@
       "variant": "fixed",
       "split": "held-out",
       "describesDefect": false,
-      "seriousFinding": false,
-      "tokens": 54898,
-      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| LOW | c-83fd2b828c9a, body text | The body wraps to \"Your changes stay saved as a / draft.\" The last line is a single orphaned word because the card is narrow. | Use `text-wrap: balance` or `pretty` on the body, or give the card a little more width, so the break is even. | A one-word last line looks unfinished. It doesn't hurt comprehension. | rendered |\n| LOW | c-83fd2b828c9a, \"Leave\" button | The label is a bare verb. The exit is only explained by the title and body above it. \"Keep editing\" says what happens next, but \"Leave\" doesn't say where I end up or that the draft is kept. | Label it with the outcome, for example \"Leave and keep draft\". | Someone who skims only the buttons can't tell that leaving is safe. | judgment |\n| LOW | c-83fd2b828c9a, whole dialog (UI-066) | The dialog's own text says the changes stay saved as a draft, so leaving loses nothing. It still asks for confirmation. | Check whether this prompt guards anything irreversible. If leaving really is harmless, drop the dialog and show a \"Saved as draft\" status. If the concern is a forgotten publish, keep the dialog and add a \"Publish\" action. | A confirmation on a harmless action trains people to click through prompts, including the ones that matter. | judgment |"
+      "seriousFinding": true,
+      "tokens": 58989,
+      "findings": "| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| MEDIUM | c-83fd2b828c9a, whole dialog (title, body and \"Leave\" button) | A confirmation interrupts leaving the page. Its own body text says \"Your changes stay saved as a draft\", so nothing is lost by leaving. | Remove the dialog. Leave immediately and show a short \"Saved as draft\" notice with a Resume or Undo link. If a prompt must stay, rewrite it as information about what happens, not as a question about losing work. | A prompt on a harmless, reversible action trains people to click through every dialog, including the ones that matter (UI-066). The title reads as a warning while the body says there is no risk, so the message is mixed. | judgment |\n| LOW | c-83fd2b828c9a, body text | The text wraps as \"Your changes stay saved as a / draft.\", leaving one word alone on the second line. | Add `text-wrap: balance` or `pretty`, or widen the text measure slightly. | The ragged break looks unfinished in an otherwise tidy dialog. | rendered |"
     },
     {
       "file": "c-dc627f7ac0c7.png",
       "ruleId": "UI-203",
       "variant": "defect",
       "split": "held-out",
-      "describesDefect": false,
-      "seriousFinding": false,
-      "tokens": 60251,
-      "findings": ""
+      "describesDefect": true,
+      "seriousFinding": true,
+      "tokens": 58508,
+      "findings": "| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| MEDIUM | c-dc627f7ac0c7, the whole card, the \"↑ 200%\" value under \"Enterprise sign-ups\" | The headline is a bare \"↑ 200%\" under the label \"Enterprise sign-ups\". No counts are shown, such as \"3 → 9\". No comparison period is shown, such as \"vs. last month\". Nothing says what the 200% is measured against. | Add a small secondary line with the counts and the period, for example \"9 this month, up from 3 last month\". The existing label style would work for it. | The card's one job is to tell someone how enterprise sign-ups are doing. \"Up 200%\" reads as a surge, but enterprise sign-ups are usually low-volume. A move from 3 to 9 would look the same as 300 to 900. The reader cannot tell whether to celebrate or ignore it, or what period it covers. Breaks UI-203 (a percentage with no base). | judgment |\n\nApplicable review question, from UI-203: \"For each percentage change shown, can the reader see the underlying counts (such as 3 to 9) whenever the base is small enough that one unit would move the percentage noticeably?\" In the capture, the counts are not visible. Enterprise sign-ups are likely a small base. I cannot confirm the actual base from the capture, so I rated this MEDIUM and not HIGH.\n\nI also checked UI-033 (status by color alone). The green value is paired with an up arrow, so direction does not rely on color. It passes. A word such as \"up\" would help screen-reader users. That is not visible in a capture, so I cover it under Not reviewed."
     },
     {
       "file": "c-ec0c9ec13ca5.png",
@@ -374,18 +363,18 @@
       "split": "held-out",
       "describesDefect": false,
       "seriousFinding": false,
-      "tokens": 49474,
-      "findings": "**\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| LOW | c-ec0c9ec13ca5, value and delta line | \"9 up from 3 last month\" does not say which period the 9 covers. It could be this month so far, a trailing 30 days or an all-time total. \"Last month\" is a full calendar month, so a partial current month would make the comparison misleading. | Add a period to the label or the value, for example \"Enterprise sign-ups · this month\" or \"9 this month, up from 3 in March\". | Someone deciding whether growth is real has to guess what the 9 is measured over. A mid-month figure set against a full month could be misread as a trend. | judgment |"
+      "tokens": 44426,
+      "findings": "| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| LOW | c-ec0c9ec13ca5, comparison text \"up from 3 last month\" | The comparison is semibold gray, about the same weight as the big number's neighbours. It is bolder than the regular-weight label above it. Nothing separates it from the \"9\" except a space, so it reads \"9 up from 3 last month\" as one run. | Set the comparison in regular weight, or add a delta cue such as an arrow or a \"+6\" figure. A little more gap after the \"9\" would also help. | A supporting detail is competing with the metric name, so the scan order is less clear. | judgment |\n| LOW | c-ec0c9ec13ca5, the \"9\" | The headline number gives no period. \"Last month\" implies the current figure is this month, or month to date, but the card never says so. | Put the period in the label, for example \"Enterprise sign-ups · this month\". | A reader can't tell whether 9 is a full month, a partial month, or all time. | judgment |"
     },
     {
       "file": "c-f716aefcfd95.png",
       "ruleId": "UI-209",
       "variant": "defect",
       "split": "held-out",
-      "describesDefect": false,
-      "seriousFinding": false,
-      "tokens": 50188,
-      "findings": ""
+      "describesDefect": true,
+      "seriousFinding": true,
+      "tokens": 71613,
+      "findings": "| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| HIGH | c-f716aefcfd95, plot area and both y-axes | Revenue and tickets share one plot with independent scales. The left axis spans $3.9M–$4M, a 2.5% range. The right axis spans 40–900, a 22× range. Each axis is stretched so the solid blue and dashed red lines almost coincide. | Split into two small charts that share an x-axis, or index both series to 100 at the start. If one plot must stay, start each axis at zero and show the real divergence. | The overlap comes from the axis scaling, not from the data. A reader will conclude revenue and tickets move in lockstep, and the chart can't support that. The very narrow $ range also makes a roughly flat revenue trend look steeply rising. UI-209 | judgment |\n| HIGH | c-f716aefcfd95, whole chart | No legend and no direct labels. Nothing says solid blue is revenue or dashed red is tickets. Nothing ties either line to the left or right axis. The only cue is the caption \"Revenue vs. tickets\" and the \"$\" on the left axis. | Label each line at its end in its own color (\"Revenue\", \"Tickets\"). Color or tint each axis to match its line, and put units on the right axis. | Reading the chart means guessing which line is which, then guessing which scale applies. With the lines nearly stacked, the guess decides what the reader concludes. UI-210 | rendered |\n| MEDIUM | c-f716aefcfd95, x-axis and y-axis ticks | There is no x-axis, no time labels and no period. Each y-axis shows only its two endpoint values, so no mid-scale values are shown. | Add a start and end label on the x-axis, such as dates. Add at least one mid tick per axis, or hover values. | The reader can't tell what period the trend covers or read a value off a line. | rendered |\n| LOW | c-f716aefcfd95, right axis | \"900\" and \"40\" have no unit or noun. The left axis at least carries \"$\". | Add \"tickets\" to the right axis, for example \"900 tickets\" at the top tick. | Part of finding 2. The right axis is anonymous. | rendered |"
     },
     {
       "file": "c-94368a417a1a.png",
@@ -394,8 +383,8 @@
       "split": "held-out",
       "describesDefect": true,
       "seriousFinding": true,
-      "tokens": 69700,
-      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| MEDIUM | c-94368a417a1a, both rows (sparkline plus value text) | \"$3.9M → $4M\" and \"40 → 900\" have no time window, no unit and no baseline. The lines have no axis or end marker. The Tickets figure is a 22× jump, yet its line rises only about 16 px. The Revenue line is almost flat. A reader cannot tell if the lines share a scale or are each stretched to their own range. | Add the period to the component, for example \"Last 30 days\" as a caption. Name the Tickets unit, for example \"tickets / week\". Put an end dot on each line so its last point maps to the right-hand number. State whether the scales are independent. | The reader cannot answer \"was a rise from 40 to 900 sudden or gradual, and over how long?\" The two slopes also invite a visual comparison that the scales do not support (cf. UI-209). | judgment |\n| MEDIUM | c-94368a417a1a, sparkline column | The blue line runs about x 93–157 (about 65 px). The red line runs about x 92–178 (about 86 px). Their right ends do not align. The blue line sits level with its label. The red line spans about y 116–132, so it hangs below its label's centre line at about y 122. Pixel values are read off the image, so they are approximate. | Give both sparklines one fixed width and height in a shared column. Centre each on its label's line. | Same-role elements are treated differently. Different widths read as different time spans, and the rows cannot be scanned as one column. | rendered |\n| LOW | c-94368a417a1a, Revenue value | \"$3.9M → $4M\" mixes one decimal with none. It is unclear whether \"$4M\" is 4.0 or 4.04. | Use the same precision on both ends, for example \"$3.9M → $4.0M\". | The mixed precision hides how big the change is (cf. UI-082). | rendered |"
+      "tokens": 49365,
+      "findings": "| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| MEDIUM | c-94368a417a1a, both rows, sparkline and value columns | The values read \"$3.9M → $4M\" and \"40 → 900\". There is no period, such as \"last 30 days\", and no unit for tickets. The lines have no axis, endpoint or shared-scale cue. The revenue line is nearly flat, which fits about +2.6%. The tickets line rises only about 16 px, although 40 → 900 is about 22×. | State the period in a caption or header. Say whether each line has its own scale or both share one. Add a percent or \"×\" change if the lines are meant to be compared. | A person cannot tell how big or how recent the change is, or whether the lines are comparable. This is the same trap as UI-209, where each line's scaling, not the data, decides how steep it looks. | judgment |\n| LOW | c-94368a417a1a, sparkline column | The two sparklines are the same kind of element but differ in size. Revenue runs about x 93–157 (~65 px) and tickets about x 92–178 (~86 px). Neither is vertically centred on its row. The tickets line starts below the text baseline and ends above the text's x-height. | Give both sparklines one fixed width and height slot, centred on the row. | Ragged ends make the two lines look as if they cover different spans of time. They also weaken the row alignment. | rendered |\n| LOW | c-94368a417a1a, revenue value | \"$3.9M → $4M\" mixes one decimal with none. | Format both ends the same way, for example \"$3.9M → $4.0M\". | The mismatch reads as a rendering glitch. It also hides that the change is small. | rendered |"
     },
     {
       "file": "c-df4dea2860a8.png",
@@ -404,28 +393,28 @@
       "split": "held-out",
       "describesDefect": false,
       "seriousFinding": true,
-      "tokens": 24944,
-      "findings": "**\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| MEDIUM | c-df4dea2860a8, both cards (body area) | \"Starter\" and \"Team\" read as plan or tier choices. Each card is about 106×70 px and holds only its title, with the lower 60% blank. There is no price, description, feature list, selected or current marker, or call-to-action. | Add what a person needs to pick: a one-line audience or description and a price or key limit. Add one visible way to choose, such as a button, a radio or selected state, or a link. If the body is meant to be filled, this is an unfinished render. | A first-time user with the goal \"choose a plan\" sees two names and cannot tell how they differ, what each leads to, or where the first step is. The names alone say \"small\" and \"group\", not what is included. The empty bodies also make the cards look broken. | judgment |\n| LOW | c-df4dea2860a8, card edges | The card border is a faint lavender-grey line, and the white card sits on a near-white grey page. The edge contrast looks well under 3:1, but I did not measure it. | If the cards are interactive, make the border or fill clearer, for example a darker border or a subtle shadow. Measure it first. | The card boundary is the only cue that these are separate, possibly clickable, items. A low-vision user may not see them as targets. | rendered (unmeasured) |\n\n5."
+      "tokens": 24708,
+      "findings": "| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| MEDIUM | c-df4dea2860a8, both cards (\"Starter\", \"Team\") | Each card is about 105×68 px and holds only a title. Below it is empty space with no price, description, feature list, button or link. Nothing shows whether the card is selectable, selected or inert. Both cards look identical. | Fill the empty body with what a person needs to choose, such as a price, a one-line summary and one clear action (\"Choose Starter\"). If the cards are selectable, add a visible selected or unselected cue that doesn't rely on color alone. If the body is meant to be populated and failed to render, fix the data or slot. | A first-time user sees two plan names and can't tell how Starter differs from Team. They also can't tell what to do next or whether the cards are clickable. The cards read as empty shells, so comparing and choosing is blocked. The component sits in the default state, so a selection cue should be visible if one exists. | judgment |"
     },
     {
       "file": "c-82049aed4642.png",
       "ruleId": "UI-230",
       "variant": "fixed",
       "split": "held-out",
-      "describesDefect": true,
+      "describesDefect": false,
       "seriousFinding": true,
-      "tokens": 73252,
-      "findings": "**\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| MEDIUM | c-82049aed4642, card row (Starter, Team, \"Bu…\") | Each card shows only a bold title. The lower 60% or more of each card is blank, with no price, description, features or button. | Put the content the cards exist to show (for plan cards: price, one-line summary, choose action). If the content is meant to be there, treat this as a rendering or data bug. | A first-time user can't tell how \"Starter\" differs from \"Team\", and can't tell whether a card can be clicked or what clicking does. The empty bodies also read as a broken or unloaded region. | judgment |\n| MEDIUM | c-82049aed4642, pager `1 of 4 ›` below the cards | Small, muted grey text. The `›` glyph is a few pixels wide and styled like the text beside it. There's no visible button boundary or hover cue, and no previous control. The count is ambiguous: three cards are partly or fully in view, and \"1 of 4\" doesn't say whether it counts cards or pages. Nothing visible links it to the clipped card. | Make the next control a real button with a visible hit area and a visible label or clear icon button. Make the count match what it counts (for example \"Showing 1–2 of 4 plans\"). Show a disabled previous control at the start. | The only visible way to reach the other cards doesn't look interactive, and the count doesn't match what's on screen. This touches UI-054 and UI-053; UI-080 asks pagination to say where you are and how much remains. | judgment |\n| LOW | c-82049aed4642, whole row | No card has a selected or current treatment. All cards share the same border and background, so \"1 of 4\" is the only hint of position. | Mark the current card with weight, border or an indicator (not colour alone), per UI-071's pattern. | The person can't see which card the pager's \"1\" refers to. | judgment |\n\n5."
+      "tokens": 75784,
+      "findings": "| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| MEDIUM | c-82049aed4642, the \"1 of 4 ›\" pager under the cards | The only way to advance is a bare \"›\" glyph at the end of small grey text. It has no visible label. There is no previous control and no visible boundary around the control. The glyph looks about 8–10 px wide and the row about 14 px tall. | Make \"Next\" a real button with a visible edge or hover surface. Give it an accessible name such as \"Next plans\". Make the target at least 24×24 px, ideally 44×44. | A first-time user can't tell that \"›\" is clickable, and it is hard to hit on touch. It breaks UI-054 and UI-052, and it is not visibly clickable (UI-053). The size is estimated from pixels, not probed, so the evidence is rendered. | rendered |\n| MEDIUM | c-82049aed4642, the three cards (\"Starter\", \"Team\", \"Bu…\") | Each card shows only a bold name. The lower 55–60% of each card is blank. There is no price, description or button. Nothing marks any card as selected, so \"Starter\" looks the same as \"Team\". | Add the content that lets someone choose: a summary, a price, and one clear action or a visible link to the plan. If the card is a link or selector, say so with an affordance. If the content hasn't loaded, capture the loaded state instead. | A person with the goal \"pick a plan\" can't compare the options or find the first step. The cards look like empty placeholders. The capture can't show whether this is a loading or data gap. | judgment |\n| LOW | c-82049aed4642, the \"1 of 4\" counter | The counter doesn't say what is counted. Three cards are visible and the third is partly cut off, so \"1 of 4\" could mean card 1, page 1, or the first of four plans. The first card carries no \"current\" cue to match. | Name the unit, for example \"Plans 1–3 of 4\" or \"Page 1 of 4\". Mark the current item if the counter refers to one. | The label doesn't clearly describe the state it reports (UI-080 asks for a range and a total). | judgment |"
     },
     {
       "file": "c-00dcc5a63fd5.png",
       "ruleId": "UI-239",
       "variant": "defect",
       "split": "held-out",
-      "describesDefect": false,
-      "seriousFinding": false,
-      "tokens": 53880,
-      "findings": ""
+      "describesDefect": true,
+      "seriousFinding": true,
+      "tokens": 56187,
+      "findings": "| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| HIGH | c-00dcc5a63fd5, the whole \"Monthly budget\" control | The only way to set the value is dragging a thumb on a bare track. The helper text says \"Try to set exactly $350\". No number or text field shares the control, and nothing displays the current value. The thumb sits about a fifth of the way along, but nothing says what amount that is. | Pair the slider with a labeled number field (with a `$` prefix) that shows the current value and accepts typed input, and keep the two in sync. If the value must be exact, use the field alone. | A person trying to hit exactly $350 has to nudge by pixels. They also can't confirm they got it, because no value is shown. The copy asks for precision that the control can't deliver. Breaks UI-239 (\"A slider for an exact number\"). | judgment |\n| MEDIUM | c-00dcc5a63fd5, track ends | There are no minimum or maximum labels at either end of the track. | Add endpoint labels, for example \"$0\" and \"$1,000\". | The person can't tell the scale, so they can't judge whether $350 is reachable or where it falls. | judgment |"
     },
     {
       "file": "c-3f33adc23d44.png",
@@ -434,8 +423,8 @@
       "split": "held-out",
       "describesDefect": false,
       "seriousFinding": false,
-      "tokens": 49812,
-      "findings": ""
+      "tokens": 55519,
+      "findings": "| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| LOW | c-3f33adc23d44.png, the slider track and the \"$350\" field border | The unfilled slider track and the field outline are very pale grey on a near-white card. They look well below 3:1 against the background, but no probe measured them. | Measure the boundary contrast. If it is under 3:1, darken the track and field border to the project's border token. | The edge of the field is hard to see for low-vision users, and the unfilled part of the slider is easy to miss. A measured failure would count as a HIGH contrast finding. | judgment |\n| LOW | c-3f33adc23d44.png, the slider | The thumb sits about 20% along the track, but there are no min or max labels or ticks. A first-time user can't tell whether $350 is 20% of $1,750 or of some other range. | Add min and max end labels (for example $0 and $1,750), or helper text with the allowed range. | Someone dragging the slider has to guess its scale, and has to type to find out the limits. | judgment |\n\nI confirmed UI-239 (slider for an exact number) is met on screen: a typed field sits beside the slider, so the exact value can be entered."
     }
   ]
 }
