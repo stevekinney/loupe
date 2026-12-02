@@ -54,7 +54,9 @@ The bars are recall of at least 0.90 on planted judgment defects and zero false 
 - **Claude, before tuning:** the shipped Sonnet agent with a Haiku judge scored recall 0.60 with zero false alarms on those 20 (`calibration/ui-reviewer.json`). Read by hand, the misses were one the judge undercounted, two that a still can't show, and the rest real: unlabelled icon buttons, a spinner with no context, a cropped face, mixed icon sets and a scroller with no scroll cue.
 - **After tuning, scored with Codex:** the tuned prompt, with Codex as reviewer and judge, scored recall 0.90 (18 of 20) with zero false alarms (`calibration/ui-reviewer.codex.json`). It missed UI-122 (the on-screen keyboard covers the field, which a still can't show) and UI-230 (a scroller with no sign it scrolls). Twelve of the 20 fixed controls drew some other HIGH or MEDIUM finding, so expect findings beyond the planted defect.
 
-The tuned prompt hasn't been scored on the Claude agent, so `ui-reviewer` isn't calibrated on Claude yet. Run `LOUPE_CALIBRATION_SPLIT=held-out with-anthropic-credentials bun run calibrate:reviewer` to do that; it calls the Anthropic API directly, not `claude -p`. Treat its findings as a second opinion, not a gate.
+- **After tuning, scored on Claude through the API:** the tuned prompt with a Sonnet reviewer and a Haiku judge scored recall 0.40 (8 of 20) with 2 false alarms (UI-209 and UI-230, both also on the missed list), and 5 of the 20 controls drew another serious finding (`calibration/ui-reviewer.json`, 2.08 million tokens). That is below the 0.60 from before tuning and misses both bars. The tuning did not transfer from Codex to Sonnet, and the cause is not yet known: the API tool loop only approximates Claude Code's tools, and the individual reports haven't been read.
+
+`ui-reviewer` therefore does not meet its bars on Claude. Treat its findings as a second opinion, not a gate. To rerun, use `LOUPE_CALIBRATION_SPLIT=held-out with-anthropic-credentials bun run calibrate:reviewer`; it calls the Anthropic API directly, not `claude -p`.
 
 ### How far the probes are proven
 
