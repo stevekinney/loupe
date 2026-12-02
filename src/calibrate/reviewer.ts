@@ -17,6 +17,7 @@ import { join } from "node:path";
 import { chromium } from "playwright";
 import { defects } from "../catalog/load";
 import { repositoryRoot } from "../generate/generate";
+import { findingsSection } from "./findings-section";
 import {
   ask,
   judgeModel,
@@ -111,14 +112,6 @@ async function codex(
       `codex exited ${code}: ${stderr.trim().split("\n").at(-1)}`,
     );
   return { result: await Bun.file(output).text(), tokens: 0 };
-}
-
-function findingsSection(report: string): string {
-  const start = report.search(/\*\*Findings\*\*|#+\s*Findings/);
-  if (start < 0) return "";
-  const rest = report.slice(start + 10);
-  const end = rest.search(/\*\*Show the person\*\*|#+\s*Show the person/);
-  return end < 0 ? rest : rest.slice(0, end);
 }
 
 async function review(capture: Capture, folder: string): Promise<Outcome> {
