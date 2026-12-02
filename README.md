@@ -47,6 +47,16 @@ The `ui-reviewer` agent (`loupe:ui-reviewer`) reviews captured work in a fresh c
 - It gives each design row a status.
 - It returns one ranked findings table, with an evidence class per finding (measured, rendered, source-only, or judgment), and a disposition derived from the findings: recapture, rebuild, fix, or ship.
 
+### How far the reviewer is calibrated
+
+`ui-reviewer` doesn't meet its bars yet: recall of at least 0.90 on planted judgment defects with zero false alarms on fixed controls. In the latest run, on the 20 held-out judgment specimens, a Haiku judge scored its recall at 0.60 with zero false alarms (`calibration/ui-reviewer.json`). Read by hand, the misses break down like this:
+
+- **The judge undercounted:** one miss (UI-044) is a finding the judge failed to credit.
+- **The still can't show it:** two (UI-122, UI-126) depend on interaction a screenshot can't show.
+- **The reviewer missed it:** the rest are real misses, including unlabelled icon buttons, a spinner with no context, a cropped face, mixed icon sets, and a scroller with no scroll cue.
+
+Treat its findings as a second opinion, not a gate.
+
 ### How far the probes are proven
 
 Every probe has to fail a page with its defect and pass the same page with the fix:

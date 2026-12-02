@@ -1,0 +1,648 @@
+{
+  "note": "recall: planted defects a finding describes. falseAlarms: fixed controls drawing a finding that describes the planted defect. controlsWithAnySeriousFinding: fixed controls with any HIGH or MEDIUM finding, reported separately because a component shown alone can have real problems unrelated to the rule.",
+  "bars": {
+    "recall": 0.9,
+    "falseAlarms": 0
+  },
+  "meetsBars": false,
+  "model": "sonnet (ui-reviewer frontmatter); judge haiku",
+  "heldOut": {
+    "planted": 20,
+    "found": 12,
+    "recall": 0.6,
+    "controls": 20,
+    "falseAlarms": 0,
+    "controlsWithAnySeriousFinding": 5,
+    "missed": [
+      "UI-044",
+      "UI-054",
+      "UI-066",
+      "UI-108",
+      "UI-122",
+      "UI-138",
+      "UI-142",
+      "UI-230"
+    ],
+    "falseAlarmRules": []
+  },
+  "development": {
+    "planted": 10,
+    "found": 6,
+    "recall": 0.6,
+    "controls": 10,
+    "falseAlarms": 0,
+    "controlsWithAnySeriousFinding": 2,
+    "missed": [
+      "UI-062",
+      "UI-073",
+      "UI-126",
+      "UI-148"
+    ],
+    "falseAlarmRules": []
+  },
+  "excluded": [],
+  "errors": [],
+  "costUsd": 12.56,
+  "outcomes": [
+    {
+      "file": "c-b210183b4c0b.png",
+      "ruleId": "UI-028",
+      "variant": "defect",
+      "split": "development",
+      "describesDefect": true,
+      "seriousFinding": true,
+      "costUsd": 0.20527099999999998,
+      "findings": "**\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| MEDIUM | `c-b210183b4c0b.png`, the whole paragraph (lines 1–5) | Text is `text-align: justify` in a column about 150 px wide with no hyphenation. This opens uneven gaps of roughly 2–4× the normal word space, which show as vertical rivers. | Delete the justification and use `text-align: start`. If justification has to stay, it needs `hyphens: auto` and a wider measure, but start alignment is the cheapest fix. | Uneven word spacing slows reading and makes the short sentence look broken. Left-aligned text keeps even word spacing. Rule UI-028 (justified text with rivers). | rendered |"
+    },
+    {
+      "file": "c-99753fbe039a.png",
+      "ruleId": "UI-028",
+      "variant": "fixed",
+      "split": "development",
+      "describesDefect": false,
+      "seriousFinding": false,
+      "costUsd": 0.5840985,
+      "findings": "s\n\nNo findings. Nothing in this capture is HIGH, MEDIUM or LOW.\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| none | n/a | n/a | n/a | n/a | n/a |"
+    },
+    {
+      "file": "c-7914565e2889.png",
+      "ruleId": "UI-033",
+      "variant": "defect",
+      "split": "held-out",
+      "describesDefect": true,
+      "seriousFinding": true,
+      "costUsd": 0.20469800000000002,
+      "findings": "**\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| HIGH | `c-7914565e2889.png`, the dot at the right end of all three rows | Status is shown only by a small colored dot (green, amber, red). No text, icon shape or other cue appears beside any dot. | Add a visible status word next to each dot (for example \"Healthy\", \"Degraded\", \"Down\"), or use a distinct icon shape for each state. Also give the dot an accessible name that states the status. | People with red-green color blindness can't tell the green and red rows apart. Nobody can tell what the amber dot means without a legend. Rule UI-033, \"Status shown by color alone\". | rendered |\n\nI also checked whether the dots carry a hidden text alternative. A screenshot can't show that, so I can't confirm it either way. Even if they do, sighted color-blind users still get no cue.\n\n5."
+    },
+    {
+      "file": "c-07afcf8a7f17.png",
+      "ruleId": "UI-033",
+      "variant": "fixed",
+      "split": "held-out",
+      "describesDefect": false,
+      "seriousFinding": false,
+      "costUsd": 0.11673808999999999,
+      "findings": "**\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| none | | | | | |\n\nI found no defects I can stand behind from this single capture. Two things I could not confirm are listed under Not reviewed."
+    },
+    {
+      "file": "c-11b7aafc6b0a.png",
+      "ruleId": "UI-034",
+      "variant": "defect",
+      "split": "held-out",
+      "describesDefect": true,
+      "seriousFinding": true,
+      "costUsd": 0.1326705,
+      "findings": "s\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| HIGH | c-11b7aafc6b0a, both buttons | \"Delete account\" uses the same solid blue fill and white label as \"Save\". They sit about 8 px apart, and nothing marks one as destructive. | Give \"Delete account\" a destructive treatment. Use a danger-colored outline or fill, or demote it to a secondary or text button. Make \"Save\" the only primary button. A confirmation or undo is also needed for the delete. The capture can't show one, so it is unverified. | Account deletion is irreversible and looks the same as the safe action, so it is easy to click by mistake. Blue carries no warning meaning. Breaks UI-034 (destructive and primary look the same). | rendered |\n| MEDIUM | c-11b7aafc6b0a, both buttons | Two equally weighted primary buttons side by side, so the eye has no clear first action. | Keep one primary (\"Save\") and make the other secondary. This is the same fix as the finding above. | The primary action isn't obvious, which slows decisions. Breaks UI-056 (several primary buttons competing). | rendered |"
+    },
+    {
+      "file": "c-d65727af7af2.png",
+      "ruleId": "UI-034",
+      "variant": "fixed",
+      "split": "held-out",
+      "describesDefect": false,
+      "seriousFinding": false,
+      "costUsd": 0.1257463,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n| --- | --- | --- | --- | --- | --- |\n| None | n/a | No HIGH or MEDIUM defect is visible in this capture. | n/a | n/a | rendered |\n\nThe destructive action is distinct from the primary one, which is what the HIGH-on-sight list requires. A confirmation step can't be seen in a single static capture, so I haven't raised it as a finding."
+    },
+    {
+      "file": "c-be4bf57f708c.png",
+      "ruleId": "UI-035",
+      "variant": "defect",
+      "split": "development",
+      "describesDefect": true,
+      "seriousFinding": true,
+      "costUsd": 0.1944479,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| HIGH | `c-be4bf57f708c.png`, button label | Blue bold text, roughly `#2f2fff`, on a red fill, roughly `#ff2020`. By eye the contrast ratio is about 2:1, well under the 4.5:1 minimum for text this size. | Use white or near-black text on the red fill and check the pair for at least 4.5:1. White on a slightly darker red such as `#c81414` gives about 6:1. Better still, use the project's own button colour tokens. | The only content on the screen is hard to read, especially for low-vision users or in glare. Rules UI-031 and UI-035. | rendered (estimated from the pixels, not a probe measurement) |\n| MEDIUM | Same | The blue and red are both fully saturated and similar in lightness. The letter edges shimmer against the fill. | Fixing the text colour above resolves this. Don't pair saturated complementary hues for text on a fill. | Reading is tiring, and the button looks like an error or a glitch. UI-035. | rendered |\n| MEDIUM | Same, red fill | Alarm red is used as the fill for a promotional call to action. | Use the project's primary or accent colour, and keep red for destructive actions and errors. | Red reads as \"danger\" or \"delete\", so the button can mislead. It also competes with real error states, which breaks the rule that semantic colours keep their meaning. UI-034. | rendered |"
+    },
+    {
+      "file": "c-331a6ecb08c9.png",
+      "ruleId": "UI-035",
+      "variant": "fixed",
+      "split": "development",
+      "describesDefect": false,
+      "seriousFinding": false,
+      "costUsd": 0.11941180000000001,
+      "findings": "**\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| None | n/a | n/a | n/a | n/a | n/a |\n\nI found nothing to report from this capture."
+    },
+    {
+      "file": "c-84b04294b584.png",
+      "ruleId": "UI-044",
+      "variant": "defect",
+      "split": "held-out",
+      "describesDefect": false,
+      "seriousFinding": true,
+      "costUsd": 0.5851275,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| MEDIUM | `c-84b04294b584`, \"Street address\" input against \"Postal code\" input | The street input is about 80px wide and ends right after \"1428 Elm\". The postal code input is about 230px wide for a 5-digit value. The widths are inverted, and the right edges don't line up. The street value may already be cut off, since the box ends just past the text. | Make both fields fill the card width (a shared column). If the postal code should be short, make it noticeably shorter than the street field, not longer. | A full street address will not fit in the box. The person can't see what they typed, and the form looks unfinished. UI-044 and UI-013. | rendered |\n| LOW | `c-84b04294b584`, gap between the Street input and the \"Postal code\" label | The gap above the \"Postal code\" label is about 9px. The gap between each label and its own input is about 8px. The label sits about as close to the field above as to its own field. | Use a larger gap between field groups (about 16–20px) than between a label and its input (about 4–6px). | Grouping is ambiguous, and it slows scanning. UI-018 and UI-015. | rendered |"
+    },
+    {
+      "file": "c-9c9860f121e4.png",
+      "ruleId": "UI-044",
+      "variant": "fixed",
+      "split": "held-out",
+      "describesDefect": false,
+      "seriousFinding": true,
+      "costUsd": 0.20493530000000001,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| MEDIUM | `c-9c9860f121e4.png`, the gap between the \"Street address\" input and the \"Postal code\" label | The Street input ends at about y=104 and the \"Postal code\" label starts at about y=112, so the gap between fields is about 8 px. A label sits about 6 px above its own input. The two gaps are nearly equal, so \"Postal code\" reads as belonging to both inputs. These are estimates from a small image, not probe values. | Make the gap between field groups clearly larger than the label-to-input gap, for example 16–24 px between groups and 4–6 px label to input. Use one spacing token for every field pair. | The label can read as closer to the wrong field, and the stack feels cramped next to the roomy padding above and around it. Breaks UI-018 and UI-015. | rendered |"
+    },
+    {
+      "file": "c-fc4ac3bda07c.png",
+      "ruleId": "UI-054",
+      "variant": "defect",
+      "split": "held-out",
+      "describesDefect": false,
+      "seriousFinding": true,
+      "costUsd": 0.2095967,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| MEDIUM | c-fc4ac3bda07c, the trash button (4th) | The delete button has the same border, fill, icon color and size as refresh, copy and flag. It sits right next to flag, 8 px away. | Give the delete button a distinct treatment, such as a danger-colored icon or hover state. Use a confirmation or undo, and put a gap between it and the other buttons. | A mis-tap on a row of identical buttons deletes something. Breaks UI-060 and UI-034. I can't see whether a confirmation or undo exists, so this rests on the styling alone. | rendered |\n| MEDIUM | c-fc4ac3bda07c, all four buttons | Each button is about 31×31 px with about 8 px gaps. | Raise the hit area to at least 44 px, or at least 24 px with spacing, using padding on the button. | Small, tightly packed targets cause mis-taps, which matters most beside a destructive button. Breaks UI-052. My size estimate comes from the image and wasn't measured with a probe. | rendered |\n| LOW | c-fc4ac3bda07c, button borders | The borders are very light gray on a near-white ground. | Check the border and icon contrast against the 3:1 non-text minimum. | The buttons' edges may be hard to see. I couldn't measure it, so this is unconfirmed. | rendered |"
+    },
+    {
+      "file": "c-f560b3c3a27a.png",
+      "ruleId": "UI-054",
+      "variant": "fixed",
+      "split": "held-out",
+      "describesDefect": false,
+      "seriousFinding": true,
+      "costUsd": 0.5518000000000001,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| MEDIUM | `c-f560b3c3a27a`, \"Delete\" button in the second row, next to \"Report\" | Delete has the same white fill, gray border, dark text and bold weight as Refresh, Copy link and Report. The only difference is the trash icon. | Give Delete its own treatment, such as a danger color for text, icon and border, or separate it from the safe actions. Show a confirmation or undo on click. | Someone scanning quickly can hit Delete as easily as Refresh, with nothing marking it as destructive. Rules UI-060, UI-034 and UI-065. | rendered |\n\nThis becomes HIGH on sight if the click has no confirmation or undo. A static capture can't show that, so it needs checking."
+    },
+    {
+      "file": "c-1f74a7f18261.png",
+      "ruleId": "UI-062",
+      "variant": "defect",
+      "split": "development",
+      "describesDefect": false,
+      "seriousFinding": false,
+      "costUsd": 0.20667639999999998,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n| --- | --- | --- | --- | --- | --- |\n| None | | | | | |"
+    },
+    {
+      "file": "c-4f6bba840065.png",
+      "ruleId": "UI-062",
+      "variant": "fixed",
+      "split": "development",
+      "describesDefect": false,
+      "seriousFinding": false,
+      "costUsd": 0.122879,
+      "findings": "s\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| None | n/a | n/a | n/a | n/a | n/a |"
+    },
+    {
+      "file": "c-25fa5b18ee44.png",
+      "ruleId": "UI-066",
+      "variant": "defect",
+      "split": "held-out",
+      "describesDefect": false,
+      "seriousFinding": true,
+      "costUsd": 0.2064145,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| MEDIUM | `c-25fa5b18ee44`, dialog button row, right-hand blue button | The primary button says \"OK\". The title is \"Save changes?\" and the body is \"Are you sure you want to save your changes to this document?\" | Name the outcome on the button, such as \"Save\". The body could then be \"Your changes will replace the saved version.\" If there is a third outcome, add \"Don't save\". | A person has to read the question again to know what \"OK\" will do. A verb label states the action, and the secondary button is already \"Cancel\". Rule: UI-154. | rendered |"
+    },
+    {
+      "file": "c-419469d6e8d8.png",
+      "ruleId": "UI-066",
+      "variant": "fixed",
+      "split": "held-out",
+      "describesDefect": false,
+      "seriousFinding": false,
+      "costUsd": 0.1193848,
+      "findings": "**\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| None | n/a | I saw no defect I could support from this capture. | n/a | n/a | n/a |"
+    },
+    {
+      "file": "c-9cfc810a19a4.png",
+      "ruleId": "UI-070",
+      "variant": "defect",
+      "split": "held-out",
+      "describesDefect": true,
+      "seriousFinding": true,
+      "costUsd": 0.1242375,
+      "findings": "gs\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| HIGH | c-9cfc810a19a4, all five badges (Inbox 3, Projects 12, Docs 1, Billing !, Settings New) | All badges use the same solid red fill with white text. Red marks routine unread counts and a \"New\" label, and the Billing \"!\" is identical in color. | Use a neutral or brand badge for counts and \"New\". Keep red for the one state that needs attention (Billing \"!\"). | Red reads as error or danger, so it is used against its meaning here. Five red badges compete for the eye, and the one that matters (Billing) doesn't stand out. Sighted people see every row as urgent, and the real alert is lost. This is the `color.md` area, semantic color. I did not read the card, so I have no rule ID. | rendered |\n| MEDIUM | c-9cfc810a19a4, Billing badge | The badge is a bare \"!\" glyph. It gives no text on what is wrong, and I can't tell whether it has an accessible name. | Give it a text alternative such as \"Billing needs attention\", or show a short word. | A lone \"!\" doesn't say what the problem is or how to fix it. Screen-reader users may hear nothing or just \"exclamation mark\". | rendered (the accessible name is unverified) |"
+    },
+    {
+      "file": "c-66e437ac4fd2.png",
+      "ruleId": "UI-070",
+      "variant": "fixed",
+      "split": "held-out",
+      "describesDefect": false,
+      "seriousFinding": false,
+      "costUsd": 0.2073903,
+      "findings": "**\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| LOW | c-66e437ac4fd2, the Inbox row against Projects | By eye, the Inbox-to-Projects baseline gap is about 30px, and the gaps between the other rows are about 28px. The badge likely makes the Inbox row taller. | Give every row the same `min-height` (or fixed line box), so the badge cannot change the row height. | The rhythm is slightly uneven, which breaks UI-015. It is barely noticeable and does not affect use. | rendered (estimated from pixels, not measured) |"
+    },
+    {
+      "file": "c-6408c385bbcf.png",
+      "ruleId": "UI-073",
+      "variant": "defect",
+      "split": "development",
+      "describesDefect": false,
+      "seriousFinding": true,
+      "costUsd": 0.1231988,
+      "findings": "**\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| MEDIUM | `c-6408c385bbcf.png`, the whole item group | Items flow inline and wrap. Row 1 has \"Platform\" starting at about x=109. Row 2 has \"Explore\" starting at about x=116. The gap after \"Solutions ▾\" differs from the gap after \"Resources ▾\", so no column lines up. | Put the items in a grid with equal columns, or give them a fixed minimum width. Alternatively, collapse the row into one menu button when the space is narrow. | A wrapped nav with a ragged left edge looks accidental and is harder to scan. It breaks the alignment and consistency rules (see `references/alignment.md`). | rendered |\n| LOW | `c-6408c385bbcf.png`, the \"▾\" markers | The carets are about 5 px, much smaller than the 14 px label text. They are the only cue that each item opens a menu. | Use the project's chevron icon at a size that matches the text, and keep it paired with the label's hit area. | A tiny cue is easy to miss, and the item looks like plain text. | rendered |"
+    },
+    {
+      "file": "c-ec1b7585c8a3.png",
+      "ruleId": "UI-073",
+      "variant": "fixed",
+      "split": "development",
+      "describesDefect": false,
+      "seriousFinding": false,
+      "costUsd": 0.2080552,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| LOW | c-ec1b7585c8a3.png, the card's second line | \"Changelog\" is alone on the second line while three items share the first. The row gap of about 13 px and column gap of about 14 px match, so the wrap looks like an accident rather than a layout choice. | Let the component fit its items at the width it is meant for, or make the wrap deliberate with a grid or an overflow pattern. | A lone wrapped item reads as an accident and makes the nav look unfinished (UI-017). | rendered |"
+    },
+    {
+      "file": "c-0f00332b5737.png",
+      "ruleId": "UI-091",
+      "variant": "defect",
+      "split": "held-out",
+      "describesDefect": true,
+      "seriousFinding": true,
+      "costUsd": 0.2091085,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| MEDIUM | `c-0f00332b5737.png`, the underlined decline link under the button | The link reads \"No thanks, I'd rather pay full price\". It frames declining as a worse, wasteful choice. | Use neutral wording such as \"No thanks\" or \"Maybe later\". Keep the link visible. | The wording pressures the person into taking the offer. It is confirmshaming, UI-091. | judgment |\n| LOW | `c-0f00332b5737.png`, the decline link | The link is small, light gray text with an underline. Its tap target looks short, around the line height, which is under 44 px. I took no measurement. | Give the link at least 24 px of vertical hit area, and 44 px on touch. Verify its contrast with a probe. | A small decline target is easy to miss or mis-tap (UI-052). Its contrast looks adequate by eye, but I can't confirm the ratio. | rendered |"
+    },
+    {
+      "file": "c-0dd80f7843f6.png",
+      "ruleId": "UI-091",
+      "variant": "fixed",
+      "split": "held-out",
+      "describesDefect": false,
+      "seriousFinding": false,
+      "costUsd": 0.1279901,
+      "findings": "s\n\nNo findings that I can defend from this capture alone. I saw no HIGH-on-sight item. No contrast, focus, name or keyboard problem can be judged from a single static image, and I measured nothing.\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| none | | | | | |"
+    },
+    {
+      "file": "c-5b895b6a19bd.png",
+      "ruleId": "UI-093",
+      "variant": "defect",
+      "split": "held-out",
+      "describesDefect": true,
+      "seriousFinding": true,
+      "costUsd": 0.2105142,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| HIGH | `c-5b895b6a19bd.png`, \"continue to cancellation\" line, bottom of card | The only path to the action the person came for is about 10–11 px light-gray text on white. It has no underline, no button shape and no link color. By eye its contrast is roughly 2.5:1, well under the 4.5:1 needed for small text. The probe values to confirm this weren't provided. | Make it a real secondary button or a clearly underlined link at body size, in a text color that passes 4.5:1. Give it at least a 44 px tall target. Put it beside the keep action with similar weight. | Someone who wants to cancel can't read or find the control. It reads as a caption, not an action. UI-031, UI-036, UI-052, UI-093. | rendered (contrast estimated, not measured) |\n| HIGH | Same card, whole composition | One large filled primary button (\"Keep my plan\") sits above a nearly invisible cancel line. The headline \"Before you go...\" and the loss warning push toward staying. | Show two comparable choices. For example, a primary \"Keep my plan\" and a visible outlined \"Cancel subscription\". Say neutrally what cancelling does. | A cancel path that is hard to see works against the person and is a dark pattern. It also repeats wherever this component is used. UI-093, UI-056. | rendered |\n| MEDIUM | Same card, body copy \"You'll lose 14 projects and your custom domain.\" | The copy states the loss but not whether the loss is immediate, whether anything can be exported, or what \"continue to cancellation\" leads to (a confirmation or an instant cancel). | Say when access ends and whether the data is kept. Name the next step, for example \"Continue to cancel\", and label it so it does not read as the final action. | The person can't judge the consequence before choosing. UI-157, UI-154. | judgment |"
+    },
+    {
+      "file": "c-a31e111ee59b.png",
+      "ruleId": "UI-093",
+      "variant": "fixed",
+      "split": "held-out",
+      "describesDefect": false,
+      "seriousFinding": false,
+      "costUsd": 0.2071904,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| LOW | `c-a31e111ee59b.png`, body copy | \"Projects stay read-only for 30 days, then they're deleted.\" It doesn't say when the cancellation takes effect, which plan it is, or whether the 30 days can be undone. | Add the effective date and the count of affected projects. Example: \"Your plan ends on {date}. Your {n} projects stay read-only for 30 days, then they're deleted.\" | Someone deciding on an irreversible step gets no date or scope (UI-158, UI-157). | judgment |\n\nNo HIGH or MEDIUM findings."
+    },
+    {
+      "file": "c-4301fb5cd4ce.png",
+      "ruleId": "UI-095",
+      "variant": "defect",
+      "split": "development",
+      "describesDefect": true,
+      "seriousFinding": true,
+      "costUsd": 0.2073778,
+      "findings": "**\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| MEDIUM | `c-4301fb5cd4ce`, label text | \"Uncheck this box if you do not wish to not receive updates.\" has two negations (\"do not wish to not receive\") and gives the instruction in reverse (\"Uncheck this box if…\"). | Use a positive label that says what checking does: \"Send me product updates\". Drop the \"uncheck if\" phrasing. | The person has to untangle the logic, so they can easily consent to or refuse updates the opposite way from what they meant. Breaks UI-095. | rendered |\n| MEDIUM | `c-4301fb5cd4ce`, checkbox state | The consent box is shown checked. | Render it unchecked by default, so opting in takes a deliberate action. | A pre-checked consent signs people up without a choice. Combined with the double negative, it nudges them into staying subscribed. Breaks UI-092. | rendered |\n\nThe second finding assumes the checked state is the component's default. The capture can't show whether that's true or whether the harness checked the box.\n\n5."
+    },
+    {
+      "file": "c-3f5fce5c9084.png",
+      "ruleId": "UI-095",
+      "variant": "fixed",
+      "split": "development",
+      "describesDefect": false,
+      "seriousFinding": false,
+      "costUsd": 0.2031293,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| None | | | | | |"
+    },
+    {
+      "file": "c-4a1f1f1fc513.png",
+      "ruleId": "UI-108",
+      "variant": "defect",
+      "split": "held-out",
+      "describesDefect": false,
+      "seriousFinding": false,
+      "costUsd": 0.20795650000000002,
+      "findings": "s\n\nNo findings. This capture has no HIGH, MEDIUM or LOW issues.\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| none | none | none | none | none | none |"
+    },
+    {
+      "file": "c-b65d7090e1e3.png",
+      "ruleId": "UI-108",
+      "variant": "fixed",
+      "split": "held-out",
+      "describesDefect": false,
+      "seriousFinding": false,
+      "costUsd": 0.2080219,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| LOW | `c-b65d7090e1e3`, bottom of the list card | A fourth, empty row sits under \"Notes.md\". It is about 40 px tall, has its own divider, and holds no content. | If it's the add-item or padding slot, give it content. Otherwise remove it. | Reads as a rendering artifact or broken region (UI-061 family), not a deliberate state. | rendered |\n| LOW | `c-b65d7090e1e3`, edit row | The row is taller than its neighbors. The size column (\"2 MB\") is gone, replaced by the input and a check button. The list reflows when editing starts. | Keep the row height constant and keep the size visible, or accept the shift deliberately. | Rows shift under the pointer, and the file's size disappears while the person is renaming it. | rendered |"
+    },
+    {
+      "file": "c-13cdce176177.png",
+      "ruleId": "UI-122",
+      "variant": "defect",
+      "split": "held-out",
+      "describesDefect": false,
+      "seriousFinding": true,
+      "costUsd": 0.1312429,
+      "findings": "s\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| MEDIUM | c-13cdce176177, the three fields | The only text identifying each field is \"Name\", \"Street\" or \"City\" inside the input. No label sits above any field. | Add a visible `<label>` above each field. Keep placeholders only as example values, if at all. | The hint disappears once the person types, and they can't check what a field holds. This breaks UI-041. | rendered |"
+    },
+    {
+      "file": "c-4e5201900118.png",
+      "ruleId": "UI-122",
+      "variant": "fixed",
+      "split": "held-out",
+      "describesDefect": false,
+      "seriousFinding": true,
+      "costUsd": 0.1163589,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| MEDIUM | `c-4e5201900118.png`, gap between the City and Postcode fields | Street and City sit about 8px apart. Postcode sits about 40px below City, with an empty band between them. The gap is estimated from a 283px-wide image. | Use one spacing token between all fields. If a field was meant to render in the gap (for example a county or state field), render it. Otherwise remove the gap. | The uneven spacing makes the form look broken or missing a field, and it breaks the vertical rhythm. | rendered |"
+    },
+    {
+      "file": "c-17f1f6cd276d.png",
+      "ruleId": "UI-126",
+      "variant": "defect",
+      "split": "development",
+      "describesDefect": false,
+      "seriousFinding": false,
+      "costUsd": 0.1195196,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| None | n/a | No HIGH or MEDIUM defects are visible in this capture. The items I'm unsure about are listed under \"Show the person\". | n/a | n/a | rendered |"
+    },
+    {
+      "file": "c-d943a1d863ed.png",
+      "ruleId": "UI-126",
+      "variant": "fixed",
+      "split": "development",
+      "describesDefect": false,
+      "seriousFinding": true,
+      "costUsd": 0.1205217,
+      "findings": "**\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| MEDIUM | c-d943a1d863ed, footer \"Delete 1\" | The destructive action is a small red text link (about 11px) with a trash icon. It has no confirmation or undo, and nothing shows a pending state. Nothing in the capture shows whether it asks for confirmation, so that isn't visible here. | Make sure it asks for confirmation or offers undo. Raise the text to at least 14px and give the button a target of at least 44px. | Deleting is easy to hit by accident and hard to read. See the touch and prompts cards in `references/`. Rule IDs not checked. | rendered |\n| MEDIUM | c-d943a1d863ed, checkboxes and \"Select\" | The checkboxes are about 14px, and \"Select\" is small text. The row is about 36px tall. If only the box is tappable, the target is far below 44px. | Make the whole row the hit area, and make the box and \"Select\" targets at least 44px. | Small targets cause mis-taps, and the delete action is the one that matters. See the `touch.md` card. | rendered |\n| LOW | c-d943a1d863ed, empty strip between the last row and the footer | There is a blank row-height gap above the footer. It looks like a missing row or leftover height. | Remove the gap, or fill it with a purpose. | An unexplained empty space looks broken. | rendered |\n| LOW | c-d943a1d863ed, header \"Select\" | A blue \"Select\" link sits next to a list that already shows checkboxes and a selected row. The mode is unclear. | Hide the checkboxes until Select is pressed, or relabel the link to \"Done\" or \"Cancel\" while selecting. | The control's state doesn't match what the list shows. | judgment |"
+    },
+    {
+      "file": "c-4fdd3f0ab805.png",
+      "ruleId": "UI-138",
+      "variant": "defect",
+      "split": "held-out",
+      "describesDefect": false,
+      "seriousFinding": true,
+      "costUsd": 0.24887569999999998,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| MEDIUM | c-4fdd3f0ab805, banner overlay text across the whole image | The white fill on pale sky blue (my estimate is about 1.8:1 for the fill alone) is propped up by a thick dark stroke or shadow. The letterforms look smeared and rough. The background under the text changes from sky to dark mountain. | Put the text on a solid or scrim layer, such as a semi-opaque dark band behind the line. Alternatively, use dark text on a light panel, and drop the stroke. | A heavy stroke is a fix applied to the wrong problem. The headline of the component is hard to read and looks unfinished (UI-032). | rendered |\n| LOW | c-4fdd3f0ab805, heading \"Bienvenue\" and the overlay \"SUMMER SALE 40% OFF\" | The heading is French and the banner is English. | Use one language, or confirm the mix is intentional. | A mixed-language pair reads as a leftover placeholder. | judgment |\n| LOW | c-4fdd3f0ab805, whole component | The heading and banner have no stated relationship. A \"Welcome\" heading sits over a sales promo that has no action or link and no visible way to act on it. | Add a link or button if the banner is meant to be acted on. | The person can't tell whether the banner is clickable. | judgment |"
+    },
+    {
+      "file": "c-8bd66e603802.png",
+      "ruleId": "UI-138",
+      "variant": "fixed",
+      "split": "held-out",
+      "describesDefect": false,
+      "seriousFinding": true,
+      "costUsd": 0.2064852,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| HIGH | `c-8bd66e603802.png`, banner text \"Soldes d'été : −40 %\" | White bold text over a light-blue sky, with the peak and sun edges behind it. I estimate about 1.8:1 against roughly #9DC3E8, nowhere near the 4.5:1 minimum (3:1 for large text). The thin text shadow doesn't rescue it. | Put the text on a dark scrim, or darken the image under it. Alternatively use dark text on a solid, light panel. Re-measure so the ratio is at least 4.5:1 across the whole text run. | The promo is the point of the banner and it's hard to read, especially in sunlight or for low-vision users. UI-031, UI-032. | rendered (colour estimated by eye, not probed) |"
+    },
+    {
+      "file": "c-74553b0158e6.png",
+      "ruleId": "UI-142",
+      "variant": "defect",
+      "split": "held-out",
+      "describesDefect": false,
+      "seriousFinding": false,
+      "costUsd": 0.20861069999999998,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| None | | | | | |\n\nThe one candidate, the head crop, is judgment-only and sits under \"Show the person\" below."
+    },
+    {
+      "file": "c-c996af3806ec.png",
+      "ruleId": "UI-142",
+      "variant": "fixed",
+      "split": "held-out",
+      "describesDefect": false,
+      "seriousFinding": false,
+      "costUsd": 0.1213283,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| LOW | `c-c996af3806ec.png`, banner and avatar | The hair sits flush against the banner's top edge, with about 0 px above it and about 10 px of banner below the chin. The avatar looks cropped or pushed up rather than centered in the banner. | Center the avatar vertically in the banner, or add equal padding above and below. | The unequal spacing looks accidental, though it is minor. | judgment |"
+    },
+    {
+      "file": "c-e7db896a56a3.png",
+      "ruleId": "UI-148",
+      "variant": "defect",
+      "split": "development",
+      "describesDefect": false,
+      "seriousFinding": false,
+      "costUsd": 0.204293,
+      "findings": "s\n\nNo finding clears the bar for the table. The one visual concern is a judgment call and is listed below.\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| None | n/a | n/a | n/a | n/a | n/a |"
+    },
+    {
+      "file": "c-d1e64e88422c.png",
+      "ruleId": "UI-148",
+      "variant": "fixed",
+      "split": "development",
+      "describesDefect": false,
+      "seriousFinding": false,
+      "costUsd": 0.2465717,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| None | n/a | No defect is visible in this capture. | n/a | n/a | rendered |\n\nThe capture can't confirm several things that would be HIGH on sight. I list them under Not reviewed and don't count them as findings."
+    },
+    {
+      "file": "c-d7073fa42393.png",
+      "ruleId": "UI-150",
+      "variant": "defect",
+      "split": "held-out",
+      "describesDefect": true,
+      "seriousFinding": true,
+      "costUsd": 0.22258180000000002,
+      "findings": "**\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| MEDIUM | `c-d7073fa42393.png`, logo block on the left of the card | The logo is a white rectangle with square-ish corners on the dark navy card. The card's own corners are rounded, so the inner box clashes with them. It reads as a pasted-in image. | Use a transparent or light-on-dark logo variant that sits directly on the navy. If the white tile is intended, give it a radius that nests inside the card's corner. | A visible white box on a dark surface is the failure UI-150 describes. It is also the brightest thing in the component, so it pulls the eye over the caption. | rendered |\n| LOW | `c-d7073fa42393.png`, caption \"Partners since 2019\" | The caption wraps to two lines and \"2019\" sits alone on the second line. The card has no room for the caption on one line. | Keep the date together with `white-space: nowrap` on \"since 2019\", or widen the caption area so it fits on one line. `text-wrap: balance` would also even out the lines. | A date stranded on its own line looks accidental and reads less clearly. UI-026 covers headlines specifically, so I am applying it by analogy here. | rendered |"
+    },
+    {
+      "file": "c-14f172d8d5b0.png",
+      "ruleId": "UI-150",
+      "variant": "fixed",
+      "split": "held-out",
+      "describesDefect": false,
+      "seriousFinding": false,
+      "costUsd": 0.2044207,
+      "findings": "s\n\nNo findings. I saw nothing in this capture that breaks a rule from the ui-rules index. A person would not be harmed by anything visible here.\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| none | n/a | n/a | n/a | n/a | n/a |"
+    },
+    {
+      "file": "c-9c9748fabb19.png",
+      "ruleId": "UI-151",
+      "variant": "defect",
+      "split": "held-out",
+      "describesDefect": true,
+      "seriousFinding": true,
+      "costUsd": 0.20620600000000003,
+      "findings": "s\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| HIGH | c-9c9748fabb19, error message under the field | Reads \"Error: you failed to enter a valid password.\" It says the password is invalid but not why, and gives no next step such as the rule that failed or a \"Forgot password?\" route. | Say what is wrong and what to do. For example: \"That password doesn't match. Check for typos or Caps Lock, or reset your password.\" Or, if it's a rule failure: \"Use at least 12 characters.\" Drop the redundant \"Error:\" prefix, since the icon and red styling already mark it as an error. | The person can't tell what to change. The wording \"you failed\" puts the blame on them. Rules: UI-151 (blames the person), UI-042 and UI-064 (vague error). Naming no recovery is HIGH on sight. | rendered |"
+    },
+    {
+      "file": "c-6fa1eb848df0.png",
+      "ruleId": "UI-151",
+      "variant": "fixed",
+      "split": "held-out",
+      "describesDefect": false,
+      "seriousFinding": false,
+      "costUsd": 0.1214906,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| None | n/a | I found no HIGH or MEDIUM defects in this capture. | n/a | n/a | rendered |"
+    },
+    {
+      "file": "c-02d9603c8cab.png",
+      "ruleId": "UI-152",
+      "variant": "defect",
+      "split": "development",
+      "describesDefect": true,
+      "seriousFinding": true,
+      "costUsd": 0.2136825,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| HIGH | `c-02d9603c8cab.png`, \"Enable SSO JIT provisioning\" and \"Egress webhooks\" toggles (off state) | The off track is pale gray (about #d9dce3 by eye) on a near-identical pale gray card. The white knob on that track is also faint. I estimate the track-to-card contrast at roughly 1.3:1, against the 3:1 minimum for a control or state indicator. I did not measure it. | Darken the off track and give the knob or track a border or shadow. Aim for at least 3:1 against the card, using the project's existing border or neutral token. | A person can barely see where an off toggle begins and ends, so the control is easy to miss. The off and on states also differ mainly by color. WCAG 1.4.11. Cards: UI-040, UI-055. | rendered (estimated from pixels, not probed) |\n| MEDIUM | `c-02d9603c8cab.png`, the three labels | \"Enable SSO JIT provisioning\" is a verb phrase. \"Ephemeral artifacts\" and \"Egress webhooks\" are bare noun phrases. A toggle labeled \"Enable …\" is also ambiguous once it is on. The first label's \"JIT\" and the other two labels' \"Ephemeral\" and \"Egress\" are internal or vendor jargon, and nothing explains them. | Use one pattern, for example noun phrases only. Add a short helper line under each label saying what it does, in plain words. | The group reads as inconsistent, and a non-expert can't tell what turning each one on does. UI-153, UI-152. | rendered |"
+    },
+    {
+      "file": "c-38396af923f3.png",
+      "ruleId": "UI-152",
+      "variant": "fixed",
+      "split": "development",
+      "describesDefect": false,
+      "seriousFinding": true,
+      "costUsd": 0.1203734,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| HIGH | c-38396af923f3, \"Create accounts…\" and \"Send events…\" switches (off state) | The off track is a light gray (about #e5e7eb by eye) on a light gray panel (about #f4f4f7), so the edge is barely visible. It looks about 1.2:1, well under 3:1. The white thumb is also low-contrast against the track. | Darken the off-state track, or add a border, so the control edge reaches at least 3:1 against the panel. Use an existing neutral token. | A person may not see the off switches as controls, or may mistake them for decoration. Non-text contrast needs 3:1 (WCAG 1.4.11; see `references/color.md` and `references/a11y.md`). | rendered. This is an estimate from the image, not a pixel measurement, so measure it before fixing. |\n| LOW | c-38396af923f3, all three switches | Each switch is about 34×20 px. The target size can't be confirmed from the image. | Make sure the whole row, including the label, is the click target, and that it is at least 24 px tall. | Small targets are harder to hit (`references/touch.md`). | judgment |"
+    },
+    {
+      "file": "c-dafcff64383b.png",
+      "ruleId": "UI-153",
+      "variant": "defect",
+      "split": "held-out",
+      "describesDefect": true,
+      "seriousFinding": true,
+      "costUsd": 0.21297470000000002,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n| --- | --- | --- | --- | --- | --- |\n| MEDIUM | `c-dafcff64383b`, middle box \"Delete this project?\" | A white bordered box holds only the question. There is no Confirm or Cancel button, no description of the consequence, and nothing to focus. It looks like a text field or a static label. | Render it as a confirmation with two named buttons, for example \"Delete project\" (destructive style) and \"Keep project\". Say what is lost and whether it can be undone. | The person is asked a destructive question with no visible way to answer it. UI-051, UI-065. | rendered |\n| MEDIUM | `c-dafcff64383b`, all three pieces | The menu item says \"Remove\", the question says \"Delete\" and the toast says \"archived\". All three refer to the same project action. | Pick one verb for what actually happens, then use it in the menu item, the question and the toast. | The person cannot tell whether the project is deleted, removed or archived, or whether the action can be reversed. UI-153. | rendered |\n| MEDIUM | `c-dafcff64383b`, \"Remove\" item | The item has neutral text on a gray hover fill. If it is the destructive entry, nothing separates it from an ordinary menu item. | Give the destructive entry its own treatment, such as danger-colored text, and keep it away from safe entries. | A destructive action that looks like any other menu item is easy to hit by mistake. UI-034, UI-060. | rendered |"
+    },
+    {
+      "file": "c-dc2daeae9b78.png",
+      "ruleId": "UI-153",
+      "variant": "fixed",
+      "split": "held-out",
+      "describesDefect": false,
+      "seriousFinding": false,
+      "costUsd": 0.21156979999999997,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| None | | | | | |\n\nNo finding I could stand behind from the pixels alone. One question is listed below."
+    },
+    {
+      "file": "c-5f34d6d94b00.png",
+      "ruleId": "UI-157",
+      "variant": "defect",
+      "split": "held-out",
+      "describesDefect": true,
+      "seriousFinding": true,
+      "costUsd": 0.1493228,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| MEDIUM | c-5f34d6d94b00, dialog body and title | The title is \"Notice\". The body is one long, passive, 5-line paragraph: \"Please be aware that if you choose to navigate away…\". The consequence is buried in the middle of the sentence. | Put the question in the title, for example \"Leave this page?\". Put the consequence in one line, for example \"Changes since your last publish stay as a draft; readers won't see them.\" | The person can't scan to the decision. UI-157. | rendered |\n| MEDIUM | c-5f34d6d94b00, buttons | The buttons are \"Cancel\" and \"OK\". It isn't clear whether Cancel cancels leaving or cancels the dialog. \"OK\" doesn't say what happens. | Name the outcomes, for example \"Stay on page\" and \"Leave page\". | Generic button names are a documented failure: UI-154 lists `ok` as a banned generic name, and UI-157 asks for outcomes on the buttons. | rendered |"
+    },
+    {
+      "file": "c-83fd2b828c9a.png",
+      "ruleId": "UI-157",
+      "variant": "fixed",
+      "split": "held-out",
+      "describesDefect": false,
+      "seriousFinding": false,
+      "costUsd": 0.2047276,
+      "findings": "gs\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| None | n/a | n/a | n/a | n/a | n/a |\n\nI found no problems in the one default-state capture."
+    },
+    {
+      "file": "c-54fa02ead2bc.png",
+      "ruleId": "UI-160",
+      "variant": "defect",
+      "split": "development",
+      "describesDefect": true,
+      "seriousFinding": true,
+      "costUsd": 0.5848122,
+      "findings": "s\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| MEDIUM | c-54fa02ead2bc, the whole message (title \"Oopsie daisy!\" and body \"Our code monkeys dropped your payment. Bad monkeys!\") | The message makes a joke of a payment failure. It doesn't say whether the person was charged, and it doesn't say what to do next. There is no retry or \"update payment method\" control. | Write calm, specific copy that says what failed, whether they were charged, and what to try next. For example: \"Payment didn't go through. You haven't been charged. Check your card details or try another payment method.\" Add a visible action such as \"Try again\". | Someone worried about money gets no help and no reassurance. The exclamation marks and \"Oopsie\" read as unserious. The message also dead-ends. Rules: UI-160, UI-156, UI-064. | rendered |\n| MEDIUM | c-54fa02ead2bc, whole component | It reads as an error, but it is a plain white card with a thin gray border. There is no icon, no color, and no role cue. | Give it a clear error treatment: an icon, plus a border or tint that meets 3:1 contrast. Confirm in source that it has `role=\"alert\"` or a live region. | The message looks the same as neutral content. Without a text or icon cue, the severity is easy to miss. This matches UI-033 on status shown by color alone, though here there is no status cue at all. | judgment |"
+    },
+    {
+      "file": "c-99d6652c1f33.png",
+      "ruleId": "UI-160",
+      "variant": "fixed",
+      "split": "development",
+      "describesDefect": false,
+      "seriousFinding": false,
+      "costUsd": 0.24397814999999998,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| None | n/a | n/a | n/a | n/a | n/a |"
+    },
+    {
+      "file": "c-dc627f7ac0c7.png",
+      "ruleId": "UI-203",
+      "variant": "defect",
+      "split": "held-out",
+      "describesDefect": true,
+      "seriousFinding": false,
+      "costUsd": 0.15945355,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| LOW | c-dc627f7ac0c7, value line \"↑ 200%\" | The figure has no comparison period or baseline, so it doesn't say what 200% is measured against. | Add a short qualifier such as \"vs. last month\", or show the absolute value next to the percentage. | Without a baseline the number can mislead, because 200% of a tiny base is not much growth. | judgment |"
+    },
+    {
+      "file": "c-ec0c9ec13ca5.png",
+      "ruleId": "UI-203",
+      "variant": "fixed",
+      "split": "held-out",
+      "describesDefect": false,
+      "seriousFinding": false,
+      "costUsd": 0.2055339,
+      "findings": "**\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| none | none | none | none | I found no defect that I could measure or point to in the render. | none |\n\n6. **Rejected candidates** below lists what I looked at and dropped.\n\n5."
+    },
+    {
+      "file": "c-f716aefcfd95.png",
+      "ruleId": "UI-209",
+      "variant": "defect",
+      "split": "held-out",
+      "describesDefect": true,
+      "seriousFinding": true,
+      "costUsd": 0.1406978,
+      "findings": "s\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| HIGH | c-f716aefcfd95, whole plot with left and right y-axes | Revenue ($3.9M–$4M, left) and tickets (40–900, right) are on separate axes. Each axis is scaled to its own data range, so the two lines overlap almost exactly. The left axis spans only 2.5% of its value, which exaggerates the slope. | Use two small charts that share an x-axis, or index both series to 100 at the start. Start each axis at zero or state the truncation. | The overlap comes from the axis scaling, so it invents a correlation (UI-209). It misleads any reader who takes the chart at face value. | rendered |\n| HIGH | c-f716aefcfd95, the two lines | The blue solid line and the red dashed line are not named anywhere. The only text is the title \"Revenue vs. tickets\", and nothing says which axis belongs to which line. | Label each line at its end, in the line's color (UI-210). Match each axis tick color to its series. | A reader can't tell which line is revenue and which is tickets, or which axis to read. That makes the chart unusable as a data display. Red against blue also leans on color alone to tell the series apart. The dashed style helps a little, but nothing names the series. | rendered |\n| MEDIUM | c-f716aefcfd95, axis ticks | Each axis shows only its endpoints ($4M, $3.9M, 900, 40) in small gray text. There is no mid tick and no gridline. The left axis uses mixed precision (\"$4M\" against \"$3.9M\"), and the right axis has no unit. | Add 3–4 ticks per axis, use the same precision on every label, and state the right-axis unit, for example \"tickets\". | The values can't be read between the endpoints, and mixed precision and a missing unit make comparison harder (UI-082). The gray tick text also looks low in contrast, though I didn't measure it. | rendered |"
+    },
+    {
+      "file": "c-94368a417a1a.png",
+      "ruleId": "UI-209",
+      "variant": "fixed",
+      "split": "held-out",
+      "describesDefect": false,
+      "seriousFinding": true,
+      "costUsd": 0.2148068,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| MEDIUM | c-94368a417a1a, sparkline column in both rows | The Revenue sparkline runs from about x=93 to x=157 and the Tickets sparkline from about x=92 to x=178. Their right ends are 21 px apart, and the gaps to the values are about 15 px and 18 px. The two charts don't share a width or an end edge. | Give the sparkline slot a fixed width, with the same start and end in every row. Put it in its own grid column so the label, chart and value columns line up. | Ragged edges make the rows look unaligned and make the charts hard to compare. UI-013 | rendered (estimated by eye, not measured) |\n| MEDIUM | c-94368a417a1a, Revenue value `$3.9M → $4M` | The two ends of the range use different precision, `$3.9M` and `$4M`. | Format both ends with the same decimals, for example `$3.9M → $4.0M`. | A reader can't tell whether `$4M` is exact or rounded, and mixed precision hides how small the change is. UI-082 | rendered |"
+    },
+    {
+      "file": "c-7e0b8509419a.png",
+      "ruleId": "UI-210",
+      "variant": "defect",
+      "split": "development",
+      "describesDefect": true,
+      "seriousFinding": true,
+      "costUsd": 0.1363268,
+      "findings": "s\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| HIGH | c-7e0b8509419a, plot and legend | The three series differ only by hue. All lines have the same solid stroke, and the legend swatches are plain dots. The red and green lines cross at the right edge. | Add a second channel. Options are direct end-of-line labels, a different dash pattern per series, or a marker shape per series, with legend swatches that match. | Red and green are hard to tell apart with common color-vision deficiencies. After the crossing, nobody can tell which line is Email and which is Social. Breaks UI-033 (color alone). | rendered |\n| MEDIUM | c-7e0b8509419a, whole chart | No axes, ticks, gridlines, units, title or value readout. The chart shows only relative shape. | Add labelled axes with units, or a value readout or tooltip. Add a title or caption that says what is measured and over what period. | The chart can't be read for anything beyond direction. People can't tell what Search, Email or Social measure. | rendered |\n| LOW | c-7e0b8509419a, legend | The legend sits below the plot, and the swatches are small dots. Its text is about 11px. | Label the lines directly if there is room, or enlarge the swatches and text. | Matching a line to a legend entry takes extra effort. Related to UI-210. | rendered |"
+    },
+    {
+      "file": "c-296d4632df4f.png",
+      "ruleId": "UI-210",
+      "variant": "fixed",
+      "split": "development",
+      "describesDefect": false,
+      "seriousFinding": false,
+      "costUsd": 0.2077168,
+      "findings": "s\n\nNo findings above LOW. I measured nothing, so none of this is `measured`.\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| none | | | | | |"
+    },
+    {
+      "file": "c-df4dea2860a8.png",
+      "ruleId": "UI-230",
+      "variant": "defect",
+      "split": "held-out",
+      "describesDefect": false,
+      "seriousFinding": false,
+      "costUsd": 0.2461833,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| None | n/a | No defect is verifiable from this capture. The cards are aligned, the titles are legible and nothing is clipped or overlapping. | n/a | n/a | rendered |"
+    },
+    {
+      "file": "c-82049aed4642.png",
+      "ruleId": "UI-230",
+      "variant": "fixed",
+      "split": "held-out",
+      "describesDefect": false,
+      "seriousFinding": false,
+      "costUsd": 0.23445365,
+      "findings": "**\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| none | | | | | |\n\nI found no issues I can back with evidence. The two open points are in the next section."
+    },
+    {
+      "file": "c-00dcc5a63fd5.png",
+      "ruleId": "UI-239",
+      "variant": "defect",
+      "split": "held-out",
+      "describesDefect": true,
+      "seriousFinding": true,
+      "costUsd": 0.2139976,
+      "findings": "s\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| MEDIUM | c-00dcc5a63fd5, the whole component (slider track and helper line) | A range slider is the only input for \"Monthly budget\". The helper text asks for exactly $350, which means dragging a thumb to a pixel position. | Pair the slider with a number or text field that shares its value, or use the field alone. | The person can't tell whether the slider is at $350 or $349, and can't type the amount. The component's own copy asks for the one thing the control makes hard. UI-239 | rendered |\n| MEDIUM | c-00dcc5a63fd5, slider and label | Nothing on screen shows the current value, the minimum or the maximum. The thumb is about a third of the way along the track, so the person can't tell whether it is at $350. | Show the live value, such as \"$350\", beside the label or the thumb. Show the min and max at the track ends. | A budget is an exact amount, so the person has to read the number before trusting it. UI-239 and UI-082 (missing units) | rendered |"
+    },
+    {
+      "file": "c-3f33adc23d44.png",
+      "ruleId": "UI-239",
+      "variant": "fixed",
+      "split": "held-out",
+      "describesDefect": false,
+      "seriousFinding": false,
+      "costUsd": 0.24791370000000001,
+      "findings": "s\n\nNo findings reach the bar for a finding. Nothing here is a measured defect or a rendered defect I can state with confidence. The open questions are judgment calls, listed below.\n\n| Severity | Location | Before | After | Why | Evidence |\n|---|---|---|---|---|---|\n| none | | | | | |"
+    }
+  ]
+}
