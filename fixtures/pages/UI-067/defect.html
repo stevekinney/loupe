@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>UI-067 defect: autosave with no saved indicator</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px;
+      }
+      label {
+        display: block;
+        margin-bottom: 4px;
+      }
+      input {
+        font: inherit;
+        padding: 6px 8px;
+        width: 360px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Document</h1>
+    <label for="title">Title</label>
+    <input id="title" name="title" type="text" value="Quarterly plan" />
+    <script>
+      // The title saves in the background whenever the field loses focus.
+      document.getElementById("title").addEventListener("change", (event) => {
+        fetch("/api/documents/42", {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ title: event.target.value }),
+        });
+      });
+    </script>
+  </body>
+</html>

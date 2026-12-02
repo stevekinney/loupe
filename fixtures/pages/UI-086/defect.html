@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Regional sales</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px;
+        color: #1b1f24;
+      }
+      table {
+        border-collapse: collapse;
+        min-width: 560px;
+      }
+      th,
+      td {
+        padding: 8px 16px;
+        border-bottom: 1px solid #d6dbe1;
+        text-align: left;
+      }
+      td.number,
+      th.number {
+        text-align: right;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Regional sales, last quarter</h1>
+    <table>
+      <thead>
+        <tr>
+          <th>Region</th>
+          <th class="number">Revenue</th>
+          <th class="number">Conversion</th>
+          <th class="number">Orders</th>
+        </tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <script type="module">
+      const rows = await (await fetch("data.json")).json();
+      const body = document.getElementById("rows");
+      for (const row of rows) {
+        const tr = document.createElement("tr");
+        const cells = [
+          [row.region, ""],
+          [String(row.revenue), "number"],
+          [String(row.conversion), "number"],
+          [String(row.orders), "number"],
+        ];
+        for (const [text, className] of cells) {
+          const td = document.createElement("td");
+          td.className = className;
+          td.textContent = text;
+          tr.append(td);
+        }
+        body.append(tr);
+      }
+    </script>
+  </body>
+</html>

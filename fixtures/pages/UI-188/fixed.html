@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Request a quote</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px;
+        color: #1b1f24;
+      }
+      form {
+        max-width: 360px;
+      }
+      .field {
+        margin-bottom: 16px;
+      }
+      label {
+        display: block;
+        font-weight: 600;
+        margin-bottom: 4px;
+      }
+      input {
+        font: inherit;
+        width: 100%;
+        box-sizing: border-box;
+        padding: 8px 12px;
+        border: 1px solid #8a94a0;
+        border-radius: 4px;
+      }
+      button {
+        font: inherit;
+        padding: 8px 20px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Request a quote</h1>
+    <form id="quote">
+      <div class="field">
+        <label for="company">Company name *</label>
+        <input
+          id="company"
+          name="company"
+          type="text"
+          autocomplete="organization"
+          required
+        />
+      </div>
+      <div class="field">
+        <label for="email">Work email (required)</label>
+        <input
+          id="email"
+          name="email"
+          type="email"
+          autocomplete="email"
+          required
+        />
+      </div>
+      <div class="field">
+        <label for="phone">Phone (optional)</label>
+        <input id="phone" name="phone" type="tel" autocomplete="tel" />
+      </div>
+      <button type="submit">Request quote</button>
+    </form>
+    <script>
+      const form = document.getElementById("quote");
+      form.addEventListener("submit", (event) => {
+        event.preventDefault();
+        fetch("/quotes", { method: "POST", body: new FormData(form) });
+      });
+    </script>
+  </body>
+</html>

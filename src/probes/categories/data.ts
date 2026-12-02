@@ -701,9 +701,18 @@ export const probes: Probe[] = [
             (item) => item && typeof item === "object" && !Array.isArray(item),
           ) as Record<string, unknown>[];
           const first = objects[0];
+          // An identifier (id, rank, year, ...) is a label, not a quantity: substituting null into it would test the
+          // wrong column, and a page that prints a missing id as blank is not what this rule is about.
+          const identifierKey =
+            /^(id|uid|uuid|key|index|rank|position|row|year|zip|postal|code|sku|ref)$|[_-]id$|[a-z]Id$/i;
+          const numericKeys = first
+            ? Object.keys(first).filter(
+                (name) => typeof first[name] === "number",
+              )
+            : [];
           const key =
-            first &&
-            Object.keys(first).find((name) => typeof first[name] === "number");
+            numericKeys.find((name) => !identifierKey.test(name)) ??
+            numericKeys[0];
           if (!done && objects.length >= 3 && key) {
             done = true;
             const copies = value.map((item) =>
@@ -740,6 +749,12 @@ export const probes: Probe[] = [
               ),
             ),
         );
+      // Rows fetched after the load event (the usual case) are not on the page yet, so wait for the network to go
+      // quiet before reading the unmodified table the substituted rows are compared with.
+      if (mode === "page")
+        await page
+          .waitForLoadState("networkidle", { timeout: 3000 })
+          .catch(() => {});
       const before = mode === "page" ? await readRows() : [];
       return withRewrittenData(page, rewrite, async (substitutions) => {
         if (mode === "page") {
@@ -776,7 +791,9 @@ export const probes: Probe[] = [
                 : "A static stage makes no data request to route, so only the blank-cell check ran.",
           };
         const after = await readRows();
-        const zeroPattern = /^[$€£¥]?\s?0([.,]0+)?\s?(%|[A-Za-z]{0,3})?$/;
+        // A zero may carry a currency sign, a percent sign or a unit word ("0", "$0.00", "0%", "0 units").
+        const zeroPattern =
+          /^[$€£¥]?\s?0([.,]0+)?\s?(%|[A-Za-z][A-Za-z./ ]{0,20})?$/;
         const located = new Map<string, string[]>();
         const baseline = new Map<string, string[]>();
         for (const { kind, label } of markers) {
@@ -842,6 +859,23 @@ export const probes: Probe[] = [
       const tableCount = await tables.count();
       const findings: Finding[] = [];
       let tested = 0;
+      // A header is a sort control when it holds a button or a link that goes nowhere, carries an inline handler, or
+      // shows a pointer cursor. Tag those so a header built from a plain th with a click handler is found too.
+      await scope.evaluate((root) => {
+        for (const header of root.querySelectorAll<HTMLElement>(
+          "table th, [role=table] [role=columnheader], [role=grid] [role=columnheader]",
+        )) {
+          const inert = header.querySelector(
+            "a:not([href]), a[href^='#'], a[href^='javascript:'], a[href='']",
+          );
+          if (
+            inert ||
+            header.hasAttribute("onclick") ||
+            getComputedStyle(header).cursor === "pointer"
+          )
+            header.setAttribute("data-loupe-sortable", "");
+        }
+      });
       const read = (table: Locator, column: number) =>
         table.evaluate((element, index) => {
           const headers = [
@@ -896,7 +930,7 @@ export const probes: Probe[] = [
       for (let t = 0; t < tableCount; t += 1) {
         const table = tables.nth(t);
         const sortable = table.locator(
-          "th:has(button), th:has([role=button]), th[aria-sort], th[tabindex], [role=columnheader]:has(button), [role=columnheader][aria-sort]",
+          "th:has(button), th:has([role=button]), th[aria-sort], th[tabindex], th[data-loupe-sortable], [role=columnheader]:has(button), [role=columnheader][aria-sort], [role=columnheader][tabindex], [role=columnheader][data-loupe-sortable]",
         );
         const count = await sortable.count();
         for (let h = 0; h < Math.min(count, 4); h += 1) {
@@ -904,7 +938,11 @@ export const probes: Probe[] = [
           const column = await header.evaluate((el) =>
             [...(el.parentElement?.children ?? [])].indexOf(el),
           );
-          const target = header.locator("button, [role=button]").first();
+          const target = header
+            .locator(
+              "button, [role=button], a:not([href]), a[href^='#'], a[href^='javascript:'], a[href='']",
+            )
+            .first();
           const clickable = (await target.count()) > 0 ? target : header;
           const states: string[] = [];
           let reordered = false;
@@ -951,6 +989,12 @@ export const probes: Probe[] = [
             });
         }
       }
+      await scope
+        .evaluate((root) => {
+          for (const header of root.querySelectorAll("[data-loupe-sortable]"))
+            header.removeAttribute("data-loupe-sortable");
+        })
+        .catch(() => {});
       if (tested === 0)
         return {
           status: "not-applicable",
@@ -1006,7 +1050,10 @@ export const probes: Probe[] = [
               element.querySelector("title")?.textContent ??
               element.getAttribute("title") ??
               (element.children.length === 0 ? element.textContent : null);
-            const number = raw?.match(/^\s*[^\d-]*(-?\d[\d,]*\.?\d*)\s*%?\s*$/);
+            // A value is a bare number, optionally with a percent sign or a unit word ("12", "43%", "12 tickets").
+            const number = raw?.match(
+              /^\s*[^\d-]*(-?\d[\d,]*\.?\d*)\s*%?\s*(?:[A-Za-z][A-Za-z ./]{0,24})?$/,
+            );
             if (!number) continue;
             const style = getComputedStyle(element);
             const fill =
@@ -1025,7 +1072,8 @@ export const probes: Probe[] = [
             });
           }
           // A heatmap or scale is a set of same-sized marks in three or more distinct colors. Striped rows
-          // (two colors) and badges of different sizes are not one.
+          // (two colors) and badges of different sizes are not one. Cells of an auto-sized table differ a little in
+          // width from column to column (one more digit), so widths may differ by up to 30%; heights may not.
           const first = marks[0];
           if (
             marks.length < 3 ||
@@ -1034,8 +1082,9 @@ export const probes: Probe[] = [
             new Set(marks.map((mark) => mark.value)).size < 3 ||
             !marks.every(
               (mark) =>
-                Math.abs(mark.width - first.width) <= 1 &&
-                Math.abs(mark.height - first.height) <= 1,
+                Math.min(mark.width, first.width) /
+                  Math.max(mark.width, first.width) >=
+                  0.7 && Math.abs(mark.height - first.height) <= 1,
             )
           )
             return null;
@@ -1131,7 +1180,13 @@ export const probes: Probe[] = [
         };
       const path = await download.path();
       const text = path ? await readFile(path, "utf8") : "";
-      const delimiter = name.toLowerCase().endsWith(".tsv") ? "\t" : ",";
+      // A CSV exported for a locale that writes decimals with a comma separates its fields with semicolons.
+      const firstLine = text.split(/\r?\n/, 1)[0] ?? "";
+      const count = (character: string) => firstLine.split(character).length;
+      const delimiter = name.toLowerCase().endsWith(".tsv")
+        ? "\t"
+        : ([";", "\t"].find((candidate) => count(candidate) > count(",")) ??
+          ",");
       // Quoting a field does not stop a spreadsheet reading it as a number, so quotes are removed before the
       // field is judged. Only an Excel text-forcing value such as ="02139" survives as text.
       const rows: string[][] = [];
@@ -1243,7 +1298,7 @@ export const probes: Probe[] = [
             element.getClientRects().length === 0;
           const chrome = [
             ...root.querySelectorAll(
-              'nav, [role=navigation], [role=banner], body > header, [role=dialog], [role=alertdialog], [id*="cookie" i], [class*="cookie" i], [id*="consent" i], [class*="consent" i], [id*="chat-widget" i], [class*="chat-widget" i], [class*="chatbot" i], [class*="intercom" i], [id*="intercom" i], [class*="launcher" i]',
+              'nav, [role=navigation], [role=banner], header:not(article header, aside header, main header, nav header, section header), [role=dialog], [role=alertdialog], [id*="cookie" i], [class*="cookie" i], [id*="consent" i], [class*="consent" i], [id*="chat-widget" i], [class*="chat-widget" i], [class*="chatbot" i], [class*="intercom" i], [id*="intercom" i], [class*="launcher" i]',
             ),
           ].filter((element) => !element.closest("[hidden]"));
           const out: { message: string }[] = [];

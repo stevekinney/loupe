@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Share with teams</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px 16px;
+        max-width: 420px;
+      }
+      .field {
+        position: relative;
+      }
+      .field > label {
+        display: block;
+        font-weight: 600;
+        margin-bottom: 4px;
+      }
+      #trigger {
+        font: inherit;
+        width: 100%;
+        text-align: left;
+        padding: 8px 10px;
+        background: #fff;
+        border: 1px solid #6b7280;
+        border-radius: 6px;
+        cursor: pointer;
+      }
+      #menu {
+        list-style: none;
+        margin: 4px 0 0;
+        padding: 4px;
+        border: 1px solid #6b7280;
+        border-radius: 6px;
+        background: #fff;
+      }
+      #menu[hidden] {
+        display: none;
+      }
+      #menu [role="option"] {
+        padding: 6px 8px;
+        cursor: pointer;
+        border-radius: 4px;
+      }
+      #menu [aria-selected="true"] {
+        background: #dbe5ff;
+        font-weight: 600;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Share this report</h1>
+    <div class="field">
+      <label id="teams-label">Teams</label>
+      <div class="control">
+        <button
+          id="trigger"
+          type="button"
+          role="combobox"
+          aria-haspopup="listbox"
+          aria-expanded="false"
+          aria-controls="menu"
+          aria-labelledby="teams-label trigger"
+        >
+          Choose teams
+        </button>
+      </div>
+      <ul
+        id="menu"
+        role="listbox"
+        aria-multiselectable="true"
+        aria-labelledby="teams-label"
+        hidden
+      >
+        <li role="option" aria-selected="false">Design</li>
+        <li role="option" aria-selected="false">Engineering</li>
+        <li role="option" aria-selected="false">Support</li>
+        <li role="option" aria-selected="false">Finance</li>
+      </ul>
+    </div>
+    <script>
+      const trigger = document.getElementById("trigger");
+      const menu = document.getElementById("menu");
+      function setOpen(open) {
+        menu.hidden = !open;
+        trigger.setAttribute("aria-expanded", String(open));
+      }
+      trigger.addEventListener("click", () => setOpen(menu.hidden));
+      document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") setOpen(false);
+      });
+      for (const option of menu.querySelectorAll('[role="option"]')) {
+        option.addEventListener("click", () => {
+          const on = option.getAttribute("aria-selected") === "true";
+          option.setAttribute("aria-selected", String(!on));
+          const count = menu.querySelectorAll('[aria-selected="true"]').length;
+          // The control only counts what is chosen.
+          trigger.textContent =
+            count === 0 ? "Choose teams" : count + " selected";
+        });
+      }
+    </script>
+  </body>
+</html>

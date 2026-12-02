@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>UI-217 defect: a notification preferences form</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        padding: 24px;
+      }
+      label {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin: 8px 0;
+        position: relative;
+        width: max-content;
+      }
+      label input {
+        position: absolute;
+        opacity: 0;
+        width: 20px;
+        height: 20px;
+        margin: 0;
+      }
+      .box {
+        box-sizing: border-box;
+        width: 20px;
+        height: 20px;
+        border: 2px solid #5b6270;
+        border-radius: 4px;
+        background: #fff;
+        display: inline-block;
+      }
+      input:checked + .box {
+        background: #2f5bd3
+          url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='white' stroke-width='2'/%3E%3C/svg%3E")
+          center / 14px no-repeat;
+        border-color: #2f5bd3;
+      }
+      input:focus-visible + .box {
+        outline: 2px solid #2f5bd3;
+        outline-offset: 2px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Notifications</h1>
+    <fieldset>
+      <legend>Email me about</legend>
+      <label
+        ><input type="checkbox" name="orders" /><span class="box"></span> Order
+        updates</label
+      >
+      <label
+        ><input type="checkbox" name="news" /><span class="box"></span> Product
+        news</label
+      >
+      <label
+        ><input type="checkbox" name="tips" /><span class="box"></span> Tips and
+        guides</label
+      >
+    </fieldset>
+  </body>
+</html>

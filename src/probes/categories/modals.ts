@@ -187,10 +187,16 @@ function tagToasts(root: Element): number {
     (element) => namedToast(element) || floats(element),
   );
   const candidateSet = new Set(candidates);
-  const hasCandidateAncestor = (element: Element, within: Element) => {
+  // With `includeWithin` false the walk stops before `within`, so a wrapper that is itself a candidate does not
+  // hide the toasts inside it.
+  const hasCandidateAncestor = (
+    element: Element,
+    within: Element,
+    includeWithin = true,
+  ) => {
     for (
       let ancestor = element.parentElement;
-      ancestor && ancestor !== within.parentElement;
+      ancestor && ancestor !== (includeWithin ? within.parentElement : within);
       ancestor = ancestor.parentElement
     ) {
       if (candidateSet.has(ancestor)) return true;
@@ -207,9 +213,49 @@ function tagToasts(root: Element): number {
       (candidate) =>
         candidate !== element &&
         element.contains(candidate) &&
-        !hasCandidateAncestor(candidate, element),
+        !hasCandidateAncestor(candidate, element, false),
     );
     if (isWrapper(element) && inner.length >= 1) return inner.flatMap(expand);
+    // A floating live region whose children are plain, identically shaped elements is a stack of toasts even when
+    // no class or role names them. Lists of options and rows are results, not toasts.
+    if (
+      inner.length === 0 &&
+      element.matches('[role="log"], [aria-live]:not([aria-live="off"])') &&
+      !element.matches(
+        '[role="listbox"], [role="menu"], [role="grid"], [role="table"], [role="tree"], ul, ol, table',
+      )
+    ) {
+      const children = [...element.children].filter(
+        (child) =>
+          isVisible(child) && (child.textContent ?? "").trim().length > 0,
+      );
+      const shape = (child: Element) =>
+        `${child.tagName}|${child.getAttribute("class") ?? ""}`;
+      // Each toast in a stack is its own card; the parts of one toast (title, message, action) are not.
+      const isCard = (child: Element) => {
+        const style = getComputedStyle(child);
+        const background = style.backgroundColor.match(/rgba?\(([^)]+)\)/);
+        const alpha = background
+          ? Number.parseFloat(background[1]?.split(",")[3] ?? "1")
+          : 0;
+        return (
+          alpha > 0 ||
+          style.boxShadow !== "none" ||
+          Number.parseFloat(style.borderTopWidth) > 0
+        );
+      };
+      if (
+        children.length >= 2 &&
+        children.every((child) => shape(child) === shape(children[0]!)) &&
+        children.every(isCard) &&
+        !children.some((child) =>
+          child.matches(
+            '[role="option"], [role="menuitem"], [role="listitem"], [role="row"], [role="gridcell"], li, option, tr',
+          ),
+        )
+      )
+        return children;
+    }
     return [element];
   };
   const topLevel = candidates.filter(
@@ -251,8 +297,86 @@ async function withModals(
 const result = (findings: Finding[]): ProbeResult =>
   findings.length > 0 ? { status: "fail", findings } : { status: "pass" };
 
-const settle = (page: Page, milliseconds = 250) =>
-  page.waitForTimeout(milliseconds);
+/**
+ * Runs the page's own timers `milliseconds` forward at once. `withClock` installs the fake clock before every probe, so
+ * a delayed toast, a timed close or a debounce is seen without waiting it out. A no-op without a clock.
+ */
+const advance = (page: Page, milliseconds: number): Promise<void> =>
+  page.clock.runFor(milliseconds).catch(() => undefined);
+
+/**
+ * The window a fixed pause stood in for: let real-time work finish, then run the page's timers through the whole
+ * `milliseconds`, then let whatever they started (an animation, a render) finish. A page that reacts promptly costs a
+ * fraction of the pause, and a timer inside the window is still seen.
+ */
+const settle = async (
+  page: Page,
+  milliseconds = 250,
+  quietFor = 80,
+): Promise<void> => {
+  await quiet(page, milliseconds, quietFor);
+  if (milliseconds <= quietFor) return;
+  await advance(page, milliseconds);
+  await quiet(page, 150, 50);
+};
+
+/**
+ * Waits for the page to go quiet: no DOM mutation, scroll or running finite animation for `quietFor` ms, giving up
+ * after `milliseconds`. It covers what happens in real time (animations, responses, scrolling); the page's own timers
+ * are advanced by `settle`.
+ */
+const quiet = async (
+  page: Page,
+  milliseconds = 250,
+  quietFor = 80,
+): Promise<void> => {
+  if (milliseconds <= quietFor) return page.waitForTimeout(milliseconds);
+  await page
+    .evaluate(
+      ({ cap, quiet }) =>
+        new Promise<void>((resolve) => {
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          const finish = () => {
+            observer.disconnect();
+            removeEventListener("scroll", arm, true);
+            clearTimeout(timer);
+            clearTimeout(limit);
+            resolve();
+          };
+          const arm = () => {
+            clearTimeout(timer);
+            timer = setTimeout(() => {
+              const running = document
+                .getAnimations()
+                .filter(
+                  (animation) =>
+                    animation.playState === "running" &&
+                    Number.isFinite(
+                      animation.effect?.getComputedTiming().endTime ?? 0,
+                    ),
+                );
+              if (running.length === 0) finish();
+              else
+                Promise.allSettled(running.map((one) => one.finished)).then(
+                  arm,
+                );
+            }, quiet);
+          };
+          const observer = new MutationObserver(arm);
+          observer.observe(document, {
+            subtree: true,
+            childList: true,
+            attributes: true,
+            characterData: true,
+          });
+          addEventListener("scroll", arm, { capture: true, passive: true });
+          const limit = setTimeout(finish, cap);
+          arm();
+        }),
+      { cap: milliseconds, quiet: quietFor },
+    )
+    .catch(() => page.waitForTimeout(Math.min(milliseconds, 150)));
+};
 
 const describeLocator = (modals: Locator, index: number) =>
   modals.nth(index).evaluate((element) => {
@@ -262,7 +386,16 @@ const describeLocator = (modals: Locator, index: number) =>
     return `${element.tagName.toLowerCase()}${label ? ` "${label.slice(0, 40)}"` : ""}`;
   });
 
-export const probes: Probe[] = [
+/** Installs the page's fake clock before the probe acts, so every timer the page sets afterwards can be advanced. */
+const withClock = (probe: Probe): Probe => ({
+  ...probe,
+  async run(context) {
+    await context.page.clock.install().catch(() => undefined);
+    return probe.run(context);
+  },
+});
+
+const probeList: Probe[] = [
   {
     id: "UI-101",
     tier: "behavior",
@@ -742,7 +875,27 @@ export const probes: Probe[] = [
           .click({ noWaitAfter: true, force: true, timeout: 1500 })
           .catch(() => {});
       }
-      await settle(page, 500);
+      // The toast may follow a request that has to answer first, so wait for a new one to show (up to the old 500 ms)
+      // rather than judge a page that has not reacted yet. A page that shows none costs the whole window, as before.
+      for (let waited = 0; waited < 500; waited += 25) {
+        await scope.evaluate(tagToasts);
+        const fresh = await scope.evaluate(() =>
+          [...document.querySelectorAll("[data-loupe-toast]")].some(
+            (element) => {
+              const before = element.getAttribute("data-loupe-before");
+              return (
+                before === null || before !== (element.textContent ?? "").trim()
+              );
+            },
+          ),
+        );
+        if (fresh) break;
+        // 25 ms of the page's time per step on the clock (500 ms in all, as the fixed wait was), with a few real
+        // milliseconds each for a response to arrive.
+        await page.waitForTimeout(15);
+        await advance(page, 25);
+      }
+      await quiet(page, 500);
       // Every toast on screen counts for overlap; only toasts the click produced count for the dismiss check.
       const toastCount = await scope.evaluate(tagToasts);
       const freshCount = await scope.evaluate(() => {
@@ -1116,14 +1269,60 @@ export const probes: Probe[] = [
       reason:
         "The check fires ten events and counts the toasts that result; the stage is static markup of a finished pile, found only through a catalog class name that contains 'toast', and a stage cannot hold the burst of events the rule describes.",
     },
-    async run({ scope }) {
+    async run({ page, scope }) {
+      const present = await scope.evaluate(tagToasts);
+      await scope.evaluate(untag).catch(() => {});
+      if (present > 3) {
+        return {
+          status: "fail",
+          findings: [
+            {
+              message: `${present} toasts visible at once (limit 3, or related events collapsed into one toast)`,
+            },
+          ],
+        };
+      }
+      // Fire the burst through the page's own UI with a harmless, repeatable control such as "Add to cart" or
+      // "Save". A control that spends money, deletes or leaves the page is never clicked.
+      const trigger = scope
+        .getByRole("button", {
+          name: /^(add|save|copy|like|favorite|bookmark|sync|refresh|retry|notify|ping|test|trigger|simulate)\b/i,
+        })
+        .filter({ visible: true })
+        .filter({
+          hasNotText:
+            /delete|remove|pay|buy|purchase|order|checkout|sign|log ?out|cancel/i,
+        })
+        .first();
+      if ((await trigger.count()) === 0) {
+        return present === 0
+          ? {
+              status: "not-applicable",
+              reason:
+                "No visible toasts and no repeatable control to fire events with.",
+            }
+          : {
+              status: "not-verified",
+              reason: `${present} toast(s) visible, within the limit of 3, but the page has no repeatable control (add, save, copy, sync, retry) to fire ten events with.`,
+            };
+      }
+      let fired = 0;
+      for (let event = 0; event < 10; event++) {
+        try {
+          await trigger.click({ timeout: 1000, noWaitAfter: true });
+          fired += 1;
+        } catch {
+          break;
+        }
+        await page.waitForTimeout(40);
+      }
+      await settle(page, 150);
       const count = await scope.evaluate(tagToasts);
       await scope.evaluate(untag).catch(() => {});
-      if (count === 0) {
+      if (fired < 2) {
         return {
-          status: "not-applicable",
-          reason:
-            "No visible toasts in scope; this probe measures the stack as it is and cannot fire ten app events itself.",
+          status: "not-verified",
+          reason: `The control could be clicked only ${fired} time(s), so a burst of ten events was not produced.`,
         };
       }
       if (count > 3) {
@@ -1131,16 +1330,20 @@ export const probes: Probe[] = [
           status: "fail",
           findings: [
             {
-              message: `${count} toasts visible at once (limit 3, or related events collapsed into one toast)`,
+              message: `${count} toasts visible at once after ${fired} quick events (limit 3, or related events collapsed into one toast)`,
             },
           ],
         };
       }
-      // One to three toasts on screen says nothing about whether ten events would pile up or collapse.
-      return {
-        status: "not-verified",
-        reason: `${count} toast(s) visible, within the limit of 3, but this probe cannot fire ten events through the app to see whether they would stack or collapse.`,
-      };
+      if (count === 0 && present === 0) {
+        return {
+          status: "not-applicable",
+          reason: `${fired} clicks on the control produced no visible toast.`,
+        };
+      }
+      return { status: "pass" };
     },
   },
 ];
+
+export const probes: Probe[] = probeList.map(withClock);

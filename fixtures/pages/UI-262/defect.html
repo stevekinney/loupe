@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>UI-262 defect: Leave site? on a page with nothing to lose</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px;
+        max-width: 560px;
+      }
+      label {
+        display: block;
+        font-weight: 600;
+        margin-bottom: 4px;
+      }
+      textarea {
+        font: inherit;
+        padding: 8px;
+        width: 100%;
+        box-sizing: border-box;
+        min-height: 140px;
+        border: 1px solid #767676;
+        border-radius: 4px;
+      }
+      button {
+        font: inherit;
+        margin-top: 12px;
+        padding: 10px 18px;
+        background: #2f5bd3;
+        color: #fff;
+        border: 0;
+        border-radius: 4px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Release notes</h1>
+    <form id="notes" action="/notes" method="post">
+      <label for="body">Notes for version 2.4</label>
+      <textarea id="body" name="body"></textarea>
+      <button type="submit">Save notes</button>
+    </form>
+    <p id="status" role="status"></p>
+    <script>
+      // Registered on load, so even an untouched page warns on the way out.
+      window.addEventListener("beforeunload", (event) => {
+        event.preventDefault();
+        event.returnValue = "";
+      });
+      document
+        .getElementById("notes")
+        .addEventListener("submit", async (event) => {
+          event.preventDefault();
+          await fetch("/notes", {
+            method: "POST",
+            body: new FormData(event.target),
+          });
+          document.getElementById("status").textContent = "Saved.";
+        });
+    </script>
+  </body>
+</html>

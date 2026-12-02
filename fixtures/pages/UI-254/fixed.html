@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>UI-254 fixed: ask for permission in context</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px;
+        max-width: 560px;
+      }
+      button {
+        font: inherit;
+        padding: 10px 18px;
+        background: #2f5bd3;
+        color: #fff;
+        border: 0;
+        border-radius: 4px;
+      }
+      .alerts {
+        margin-top: 24px;
+        padding: 16px;
+        border: 1px solid #ccc;
+        border-radius: 6px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Rainier Weather</h1>
+    <p>Hourly forecasts for the trailheads around Mount Rainier.</p>
+    <p>Today: partly cloudy, high of 58 degrees, light wind from the west.</p>
+    <section class="alerts">
+      <h2>Storm alerts</h2>
+      <p>
+        Get a notification when a storm warning is issued for a trailhead you
+        follow.
+      </p>
+      <button type="button" id="enable">Turn on storm alerts</button>
+      <p id="result" role="status"></p>
+    </section>
+    <script>
+      // Asks only after the visitor chooses to, once the benefit has been explained.
+      document.getElementById("enable").addEventListener("click", async () => {
+        const answer =
+          "Notification" in window
+            ? await Notification.requestPermission()
+            : "denied";
+        document.getElementById("result").textContent =
+          answer === "granted"
+            ? "Storm alerts are on."
+            : "No problem. You can turn them on later.";
+      });
+    </script>
+  </body>
+</html>

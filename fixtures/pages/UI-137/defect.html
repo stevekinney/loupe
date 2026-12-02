@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Shipping address</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        max-width: 420px;
+        margin: 32px auto;
+        padding: 0 16px;
+      }
+      label {
+        display: block;
+        margin-top: 12px;
+      }
+      input,
+      select {
+        display: block;
+        width: 100%;
+        box-sizing: border-box;
+        padding: 8px;
+        font: inherit;
+      }
+      button {
+        margin-top: 16px;
+        padding: 8px 16px;
+        font: inherit;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Shipping address</h1>
+    <form action="/address" method="post">
+      <label for="name">Full name</label>
+      <input id="name" name="full_name" autocomplete="name" required />
+      <label for="street">Street address</label>
+      <input id="street" name="street" autocomplete="address-line1" required />
+      <label for="city">City</label>
+      <input id="city" name="city" autocomplete="address-level2" required />
+      <label for="state">State</label>
+      <input id="state" name="state" autocomplete="address-level1" required />
+      <label for="zip">ZIP code</label>
+      <input
+        id="zip"
+        name="zip"
+        inputmode="numeric"
+        pattern="\d{5}"
+        title="Five digits"
+        autocomplete="postal-code"
+        required
+      />
+      <label for="country">Country</label>
+      <select id="country" name="country" autocomplete="country">
+        <option value="US" selected>United States</option>
+        <option value="GB">United Kingdom</option>
+        <option value="JP">Japan</option>
+        <option value="DE">Germany</option>
+      </select>
+      <button type="submit">Save address</button>
+    </form>
+  </body>
+</html>

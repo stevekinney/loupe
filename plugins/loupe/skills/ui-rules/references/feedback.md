@@ -20,7 +20,7 @@ Empty, loading, saving, and error moments left unhandled. Each rule names the de
 
 - **Why it fails**: Nothing reserves the image's space, so the text and button leap down when it loads, right under the cursor. Press Simulate load.
 - **Fix**: Reserve the space with a fixed height or aspect-ratio.
-- **Check** (Scripted interaction): Install a PerformanceObserver for layout-shift entries before load, use page.route to delay every image response by 3 seconds, load the page, and wait for the images to finish. Sum entry.value for entries where hadRecentInput is false and also check that each img has width and height attributes or a CSS aspect-ratio.
+- **Check** (Scripted interaction): Install a PerformanceObserver for layout-shift entries before load, use page.route to hold every image response until the page has painted its text and its own startup scripts have had 600 ms to request their images (so the images arrive after the text, as with a 3 second delay), then release them and wait for the images to finish. Sum entry.value for entries where hadRecentInput is false and also check that each img has width and height attributes or a CSS aspect-ratio.
 - **Passes when**: Summed layout-shift value <= 0.1 (the Core Web Vitals "good" CLS boundary) and every visible img has width and height attributes or a computed aspect-ratio other than auto.
 - **Also**: Lighthouse CI: assertions on cumulative-layout-shift; eslint-plugin-jsx-a11y does not cover this; use a custom grep for <img without width=
 

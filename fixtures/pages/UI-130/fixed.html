@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Trail Notes</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        color: #1c2430;
+      }
+      main {
+        padding: 24px 16px 96px;
+        max-width: 640px;
+        margin: 0 auto;
+      }
+      .app-banner {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 100;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 10px 16px;
+        background: #eef1f6;
+        border-top: 1px solid #c3cad6;
+      }
+      .app-banner[hidden] {
+        display: none;
+      }
+      .app-banner p {
+        flex: 1;
+        margin: 0;
+        font-size: 14px;
+      }
+      .app-banner a {
+        font-weight: 600;
+        color: #2f5bd3;
+      }
+      .app-banner button {
+        font: inherit;
+        padding: 8px 12px;
+        border: 0;
+        background: none;
+        color: #1c2430;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Ten ridge walks within an hour of the city</h1>
+      <p>
+        Every route here has been walked in the last year, with notes on
+        parking, mud and where the view opens up.
+      </p>
+    </main>
+    <div class="app-banner" id="app-banner" hidden>
+      <p>Trail Notes is also available as an app.</p>
+      <a href="/app">Get the app</a>
+      <button type="button" id="dismiss" aria-label="Dismiss app banner">
+        Dismiss
+      </button>
+    </div>
+    <script>
+      if (window.matchMedia("(max-width: 600px)").matches) {
+        setTimeout(function () {
+          document.getElementById("app-banner").hidden = false;
+        }, 2000);
+      }
+      document.getElementById("dismiss").addEventListener("click", function () {
+        document.getElementById("app-banner").hidden = true;
+      });
+    </script>
+  </body>
+</html>

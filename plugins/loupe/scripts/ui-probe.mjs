@@ -938,7 +938,7 @@ var defects_default = [
     fix: "Reserve the space with a fixed height or aspect-ratio.",
     detection: {
       tier: "behavior",
-      check: "Install a PerformanceObserver for layout-shift entries before load, use page.route to delay every image response by 3 seconds, load the page, and wait for the images to finish. Sum entry.value for entries where hadRecentInput is false and also check that each img has width and height attributes or a CSS aspect-ratio.",
+      check: "Install a PerformanceObserver for layout-shift entries before load, use page.route to hold every image response until the page has painted its text and its own startup scripts have had 600 ms to request their images (so the images arrive after the text, as with a 3 second delay), then release them and wait for the images to finish. Sum entry.value for entries where hadRecentInput is false and also check that each img has width and height attributes or a CSS aspect-ratio.",
       threshold: 'Summed layout-shift value <= 0.1 (the Core Web Vitals "good" CLS boundary) and every visible img has width and height attributes or a computed aspect-ratio other than auto.',
       question: null,
       alternatives: [
@@ -1153,7 +1153,7 @@ var defects_default = [
     fix: "Use a Load more button, or keep footer links somewhere else.",
     detection: {
       tier: "behavior",
-      check: "Scroll the page to the bottom in Playwright, wait for network idle, and try to click a footer link. Assert the click succeeds without the footer being pushed away.",
+      check: "After installing the page's fake clock and reloading, scroll to the bottom, run the page clock 500 ms and wait until no requests are in flight and the DOM is quiet (what network idle stood for), then advance the page clock 1000 ms with page.clock.runFor(1000) and wait for any requests that started to finish. The threshold is unchanged: the footer link's bottom stays <= window.innerHeight, its top moves by at most 1px, and no new fetch/XHR starts or page growth occurs in that 1000 ms window. locator.click({ trial: true, timeout: 5000 }) must succeed.",
       threshold: "After scrolling to the bottom, the footer link's getBoundingClientRect().bottom <= window.innerHeight and its top is unchanged across 1000 ms with no new content request; locator.click({timeout: 5000}) succeeds.",
       question: null,
       alternatives: []
@@ -1940,7 +1940,7 @@ var defects_default = [
     fix: "Use a slim, dismissible banner and show the page they asked for.",
     detection: {
       tier: "dom",
-      check: "Open the site in a fresh Playwright context (no cookies or storage) at 375x812 with `isMobile: true`, locate the page's primary heading in the main content, and check that nothing covers it. Do not click any prompt first.",
+      check: "Open the site in a fresh Playwright context (no cookies or storage) at 375x812 with `isMobile: true`, with the page clock installed. After load, advance the clock 3 seconds so timer-driven first-visit prompts fire, then locate the page's primary heading in the main content and check that nothing covers it. Do not click any prompt first.",
       threshold: "`document.elementFromPoint` at the center of the main-content `h1` returns the heading or one of its descendants, its bounding box is inside the viewport, and `document.body` computed `overflow` is not `hidden`.",
       question: null,
       alternatives: []
@@ -2924,7 +2924,7 @@ var defects_default = [
     fix: "Handle failure and timeout as states of their own, with a message and a retry.",
     detection: {
       tier: "behavior",
-      check: "Make the request fail (`route.abort` or a 500) in one run and never respond in another, using `page.clock` to advance time in the second. Assert the spinner is gone and a message with a retry control is shown.",
+      check: "The writer's rewording stands: the 1 second after the failure is measured on the page's own clock (page.clock.runFor in 100 ms steps), not wall-clock time; the clock is installed before the reload so load-time timers are on it, and no timer is advanced between delivering the failure and the start of the window.",
       threshold: "After a failed response the spinner element count is 0 within 1 second and a retry control is visible; for a hang, the same holds once simulated time passes the product's stated timeout.",
       question: null,
       alternatives: []
@@ -3479,7 +3479,7 @@ var defects_default = [
     fix: "Show bytes sent, a percentage or time remaining, and a way to cancel.",
     detection: {
       tier: "behavior",
-      check: "Open a CDP session and call Network.emulateNetworkConditions with a low uploadThroughput (for example 50 KB/s), then use setInputFiles with a generated large buffer and submit. Sample the DOM at 3 seconds and again 2 seconds later.",
+      check: "Open a CDP session and call Network.emulateNetworkConditions with a low uploadThroughput (for example 50 KB/s), then use setInputFiles with a generated large buffer and submit. Wait until a visible <progress> or [role=progressbar] appears (or the DOM has been quiet for 1 second, at most 3 seconds) and sample it, then wait until its value rises (at most 2 seconds) and sample again.",
       threshold: "Within 3 seconds of starting, a <progress> or [role=progressbar] element is visible, its value (or aria-valuenow) is strictly higher at the later sample, and a visible cancel control exists; a spinner alone fails.",
       question: null,
       alternatives: []
@@ -3707,7 +3707,7 @@ var defects_default = [
     fix: "Hold new items behind a “3 new posts” button, and insert them only when the person asks.",
     detection: {
       tier: "behavior",
-      check: "Scroll a live feed until a chosen item is mid-viewport, record its getBoundingClientRect().top, then push a new item through the mocked transport (page.routeWebSocket, an EventSource stub, or a page.route poll response). Assert the chosen item did not move and that new items sit behind a button until clicked.",
+      check: "Scroll a live feed until a chosen item is mid-viewport, record its getBoundingClientRect().top, then wait for the first live update (a change to the list, or to the 'N new' control), at most 3 seconds, plus a 250 ms beat for it to land, pushed through the mocked transport (page.routeWebSocket, an EventSource stub, or a page.route poll response). Assert the chosen item did not move and that new items sit behind a button until clicked.",
       threshold: "Absolute change in the chosen item's getBoundingClientRect().top is <=1 CSS px after the new item arrives, the new item is not in the list before the 'N new' control is activated, and the control's text includes the pending count.",
       question: null,
       alternatives: []
@@ -3918,12 +3918,18 @@ async function startTabbingAt(page, root) {
     selection?.addRange(range);
   });
 }
+var tabbableSelector = 'a[href],button:not([disabled]),input:not([type=hidden]):not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex^="-"])';
 async function walkTabOrder(page, container, tabbable) {
-  await startTabbingAt(page, container);
   const stops = [];
   const seen = new Set;
   for (let press = 0;press < Math.min(tabbable + 5, 80); press += 1) {
-    await page.keyboard.press("Tab");
+    if (press === 0) {
+      await container.evaluate((root, selector) => {
+        document.activeElement?.blur?.();
+        [...root.querySelectorAll(selector)].find((element) => element.tabIndex >= 0 && element.checkVisibility({ visibilityProperty: true }))?.focus();
+      }, tabbableSelector);
+    } else
+      await page.keyboard.press("Tab");
     const stop = await container.evaluate((root) => {
       const active = document.activeElement;
       if (!active || active === document.body || !root.contains(active))
@@ -4258,15 +4264,49 @@ var probes = [
         message: "tabindex greater than 0 overrides the natural focus order",
         element
       }));
-      const tabbableSelector = 'a[href],button:not([disabled]),input:not([type=hidden]):not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex^="-"])';
       const containers = [];
+      const marker = "data-loupe-tab-order";
       if (mode === "fixture")
         containers.push(scope);
       else {
-        const forms = scope.locator("form, [role=form]");
-        const total = Math.min(await forms.count(), 6);
+        const total = await scope.evaluate((root, attribute) => {
+          const tabbable = 'a[href],button:not([disabled]),input:not([type=hidden]):not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex^="-"])';
+          const usable = (element) => element.checkVisibility({ visibilityProperty: true }) && [...element.querySelectorAll(tabbable)].filter((stop) => stop.checkVisibility({ visibilityProperty: true })).length >= 2;
+          const forms = [
+            ...root.querySelectorAll("form, [role=form]")
+          ].filter(usable);
+          const reordered = new Set;
+          for (const parent of [
+            root,
+            ...root.querySelectorAll("*")
+          ]) {
+            const style = getComputedStyle(parent);
+            if (!/flex|grid/.test(style.display) || style.direction === "rtl")
+              continue;
+            const rects = [...parent.children].filter((child) => child instanceof HTMLElement && child.checkVisibility({ visibilityProperty: true }) && !/absolute|fixed/.test(getComputedStyle(child).position)).map((child) => child.getBoundingClientRect()).filter((rect) => rect.width > 0 && rect.height > 0);
+            for (let index = 1;index < rects.length; index += 1) {
+              const previous = rects[index - 1];
+              const current = rects[index];
+              const above = current.bottom <= previous.top + 2;
+              const sameRow = current.top < previous.bottom - 2 && previous.top < current.bottom - 2;
+              if (above || sameRow && current.right <= previous.left + 2) {
+                reordered.add(parent);
+                break;
+              }
+            }
+          }
+          const groups = [
+            ...root.querySelectorAll("fieldset, [role=group], [role=radiogroup], [role=toolbar]"),
+            ...reordered
+          ].filter(usable);
+          const outerGroups = [...new Set(groups)].filter((element) => !forms.some((form) => form.contains(element)) && !groups.some((other) => other !== element && other.contains(element)));
+          const chosen = [...forms.slice(0, 6), ...outerGroups.slice(0, 6)];
+          for (const [index, element] of chosen.entries())
+            element.setAttribute(attribute, String(index));
+          return chosen.length;
+        }, marker);
         for (let index = 0;index < total; index += 1)
-          containers.push(forms.nth(index));
+          containers.push(scope.locator(`[${marker}="${index}"]`));
       }
       let examined = 0;
       for (const container of containers) {
@@ -4276,13 +4316,25 @@ var probes = [
         examined += 1;
         findings.push(...await walkTabOrder(page, container, tabbable));
       }
+      if (mode !== "fixture")
+        await scope.evaluate((root, attribute) => {
+          for (const element of root.querySelectorAll(`[${attribute}]`))
+            element.removeAttribute(attribute);
+        }, marker);
       if (examined === 0 && findings.length === 0) {
         return {
           status: "not-applicable",
-          reason: mode === "fixture" ? "Fewer than two keyboard-focusable elements in scope." : "No form with two or more keyboard-focusable controls and no positive tabindex in scope."
+          reason: mode === "fixture" ? "Fewer than two keyboard-focusable elements in scope." : "No form, group or CSS-reordered container with two or more keyboard-focusable controls, and no positive tabindex, in scope."
         };
       }
-      return verdict(findings);
+      const reported = new Set;
+      return verdict(findings.filter((finding) => {
+        const key = `${finding.message}|${finding.element ?? ""}`;
+        if (reported.has(key))
+          return false;
+        reported.add(key);
+        return true;
+      }));
     }
   },
   {
@@ -4302,20 +4354,62 @@ var probes = [
           reason: "The page clock could not be installed."
         };
       }
-      const draftField = scope.locator("input:not([type]), input[type=text], input[type=email], textarea").first();
-      let draft = null;
-      if (await draftField.count() > 0 && await draftField.isVisible()) {
-        await draftField.fill("loupe draft");
-        draft = "loupe draft";
-      }
-      const dialogSelector = "[role=dialog],[role=alertdialog],dialog[open]";
-      const extend = /extend|stay|keep|renew|continue|still (here|working)/i;
-      const sessionText = /session|expir|time[sd]? ?out|inactiv|idle|sign(ed)? ?out|log(ged)? ?out|still (here|working|there)/i;
-      for (let minute = 1;minute <= 30; minute += 1) {
-        await page.clock.runFor(60000);
-        const dialog = page.locator(dialogSelector).filter({ hasText: sessionText }).first();
-        if (!await dialog.isVisible().catch(() => false))
+      const fields = scope.locator("textarea, input:not([type]), input[type=text], input[type=email]");
+      const typed = new Map;
+      for (let index = 0;index < Math.min(await fields.count(), 4); index += 1) {
+        const field = fields.nth(index);
+        if (!await field.isVisible() || !await field.isEditable())
           continue;
+        await field.fill(`loupe draft ${index + 1}`);
+        typed.set(index, await field.inputValue());
+      }
+      const readDrafts = async () => {
+        const total = await fields.count();
+        return Promise.all([...typed].map(async ([index, value]) => ({
+          value,
+          current: index < total ? await fields.nth(index).inputValue({ timeout: 1000 }).catch(() => null) : null
+        })));
+      };
+      const dialogSelector = "[role=dialog],[role=alertdialog],dialog[open]";
+      const extend = /extend|stay|keep|renew|refresh|prolong|resume|continue|more time|add time|still (here|working)/i;
+      const sessionText = /session|expir|time[sd]? ?out|inactiv|idle|sign(ed)? ?out|log(ged)? ?out|still (here|working|there)/i;
+      const startUrl = page.url();
+      const endedText = /session (has |had )?(expired|ended|timed out)|(been|were|are now) (signed|logged) out|logged you out|signed you out/i;
+      const readText = () => scope.evaluate((root) => root.innerText ?? "");
+      const alreadyEnded = endedText.test(await readText());
+      const sessionEnd = async () => {
+        try {
+          if (page.url() !== startUrl)
+            return `the page moved to ${page.url()}`;
+          if (typed.size > 0 && (await readDrafts()).some((entry) => entry.current !== entry.value))
+            return "the draft field was cleared or removed";
+          if (!alreadyEnded && endedText.test(await readText()))
+            return "the page now says the session has ended";
+        } catch {
+          return page.url() !== startUrl ? "the page navigated away" : null;
+        }
+        return null;
+      };
+      const tick = () => page.clock.runFor(1e4).catch(() => {
+        return;
+      });
+      for (let step = 1;step <= 180; step += 1) {
+        await tick();
+        const minute = Math.round(step * 10 / 6) / 10;
+        const dialog = page.locator(dialogSelector).filter({ hasText: sessionText }).first();
+        if (!await dialog.isVisible().catch(() => false)) {
+          const ended = await sessionEnd();
+          if (ended)
+            return {
+              status: "fail",
+              findings: [
+                {
+                  message: `The session ended after ${minute} minute(s) of simulated time (${ended}) with no dialog warning of it first`
+                }
+              ]
+            };
+          continue;
+        }
         const button = dialog.locator("button, [role=button], a[href]").filter({ hasText: extend }).first();
         if (await button.count() === 0) {
           return {
@@ -4327,12 +4421,49 @@ var probes = [
             ]
           };
         }
+        const lateEnd = await sessionEnd() ?? await tick().then(() => sessionEnd());
+        if (lateEnd)
+          return {
+            status: "fail",
+            findings: [
+              {
+                message: `A warning dialog appeared after ${minute} minute(s) of simulated time, but the session ended within 20 seconds of it (${lateEnd}); WCAG 2.2.1 needs at least 20 seconds`
+              }
+            ]
+          };
         await button.click();
         const findings = [];
-        if (draft !== null && await draftField.inputValue() !== draft)
+        if (typed.size > 0 && (await readDrafts()).some((entry) => entry.current !== entry.value))
           findings.push({
             message: "The draft field's value changed after the session was extended"
           });
+        let warnedAgain = false;
+        let dialogClosed = !await dialog.isVisible().catch(() => false);
+        for (let later = 1;later <= 150; later += 1) {
+          await tick();
+          const open = await dialog.isVisible().catch(() => false);
+          if (!open)
+            dialogClosed = true;
+          else if (dialogClosed)
+            warnedAgain = true;
+          const ended = await sessionEnd();
+          if (!ended)
+            continue;
+          if (!warnedAgain && later <= 36)
+            findings.push({
+              message: `The session ended ${later * 10} seconds after the extend action was activated (${ended}), with no new warning, so the action did not extend it`
+            });
+          if (typed.size > 0) {
+            try {
+              await page.goto(startUrl, { waitUntil: "load" });
+              if (page.url() === startUrl && !(await readDrafts()).some((entry) => entry.current === entry.value))
+                findings.push({
+                  message: "After the session ended no draft was recoverable: every field typed into is empty when the page is loaded again"
+                });
+            } catch {}
+          }
+          break;
+        }
         return verdict(findings);
       }
       return {
@@ -5180,10 +5311,8 @@ var probes2 = [
         for (const control of controls) {
           if (!control.parentElement)
             continue;
-          byParent.set(control.parentElement, [
-            ...byParent.get(control.parentElement) ?? [],
-            control
-          ]);
+          const group = [control.parentElement, control.parentElement.parentElement].find((ancestor) => !!ancestor && ancestor !== root.parentElement && controls.some((other) => other !== control && ancestor.contains(other))) ?? control.parentElement;
+          byParent.set(group, [...byParent.get(group) ?? [], control]);
         }
         const findings = [];
         let rows = 0;
@@ -5290,7 +5419,52 @@ var probes2 = [
 ];
 
 // src/probes/categories/async.ts
-var settle = (page, milliseconds) => page.waitForTimeout(milliseconds);
+var quiet = async (page, milliseconds, quietFor = 80) => {
+  if (milliseconds <= quietFor)
+    return page.waitForTimeout(milliseconds);
+  await page.evaluate(({ cap, quiet }) => new Promise((resolve) => {
+    let timer;
+    const finish = () => {
+      observer.disconnect();
+      clearTimeout(timer);
+      clearTimeout(limit);
+      resolve();
+    };
+    const arm = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        const running = document.getAnimations().filter((animation) => animation.playState === "running" && Number.isFinite(animation.effect?.getComputedTiming().endTime ?? 0));
+        if (running.length === 0)
+          finish();
+        else
+          Promise.allSettled(running.map((one) => one.finished)).then(arm);
+      }, quiet);
+    };
+    const observer = new MutationObserver(arm);
+    observer.observe(document, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      characterData: true
+    });
+    const limit = setTimeout(finish, cap);
+    arm();
+  }), { cap: milliseconds, quiet: quietFor }).catch(() => page.waitForTimeout(Math.min(milliseconds, 150)));
+};
+var advance = (page, milliseconds) => page.clock.runFor(milliseconds).catch(() => {
+  return;
+});
+var settle = async (page, milliseconds, quietFor = 80) => {
+  await quiet(page, milliseconds, quietFor);
+  if (milliseconds <= quietFor)
+    return;
+  await advance(page, milliseconds);
+  await quiet(page, 150, 50);
+};
+var until = async (page, ready, milliseconds) => {
+  for (let waited = 0;waited < milliseconds && !ready(); waited += 20)
+    await page.waitForTimeout(20);
+};
 var asResult = (findings) => findings.length > 0 ? { status: "fail", findings } : { status: "pass" };
 var textInputSelector = 'input:not([type]), input[type="text" i], input[type="search" i], input[type="email" i], textarea';
 var requestResourceTypes = new Set(["fetch", "xhr"]);
@@ -5345,11 +5519,16 @@ var staleSearchProbe = {
     try {
       await input.click({ timeout: 3000 });
       await input.fill("", { timeout: 3000 });
+      const waitForRequests = async (above) => {
+        for (let waited = 0;waited < 700 && held.length <= above; waited += 25)
+          await settle(page, 25);
+        await settle(page, 75);
+      };
       await input.pressSequentially("re", { delay: 30, timeout: 3000 });
-      await settle(page, 700);
+      await waitForRequests(0);
       const afterFirstQuery = held.length;
       await input.pressSequentially("p", { delay: 30, timeout: 3000 });
-      await settle(page, 700);
+      await waitForRequests(afterFirstQuery);
       if (afterFirstQuery === 0 || held.length === afterFirstQuery) {
         return {
           status: "not-verified",
@@ -5361,11 +5540,20 @@ var staleSearchProbe = {
       if (!older || !newer) {
         return { status: "not-verified", reason: "Held requests vanished." };
       }
+      const readText = () => scope.evaluate((root) => root.innerText);
+      const beforeRelease = await readText();
       await newer.release();
-      await settle(page, 400);
-      const textBefore = await scope.evaluate((root) => root.innerText);
+      let textBefore = beforeRelease;
+      for (let waited = 0;waited < 800; waited += 50) {
+        await settle(page, 50);
+        textBefore = await readText();
+        if (textBefore !== beforeRelease)
+          break;
+      }
+      await settle(page, 100);
+      textBefore = await readText();
       await older.release();
-      await settle(page, 600);
+      await settle(page, 300);
       const textAfter = await scope.evaluate((root) => root.innerText);
       const value = await input.inputValue().catch(() => "");
       const findings = [];
@@ -5451,6 +5639,7 @@ var savedUntilFailureProbe = {
           break;
         const before = await linesOf(scope);
         await saveButton.click({ timeout: 3000 });
+        await until(page, () => sawRequest, 300);
         await settle(page, 300);
         if (!sawRequest) {
           return failure === "500" ? {
@@ -5808,6 +5997,8 @@ var resultCountProbe = {
         const text = (label.textContent ?? "").trim();
         const expected = read(text) ?? 0;
         let rows = null;
+        let sample = "";
+        let emptyList = false;
         let region = label.parentElement;
         for (let depth = 0;region && depth < 6; depth += 1) {
           let best = 0;
@@ -5815,9 +6006,14 @@ var resultCountProbe = {
           for (const container of region.querySelectorAll(collections)) {
             if (container.contains(label) || container.closest('nav, [role="navigation"], [role="menu"], [role="tablist"], header, footer, aside') || container.querySelector('input[type="checkbox"], input[type="radio"]'))
               continue;
-            const count = rowsOf(container).length;
+            const items = rowsOf(container);
+            const count = items.length;
             if (count > 0)
               found = true;
+            else
+              emptyList = true;
+            if (count > best)
+              sample = (items[0]?.textContent ?? "").replace(/\s+/g, " ").trim();
             best = Math.max(best, count);
           }
           if (found) {
@@ -5826,8 +6022,10 @@ var resultCountProbe = {
           }
           region = region.parentElement;
         }
+        if (rows === null && emptyList)
+          rows = 0;
         const paginated = Boolean((region ?? root).querySelector('nav[aria-label*="pag" i], [class*="pagination" i], [aria-label*="next page" i]') || Array.from((region ?? root).querySelectorAll("button, a, [role='button']")).some((control) => /^\s*(next|load more|show more|more results)\b/i.test(control.textContent ?? "")));
-        return { label: { text, expected }, rows, paginated };
+        return { label: { text, expected }, rows, paginated, sample };
       };
       const measured = labels.map((candidate) => analyse(candidate));
       return measured.find((entry) => entry.rows !== null) ?? measured[0];
@@ -5886,6 +6084,33 @@ var resultCountProbe = {
         await settle(page, 250);
         compare(await measure(), `after filter control ${index + 1}`);
       }
+    }
+    const textFilters = scope.locator('input[type="search" i], input[type="text" i], input:not([type]), [role="searchbox"]');
+    const sample = (initial.sample ?? "").replace(/[^\p{L}\p{N}]+/gu, " ").trim().slice(0, 3).toLowerCase();
+    const filterCount = await textFilters.count();
+    for (let index = 0, tried = 0;index < filterCount && tried < 2 && sample.length >= 2; index += 1) {
+      const field = textFilters.nth(index);
+      const usable = await field.evaluate((node) => {
+        const box = node.getBoundingClientRect();
+        return box.width > 0 && box.height > 0 && !node.disabled && !node.closest("nav, header, footer, [role='navigation'], [role='dialog'], [role='alertdialog']");
+      });
+      if (!usable)
+        continue;
+      tried += 1;
+      for (const [query, step] of [
+        [sample, `after typing "${sample}"`],
+        ["zzqxjv", 'after typing "zzqxjv" (matches nothing)']
+      ]) {
+        await field.fill(query, { timeout: 1500 }).catch(() => {
+          return;
+        });
+        await settle(page, 450);
+        compare(await measure(), step);
+      }
+      await field.fill("", { timeout: 1500 }).catch(() => {
+        return;
+      });
+      await settle(page, 300);
     }
     if (compared === 0) {
       return {
@@ -6230,50 +6455,62 @@ var spinnerProbe = {
         await route.fallback();
         return;
       }
-      if (mode === "abort") {
-        await route.abort().catch(() => {
-          return;
-        });
-        return;
-      }
       held.push(route);
     };
     await page.route("**/*", handler);
     try {
-      await page.reload({ waitUntil: "load" });
-      await settle(page, 600);
-      if (held.length === 0) {
-        return {
-          status: "not-applicable",
-          reason: "The page made no fetch or XHR requests to fail."
-        };
-      }
-      if ((await measure()).spinners === 0) {
-        return {
-          status: "not-applicable",
-          reason: "No spinner shows while the page's requests are pending."
-        };
-      }
-      mode = "abort";
-      for (const route of held)
-        await route.abort().catch(() => {
-          return;
-        });
-      let state = await measure();
-      for (let waited = 0;waited < 1000 && (state.spinners > 0 || state.retry === 0); waited += 100) {
-        await settle(page, 100);
-        state = await measure();
-      }
       const findings = [];
-      if (state.spinners > 0) {
-        findings.push({
-          message: `${state.spinners} spinner element(s) still visible 1 second after every request failed (limit 0).`
-        });
-      }
-      if (state.retry === 0) {
-        findings.push({
-          message: "No visible retry control after every request failed."
-        });
+      let requestsMade = 0;
+      await page.clock.install();
+      for (const failure of ["abort", "500"]) {
+        held.length = 0;
+        await page.reload({ waitUntil: "load" });
+        if (requestsMade === 0) {
+          await until(page, () => held.length > 0, 600);
+          let seen = -1;
+          while (held.length !== seen) {
+            seen = held.length;
+            await page.waitForTimeout(60);
+          }
+        } else {
+          for (let waited = 0;waited < 600 && held.length < requestsMade; waited += 50)
+            await quiet(page, 50);
+          await quiet(page, 50);
+        }
+        requestsMade = Math.max(requestsMade, held.length);
+        if (held.length === 0) {
+          return {
+            status: "not-applicable",
+            reason: "The page made no fetch or XHR requests to fail."
+          };
+        }
+        if ((await measure()).spinners === 0) {
+          return {
+            status: "not-applicable",
+            reason: "No spinner shows while the page's requests are pending."
+          };
+        }
+        const how = failure === "abort" ? "failed (network error)" : "failed (a 500)";
+        for (const route of held.splice(0))
+          await (failure === "abort" ? route.abort() : route.fulfill({ status: 500, body: "server error" })).catch(() => {
+            return;
+          });
+        await quiet(page, 300);
+        let state = await measure();
+        for (let waited = 0;waited < 1000 && (state.spinners > 0 || state.retry === 0); waited += 100) {
+          await page.clock.runFor(100);
+          state = await measure();
+        }
+        if (state.spinners > 0) {
+          findings.push({
+            message: `${state.spinners} spinner element(s) still visible 1 second after every request ${how} (limit 0).`
+          });
+        }
+        if (state.retry === 0) {
+          findings.push({
+            message: `No visible retry control after every request ${how}.`
+          });
+        }
       }
       return asResult(findings);
     } finally {
@@ -6348,9 +6585,10 @@ var staleListProbe = {
       await fieldHandle.press("Enter", { timeout: 3000 });
       let confirmation = await waitForConfirmation(before, 1500);
       if (confirmation.length === 0) {
-        await scope.getByRole("button", {
-          name: /^\W*(save|ok|done|rename|update|apply)\b/i
-        }).first().click({ timeout: 500 }).catch(() => {
+        const saveStyle = scope.getByRole("button", {
+          name: /^\W*(save|ok|done|update|apply)\b/i
+        }).first();
+        await (await saveStyle.count() > 0 ? saveStyle : scope.getByRole("button", { name: /^\W*rename\b/i }).first()).click({ timeout: 500 }).catch(() => {
           return;
         });
         confirmation = await waitForConfirmation(before, 2500);
@@ -6391,6 +6629,9 @@ var guarded = (probe) => ({
   ...probe,
   async run(context) {
     try {
+      await context.page.clock.install().catch(() => {
+        return;
+      });
       return await probe.run(context);
     } catch (error) {
       const reason = String(error).split(`
@@ -6937,7 +7178,7 @@ var probes5 = [
         for (const dialog of dialogs) {
           for (const button of Array.from(dialog.querySelectorAll('button, [role="button"], input[type=submit], input[type=button]'))) {
             const labelledby = (button.getAttribute("aria-labelledby") ?? "").split(/\s+/).map((id) => document.getElementById(id)?.textContent ?? "").join(" ");
-            const name = (button.getAttribute("aria-label") || labelledby.trim() || button.value || button.textContent || button.title || "").trim();
+            const name = (button.getAttribute("aria-label") || labelledby.trim() || (button instanceof HTMLInputElement ? button.value : "") || button.textContent || button.title || "").trim();
             if (generic.test(name))
               findings.push({
                 message: `dialog button named "${name}" matches the generic-label pattern`,
@@ -7195,11 +7436,14 @@ var probes5 = [
     async run({ scope }) {
       const result = await scope.evaluate((root) => {
         const dismiss = /^(cancel|close|no|no thanks|dismiss|not now|never mind|keep editing|go back)$/i;
+        const closedDialogs = Array.from(root.querySelectorAll("dialog:not([open])"));
+        for (const dialog of closedDialogs)
+          dialog.setAttribute("open", "");
         const dialogs = Array.from(root.querySelectorAll('dialog[open], [role="dialog"], [role="alertdialog"]')).filter((dialog) => dialog.checkVisibility());
         const sides = [];
         for (const dialog of dialogs) {
           const buttons = Array.from(dialog.querySelectorAll('button, [role="button"], input[type=submit]')).filter((button) => button.checkVisibility());
-          const name = (button) => (button.getAttribute("aria-label") || button.value || button.textContent || "").trim();
+          const name = (button) => (button.getAttribute("aria-label") || (button instanceof HTMLInputElement ? button.value : "") || button.textContent || "").trim();
           const allDismiss = buttons.filter((button) => dismiss.test(name(button)));
           const wordedDismiss = allDismiss.filter((button) => (button.textContent ?? "").trim().length > 1);
           const dismissButtons = wordedDismiss.length > 0 ? wordedDismiss : allDismiss;
@@ -7231,6 +7475,8 @@ var probes5 = [
             confirmFirst: confirmButton.getBoundingClientRect().left < dismissButton.getBoundingClientRect().left
           });
         }
+        for (const dialog of closedDialogs)
+          dialog.removeAttribute("open");
         return { sides, dialogs: dialogs.length };
       });
       if (result.sides.length < 2)
@@ -7459,7 +7705,7 @@ var probes5 = [
         const interactive = 'button, a[href], [role="button"], input[type=button], input[type=submit]';
         const nameOf = (element) => {
           const labelledby = (element.getAttribute("aria-labelledby") ?? "").split(/\s+/).map((id) => document.getElementById(id)?.textContent ?? "").join(" ").trim();
-          return (labelledby || element.getAttribute("aria-label") || element.value || element.textContent || element.title || "").trim();
+          return (labelledby || element.getAttribute("aria-label") || (element instanceof HTMLInputElement ? element.value : "") || element.textContent || element.title || "").trim();
         };
         const all = Array.from(root.querySelectorAll(interactive)).filter((element) => element.checkVisibility());
         const deletes = all.filter((element) => /delete|remove/i.test(nameOf(element)));
@@ -7612,7 +7858,7 @@ var probes6 = [
       representable: false,
       reason: "The rule performs an action with a unique object name and reads the toast it produces. The specimen stage is a static div with no live region or role and no action to trigger, so the probe cannot find it by semantics, and the unique-name half of the check has nothing to run against."
     },
-    async run({ scope }) {
+    async run({ page, scope }) {
       const outcome = await scope.evaluate((root, selector) => {
         const name = (element) => `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
         const regions = [
@@ -7636,6 +7882,60 @@ var probes6 = [
       }, messageSelector);
       if (outcome.findings.length > 0)
         return verdict4(outcome.findings);
+      const forms = scope.locator("form:not([role=search])").filter({
+        has: page.locator("input[type=text], input:not([type]), textarea")
+      });
+      const formCount = Math.min(await forms.count(), 3);
+      const driven = [];
+      let observed = 0;
+      const startUrl = page.url();
+      const leftPage = async () => {
+        if (page.url() === startUrl)
+          return false;
+        await page.goBack({ waitUntil: "domcontentloaded", timeout: 3000 }).catch(() => {});
+        return true;
+      };
+      for (let index = 0;index < formCount; index += 1) {
+        if (await leftPage())
+          break;
+        const form = forms.nth(index);
+        const submit = form.locator("button[type=submit], input[type=submit], button:not([type])").first();
+        if (await submit.count() === 0 || !await submit.isVisible())
+          continue;
+        const unique = `Quarterly report ${Math.random().toString(16).slice(2, 6)}`;
+        try {
+          for (const field of await form.locator("input[type=text], input:not([type]), textarea").all())
+            if (await field.isVisible() && await field.isEditable())
+              await field.fill(unique, { timeout: 1000 });
+          const before = await scope.evaluate((root, selector) => [...root.querySelectorAll(selector)].map((region) => (region.textContent ?? "").trim()).join(`
+`), messageSelector);
+          await submit.click({ timeout: 1500 });
+          let after = before;
+          for (let attempt = 0;attempt < 10 && after === before; attempt += 1) {
+            await page.waitForTimeout(150);
+            after = await scope.evaluate((root, selector) => [...root.querySelectorAll(selector)].map((region) => (region.textContent ?? "").trim()).join(`
+`), messageSelector);
+          }
+          if (after === before)
+            continue;
+          observed += 1;
+          const text = after.replace(/\s+/g, " ").trim();
+          const generic = /^\W*(success|successful|done|saved|ok|operation completed successfully)\W*$/i;
+          if (generic.test(text))
+            driven.push({
+              message: `after creating "${unique}" the message was "${text}", which matches the generic pattern`
+            });
+          else if (!text.includes(unique))
+            driven.push({
+              message: `after creating "${unique}" the message "${text}" does not contain the object's name`
+            });
+        } catch {}
+      }
+      await leftPage();
+      if (driven.length > 0)
+        return verdict4(driven);
+      if (observed > 0)
+        return { status: "pass" };
       return {
         status: "not-verified",
         reason: outcome.count === 0 ? "No status or alert region with text is present; perform an action with a recognisable object name and read its toast." : "No status message is generic, but whether each one contains the object's unique name can only be checked by performing the action with a known name."
@@ -8277,7 +8577,9 @@ var probes7 = [
         if (Array.isArray(value)) {
           const objects = value.filter((item) => item && typeof item === "object" && !Array.isArray(item));
           const first = objects[0];
-          const key = first && Object.keys(first).find((name) => typeof first[name] === "number");
+          const identifierKey = /^(id|uid|uuid|key|index|rank|position|row|year|zip|postal|code|sku|ref)$|[_-]id$|[a-z]Id$/i;
+          const numericKeys = first ? Object.keys(first).filter((name) => typeof first[name] === "number") : [];
+          const key = numericKeys.find((name) => !identifierKey.test(name)) ?? numericKeys[0];
           if (!done && objects.length >= 3 && key) {
             done = true;
             const copies = value.map((item) => item && typeof item === "object" ? { ...item } : item);
@@ -8302,6 +8604,8 @@ var probes7 = [
         return value;
       };
       const readRows = () => scope.evaluate((root) => [...root.querySelectorAll("tr")].filter((row) => row.querySelector("td")).map((row) => [...row.querySelectorAll("td")].map((cell) => (cell.textContent ?? "").trim())));
+      if (mode === "page")
+        await page.waitForLoadState("networkidle", { timeout: 3000 }).catch(() => {});
       const before = mode === "page" ? await readRows() : [];
       return withRewrittenData(page, rewrite, async (substitutions) => {
         if (mode === "page") {
@@ -8330,7 +8634,7 @@ var probes7 = [
             reason: mode === "page" ? "The page made no JSON data request with a list of records to substitute null, empty and zero values into." : "A static stage makes no data request to route, so only the blank-cell check ran."
           };
         const after = await readRows();
-        const zeroPattern = /^[$€£¥]?\s?0([.,]0+)?\s?(%|[A-Za-z]{0,3})?$/;
+        const zeroPattern = /^[$€£¥]?\s?0([.,]0+)?\s?(%|[A-Za-z][A-Za-z./ ]{0,20})?$/;
         const located = new Map;
         const baseline = new Map;
         for (const { kind, label } of markers) {
@@ -8385,6 +8689,13 @@ var probes7 = [
       const tableCount = await tables.count();
       const findings = [];
       let tested = 0;
+      await scope.evaluate((root) => {
+        for (const header of root.querySelectorAll("table th, [role=table] [role=columnheader], [role=grid] [role=columnheader]")) {
+          const inert = header.querySelector("a:not([href]), a[href^='#'], a[href^='javascript:'], a[href='']");
+          if (inert || header.hasAttribute("onclick") || getComputedStyle(header).cursor === "pointer")
+            header.setAttribute("data-loupe-sortable", "");
+        }
+      });
       const read = (table, column) => table.evaluate((element, index) => {
         const headers = [
           ...element.querySelectorAll("th, [role=columnheader]")
@@ -8423,12 +8734,12 @@ var probes7 = [
       };
       for (let t = 0;t < tableCount; t += 1) {
         const table = tables.nth(t);
-        const sortable = table.locator("th:has(button), th:has([role=button]), th[aria-sort], th[tabindex], [role=columnheader]:has(button), [role=columnheader][aria-sort]");
+        const sortable = table.locator("th:has(button), th:has([role=button]), th[aria-sort], th[tabindex], th[data-loupe-sortable], [role=columnheader]:has(button), [role=columnheader][aria-sort], [role=columnheader][tabindex], [role=columnheader][data-loupe-sortable]");
         const count = await sortable.count();
         for (let h = 0;h < Math.min(count, 4); h += 1) {
           const header = sortable.nth(h);
           const column = await header.evaluate((el) => [...el.parentElement?.children ?? []].indexOf(el));
-          const target = header.locator("button, [role=button]").first();
+          const target = header.locator("button, [role=button], a:not([href]), a[href^='#'], a[href^='javascript:'], a[href='']").first();
           const clickable = await target.count() > 0 ? target : header;
           const states = [];
           let reordered = false;
@@ -8470,6 +8781,10 @@ var probes7 = [
             });
         }
       }
+      await scope.evaluate((root) => {
+        for (const header of root.querySelectorAll("[data-loupe-sortable]"))
+          header.removeAttribute("data-loupe-sortable");
+      }).catch(() => {});
       if (tested === 0)
         return {
           status: "not-applicable",
@@ -8501,7 +8816,7 @@ var probes7 = [
         const marks = [];
         for (const element of root.querySelectorAll("rect, path, td, i, div, span")) {
           const raw = element.getAttribute("data-value") ?? element.getAttribute("aria-valuenow") ?? element.getAttribute("aria-label") ?? element.querySelector("title")?.textContent ?? element.getAttribute("title") ?? (element.children.length === 0 ? element.textContent : null);
-          const number = raw?.match(/^\s*[^\d-]*(-?\d[\d,]*\.?\d*)\s*%?\s*$/);
+          const number = raw?.match(/^\s*[^\d-]*(-?\d[\d,]*\.?\d*)\s*%?\s*(?:[A-Za-z][A-Za-z ./]{0,24})?$/);
           if (!number)
             continue;
           const style = getComputedStyle(element);
@@ -8519,7 +8834,7 @@ var probes7 = [
           });
         }
         const first = marks[0];
-        if (marks.length < 3 || !first || new Set(marks.map((mark) => mark.fill)).size < 3 || new Set(marks.map((mark) => mark.value)).size < 3 || !marks.every((mark) => Math.abs(mark.width - first.width) <= 1 && Math.abs(mark.height - first.height) <= 1))
+        if (marks.length < 3 || !first || new Set(marks.map((mark) => mark.fill)).size < 3 || new Set(marks.map((mark) => mark.value)).size < 3 || !marks.every((mark) => Math.min(mark.width, first.width) / Math.max(mark.width, first.width) >= 0.7 && Math.abs(mark.height - first.height) <= 1))
           return null;
         if (marks.some((mark) => mark.value < 0) && marks.some((mark) => mark.value > 0))
           return { diverging: true };
@@ -8604,7 +8919,9 @@ var probes7 = [
         };
       const path = await download.path();
       const text = path ? await readFile(path, "utf8") : "";
-      const delimiter = name.toLowerCase().endsWith(".tsv") ? "\t" : ",";
+      const firstLine = text.split(/\r?\n/, 1)[0] ?? "";
+      const count = (character) => firstLine.split(character).length;
+      const delimiter = name.toLowerCase().endsWith(".tsv") ? "\t" : [";", "\t"].find((candidate) => count(candidate) > count(",")) ?? ",";
       const rows = [];
       let row = [];
       let field = "";
@@ -8700,7 +9017,7 @@ var probes7 = [
         const outcome = await scope.evaluate((root) => {
           const hidden = (element) => element.getClientRects().length === 0;
           const chrome = [
-            ...root.querySelectorAll('nav, [role=navigation], [role=banner], body > header, [role=dialog], [role=alertdialog], [id*="cookie" i], [class*="cookie" i], [id*="consent" i], [class*="consent" i], [id*="chat-widget" i], [class*="chat-widget" i], [class*="chatbot" i], [class*="intercom" i], [id*="intercom" i], [class*="launcher" i]')
+            ...root.querySelectorAll('nav, [role=navigation], [role=banner], header:not(article header, aside header, main header, nav header, section header), [role=dialog], [role=alertdialog], [id*="cookie" i], [class*="cookie" i], [id*="consent" i], [class*="consent" i], [id*="chat-widget" i], [class*="chat-widget" i], [class*="chatbot" i], [class*="intercom" i], [id*="intercom" i], [class*="launcher" i]')
           ].filter((element) => !element.closest("[hidden]"));
           const out = [];
           for (const element of chrome)
@@ -8819,6 +9136,12 @@ var probes8 = [
                 element: name
               });
             }
+            if (/auto|scroll/.test(style.overflowY) && /^[\d.]+px$/.test(height) && bar.scrollHeight > bar.clientHeight + 1) {
+              findings.push({
+                message: `scrollHeight ${bar.scrollHeight} > clientHeight ${bar.clientHeight} + 1 in a bar with a fixed CSS height of ${height} and overflow ${style.overflowY}`,
+                element: name
+              });
+            }
             if (clips && !scrolls && bar.scrollWidth > bar.clientWidth + 1) {
               findings.push({
                 message: `scrollWidth ${bar.scrollWidth} > clientWidth ${bar.clientWidth} + 1 with overflow ${style.overflowX}`,
@@ -8887,7 +9210,15 @@ var probes8 = [
             const shot = async () => {
               await page.mouse.move(0, 0);
               await page.evaluate(() => document.activeElement?.blur());
-              await page.waitForTimeout(200);
+              await page.evaluate(async () => {
+                const frame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
+                await frame();
+                await Promise.all(document.getAnimations().filter((animation) => animation.effect?.getComputedTiming().endTime !== Infinity).map((animation) => animation.finished.catch(() => {
+                  return;
+                })));
+                await frame();
+                await frame();
+              });
               return marked.first().screenshot({ timeout: 3000 });
             };
             const first = await shot();
@@ -8896,7 +9227,10 @@ var probes8 = [
             } catch {
               continue;
             }
-            const second = await shot();
+            let second = await shot();
+            const deadline = Date.now() + 200;
+            while (first.equals(second) && Date.now() < deadline)
+              second = await marked.first().screenshot({ timeout: 3000 });
             const toggled = await control.evaluate((element) => {
               const input = element;
               return input.checked ?? element.getAttribute("aria-checked") === "true";
@@ -9279,7 +9613,7 @@ var probes8 = [
             }
           }
           const luminance = color ? 0.2126 * channel(color.r) + 0.7152 * channel(color.g) + 0.0722 * channel(color.b) : 1;
-          const declared = [document.documentElement, document.body].map((element) => getComputedStyle(element).colorScheme).join(" ");
+          const declared = getComputedStyle(document.documentElement).colorScheme;
           const meta = Array.from(document.querySelectorAll('meta[name="color-scheme"]')).map((element) => element.content).join(" ");
           return {
             dark: !!color && luminance < 0.2,
@@ -9562,14 +9896,23 @@ var probes9 = [
           }).observe({ type: "layout-shift", buffered: true });
         } catch {}
       });
-      const cleanup = await interceptRequests(page, ["image"], async (route) => {
-        await new Promise((resolve) => setTimeout(resolve, 3000));
+      let release = () => {};
+      const released = new Promise((resolve) => {
+        release = resolve;
+      });
+      const stopIntercepting = await interceptRequests(page, ["image"], async (route) => {
+        await released;
         await route.fallback().catch(() => {
           return;
         });
       });
+      const cleanup = async () => {
+        release();
+        await stopIntercepting();
+      };
       try {
         await page.reload({ waitUntil: "domcontentloaded" });
+        await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
         await page.waitForTimeout(600);
         const measureImages = () => scope.evaluate((root) => [...root.querySelectorAll("img")].map((image) => {
           const rect = image.getBoundingClientRect();
@@ -9584,10 +9927,11 @@ var probes9 = [
           };
         }));
         const before = await measureImages();
+        release();
         await page.waitForFunction(() => [...document.images].every((image) => image.complete || image.loading === "lazy"), undefined, { timeout: 6000 }).catch(() => {
           return;
         });
-        await page.waitForTimeout(300);
+        await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
         const after = await measureImages();
         const shift = await page.evaluate(() => window.__loupeShift?.value);
         const unreserved = [];
@@ -9758,9 +10102,13 @@ var probes9 = [
         if (label)
           return [label];
         const row = button.closest("li, tr, [role=row], [role=listitem], article");
-        return [
+        const names = [
           ...row?.querySelectorAll("a, b, strong, h2, h3, h4, td, span") ?? []
         ].filter((element) => !button.contains(element)).map((element) => element.textContent?.trim() ?? "").filter((text) => text.length >= 2 && text.length <= 80);
+        const rowText = (row?.textContent ?? "").replace(button.textContent ?? "", "").replace(/\s+/g, " ").trim();
+        if (rowText.length >= 2 && rowText.length <= 80)
+          names.push(rowText);
+        return names;
       });
       try {
         await trigger.click({ timeout: 3000 });
@@ -9812,7 +10160,7 @@ var probes9 = [
       if (itemName) {
         const restored = await scope.evaluate((root, name) => [
           ...root.querySelectorAll("li, tr, [role=row], [role=listitem], article")
-        ].some((row) => row.textContent?.toLowerCase().includes(name.toLowerCase()) && !row.closest("[role=status], [aria-live], [role=alert]")), itemName);
+        ].some((row) => row.checkVisibility() && row.textContent?.toLowerCase().includes(name.toLowerCase()) && !row.closest("[role=status], [aria-live], [role=alert]")), itemName);
         if (!restored)
           findings.push({
             message: `"${itemName}" did not come back after activating Undo`
@@ -10016,6 +10364,48 @@ var probes9 = [
 
 // src/probes/categories/focus.ts
 var FOCUSABLE = 'a[href], button, input:not([type="hidden"]), select, textarea, summary, [tabindex]:not([tabindex="-1"]), [contenteditable=""], [contenteditable="true"]';
+var advance2 = (page, milliseconds) => page.clock.runFor(milliseconds).catch(() => {
+  return;
+});
+async function settle3(page, milliseconds, quietFor = 60) {
+  await quiet2(page, milliseconds, quietFor);
+  if (milliseconds <= quietFor)
+    return;
+  await advance2(page, milliseconds);
+  await quiet2(page, 150, 50);
+}
+async function quiet2(page, milliseconds, quietFor = 60) {
+  if (milliseconds <= quietFor)
+    return page.waitForTimeout(milliseconds);
+  await page.evaluate(({ cap, quiet }) => new Promise((resolve) => {
+    let timer;
+    const finish = () => {
+      observer.disconnect();
+      clearTimeout(timer);
+      clearTimeout(limit);
+      resolve();
+    };
+    const arm = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        const running = document.getAnimations().filter((animation) => animation.playState === "running" && Number.isFinite(animation.effect?.getComputedTiming().endTime ?? 0));
+        if (running.length === 0)
+          finish();
+        else
+          Promise.allSettled(running.map((one) => one.finished)).then(arm);
+      }, quiet);
+    };
+    const observer = new MutationObserver(arm);
+    observer.observe(document, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      characterData: true
+    });
+    const limit = setTimeout(finish, cap);
+    arm();
+  }), { cap: milliseconds, quiet: quietFor }).catch(() => page.waitForTimeout(Math.min(milliseconds, 150)));
+}
 var OPENER_SELECTOR = 'button:not([type="submit"]), [role="button"], [aria-haspopup="dialog"], [aria-haspopup="true"], [popovertarget], [commandfor]';
 var DESTRUCTIVE = /\b(delete|remove|discard|pay|buy|purchase|order|checkout|check out|subscribe|sign in|log in|sign out|log out|logout|submit|send|publish|archive|confirm|save|add to cart|add to bag)\b/i;
 async function walkTabStops(page, scope, onStop, limit = 80) {
@@ -10121,7 +10511,9 @@ async function openerIndexes(scope) {
     [...root.querySelectorAll(args.selector)].forEach((element, index) => {
       const box = element.getBoundingClientRect();
       const name = (element.getAttribute("aria-label") || element.textContent || "").trim();
-      if (box.width > 0 && box.height > 0 && !element.disabled && !pattern.test(name))
+      const controlled = element.getAttribute("aria-controls") ? document.getElementById(element.getAttribute("aria-controls") ?? "") : null;
+      const declaresDialog = element.getAttribute("aria-haspopup") === "dialog" || element.hasAttribute("popovertarget") || element.hasAttribute("commandfor") || Boolean(controlled?.matches('dialog, [role="dialog"], [role="alertdialog"]'));
+      if (box.width > 0 && box.height > 0 && !element.disabled && (declaresDialog || !pattern.test(name)))
         indexes.push(index);
     });
     return indexes.slice(0, 10);
@@ -10131,11 +10523,20 @@ async function openWithEnter(page, opener) {
   await snapshotVisible(page);
   await opener.focus();
   await page.keyboard.press("Enter");
-  await page.waitForTimeout(250);
+  await settle3(page, 250);
   const count = await tagRevealed(page, FOCUSABLE);
   return { revealed: count > 0, region: page.locator("[data-loupe-region]") };
 }
-var probes10 = [
+var withClock = (probe) => ({
+  ...probe,
+  async run(context) {
+    await context.page.clock.install().catch(() => {
+      return;
+    });
+    return probe.run(context);
+  }
+});
+var probeList = [
   {
     id: "UI-169",
     tier: "dom",
@@ -10348,7 +10749,7 @@ var probes10 = [
             return active ? `${active.tagName.toLowerCase()}${active === document.body ? "" : ` "${(active.getAttribute("aria-label") || active.textContent || "").trim().slice(0, 20)}"`}` : "nothing";
           });
           await page.keyboard.press("Escape");
-          await page.waitForTimeout(300);
+          await settle3(page, 300);
           if (!await stillOpen(region)) {
             closedOnce = true;
             if (!await isOpenerFocused())
@@ -10365,7 +10766,7 @@ var probes10 = [
           const close = region.first().getByRole("button", { name: /close|cancel|dismiss|done|×|✕/i });
           if (await close.count() > 0 && await stillOpen(region)) {
             await close.first().click({ timeout: 1500 });
-            await page.waitForTimeout(300);
+            await settle3(page, 300);
             closedOnce = true;
             if (!await isOpenerFocused())
               findings.push({
@@ -10427,7 +10828,7 @@ var probes10 = [
           });
         });
         await page.keyboard.press(kind === "space" ? "Space" : "Enter");
-        await page.waitForTimeout(250);
+        await settle3(page, 250);
         const changes = await page.evaluate(() => {
           const holder = window;
           holder.__loupeObserver?.disconnect();
@@ -10499,11 +10900,11 @@ var probes10 = [
             const announced = openerElement.getAttribute("aria-haspopup") === "dialog";
             if (!declared && !announced && !(overlay && dialog.querySelector("h1,h2,h3,h4,[role=heading]")))
               return null;
-            for (let waited = 0;waited < 1000; waited += 100) {
+            for (let waited = 0;waited < 1000; waited += 25) {
               const current = document.activeElement;
               if (current && dialog.contains(current) && current !== openerElement)
                 break;
-              await new Promise((resolve) => setTimeout(resolve, 100));
+              await new Promise((resolve) => setTimeout(resolve, 25));
             }
             const active = document.activeElement;
             if (!active || !dialog.contains(active) || active === openerElement)
@@ -10639,12 +11040,12 @@ var probes10 = [
         const before = await readState(trigger);
         await trigger.focus();
         await page.keyboard.press("ArrowDown");
-        await page.waitForTimeout(150);
+        await settle3(page, 150);
         let opened = await readState(trigger);
         if (opened.expanded !== "true") {
           await trigger.focus();
           await page.keyboard.press("Enter");
-          await page.waitForTimeout(150);
+          await settle3(page, 150);
           opened = await readState(trigger);
         }
         if (opened.expanded !== "true") {
@@ -10661,7 +11062,7 @@ var probes10 = [
             message: `"${label}": ArrowDown does not change the active option`
           });
         await page.keyboard.press("Enter");
-        await page.waitForTimeout(150);
+        await settle3(page, 150);
         const selected = await readState(trigger);
         if (selected.expanded === "true" || selected.value === before.value)
           findings.push({
@@ -10679,7 +11080,7 @@ var probes10 = [
           });
         await trigger.focus();
         await page.keyboard.press("Enter");
-        await page.waitForTimeout(150);
+        await settle3(page, 150);
         const plan = await trigger.evaluate((element) => {
           const controls = element.getAttribute("aria-controls");
           const list = controls ? document.getElementById(controls) : null;
@@ -10702,7 +11103,7 @@ var probes10 = [
         });
         if (plan) {
           await page.keyboard.press(plan.letter);
-          await page.waitForTimeout(150);
+          await settle3(page, 150);
           const typed = await readState(trigger);
           if (!typed.activeText.toLowerCase().startsWith(plan.letter))
             findings.push({
@@ -10814,7 +11215,8 @@ var probes10 = [
             return problems;
           };
           for (let wait = 0;wait < 5 && problemsOf(after).length > 0; wait++) {
-            await page.waitForTimeout(200);
+            await advance2(page, 200);
+            await quiet2(page, 200, 60);
             after = await read();
           }
           const problems = problemsOf(after);
@@ -10922,6 +11324,7 @@ var probes10 = [
     }
   }
 ];
+var probes10 = probeList.map(withClock);
 
 // src/probes/categories/formmech.ts
 function verdict7(findings, seen, noun) {
@@ -10975,7 +11378,27 @@ async function formExperiment(scope, task) {
         }
       }
     };
-    const pickInvalid = (form) => controlsOf(form).find((control) => control instanceof HTMLInputElement && (control.type === "email" || control.hasAttribute("pattern") && !["checkbox", "radio"].includes(control.type)));
+    const pickInvalid = (form) => {
+      const inputs = controlsOf(form).filter((control) => control instanceof HTMLInputElement && ![
+        "checkbox",
+        "radio",
+        "hidden",
+        "submit",
+        "button",
+        "reset",
+        "image",
+        "file",
+        "password"
+      ].includes(control.type));
+      const strict = inputs.find((control) => control.type === "email" || control.hasAttribute("pattern"));
+      if (strict)
+        return { control: strict, blank: false };
+      const emailish = inputs.find((control) => /e-?mail/i.test(`${control.name} ${control.id} ${control.autocomplete} ${control.inputMode} ${labelText(control)}`));
+      if (emailish)
+        return { control: emailish, blank: false };
+      const required = inputs.find((control) => control.required || control.getAttribute("aria-required") === "true");
+      return required ? { control: required, blank: true } : undefined;
+    };
     const submit = async (form) => {
       let reached = null;
       const guard = (event) => {
@@ -10995,8 +11418,14 @@ async function formExperiment(scope, task) {
       const parts = [];
       const labels = control.labels;
       if (labels)
-        for (const label of labels)
+        for (const label of labels) {
           parts.push(label.textContent ?? "");
+          for (const pseudo of ["::before", "::after"]) {
+            const content = getComputedStyle(label, pseudo).content;
+            if (content && content !== "none" && content !== "normal")
+              parts.push(content.replace(/^["']|["']$/g, ""));
+          }
+        }
       parts.push(control.getAttribute("aria-label") ?? "");
       parts.push(text(control.getAttribute("aria-labelledby")));
       return parts.join(" ");
@@ -11055,16 +11484,25 @@ async function formExperiment(scope, task) {
         }
         continue;
       }
-      const target = pickInvalid(form);
-      if (!target)
+      const picked = pickInvalid(form);
+      if (!picked)
         continue;
+      const target = picked.control;
       seen++;
       fill(form);
-      setValue(target, which === "preserve" && target.type !== "email" ? "!!" : "jordan@");
-      if (target.validity.valid)
+      if (picked.blank)
+        setValue(target, "");
+      else
+        setValue(target, which === "preserve" && target.type !== "email" ? "!!" : "jordan@");
+      if (!picked.blank && target.validity.valid)
         setValue(target, "!!");
       const ownText = (element) => [...element.childNodes].filter((child) => child.nodeType === Node.TEXT_NODE).map((child) => child.data).join(" ").replace(/\s+/g, " ").trim();
       const textBefore = new Set([...form.querySelectorAll("*")].filter(visible).map(ownText).filter(Boolean));
+      const liveRegions = () => [
+        ...root.querySelectorAll("[role=alert], [aria-live=assertive], [aria-live=polite]")
+      ].filter((element) => visible(element) && !form.contains(element));
+      const liveTextOf = (element) => (element.textContent ?? "").replace(/\s+/g, " ").trim();
+      const liveBefore = new Set(liveRegions().map(liveTextOf));
       const before = controlsOf(form).map((control) => ({
         control,
         name: control.name,
@@ -11104,7 +11542,10 @@ async function formExperiment(scope, task) {
           ...form.querySelectorAll("[role=alert], [aria-live=assertive], [aria-live=polite], [id*=error i], [class*=error i], [class*=invalid i]")
         ].filter((element) => visible(element) && !element.contains(target) && !element.matches("input, select, textarea")).map((element) => (element.textContent ?? "").replace(/\s+/g, " ").trim());
         const appeared = [...form.querySelectorAll("*")].filter((element) => visible(element) && !element.contains(target) && !element.matches("input, select, textarea, option, script, style") && ownText(element) !== "" && !textBefore.has(ownText(element))).map(ownText);
-        const messages = [...new Set([...announced, ...appeared])].filter(Boolean);
+        const outside = liveRegions().map(liveTextOf).filter((message) => !liveBefore.has(message));
+        const messages = [
+          ...new Set([...announced, ...appeared, ...outside])
+        ].filter(Boolean);
         const flatDescription = description.replace(/\s+/g, " ");
         if (description === "") {
           if (messages.length > 0) {
@@ -11288,7 +11729,17 @@ var probes11 = [
         for (const input of root.querySelectorAll("input[type=date], input[type=datetime-local]")) {
           const labels = [...input.labels ?? []].map((label) => label.textContent ?? "").join(" ");
           const hint = `${labels} ${input.name} ${input.id} ${input.getAttribute("aria-label") ?? ""}`;
-          if (!futureWords.test(hint) || /birth|dob|born/i.test(hint))
+          const form = input.form;
+          const headings = [...root.querySelectorAll("h1, h2, h3")].filter((heading) => !form || form.contains(heading) || heading.compareDocumentPosition(form) & Node.DOCUMENT_POSITION_FOLLOWING);
+          const context = [
+            form?.getAttribute("aria-label") ?? "",
+            form?.id ?? "",
+            ...[
+              ...form?.querySelectorAll("button, input[type=submit], legend") ?? []
+            ].map((element) => `${element.textContent} ${element.value ?? ""}`),
+            headings[headings.length - 1]?.textContent ?? ""
+          ].join(" ");
+          if (!futureWords.test(hint) && !futureWords.test(context) || /birth|dob|born/i.test(hint))
             continue;
           seen++;
           const minimum = input.min.slice(0, 10);
@@ -11302,13 +11753,54 @@ var probes11 = [
           const original = input.value;
           input.value = input.type === "date" ? yesterday : `${yesterday}T09:00`;
           const underflow = input.validity.rangeUnderflow;
-          input.value = original;
           if (!underflow) {
+            input.value = original;
             findings.push({
               message: "validity.rangeUnderflow is false for a past date",
               element: `input[name=${input.name}]`
             });
+            continue;
           }
+          const owner = input.form;
+          if (owner) {
+            let requests = 0;
+            const originalFetch = window.fetch;
+            const originalSend = XMLHttpRequest.prototype.send;
+            const originalBeacon = navigator.sendBeacon;
+            window.fetch = (...args) => {
+              requests += 1;
+              return originalFetch.apply(window, args);
+            };
+            XMLHttpRequest.prototype.send = function(...args) {
+              requests += 1;
+              return originalSend.apply(this, args);
+            };
+            navigator.sendBeacon = (...args) => {
+              requests += 1;
+              return originalBeacon.apply(navigator, args);
+            };
+            const guard = (event) => {
+              if (!event.defaultPrevented)
+                requests += 1;
+              event.preventDefault();
+            };
+            window.addEventListener("submit", guard);
+            try {
+              owner.requestSubmit();
+              await new Promise((resolve) => setTimeout(resolve, 120));
+            } finally {
+              window.removeEventListener("submit", guard);
+              window.fetch = originalFetch;
+              XMLHttpRequest.prototype.send = originalSend;
+              navigator.sendBeacon = originalBeacon;
+            }
+            if (requests > 0)
+              findings.push({
+                message: `submitting the past date ${yesterday} sent ${requests} request(s) instead of refusing it`,
+                element: `input[name=${input.name}]`
+              });
+          }
+          input.value = original;
         }
         return { findings, seen };
       });
@@ -11401,12 +11893,16 @@ var probes11 = [
         for (const radios of nativeGroups.values())
           if (radios.length >= 2)
             groups.push(radios);
-        for (const group of root.querySelectorAll("[role=radiogroup]")) {
+        const counted = new Set;
+        for (const group of root.querySelectorAll("[role=radiogroup], [class*=segment i], [data-segmented]")) {
           const options = [
             ...group.querySelectorAll("[role=radio], [aria-pressed]")
           ];
-          if (options.length >= 2 && !options.every((option) => option instanceof HTMLInputElement))
+          if (options.length >= 2 && !options.every((option) => option instanceof HTMLInputElement) && !options.some((option) => counted.has(option))) {
+            for (const option of options)
+              counted.add(option);
             groups.push(options);
+          }
         }
         for (const options of groups) {
           seen++;
@@ -12043,6 +12539,44 @@ var probes12 = [
 
 // src/probes/categories/i18n.ts
 var asResult2 = (findings) => findings.length > 0 ? { status: "fail", findings } : { status: "pass" };
+var advance3 = (page, milliseconds) => page.clock.runFor(milliseconds).catch(() => {
+  return;
+});
+async function settle4(page, milliseconds, quietFor = 80) {
+  await quiet3(page, milliseconds, quietFor);
+  await advance3(page, milliseconds);
+  await quiet3(page, 150, 50);
+}
+async function quiet3(page, milliseconds, quietFor = 80) {
+  await page.evaluate(({ cap, quiet }) => new Promise((resolve) => {
+    let timer;
+    const finish = () => {
+      observer.disconnect();
+      clearTimeout(timer);
+      clearTimeout(limit);
+      resolve();
+    };
+    const arm = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        const running = document.getAnimations().filter((animation) => animation.playState === "running" && Number.isFinite(animation.effect?.getComputedTiming().endTime ?? 0));
+        if (running.length === 0)
+          finish();
+        else
+          Promise.allSettled(running.map((one) => one.finished)).then(arm);
+      }, quiet);
+    };
+    const observer = new MutationObserver(arm);
+    observer.observe(document, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      characterData: true
+    });
+    const limit = setTimeout(finish, cap);
+    arm();
+  }), { cap: milliseconds, quiet: quietFor }).catch(() => page.waitForTimeout(Math.min(milliseconds, 150)));
+}
 async function withContext(page, options, work) {
   const browser = page.context().browser();
   if (!browser)
@@ -12057,8 +12591,11 @@ async function withContext(page, options, work) {
   });
   try {
     const localized = await context.newPage();
+    await localized.clock.install().catch(() => {
+      return;
+    });
     await localized.goto(page.url(), { waitUntil: "load" });
-    await localized.waitForTimeout(400);
+    await settle4(localized, 400);
     return await work(localized);
   } finally {
     await context.close();
@@ -12172,6 +12709,7 @@ var lastNameProbe = {
       const pattern = /last[\s_-]?name|surname|family[\s_-]?name/i;
       const findings = [];
       let examined = 0;
+      let personNameFields = 0;
       for (const field of root.querySelectorAll("input, select, textarea")) {
         if (["hidden", "submit", "button", "checkbox", "radio"].includes(field.type))
           continue;
@@ -12190,6 +12728,8 @@ var lastNameProbe = {
           ...labelled
         ].join(" ");
         const matches = pattern.test(described) || /\bfamily-name\b/.test(autocomplete);
+        if (!matches && (/^(name|given-name|nickname)$/.test(autocomplete.trim()) || /(?:^|[\s_-])(?:full[\s_-]?name|first[\s_-]?name|given[\s_-]?name|nick[\s_-]?name|name)(?:$|[\s_-])/i.test(described) && !/user|company|business|organi[sz]ation|team|project|file|workspace|domain|host|card/i.test(described)))
+          personNameFields += 1;
         if (!matches)
           continue;
         examined += 1;
@@ -12200,8 +12740,10 @@ var lastNameProbe = {
           });
         }
       }
-      return { findings, examined };
+      return { findings, examined, personNameFields };
     });
+    if (outcome.examined === 0 && outcome.personNameFields > 0)
+      return { status: "pass" };
     if (outcome.examined === 0) {
       return {
         status: "not-applicable",
@@ -12353,7 +12895,7 @@ var addressProbe = {
         });
         continue;
       }
-      await page.waitForTimeout(250);
+      await settle4(page, 250);
       const outcome = await select.evaluate(async (node, data) => {
         const form = node.closest("form");
         if (!form)
@@ -12592,6 +13134,9 @@ var guarded2 = (probe) => ({
   ...probe,
   async run(context) {
     try {
+      await context.page.clock.install().catch(() => {
+        return;
+      });
       return await probe.run(context);
     } catch (error) {
       const reason = String(error).split(`
@@ -12613,6 +13158,73 @@ var probes13 = [
 ].map(guarded2);
 
 // src/probes/categories/layers.ts
+var LATE_RENDER_MILLISECONDS = 400;
+var cssPathOf = (root) => {
+  const parts = [];
+  for (let node = root;node && node !== document.documentElement; node = node.parentElement)
+    parts.unshift(`${node.tagName.toLowerCase()}:nth-child(${[...node.parentElement?.children ?? []].indexOf(node) + 1})`);
+  return parts.length > 0 ? `html > ${parts.join(" > ")}` : "html";
+};
+var settle5 = (target) => target.evaluate(async () => {
+  const frame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
+  await frame();
+  await Promise.all(document.getAnimations().filter((animation) => animation.effect?.getComputedTiming().endTime !== Infinity).map((animation) => animation.finished.catch(() => {
+    return;
+  })));
+  await frame();
+  await frame();
+});
+async function withVisibleScrollbars(page, work) {
+  const type = page.context().browser()?.browserType();
+  if (!type)
+    return null;
+  const storageState = await page.context().storageState().catch(() => {
+    return;
+  });
+  const browser = await type.launch({
+    headless: true,
+    ignoreDefaultArgs: ["--hide-scrollbars"],
+    args: ["--disable-features=OverlayScrollbar,FluentOverlayScrollbar"]
+  }).catch(() => null);
+  if (!browser)
+    return null;
+  try {
+    const context = await browser.newContext({
+      storageState,
+      viewport: page.viewportSize() ?? { width: 1280, height: 900 }
+    });
+    await context.clock.install();
+    const launched = await context.newPage();
+    let inFlight = 0;
+    let drained = null;
+    const finished = () => {
+      inFlight -= 1;
+      if (inFlight <= 0)
+        drained?.();
+    };
+    launched.on("request", () => inFlight += 1);
+    launched.on("requestfinished", finished);
+    launched.on("requestfailed", finished);
+    await launched.goto(page.url(), { waitUntil: "load" });
+    await launched.clock.runFor(LATE_RENDER_MILLISECONDS);
+    if (inFlight > 0) {
+      let giveUp;
+      await new Promise((resolve) => {
+        drained = resolve;
+        giveUp = setTimeout(resolve, 2000);
+      });
+      clearTimeout(giveUp);
+    }
+    await settle5(launched);
+    return await work(launched);
+  } catch {
+    return null;
+  } finally {
+    browser.close().catch(() => {
+      return;
+    });
+  }
+}
 function verdict8(findings, seen, noun) {
   if (findings.length > 0) {
     return { status: "fail", findings };
@@ -12793,7 +13405,7 @@ var probes14 = [
       reason: "The check needs classic scrollbars that take layout space (Chromium launched without --hide-scrollbars) and a whole page that changes between non-scrolling and scrolling; the specimen fakes the bar with a padding difference on two boxes, and the harness runs headless with hidden scrollbars."
     },
     async run({ page }) {
-      const out = await page.evaluate(async () => {
+      const measureShift = async () => {
         const root = document.documentElement;
         const gutter = getComputedStyle(root).scrollbarGutter;
         const main = document.querySelector("main, [role=main]") ?? [...document.body.children].filter((child) => child instanceof HTMLElement).sort((a, b) => b.getBoundingClientRect().width - a.getBoundingClientRect().width)[0] ?? null;
@@ -12835,7 +13447,13 @@ var probes14 = [
           else
             root.style.removeProperty("overflow-y");
         }
-      });
+      };
+      let out = await page.evaluate(measureShift);
+      if (out.kind === "measured" && out.barWidth === 0 && !out.gutter.startsWith("stable")) {
+        const visible = await withVisibleScrollbars(page, (launched) => launched.evaluate(measureShift));
+        if (visible)
+          out = visible;
+      }
       if (out.kind === "none") {
         return {
           status: "not-applicable",
@@ -12948,81 +13566,93 @@ var probes14 = [
       representable: false,
       reason: "The specimen fakes the page jump with two static boxes, one given extra left padding, and has no real modal trigger, body scroll lock or classic scrollbar (the harness hides scrollbars)."
     },
-    async run({ page, scope }) {
-      const marked = await scope.evaluate((root) => {
-        const triggers = [];
-        for (const candidate of root.querySelectorAll("[aria-haspopup=dialog], [aria-controls], [data-modal], [data-open-modal], [commandfor]")) {
-          const targetId = candidate.getAttribute("aria-controls") ?? candidate.getAttribute("commandfor");
-          const target = targetId ? document.getElementById(targetId) : null;
-          const isDialog = candidate.getAttribute("aria-haspopup") === "dialog" || candidate.hasAttribute("data-modal") || candidate.hasAttribute("data-open-modal") || target !== null && target.matches("dialog, [role=dialog], [role=alertdialog], [aria-modal=true]");
-          if (isDialog && candidate.checkVisibility())
-            triggers.push(candidate);
-        }
-        triggers.forEach((trigger, index) => trigger.setAttribute("data-loupe-modal", String(index)));
-        const root2 = document.documentElement;
-        return {
-          count: triggers.length,
-          scrollable: root2.scrollHeight > innerHeight,
-          barWidth: innerWidth - root2.clientWidth
-        };
-      });
-      if (marked.count === 0) {
-        return {
-          status: "not-applicable",
-          reason: "No modal trigger in scope."
-        };
-      }
-      const clear = () => scope.evaluate((root) => root.querySelectorAll("[data-loupe-modal]").forEach((element) => element.removeAttribute("data-loupe-modal")));
-      if (!marked.scrollable) {
-        await clear();
-        return {
-          status: "not-applicable",
-          reason: "The page does not scroll, so opening a modal cannot remove a scrollbar."
-        };
-      }
-      if (marked.barWidth === 0) {
-        await clear();
-        return {
-          status: "not-verified",
-          reason: "Scrollbars take no layout space in this browser (overlay or hidden scrollbars); launch Chromium with ignoreDefaultArgs: ['--hide-scrollbars'] and args: ['--disable-features=OverlayScrollbar,FluentOverlayScrollbar'] to measure the shift."
-        };
-      }
-      const findings = [];
-      const read = () => page.evaluate(() => {
-        const main = document.querySelector("main, [role=main]") ?? [...document.body.children].find((child) => child instanceof HTMLElement && !child.matches("dialog, [role=dialog], script, style"));
-        if (!main)
-          return null;
-        const rect = main.getBoundingClientRect();
-        return { left: rect.left, right: rect.right };
-      });
-      try {
-        for (let index = 0;index < Math.min(marked.count, 5); index++) {
-          const trigger = page.locator(`[data-loupe-modal="${index}"]`);
-          const closed = await read();
-          try {
-            await trigger.click({ timeout: 1500 });
-          } catch {
-            continue;
+    async run({ page: sharedPage, scope: sharedScope, mode }) {
+      const exercise = async (page, scope, relaunched) => {
+        const marked = await scope.evaluate((root) => {
+          const triggers = [];
+          for (const candidate of root.querySelectorAll("[aria-haspopup=dialog], [aria-controls], [data-modal], [data-open-modal], [commandfor]")) {
+            const targetId = candidate.getAttribute("aria-controls") ?? candidate.getAttribute("commandfor");
+            const target = targetId ? document.getElementById(targetId) : null;
+            const isDialog = candidate.getAttribute("aria-haspopup") === "dialog" || candidate.hasAttribute("data-modal") || candidate.hasAttribute("data-open-modal") || target !== null && target.matches("dialog, [role=dialog], [role=alertdialog], [aria-modal=true]");
+            if (isDialog && candidate.checkVisibility())
+              triggers.push(candidate);
           }
-          await page.waitForTimeout(350);
-          const open = await read();
-          await page.keyboard.press("Escape");
-          await page.waitForTimeout(150);
-          if (closed !== null && open !== null) {
-            const left = Math.abs(open.left - closed.left);
-            const right = Math.abs(open.right - closed.right);
-            if (left > 0.5 || right > 0.5) {
-              findings.push({
-                message: `background content moved when the modal opened: left edge ${closed.left.toFixed(1)} to ${open.left.toFixed(1)}, right edge ${closed.right.toFixed(1)} to ${open.right.toFixed(1)} (limit 0.5px)`,
-                element: "main"
-              });
+          triggers.forEach((trigger, index) => trigger.setAttribute("data-loupe-modal", String(index)));
+          const root2 = document.documentElement;
+          return {
+            count: triggers.length,
+            scrollable: root2.scrollHeight > innerHeight,
+            barWidth: innerWidth - root2.clientWidth
+          };
+        });
+        if (marked.count === 0) {
+          return {
+            status: "not-applicable",
+            reason: "No modal trigger in scope."
+          };
+        }
+        const clear = () => scope.evaluate((root) => root.querySelectorAll("[data-loupe-modal]").forEach((element) => element.removeAttribute("data-loupe-modal")));
+        if (!marked.scrollable) {
+          await clear();
+          return {
+            status: "not-applicable",
+            reason: "The page does not scroll, so opening a modal cannot remove a scrollbar."
+          };
+        }
+        if (marked.barWidth === 0) {
+          const scopePath = await scope.evaluate(cssPathOf);
+          await clear();
+          if (!relaunched && mode === "page") {
+            const visible = await withVisibleScrollbars(page, (launched) => exercise(launched, launched.locator(scopePath).first(), true));
+            if (visible)
+              return visible;
+          }
+          return {
+            status: "not-verified",
+            reason: "Scrollbars take no layout space in this browser (overlay or hidden scrollbars); launch Chromium with ignoreDefaultArgs: ['--hide-scrollbars'] and args: ['--disable-features=OverlayScrollbar,FluentOverlayScrollbar'] to measure the shift."
+          };
+        }
+        const findings = [];
+        const advance = (milliseconds) => relaunched ? page.clock.runFor(milliseconds) : page.waitForTimeout(milliseconds);
+        const read = () => page.evaluate(() => {
+          const main = document.querySelector("main, [role=main]") ?? [...document.body.children].find((child) => child instanceof HTMLElement && !child.matches("dialog, [role=dialog], script, style"));
+          if (!main)
+            return null;
+          const rect = main.getBoundingClientRect();
+          return { left: rect.left, right: rect.right };
+        });
+        try {
+          for (let index = 0;index < Math.min(marked.count, 5); index++) {
+            const trigger = page.locator(`[data-loupe-modal="${index}"]`);
+            const closed = await read();
+            try {
+              await trigger.click({ timeout: 1500 });
+            } catch {
+              continue;
+            }
+            await advance(350);
+            await settle5(page);
+            const open = await read();
+            await page.keyboard.press("Escape");
+            await advance(150);
+            await settle5(page);
+            if (closed !== null && open !== null) {
+              const left = Math.abs(open.left - closed.left);
+              const right = Math.abs(open.right - closed.right);
+              if (left > 0.5 || right > 0.5) {
+                findings.push({
+                  message: `background content moved when the modal opened: left edge ${closed.left.toFixed(1)} to ${open.left.toFixed(1)}, right edge ${closed.right.toFixed(1)} to ${open.right.toFixed(1)} (limit 0.5px)`,
+                  element: "main"
+                });
+              }
             }
           }
+        } finally {
+          await clear();
         }
-      } finally {
-        await clear();
-      }
-      return findings.length > 0 ? { status: "fail", findings } : { status: "pass" };
+        return findings.length > 0 ? { status: "fail", findings } : { status: "pass" };
+      };
+      return exercise(sharedPage, sharedScope, false);
     }
   },
   {
@@ -13083,19 +13713,38 @@ var probes14 = [
           };
         }
         await page.goBack({ waitUntil: "load", timeout: 4000 });
-        await page.waitForTimeout(600);
-        const after = await page.evaluate((href) => {
-          const anchor = [
-            ...document.querySelectorAll("a[href]")
-          ].find((candidate) => candidate.href === href);
-          if (!anchor)
-            return null;
-          const rect = anchor.getBoundingClientRect();
-          return {
-            intersects: rect.bottom > 0 && rect.top < innerHeight && rect.right > 0 && rect.left < innerWidth,
-            scrollY
+        const after = await page.evaluate(async ({ href, before }) => {
+          const frame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
+          const read = () => {
+            const anchor = [
+              ...document.querySelectorAll("a[href]")
+            ].find((candidate) => candidate.href === href);
+            if (!anchor)
+              return null;
+            const rect = anchor.getBoundingClientRect();
+            return {
+              intersects: rect.bottom > 0 && rect.top < innerHeight && rect.right > 0 && rect.left < innerWidth,
+              scrollY
+            };
           };
-        }, prepared.href);
+          const started = performance.now();
+          let appeared = null;
+          let inPlace = 0;
+          let latest = read();
+          for (;; ) {
+            const now = performance.now();
+            latest = read();
+            if (latest && appeared === null)
+              appeared = now;
+            inPlace = latest && latest.intersects && Math.abs(latest.scrollY - before) <= 50 ? inPlace + 1 : 0;
+            if (inPlace >= 20)
+              break;
+            if (appeared === null ? now - started >= 3000 : now - appeared >= 600)
+              break;
+            await frame();
+          }
+          return latest;
+        }, { href: prepared.href, before: prepared.scrollY });
         if (!after) {
           return {
             status: "not-verified",
@@ -13148,6 +13797,7 @@ var probes14 = [
       }
       const findings = [];
       let measured = 0;
+      let waitBudget = 3000;
       try {
         for (let index = 0;index < Math.min(count, 10); index++) {
           const trigger = page.locator(`[data-loupe-tip="${index}"]`);
@@ -13158,7 +13808,17 @@ var probes14 = [
             await trigger.first().hover({ timeout: 1500 }).catch(() => {
               return;
             });
-            await page.waitForTimeout(250);
+            const waitedFrom = Date.now();
+            if (waitBudget > 0) {
+              await page.waitForFunction((i) => {
+                const box = document.querySelector(`[data-loupe-tipbox="${i}"]`);
+                return !!box && box.checkVisibility() && box.getBoundingClientRect().width > 0;
+              }, index, { timeout: Math.min(1200, waitBudget), polling: "raf" }).catch(() => {
+                return;
+              });
+              waitBudget -= Date.now() - waitedFrom;
+            }
+            await page.waitForTimeout(150);
           }
           const result = await page.evaluate((i) => {
             const tooltip = document.querySelector(`[data-loupe-tipbox="${i}"]`);
@@ -13167,6 +13827,9 @@ var probes14 = [
             const rect = tooltip.getBoundingClientRect();
             if (rect.width === 0 || rect.height === 0)
               return null;
+            const hittable = document.createElement("style");
+            hittable.textContent = "[data-loupe-tipbox], [data-loupe-tipbox] * { pointer-events: auto !important; }";
+            document.head.append(hittable);
             const points = [
               [
                 rect.left + rect.width / 2,
@@ -13189,6 +13852,7 @@ var probes14 = [
                 bad.push(`${name} hits ${hit ? hit.tagName.toLowerCase() : "nothing"}`);
               }
             }
+            hittable.remove();
             return { bad, checked };
           }, index);
           if (!result)
@@ -13283,6 +13947,41 @@ var probes14 = [
 ];
 
 // src/probes/categories/media.ts
+async function withLaunchedBrowser(page, options, work, beforeLoad) {
+  const type = page.context().browser()?.browserType();
+  if (!type)
+    return null;
+  const storageState = await page.context().storageState().catch(() => {
+    return;
+  });
+  const browser = await type.launch({ headless: true, ...options }).catch(() => null);
+  if (!browser)
+    return null;
+  let launched = null;
+  try {
+    const context = await browser.newContext({
+      storageState,
+      viewport: page.viewportSize() ?? { width: 1280, height: 900 }
+    });
+    launched = await context.newPage();
+    await beforeLoad?.(launched);
+    await launched.goto(page.url(), { waitUntil: "load" });
+    return await work(launched);
+  } catch {
+    return null;
+  } finally {
+    await launched?.goto("about:blank").catch(() => {
+      return;
+    });
+    await browser.close();
+  }
+}
+var cssPathOf2 = (root) => {
+  const parts = [];
+  for (let node = root;node && node !== document.documentElement; node = node.parentElement)
+    parts.unshift(`${node.tagName.toLowerCase()}:nth-child(${[...node.parentElement?.children ?? []].indexOf(node) + 1})`);
+  return parts.length > 0 ? `html > ${parts.join(" > ")}` : "html";
+};
 var settleLayout = (page) => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
 async function withViewport(page, sizes, work) {
   const original = page.viewportSize() ?? await page.evaluate(() => ({
@@ -13314,15 +14013,14 @@ var probes15 = [
       representable: false,
       reason: "The specimen is a painted mock of a video tile, not a real video or audio element, so there is no element to read autoplay, muted or paused from. Chromium's autoplay-policy launch flag also cannot be set from a probe."
     },
-    async run({ page, scope }) {
+    async run({ page, scope, mode }) {
       const count = await scope.locator("video, audio").count();
       if (count === 0)
         return {
           status: "not-applicable",
           reason: "No video or audio elements in scope."
         };
-      await page.waitForTimeout(5000);
-      const findings = await scope.evaluate((root) => {
+      const measure = (root) => {
         const found = [];
         for (const media of root.querySelectorAll("video, audio")) {
           const autoplays = media.hasAttribute("autoplay") || !media.paused;
@@ -13334,8 +14032,16 @@ var probes15 = [
           }
         }
         return found;
-      });
-      return verdict9(findings);
+      };
+      const scopePath = mode === "page" ? await scope.evaluate(cssPathOf2) : null;
+      const launched = scopePath ? await withLaunchedBrowser(page, { args: ["--autoplay-policy=no-user-gesture-required"] }, async (browserPage) => {
+        await browserPage.clock.runFor(5000);
+        return browserPage.locator(scopePath).first().evaluate(measure);
+      }, (browserPage) => browserPage.clock.install()) : null;
+      if (launched)
+        return verdict9(launched);
+      await page.waitForTimeout(5000);
+      return verdict9(await scope.evaluate(measure));
     }
   },
   {
@@ -13345,8 +14051,8 @@ var probes15 = [
       representable: false,
       reason: "The specimen draws its landscape as inline SVG scaled with a CSS blur, so there is no img element with a naturalWidth to compare against its rendered width, and the stage cannot hold a low-resolution raster file."
     },
-    async run({ scope }) {
-      const result = await scope.evaluate((root) => {
+    async run({ page, scope, mode }) {
+      const measureImages = async (root) => {
         const ratio = Math.max(window.devicePixelRatio, 2);
         const candidates = [
           ...root.querySelectorAll("img")
@@ -13357,9 +14063,18 @@ var probes15 = [
         const findings = [];
         for (const image of images) {
           const needed = image.clientWidth * ratio;
-          if (image.clientWidth > 0 && image.naturalWidth < needed) {
+          let pixels = image.naturalWidth;
+          if (hasCandidateList(image) && image.currentSrc) {
+            const file = new Image;
+            file.src = image.currentSrc;
+            await file.decode().catch(() => {
+              return;
+            });
+            pixels = Math.max(pixels, file.naturalWidth);
+          }
+          if (image.clientWidth > 0 && pixels < needed) {
             findings.push({
-              message: `naturalWidth ${image.naturalWidth} < clientWidth ${image.clientWidth} * devicePixelRatio ${ratio} = ${needed} (${image.currentSrc.slice(0, 80)})`,
+              message: `naturalWidth ${pixels} < clientWidth ${image.clientWidth} * devicePixelRatio ${ratio} = ${needed} (${image.currentSrc.slice(0, 80)})`,
               element: "img"
             });
           }
@@ -13369,7 +14084,38 @@ var probes15 = [
           skipped,
           findings
         };
-      });
+      };
+      let result = await scope.evaluate(measureImages);
+      const browser = page.context().browser();
+      if (result.skipped > 0 && mode === "page" && browser) {
+        const scopePath = await scope.evaluate(cssPathOf2);
+        const storageState = await page.context().storageState().catch(() => {
+          return;
+        });
+        const context = await browser.newContext({
+          deviceScaleFactor: 2,
+          storageState,
+          viewport: page.viewportSize() ?? { width: 1280, height: 900 }
+        });
+        try {
+          const retina = await context.newPage();
+          await retina.goto(page.url(), { waitUntil: "load" });
+          await retina.waitForFunction(() => [...document.images].every((image) => image.complete || image.loading === "lazy"), undefined, { timeout: 3000 }).catch(() => {
+            return;
+          });
+          const measured = await retina.locator(scopePath).first().evaluate(measureImages);
+          const known = new Set(measured.findings.map((finding) => finding.message));
+          result = {
+            ...measured,
+            findings: [
+              ...measured.findings,
+              ...result.findings.filter((finding) => !known.has(finding.message))
+            ]
+          };
+        } catch {} finally {
+          await context.close();
+        }
+      }
       if (result.findings.length > 0)
         return { status: "fail", findings: result.findings };
       if (result.checked === 0 && result.skipped > 0)
@@ -13814,8 +14560,8 @@ function tagToasts(root) {
   const namedToast = (element) => element.hasAttribute("data-sonner-toast") || /toast|snackbar/i.test(String(element.getAttribute("class") ?? ""));
   const candidates = matched.filter((element) => namedToast(element) || floats(element));
   const candidateSet = new Set(candidates);
-  const hasCandidateAncestor = (element, within) => {
-    for (let ancestor = element.parentElement;ancestor && ancestor !== within.parentElement; ancestor = ancestor.parentElement) {
+  const hasCandidateAncestor = (element, within, includeWithin = true) => {
+    for (let ancestor = element.parentElement;ancestor && ancestor !== (includeWithin ? within.parentElement : within); ancestor = ancestor.parentElement) {
       if (candidateSet.has(ancestor))
         return true;
     }
@@ -13823,9 +14569,21 @@ function tagToasts(root) {
   };
   const isWrapper = (element) => element.matches('[role="log"], [aria-live]') || /container|region|viewport|stack|wrapper|list|toaster/i.test(String(element.getAttribute("class") ?? ""));
   const expand = (element) => {
-    const inner = candidates.filter((candidate) => candidate !== element && element.contains(candidate) && !hasCandidateAncestor(candidate, element));
+    const inner = candidates.filter((candidate) => candidate !== element && element.contains(candidate) && !hasCandidateAncestor(candidate, element, false));
     if (isWrapper(element) && inner.length >= 1)
       return inner.flatMap(expand);
+    if (inner.length === 0 && element.matches('[role="log"], [aria-live]:not([aria-live="off"])') && !element.matches('[role="listbox"], [role="menu"], [role="grid"], [role="table"], [role="tree"], ul, ol, table')) {
+      const children = [...element.children].filter((child) => isVisible(child) && (child.textContent ?? "").trim().length > 0);
+      const shape = (child) => `${child.tagName}|${child.getAttribute("class") ?? ""}`;
+      const isCard = (child) => {
+        const style = getComputedStyle(child);
+        const background = style.backgroundColor.match(/rgba?\(([^)]+)\)/);
+        const alpha = background ? Number.parseFloat(background[1]?.split(",")[3] ?? "1") : 0;
+        return alpha > 0 || style.boxShadow !== "none" || Number.parseFloat(style.borderTopWidth) > 0;
+      };
+      if (children.length >= 2 && children.every((child) => shape(child) === shape(children[0])) && children.every(isCard) && !children.some((child) => child.matches('[role="option"], [role="menuitem"], [role="listitem"], [role="row"], [role="gridcell"], li, option, tr')))
+        return children;
+    }
     return [element];
   };
   const topLevel = candidates.filter((element) => !hasCandidateAncestor(element, root));
@@ -13849,12 +14607,64 @@ async function withModals(scope, modalOnly, body) {
   }
 }
 var result = (findings) => findings.length > 0 ? { status: "fail", findings } : { status: "pass" };
-var settle3 = (page, milliseconds = 250) => page.waitForTimeout(milliseconds);
+var advance4 = (page, milliseconds) => page.clock.runFor(milliseconds).catch(() => {
+  return;
+});
+var settle6 = async (page, milliseconds = 250, quietFor = 80) => {
+  await quiet4(page, milliseconds, quietFor);
+  if (milliseconds <= quietFor)
+    return;
+  await advance4(page, milliseconds);
+  await quiet4(page, 150, 50);
+};
+var quiet4 = async (page, milliseconds = 250, quietFor = 80) => {
+  if (milliseconds <= quietFor)
+    return page.waitForTimeout(milliseconds);
+  await page.evaluate(({ cap, quiet }) => new Promise((resolve) => {
+    let timer;
+    const finish = () => {
+      observer.disconnect();
+      removeEventListener("scroll", arm, true);
+      clearTimeout(timer);
+      clearTimeout(limit);
+      resolve();
+    };
+    const arm = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        const running = document.getAnimations().filter((animation) => animation.playState === "running" && Number.isFinite(animation.effect?.getComputedTiming().endTime ?? 0));
+        if (running.length === 0)
+          finish();
+        else
+          Promise.allSettled(running.map((one) => one.finished)).then(arm);
+      }, quiet);
+    };
+    const observer = new MutationObserver(arm);
+    observer.observe(document, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      characterData: true
+    });
+    addEventListener("scroll", arm, { capture: true, passive: true });
+    const limit = setTimeout(finish, cap);
+    arm();
+  }), { cap: milliseconds, quiet: quietFor }).catch(() => page.waitForTimeout(Math.min(milliseconds, 150)));
+};
 var describeLocator = (modals, index) => modals.nth(index).evaluate((element) => {
   const label = element.getAttribute("aria-label") ?? element.querySelector("h1,h2,h3,h4,h5,h6")?.textContent?.trim();
   return `${element.tagName.toLowerCase()}${label ? ` "${label.slice(0, 40)}"` : ""}`;
 });
-var probes16 = [
+var withClock2 = (probe) => ({
+  ...probe,
+  async run(context) {
+    await context.page.clock.install().catch(() => {
+      return;
+    });
+    return probe.run(context);
+  }
+});
+var probeList2 = [
   {
     id: "UI-101",
     tier: "behavior",
@@ -13902,7 +14712,7 @@ var probes16 = [
           await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
           for (let tick = 0;tick < 6; tick++)
             await page.mouse.wheel(0, 600);
-          await settle3(page, 300);
+          await settle6(page, 300);
           const after = await page.evaluate(() => window.scrollY);
           const element = await scroller.evaluate((node) => `${node.tagName.toLowerCase()}${node.getAttribute("aria-label") ? `[aria-label="${node.getAttribute("aria-label")}"]` : ""}`);
           if (after !== before) {
@@ -13973,7 +14783,7 @@ var probes16 = [
           (target ?? dialog).focus({ preventScroll: true });
         });
         await page.keyboard.press("Escape");
-        await settle3(page, 400);
+        await settle6(page, 400);
         for (let index = 0;index < count; index++) {
           const dialog = modals.nth(index);
           if (await dialog.isVisible().catch(() => false)) {
@@ -14032,7 +14842,7 @@ var probes16 = [
           if (!point)
             return false;
           await page.mouse.click(point.x, point.y);
-          await settle3(page, 300);
+          await settle6(page, 300);
           return true;
         };
         const visibleDialogCount = () => page.evaluate(() => [
@@ -14153,7 +14963,7 @@ var probes16 = [
           { width: 320, height: 256 }
         ]) {
           await page.setViewportSize(size);
-          await settle3(page, 200);
+          await settle6(page, 200);
           await scope.evaluate(tagModals, { modalOnly: false });
           const issues = await scope.evaluate((root, viewport) => {
             const out = [];
@@ -14229,7 +15039,18 @@ var probes16 = [
       } catch {
         await saveButton.click({ noWaitAfter: true, force: true, timeout: 1500 }).catch(() => {});
       }
-      await settle3(page, 500);
+      for (let waited = 0;waited < 500; waited += 25) {
+        await scope.evaluate(tagToasts);
+        const fresh = await scope.evaluate(() => [...document.querySelectorAll("[data-loupe-toast]")].some((element) => {
+          const before = element.getAttribute("data-loupe-before");
+          return before === null || before !== (element.textContent ?? "").trim();
+        }));
+        if (fresh)
+          break;
+        await page.waitForTimeout(15);
+        await advance4(page, 25);
+      }
+      await quiet4(page, 500);
       const toastCount = await scope.evaluate(tagToasts);
       const freshCount = await scope.evaluate(() => {
         for (const element of document.querySelectorAll("[data-loupe-toast]")) {
@@ -14296,7 +15117,7 @@ var probes16 = [
         } else {
           try {
             await dismiss.click({ noWaitAfter: true, timeout: 2000 });
-            await settle3(page, 500);
+            await settle6(page, 500);
             if (await fresh.isVisible().catch(() => false)) {
               findings.push({
                 message: "clicking the toast's dismiss button left the toast visible"
@@ -14346,11 +15167,11 @@ var probes16 = [
           return { x: 2, y: 2 };
         });
         await page.mouse.click(point.x, point.y);
-        await settle3(page, 300);
+        await settle6(page, 300);
       };
       try {
         await clickTrigger(0);
-        await settle3(page, 250);
+        await settle6(page, 250);
         await clickTrigger(1);
       } catch {
         return {
@@ -14358,7 +15179,7 @@ var probes16 = [
           reason: "The second menu trigger could not be clicked while the first menu was open (it is covered or detached)."
         };
       }
-      await settle3(page, 250);
+      await settle6(page, 250);
       const open = await expanded();
       if (open !== 1) {
         findings.push({
@@ -14366,7 +15187,7 @@ var probes16 = [
         });
       }
       await page.keyboard.press("Escape");
-      await settle3(page, 250);
+      await settle6(page, 250);
       const afterEscape = await expanded();
       if (afterEscape !== 0) {
         findings.push({
@@ -14374,7 +15195,7 @@ var probes16 = [
         });
       }
       await clickTrigger(0).catch(() => {});
-      await settle3(page, 250);
+      await settle6(page, 250);
       await clickOutside();
       const afterOutside = await expanded();
       if (afterOutside !== 0) {
@@ -14432,14 +15253,14 @@ var probes16 = [
         for (const index of order) {
           const trigger = candidates.nth(index);
           await page.mouse.move(0, 0);
-          await settle3(page, 80);
+          await settle6(page, 80);
           await visibleSnapshot();
           const box = await trigger.boundingBox();
           if (!box)
             continue;
           const start = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
           await page.mouse.move(start.x, start.y);
-          await settle3(page, 450);
+          await settle6(page, 450);
           if (!await findTooltip())
             continue;
           const tooltip = scope.locator("[data-loupe-tip]");
@@ -14511,13 +15332,50 @@ var probes16 = [
       representable: false,
       reason: "The check fires ten events and counts the toasts that result; the stage is static markup of a finished pile, found only through a catalog class name that contains 'toast', and a stage cannot hold the burst of events the rule describes."
     },
-    async run({ scope }) {
+    async run({ page, scope }) {
+      const present = await scope.evaluate(tagToasts);
+      await scope.evaluate(untag).catch(() => {});
+      if (present > 3) {
+        return {
+          status: "fail",
+          findings: [
+            {
+              message: `${present} toasts visible at once (limit 3, or related events collapsed into one toast)`
+            }
+          ]
+        };
+      }
+      const trigger = scope.getByRole("button", {
+        name: /^(add|save|copy|like|favorite|bookmark|sync|refresh|retry|notify|ping|test|trigger|simulate)\b/i
+      }).filter({ visible: true }).filter({
+        hasNotText: /delete|remove|pay|buy|purchase|order|checkout|sign|log ?out|cancel/i
+      }).first();
+      if (await trigger.count() === 0) {
+        return present === 0 ? {
+          status: "not-applicable",
+          reason: "No visible toasts and no repeatable control to fire events with."
+        } : {
+          status: "not-verified",
+          reason: `${present} toast(s) visible, within the limit of 3, but the page has no repeatable control (add, save, copy, sync, retry) to fire ten events with.`
+        };
+      }
+      let fired = 0;
+      for (let event = 0;event < 10; event++) {
+        try {
+          await trigger.click({ timeout: 1000, noWaitAfter: true });
+          fired += 1;
+        } catch {
+          break;
+        }
+        await page.waitForTimeout(40);
+      }
+      await settle6(page, 150);
       const count = await scope.evaluate(tagToasts);
       await scope.evaluate(untag).catch(() => {});
-      if (count === 0) {
+      if (fired < 2) {
         return {
-          status: "not-applicable",
-          reason: "No visible toasts in scope; this probe measures the stack as it is and cannot fire ten app events itself."
+          status: "not-verified",
+          reason: `The control could be clicked only ${fired} time(s), so a burst of ten events was not produced.`
         };
       }
       if (count > 3) {
@@ -14525,18 +15383,22 @@ var probes16 = [
           status: "fail",
           findings: [
             {
-              message: `${count} toasts visible at once (limit 3, or related events collapsed into one toast)`
+              message: `${count} toasts visible at once after ${fired} quick events (limit 3, or related events collapsed into one toast)`
             }
           ]
         };
       }
-      return {
-        status: "not-verified",
-        reason: `${count} toast(s) visible, within the limit of 3, but this probe cannot fire ten events through the app to see whether they would stack or collapse.`
-      };
+      if (count === 0 && present === 0) {
+        return {
+          status: "not-applicable",
+          reason: `${fired} clicks on the control produced no visible toast.`
+        };
+      }
+      return { status: "pass" };
     }
   }
 ];
+var probes16 = probeList2.map(withClock2);
 
 // src/probes/categories/navigation.ts
 async function inScope2(page, locator, fn, ...helpers) {
@@ -14546,6 +15408,36 @@ async function inScope2(page, locator, fn, ...helpers) {
   } finally {
     await locator.evaluate((element) => element.removeAttribute("data-loupe-root")).catch(() => {});
   }
+}
+async function quiet5(page, milliseconds, quietFor = 80) {
+  await page.evaluate(({ cap, quiet }) => new Promise((resolve) => {
+    let timer;
+    const finish = () => {
+      observer.disconnect();
+      clearTimeout(timer);
+      clearTimeout(limit);
+      resolve();
+    };
+    const arm = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        const running = document.getAnimations().filter((animation) => animation.playState === "running" && Number.isFinite(animation.effect?.getComputedTiming().endTime ?? 0));
+        if (running.length === 0)
+          finish();
+        else
+          Promise.allSettled(running.map((one) => one.finished)).then(arm);
+      }, quiet);
+    };
+    const observer = new MutationObserver(arm);
+    observer.observe(document, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      characterData: true
+    });
+    const limit = setTimeout(finish, cap);
+    arm();
+  }), { cap: milliseconds, quiet: quietFor }).catch(() => page.waitForTimeout(Math.min(milliseconds, 150)));
 }
 var verdict10 = (findings) => findings.length > 0 ? { status: "fail", findings } : { status: "pass" };
 var nextFrame2 = (page) => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))).catch(() => {});
@@ -14617,7 +15509,7 @@ async function visit(page, href) {
     return false;
   }
 }
-var normalizePath = (path) => path.replace(/\/+$/, "") || "/";
+var normalizePath = (path) => path.replace(/\/index\.html?$/i, "").replace(/\/+$/, "") || "/";
 var inspectCurrent = (root, pick) => {
   const nav = pick(root);
   if (!nav)
@@ -14780,7 +15672,12 @@ var probes17 = [
         const topLevel = [
           ...nav.querySelectorAll("a[href]")
         ].filter((anchor) => !anchor.closest("[role=menu], ul ul"));
-        const hidden = topLevel.filter((anchor) => !visible(anchor));
+        const hidden = topLevel.filter((anchor) => {
+          if (!visible(anchor))
+            return true;
+          const rect = anchor.getBoundingClientRect();
+          return rect.right <= 0 || rect.left >= innerWidth || rect.bottom <= 0;
+        });
         const named = (toggle) => `${toggle.getAttribute("aria-label") ?? ""} ${toggle.textContent ?? ""} ${toggle.getAttribute("title") ?? ""}`.trim();
         const toggles = [
           ...root.querySelectorAll("button[aria-expanded], [role=button][aria-expanded]")
@@ -14798,14 +15695,14 @@ var probes17 = [
           return name === "" || /menu|navigation|\bnav\b|hamburger|toggle/i.test(name);
         });
         const shown = toggles.filter(visible);
-        if (shown.length === 0 || hidden.length === 0)
+        if (shown.length === 0)
           return [];
         const style = getComputedStyle(nav);
         const canvas = document.createElement("canvas").getContext("2d");
         let needed = 0;
         if (canvas) {
           canvas.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-          for (const link of hidden)
+          for (const link of topLevel)
             needed += canvas.measureText((link.textContent ?? "").trim()).width + 28;
         }
         const budget = innerWidth - 320;
@@ -14815,7 +15712,7 @@ var probes17 = [
         const rect = toggle.getBoundingClientRect();
         return [
           {
-            message: `menu toggle is displayed (${Math.round(rect.width)}x${Math.round(rect.height)}px) at ${innerWidth}px wide while ${hidden.length} of ${topLevel.length} primary links are hidden; they need about ${Math.round(needed)}px of a ${budget}px row`
+            message: `menu toggle is displayed (${Math.round(rect.width)}x${Math.round(rect.height)}px) at ${innerWidth}px wide while ${hidden.length} of ${topLevel.length} primary links are hidden or off-screen; the links need about ${Math.round(needed)}px of a ${budget}px row`
           }
         ];
       }));
@@ -14948,12 +15845,61 @@ var probes17 = [
           openers.push(index);
       }
       let initial = await countModals();
-      if (openers.length === 0 && initial === 0)
+      const findings = [];
+      let sawDialog = false;
+      if (openers.length === 0 && initial === 0) {
+        const modalSelector = "dialog[open], [role=dialog], [role=alertdialog], [aria-modal=true]";
+        const skip = /close|cancel|dismiss|back|delete|remove|sign.?out|log.?out|pay|buy|purchase|order|submit|send|confirm|save|subscribe|yes|accept|reject|agree/i.source;
+        const eligible = (element, pattern) => {
+          const style = getComputedStyle(element);
+          const rect = element.getBoundingClientRect();
+          const form = element.form;
+          const type = element.type;
+          const label = `${element.getAttribute("aria-label") ?? ""} ${element.textContent ?? ""}`;
+          return style.display !== "none" && style.visibility !== "hidden" && rect.width > 0 && rect.height > 0 && !element.disabled && element.getAttribute("aria-disabled") !== "true" && !(form && type === "submit") && !new RegExp(pattern, "i").test(label);
+        };
+        const plain = scope.locator(`:is(button, [role=button]):not(:is(${modalSelector}) *)`);
+        const inside = page.locator(`:is(${modalSelector}) :is(button, [role=button])`);
+        const guesses = [];
+        const plainTotal = Math.min(await plain.count(), 40);
+        for (let index = 0;index < plainTotal; index += 1)
+          if (await plain.nth(index).evaluate(eligible, skip).catch(() => false))
+            guesses.push(index);
+        for (const index of guesses.slice(0, 10)) {
+          try {
+            await plain.nth(index).click({ timeout: 1000 });
+          } catch {
+            continue;
+          }
+          let count = await countModals();
+          if (count > 0) {
+            sawDialog = true;
+            const innerTotal = Math.min(await inside.count(), 8);
+            let pressed = 0;
+            for (let at = 0;at < innerTotal && pressed < 3; at += 1) {
+              const button = inside.nth(at);
+              if (!await button.evaluate(eligible, skip).catch(() => false))
+                continue;
+              pressed += 1;
+              try {
+                await button.click({ timeout: 1000 });
+                count = Math.max(count, await countModals());
+              } catch {}
+            }
+          }
+          if (count > 1)
+            findings.push({
+              message: `${count} modal dialogs open at once after pressing button ${index + 1}, limit 1`
+            });
+          for (let escape = 0;escape < 3; escape += 1)
+            await page.keyboard.press("Escape");
+        }
+      }
+      if (openers.length === 0 && initial === 0 && !sawDialog)
         return {
           status: "not-applicable",
           reason: "No dialog on the page and no control that opens one."
         };
-      const findings = [];
       if (initial > 1)
         findings.push({
           message: `${initial} modal dialogs open at once on load, limit 1`
@@ -15204,10 +16150,34 @@ var probes17 = [
           requests += 1;
       };
       page.on("request", onRequest);
+      let inflight = 0;
+      const onStart = () => {
+        inflight += 1;
+      };
+      const onEnd = () => {
+        inflight = Math.max(0, inflight - 1);
+      };
+      page.on("request", onStart);
+      page.on("requestfinished", onEnd);
+      page.on("requestfailed", onEnd);
+      const idle = async (milliseconds) => {
+        for (let waited = 0;waited < milliseconds; waited += 100) {
+          await quiet5(page, 300, 100);
+          if (inflight === 0)
+            return;
+        }
+      };
       try {
         const scrollToBottom = () => page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+        const clocked = await page.clock.install().then(() => true).catch(() => false);
+        if (clocked)
+          await page.reload({ waitUntil: "load" });
         await scrollToBottom();
-        await page.waitForLoadState("networkidle", { timeout: 2500 }).catch(() => {});
+        if (clocked)
+          await page.clock.runFor(500).catch(() => {
+            return;
+          });
+        await idle(2500);
         const read = () => footerLink.evaluate((el) => {
           const rect = el.getBoundingClientRect();
           return {
@@ -15219,7 +16189,11 @@ var probes17 = [
         });
         const first = await read();
         requests = 0;
-        await page.waitForTimeout(1000);
+        if (clocked) {
+          await page.clock.runFor(1000);
+          await idle(1000);
+        } else
+          await page.waitForTimeout(1000);
         const second = await read();
         const findings = [];
         if (second.bottom > second.viewport + 1)
@@ -15245,6 +16219,9 @@ var probes17 = [
         return verdict10(findings);
       } finally {
         page.off("request", onRequest);
+        page.off("request", onStart);
+        page.off("requestfinished", onEnd);
+        page.off("requestfailed", onEnd);
       }
     }
   },
@@ -15448,7 +16425,7 @@ var probes17 = [
           if (!await visit(page, href))
             continue;
           await check("deep link");
-          const under = await page.evaluate(`(${nestedRoutes.toString()})(document.body, ${pickNav.toString()}, ${JSON.stringify(new URL(href).pathname)})`).catch(() => []);
+          const under = await page.evaluate(`(${nestedRoutes.toString()})(document.body, ${pickNav.toString()}, ${JSON.stringify(normalizePath(new URL(href).pathname))})`).catch(() => []);
           for (const route of under.slice(0, 1))
             if (nested.length < 3)
               nested.push(route);
@@ -15683,6 +16660,36 @@ var probes17 = [
 ];
 
 // src/probes/categories/overflow.ts
+async function untilShown(page, selector, milliseconds = 100) {
+  await revealed(page, selector, milliseconds);
+  await page.clock.runFor(milliseconds).catch(() => {
+    return;
+  });
+  await page.evaluate(() => Promise.race([
+    Promise.allSettled(document.getAnimations().filter((animation) => animation.playState === "running" && Number.isFinite(animation.effect?.getComputedTiming().endTime ?? 0)).map((animation) => animation.finished)),
+    new Promise((resolve) => setTimeout(resolve, 150))
+  ])).catch(() => {
+    return;
+  });
+}
+var withClock3 = (probe) => ({
+  ...probe,
+  async run(context) {
+    await context.page.clock.install().catch(() => {
+      return;
+    });
+    return probe.run(context);
+  }
+});
+async function revealed(page, selector, milliseconds) {
+  await page.waitForFunction((query) => [...document.querySelectorAll(query)].some((element) => {
+    const box = element.getBoundingClientRect();
+    const style = getComputedStyle(element);
+    return box.width > 0 && box.height > 0 && style.visibility !== "hidden" && style.display !== "none";
+  }), selector, { timeout: milliseconds, polling: "raf" }).catch(() => {
+    return;
+  });
+}
 function verdict11(findings) {
   return findings.length > 0 ? { status: "fail", findings } : { status: "pass" };
 }
@@ -15721,7 +16728,7 @@ async function documentScrollFindings(page, label) {
   ] : [];
 }
 var fixtureViewportReason = "This rule is measured at a phone-sized viewport, and a specimen stage cannot resize the viewport it sits in. Run it in page mode.";
-var probes18 = [
+var probeList3 = [
   {
     id: "UI-001",
     tier: "dom",
@@ -16185,7 +17192,7 @@ var probes18 = [
           continue;
         try {
           await trigger.click({ timeout: 500 });
-          await page.waitForTimeout(100);
+          await untilShown(page, '[role="menu"], [role="listbox"], [role="dialog"], [popover]');
           results.push(await checkOverlays());
           await page.keyboard.press("Escape");
         } catch {}
@@ -16295,7 +17302,7 @@ var probes18 = [
       try {
         await page.setViewportSize(size);
         await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => resolve())));
-        const triggers = scope.locator("[aria-describedby]");
+        const triggers = scope.locator("[aria-describedby], [data-tooltip], [data-tip], [data-tippy-content], [data-bs-toggle=tooltip], [data-state=closed]:not([aria-expanded])");
         const count = await triggers.count();
         const findings = [];
         let tooltips = 0;
@@ -16321,20 +17328,21 @@ var probes18 = [
         for (let index = 0;index < count && tried < 6; index++) {
           const trigger = triggers.nth(index);
           const described = await trigger.getAttribute("aria-describedby");
-          const hasTooltip = described ? await page.evaluate((ids) => ids.split(/\s+/).some((id) => document.getElementById(id)?.getAttribute("role") === "tooltip"), described) : false;
+          const declaresTooltip = await trigger.evaluate((element) => element.matches("[data-tooltip], [data-tip], [data-tippy-content], [data-bs-toggle=tooltip], [data-state=closed]:not([aria-expanded])"));
+          const hasTooltip = declaresTooltip ? true : described ? await page.evaluate((ids) => ids.split(/\s+/).some((id) => document.getElementById(id)?.getAttribute("role") === "tooltip"), described) : false;
           if (!hasTooltip)
             continue;
           tried++;
           try {
             await trigger.scrollIntoViewIfNeeded({ timeout: 400 });
             await trigger.hover({ timeout: 400 });
-            await page.waitForTimeout(100);
+            await untilShown(page, "[role=tooltip]");
             let result = await measure();
             tooltips += result.seen;
             findings.push(...result.out);
             await page.mouse.move(0, 0);
             await trigger.focus({ timeout: 400 });
-            await page.waitForTimeout(100);
+            await untilShown(page, "[role=tooltip]");
             result = await measure();
             tooltips += result.seen;
             findings.push(...result.out);
@@ -16592,10 +17600,25 @@ ${"x".repeat(200)}`);
     }
   }
 ];
+var probes18 = probeList3.map(withClock3);
 
 // src/probes/categories/patterns.ts
 function verdict12(findings) {
   return findings.length > 0 ? { status: "fail", findings } : { status: "pass" };
+}
+async function structuralPath(scope) {
+  return scope.evaluate((element) => {
+    const parts = [];
+    for (let node = element;node && node !== document.documentElement; node = node.parentElement) {
+      if (node === document.body) {
+        parts.unshift("body");
+        break;
+      }
+      const siblings = node.parentElement ? [...node.parentElement.children] : [];
+      parts.unshift(`${node.tagName.toLowerCase()}:nth-child(${siblings.indexOf(node) + 1})`);
+    }
+    return parts.join(" > ");
+  });
 }
 var probes19 = [
   {
@@ -16663,27 +17686,28 @@ var probes19 = [
           reason: "The page clock could not be installed."
         };
       }
-      const readCountdown = () => scope.evaluate((root) => {
+      const readCountdownIn = (root) => {
         const text = root.innerText ?? "";
         const context = /ends|left|remaining|expires|hurry|offer|sale|deal/i;
         for (const line of text.split(`
 `)) {
           if (!context.test(line))
             continue;
-          const clock = /(?<![\d:])(\d{1,2}):(\d{2})(?::(\d{2}))?(?![\d:])(?!\s?[ap]\.?m\b)/i.exec(line);
+          const clock = /(?<![\d:])(\d{1,3}):(\d{2})(?::(\d{2}))?(?![\d:])(?!\s?[ap]\.?m\b)/i.exec(line);
           if (clock) {
             const parts = clock.slice(1).filter(Boolean).map(Number);
             const seconds = parts.length === 3 ? parts[0] * 3600 + parts[1] * 60 + parts[2] : parts[0] * 60 + parts[1];
-            return { line: line.trim(), seconds };
+            return { line: line.trim(), seconds, now: Date.now() };
           }
           const units = /(?:(\d+)\s*h(?:ours?|rs?)?\b)?\s*(?:(\d+)\s*m(?:in(?:ute)?s?)?\b)\s*(?:(\d+)\s*s(?:ec(?:ond)?s?)?\b)?/i.exec(line);
           if (units && (units[1] || units[2])) {
             const seconds = Number(units[1] ?? 0) * 3600 + Number(units[2] ?? 0) * 60 + Number(units[3] ?? 0);
-            return { line: line.trim(), seconds };
+            return { line: line.trim(), seconds, now: Date.now() };
           }
         }
         return null;
-      });
+      };
+      const readCountdown = () => scope.evaluate(readCountdownIn);
       const claimText = await scope.evaluate((root) => {
         const text = root.innerText ?? "";
         return /\b\d+\s+(people|others|shoppers|customers|users)\s+(are\s+)?(viewing|watching|looking)\b/i.exec(text)?.[0] ?? null;
@@ -16710,6 +17734,21 @@ var probes19 = [
             });
           }
         }
+      }
+      if (before && findings.length === 0) {
+        try {
+          await page.reload();
+          const reloaded = await readCountdown();
+          if (reloaded && reloaded.seconds > 0) {
+            const elapsed = (reloaded.now - before.now) / 1000;
+            const drop = before.seconds - reloaded.seconds;
+            if (Math.abs(drop - elapsed) > 60) {
+              findings.push({
+                message: `countdown "${before.line}" showed ${before.seconds}s, then ${reloaded.seconds}s on a fresh load ${Math.round(elapsed)}s later (dropped ${drop}s, expected ${Math.round(elapsed)}s +/- 60s), so it restarts on every visit`
+              });
+            }
+          }
+        } catch {}
       }
       let randomNearClaim = false;
       if (mode === "page") {
@@ -16754,7 +17793,43 @@ var probes19 = [
             message: "Math.random sits within 10 lines of text matching /viewing|watching|left in stock/i"
           });
       }
-      if (!before && !claimText && !randomNearClaim) {
+      let freshCountdown = false;
+      const browser = page.context().browser();
+      if (mode === "page" && browser && findings.length === 0) {
+        const path = await structuralPath(scope);
+        const visit = async (time, wait) => {
+          const context = await browser.newContext();
+          try {
+            await context.clock.install({ time });
+            const fresh = await context.newPage();
+            await fresh.goto(page.url(), { waitUntil: "load" });
+            const read = () => fresh.locator(path).first().evaluate(readCountdownIn);
+            const first = await read();
+            if (first && wait > 0)
+              await fresh.clock.runFor(wait);
+            return { first, later: first && wait > 0 ? await read() : null };
+          } finally {
+            await context.close();
+          }
+        };
+        try {
+          const start = new Date("2026-01-01T12:00:00Z");
+          const firstVisitor = await visit(start, 61000);
+          if (firstVisitor.first && firstVisitor.later && firstVisitor.later.seconds !== firstVisitor.first.seconds) {
+            freshCountdown = true;
+            const hourLater = await visit(new Date(start.getTime() + 3600000), 0);
+            if (hourLater.first && hourLater.first.seconds > 0) {
+              const elapsed = (hourLater.first.now - firstVisitor.first.now) / 1000;
+              const drop = firstVisitor.first.seconds - hourLater.first.seconds;
+              if (Math.abs(drop - elapsed) > 60)
+                findings.push({
+                  message: `countdown "${firstVisitor.first.line}" showed ${firstVisitor.first.seconds}s to one visitor and ${hourLater.first.seconds}s to a fresh visitor ${Math.round(elapsed)}s later (dropped ${drop}s, expected ${Math.round(elapsed)}s +/- 60s), so the deadline is set per visitor and not by the offer`
+                });
+            }
+          }
+        } catch {}
+      }
+      if (!before && !freshCountdown && !claimText && !randomNearClaim) {
         return {
           status: "not-applicable",
           reason: "No countdown or live-viewer claim found in scope."
@@ -16775,6 +17850,13 @@ var probes19 = [
         await page.clock.install();
         await page.reload();
         await page.clock.runFor(1e4);
+        await page.evaluate((milliseconds) => {
+          for (const animation of document.getAnimations()) {
+            try {
+              animation.currentTime = Number(animation.currentTime ?? 0) + milliseconds;
+            } catch {}
+          }
+        }, 1e4);
       } catch {
         return {
           status: "not-verified",
@@ -16871,7 +17953,7 @@ var probes19 = [
       reason: "The specimen's carousel is a static drawing with no script, so nothing changes when the page clock advances; the check needs a live slider."
     },
     async run({ page, scope, mode }) {
-      const carouselSelector = '[aria-roledescription="carousel" i], [class*="carousel" i], [class*="swiper" i], [class*="slick" i], [class*="slider" i]';
+      const carouselSelector = '[aria-roledescription="carousel" i], [aria-roledescription="slideshow" i], [class*="carousel" i], [class*="swiper" i], [class*="slick" i], [class*="slider" i], [class*="slideshow" i], [class*="splide" i], [class*="glide" i], [class*="flickity" i], [class*="owl-" i], [class*="rotator" i]';
       if (await scope.locator(carouselSelector).count() === 0) {
         return {
           status: "not-applicable",
@@ -16887,7 +17969,17 @@ var probes19 = [
           reason: "The page clock could not be installed."
         };
       }
-      const snapshot = () => scope.evaluate((root, selector) => {
+      const snapshot = async () => {
+        await page.evaluate(() => {
+          for (const animation of document.getAnimations()) {
+            try {
+              animation.finish();
+            } catch {}
+          }
+        });
+        return readSlides();
+      };
+      const readSlides = () => scope.evaluate((root, selector) => {
         const carousels = [
           ...root.querySelectorAll(selector)
         ].filter((candidate) => !candidate.matches("input, select") && !candidate.parentElement?.closest(selector) && candidate.checkVisibility());
@@ -16914,10 +18006,17 @@ var probes19 = [
         return pieces.join("|");
       }, carouselSelector);
       const findings = [];
+      const changesWithin = async (start, milliseconds) => {
+        let changed = false;
+        for (let elapsed = 0;elapsed < milliseconds; elapsed += 1000) {
+          await page.clock.runFor(1000);
+          if (await snapshot() !== start)
+            changed = true;
+        }
+        return changed;
+      };
       const first = await snapshot();
-      await page.clock.runFor(30000);
-      const second = await snapshot();
-      if (first !== second) {
+      if (await changesWithin(first, 30000)) {
         const pause = scope.getByRole("button", { name: /pause|stop/i }).first();
         if (await pause.count() === 0 || !await pause.isVisible()) {
           findings.push({
@@ -16926,8 +18025,7 @@ var probes19 = [
         } else {
           await pause.click();
           const paused = await snapshot();
-          await page.clock.runFor(30000);
-          if (await snapshot() !== paused)
+          if (await changesWithin(paused, 30000))
             findings.push({
               message: "slides kept changing for 30s after the pause control was activated"
             });
@@ -16938,8 +18036,7 @@ var probes19 = [
         try {
           await page.reload();
           const start = await snapshot();
-          await page.clock.runFor(30000);
-          if (await snapshot() !== start)
+          if (await changesWithin(start, 30000))
             findings.push({
               message: "slides still auto-advance with prefers-reduced-motion: reduce"
             });
@@ -16957,8 +18054,8 @@ var probes19 = [
       representable: false,
       reason: "The check drives a multi-step purchase flow and compares the first price to the final total; the specimen is two static snapshots with no flow to drive."
     },
-    async run({ scope }) {
-      const outcome = await scope.evaluate((root) => {
+    async run({ page, scope }) {
+      const summarise = () => scope.evaluate((root) => {
         const lines = (root.innerText ?? "").split(`
 `).map((line) => line.trim()).filter(Boolean);
         const money = /[$€£]\s?(\d[\d,]*(?:\.\d{2})?)/;
@@ -16970,33 +18067,89 @@ var probes19 = [
           const next = bare.exec(lines[index + 1] ?? "");
           return next ? Number(next[1].replace(/,/g, "")) : null;
         };
+        const isTotal = (line) => /^((order|grand|estimated|final|cart|basket|booking|trip|purchase|payment)\s+)?total\b/i.test(line) || /^(amount|balance) due\b/i.test(line);
         let firstPrice = null;
         let total = null;
         const fees = [];
+        let taxes = 0;
+        let taxLabelled = false;
         for (const [index, line] of lines.entries()) {
           if (firstPrice === null) {
             const match = money.exec(line);
-            if (match && !/^total\b/i.test(line))
+            if (match && !isTotal(line))
               firstPrice = Number(match[1].replace(/,/g, ""));
           }
-          if (/^total\b/i.test(line))
+          if (isTotal(line))
             total = amountNear(index);
-          else if (/fee|surcharge|handling|service charge/i.test(line)) {
+          else if (/\b(sales\s+)?tax(es)?\b|\bvat\b|\bgst\b/i.test(line)) {
+            const amount = amountNear(index);
+            if (amount) {
+              taxes += amount;
+              taxLabelled ||= /estimat|calculat|address|zip|postcode|at checkout|will be|depend/i.test(line);
+            }
+          } else if (/fee|surcharge|handling|\bcharge\b|processing|convenience|resort|destination/i.test(line) && !/\b(free|no|waived|included|over|minimum|up to|from|save|off)\b/i.test(line)) {
             const amount = amountNear(index);
             if (amount)
               fees.push({ label: line, amount });
           }
         }
-        return { firstPrice, total, fees };
+        return { firstPrice, total, fees, taxes, taxLabelled };
       });
-      if (outcome.total === null || outcome.fees.length === 0) {
+      let outcome = await summarise();
+      const startPrice = outcome.firstPrice;
+      let driven = false;
+      const stepLabel = /^\s*(continue|next|check ?out|proceed|review|add to (cart|basket|bag|trolley)|view (cart|basket|bag)|buy|book|get tickets|purchase|reserve|select|confirm)/i;
+      const commitLabel = /place (your |my )?order|\bpay (now|with|[$£€])|complete (my |your )?(order|purchase|booking)|submit (your |my )?order|confirm (your |my )?(order|payment)|confirm and pay/i;
+      const advance = (haveTotal) => {
+        const candidates = scope.locator("button, input[type=submit], [role=button], a[href]").filter({ hasText: stepLabel }).filter({ visible: true });
+        return haveTotal ? candidates.filter({ hasNotText: commitLabel }) : candidates;
+      };
+      try {
+        for (let step = 0;step < 6 && (outcome.total === null || outcome.fees.length === 0); step += 1) {
+          const button = advance(outcome.total !== null).first();
+          if (await button.count() === 0 || !await button.isEnabled())
+            break;
+          await button.click({ timeout: 2000 });
+          driven = true;
+          await page.waitForTimeout(150);
+          outcome = await summarise();
+        }
+      } catch {
         return {
-          status: "not-applicable",
-          reason: "No checkout summary with a total and itemised fees in scope; the purchase flow must be driven to reach it."
+          status: "not-verified",
+          reason: "The page navigated or changed while the purchase flow was being driven, so the final total could not be read."
         };
       }
-      if (outcome.firstPrice !== null && Math.abs(outcome.total - outcome.firstPrice) <= 0.005) {
+      if (outcome.total === null) {
+        return {
+          status: "not-applicable",
+          reason: "No checkout summary with a total in scope; the purchase flow must be driven to reach it."
+        };
+      }
+      const first = driven ? startPrice : outcome.firstPrice;
+      if (first !== null && Math.abs(outcome.total - first) <= 0.005) {
         return { status: "pass" };
+      }
+      const extra = first === null ? null : outcome.total - first;
+      if (extra !== null && outcome.taxLabelled && Math.abs(extra - outcome.taxes) <= 0.005) {
+        return { status: "pass" };
+      }
+      if (driven && first !== null) {
+        const itemised = outcome.fees.length > 0 ? `with fees (${outcome.fees.map((fee) => `${fee.label}: ${fee.amount}`).join("; ")})` : `an extra ${(outcome.total - first).toFixed(2)} that no estimated tax explains`;
+        return {
+          status: "fail",
+          findings: [
+            {
+              message: `first price shown was ${first.toFixed(2)} but the final total is ${outcome.total.toFixed(2)}, ${itemised} that only appeared at a later step`
+            }
+          ]
+        };
+      }
+      if (outcome.fees.length === 0) {
+        return {
+          status: "not-applicable",
+          reason: "No itemised fees and no earlier price to compare the total with; the purchase flow must be driven to reach it."
+        };
       }
       return {
         status: "not-verified",
@@ -17104,16 +18257,33 @@ var probes19 = [
 
 // src/probes/categories/prompts.ts
 var result2 = (findings) => findings.length > 0 ? { status: "fail", findings } : { status: "pass" };
-var settle4 = (page, milliseconds = 200) => page.waitForTimeout(milliseconds);
+var settle7 = (page) => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+async function settleUntil(page, done, capMilliseconds = 500) {
+  await settle7(page);
+  for (let waited = 0;waited < capMilliseconds && !await done().catch(() => false); waited += 50)
+    await page.waitForTimeout(50);
+}
 var notApplicable = (reason) => ({
   status: "not-applicable",
   reason
 });
 var isHttp = (url) => /^https?:/i.test(url);
+async function openSiblingPage(page) {
+  const context = page.context();
+  const browser = context.browser();
+  if (!browser)
+    return { page: await context.newPage(), dispose: async () => {} };
+  const copy = await browser.newContext({
+    storageState: await context.storageState()
+  });
+  return { page: await copy.newPage(), dispose: () => copy.close() };
+}
 function tagActionableMessages(root) {
   const attribute = "data-loupe-watch";
-  for (const old of document.querySelectorAll(`[${attribute}]`))
+  for (const old of document.querySelectorAll(`[${attribute}]`)) {
     old.removeAttribute(attribute);
+    old.removeAttribute("data-loupe-watch-kind");
+  }
   const isVisible = (element) => {
     const style = getComputedStyle(element);
     const box = element.getBoundingClientRect();
@@ -17139,8 +18309,6 @@ function tagActionableMessages(root) {
     if (!isVisible(element) || !(element.textContent ?? "").trim())
       return false;
     const named = element.hasAttribute("data-sonner-toast") || /toast|snackbar/i.test(String(element.getAttribute("class") ?? ""));
-    if (!named && !floats(element))
-      return false;
     const hasAction = [
       ...element.querySelectorAll('a[href], button, [role="button"], [role="link"]')
     ].some((control) => !isClose(control));
@@ -17150,14 +18318,55 @@ function tagActionableMessages(root) {
     return alertish || errorWording.test(element.textContent ?? "");
   });
   const innermost = kept.filter((element) => !kept.some((other) => other !== element && element.contains(other)));
-  innermost.forEach((element, index) => element.setAttribute(attribute, String(index)));
+  innermost.forEach((element, index) => {
+    element.setAttribute(attribute, String(index));
+    const named = element.hasAttribute("data-sonner-toast") || /toast|snackbar/i.test(String(element.getAttribute("class") ?? ""));
+    element.setAttribute("data-loupe-watch-kind", named || floats(element) ? "floating" : "inline");
+  });
   return innermost.map((element) => (element.textContent ?? "").trim().slice(0, 50));
 }
 var removeTags = (scope) => scope.evaluate(() => {
-  for (const attribute of ["data-loupe-watch", "data-loupe-prompt"])
+  for (const attribute of [
+    "data-loupe-watch",
+    "data-loupe-watch-kind",
+    "data-loupe-prompt"
+  ])
     for (const element of document.querySelectorAll(`[${attribute}]`))
       element.removeAttribute(attribute);
 }).catch(() => {});
+var visibleWatchedMessages = () => [...document.querySelectorAll("[data-loupe-watch]")].filter((element) => {
+  const style = getComputedStyle(element);
+  const box = element.getBoundingClientRect();
+  return style.display !== "none" && style.visibility !== "hidden" && Number.parseFloat(style.opacity) > 0 && box.width > 0 && box.height > 0;
+}).map((element) => Number(element.getAttribute("data-loupe-watch")));
+async function messagesGoneAfterSixtySeconds(page, names) {
+  const url = page.url();
+  if (!isHttp(url))
+    return null;
+  const sibling = await openSiblingPage(page);
+  try {
+    await sibling.page.clock.install();
+    await sibling.page.goto(url, { waitUntil: "load", timeout: 15000 });
+    await settle7(sibling.page);
+    const reopened = await sibling.page.locator("body").evaluate(tagActionableMessages);
+    if (names.some((name) => !reopened.includes(name)))
+      return null;
+    await sibling.page.clock.runFor(60000);
+    await sibling.page.evaluate(() => {
+      for (const animation of document.getAnimations())
+        try {
+          animation.finish();
+        } catch {}
+    });
+    await settle7(sibling.page);
+    const alive = await sibling.page.evaluate(visibleWatchedMessages);
+    return reopened.filter((text, index) => names.includes(text) && !alive.includes(index));
+  } catch {
+    return null;
+  } finally {
+    await sibling.dispose().catch(() => {});
+  }
+}
 var probes20 = [
   {
     id: "UI-254",
@@ -17223,8 +18432,8 @@ var probes20 = [
       representable: false,
       reason: "The check seeds known unread counts (0, k, and above the cap) and re-reads the badge each time; a static specimen holds one frozen state and cannot be reseeded."
     },
-    async run({ scope }) {
-      const reports = await scope.evaluate((root) => {
+    async run({ page, scope }) {
+      const readReports = () => scope.evaluate((root) => {
         const visible = (element) => {
           const style = getComputedStyle(element);
           const box = element.getBoundingClientRect();
@@ -17245,6 +18454,7 @@ var probes20 = [
           };
         });
       });
+      const reports = await readReports();
       if (reports.length === 0) {
         return notApplicable("No notifications control in scope.");
       }
@@ -17270,10 +18480,35 @@ var probes20 = [
         }
       }
       if (findings.length === 0) {
-        return {
-          status: "not-verified",
-          reason: "No visible defect in the badge as rendered, but its clearing after items are read and its cap at a seeded count cannot be exercised from the page."
-        };
+        const markRead = scope.locator('button, a, [role="button"]').filter({
+          hasText: /mark (all|everything)( as)? read|clear all notifications/i
+        }).filter({ visible: true }).first();
+        if (await markRead.count() === 0) {
+          return {
+            status: "not-verified",
+            reason: "No visible defect in the badge as rendered, but its clearing after items are read and its cap at a seeded count cannot be exercised from the page."
+          };
+        }
+        try {
+          await markRead.click({ timeout: 3000 });
+        } catch {
+          return {
+            status: "not-verified",
+            reason: "The mark-all-read control could not be clicked."
+          };
+        }
+        await settleUntil(page, async () => (await readReports()).every((report) => report.badge === null && !/\b[1-9]\d*\+?\s+unread\b/i.test(report.accessible)), 200);
+        for (const report of await readReports()) {
+          if (report.badge !== null) {
+            findings.push({
+              message: `"${report.name}" still shows badge "${report.badge}" after every notification was marked read (limit: absent at 0 unread)`
+            });
+          } else if (/\b[1-9]\d*\+?\s+unread\b/i.test(report.accessible)) {
+            findings.push({
+              message: `"${report.name}" accessible name still claims unread items after every notification was marked read`
+            });
+          }
+        }
       }
       return result2(findings);
     }
@@ -17288,7 +18523,9 @@ var probes20 = [
     async run({ page }) {
       const url = page.url();
       const browser = page.context().browser();
-      if (!isHttp(url) || !/unsubscrib|opt-?out|email-?preferences/i.test(url)) {
+      const unsubscribeWords = /unsubscrib|opt-?out|email-?preferences/i;
+      const headlines = isHttp(url) ? await page.evaluate(() => [...document.querySelectorAll("title, h1, h2")].map((element) => element.textContent ?? "").join(" ")).catch(() => "") : "";
+      if (!isHttp(url) || !(unsubscribeWords.test(url) || /unsubscrib/i.test(headlines))) {
         return notApplicable("The page is not an unsubscribe link.");
       }
       if (!browser) {
@@ -17307,7 +18544,12 @@ var probes20 = [
             reason: `A fresh context could not load ${url}.`
           };
         }
-        await settle4(fresh, 300);
+        const confirmation = /unsubscribed|removed from|no longer receive|won't (get|receive)|preferences (saved|updated)/i;
+        const body = () => fresh.evaluate(() => document.body.innerText);
+        const confirm = fresh.getByRole("button", {
+          name: /^(yes,? )?(confirm( unsubscribe)?|unsubscribe( me)?|yes)\b/i
+        }).filter({ hasNotText: /keep|stay|resubscribe|cancel|no\b/i }).first();
+        await settleUntil(fresh, async () => confirmation.test(await body()) || await confirm.count() > 0);
         const findings = [];
         const finalUrl = new URL(fresh.url());
         if (/login|sign-?in|auth/i.test(finalUrl.pathname)) {
@@ -17320,15 +18562,10 @@ var probes20 = [
             message: `response status ${response.status()} (limit 200)`
           });
         }
-        const confirmation = /unsubscribed|removed from|no longer receive|won't (get|receive)|preferences (saved|updated)/i;
-        const body = () => fresh.evaluate(() => document.body.innerText);
         if (!confirmation.test(await body())) {
-          const confirm = fresh.getByRole("button", {
-            name: /^(yes,? )?(confirm( unsubscribe)?|unsubscribe( me)?|yes)\b/i
-          }).filter({ hasNotText: /keep|stay|resubscribe|cancel|no\b/i }).first();
           if (await confirm.count() > 0) {
             await confirm.click({ noWaitAfter: true }).catch(() => {});
-            await settle4(fresh, 500);
+            await settleUntil(fresh, async () => confirmation.test(await body()));
           }
           if (!confirmation.test(await body())) {
             findings.push({
@@ -17400,7 +18637,9 @@ var probes20 = [
           reason: "The decline control could not be clicked (covered or detached)."
         };
       }
-      await settle4(page, 400);
+      await settle7(page);
+      for (let attempt = 0;attempt < 8 && await stored() === beforeStored; attempt++)
+        await page.waitForTimeout(50);
       const findings = [];
       if (await stored() === beforeStored) {
         findings.push({
@@ -17408,8 +18647,14 @@ var probes20 = [
         });
       }
       if (signature && isHttp(url)) {
-        const again = await page.context().newPage();
+        const sibling = await openSiblingPage(page);
+        const again = sibling.page;
+        const afterLoad = async () => {
+          await again.clock.runFor(5000).catch(() => {});
+          await settle7(again);
+        };
         try {
+          await again.clock.install();
           const loaded = await again.goto(url, { waitUntil: "load", timeout: 15000 }).catch(() => null);
           if (!loaded) {
             return {
@@ -17417,7 +18662,7 @@ var probes20 = [
               reason: `The page could not be reloaded in the same context to see whether the prompt returns: ${url}`
             };
           }
-          await settle4(again, 400);
+          await afterLoad();
           if (await again.getByText(signature, { exact: false }).first().isVisible().catch(() => false)) {
             findings.push({
               message: `prompt "${signature.slice(0, 50)}" is visible again on a new page after being declined (limit 0 appearances)`
@@ -17440,7 +18685,7 @@ var probes20 = [
           });
           for (const link of links.slice(0, 5)) {
             await again.goto(link, { waitUntil: "load", timeout: 15000 }).catch(() => {});
-            await settle4(again, 300);
+            await afterLoad();
             if (await again.getByText(signature, { exact: false }).first().isVisible().catch(() => false)) {
               findings.push({
                 message: `prompt "${signature.slice(0, 50)}" is visible again on ${link} (limit 0 appearances)`
@@ -17449,7 +18694,7 @@ var probes20 = [
             }
           }
         } finally {
-          await again.close();
+          await sibling.dispose();
         }
       }
       return result2(findings);
@@ -17468,15 +18713,17 @@ var probes20 = [
         if (names.length === 0) {
           return notApplicable("No floating error message with a link or button in scope.");
         }
+        const gone = await messagesGoneAfterSixtySeconds(page, names);
+        if (gone !== null) {
+          return result2(gone.map((text) => ({
+            message: `message "${text}" with an action disappeared within 60 seconds without interaction (limit: still visible)`
+          })));
+        }
         const vanished = new Set;
         const watchedSeconds = 6.5;
         for (let tick = 0;tick < watchedSeconds * 4; tick++) {
-          await settle4(page, 250);
-          const alive = await page.evaluate(() => [...document.querySelectorAll("[data-loupe-watch]")].filter((element) => {
-            const style = getComputedStyle(element);
-            const box = element.getBoundingClientRect();
-            return style.display !== "none" && style.visibility !== "hidden" && Number.parseFloat(style.opacity) > 0 && box.width > 0 && box.height > 0;
-          }).map((element) => Number(element.getAttribute("data-loupe-watch"))));
+          await page.waitForTimeout(250);
+          const alive = await page.evaluate(visibleWatchedMessages);
           for (let index = 0;index < names.length; index++)
             if (!alive.includes(index))
               vanished.add(index);
@@ -17484,9 +18731,12 @@ var probes20 = [
             break;
         }
         if (vanished.size === 0) {
+          const floating = await page.evaluate(() => document.querySelectorAll('[data-loupe-watch-kind="floating"]').length);
+          if (floating === 0 && !isHttp(page.url()))
+            return { status: "pass" };
           return {
             status: "not-verified",
-            reason: `${names.length} message(s) with an action were still visible after ${watchedSeconds} real seconds, but the rule's 60 second fast-forward cannot be applied to timers that are already running.`
+            reason: `${names.length} message(s) with an action were still visible after ${watchedSeconds} real seconds, but the rule's 60 second fast-forward cannot be applied to timers that are already running, and a plain reload of the page does not raise them again.`
           };
         }
         const findings = [...vanished].map((index) => ({
@@ -17548,10 +18798,15 @@ var probes20 = [
     async run({ page }) {
       const url = page.url();
       const browser = page.context().browser();
-      if (!isHttp(url) || !/checkout|cart|payment|\bpay\b|billing|signup|sign-up|register|onboarding|place-order/i.test(new URL(url).pathname)) {
+      if (!isHttp(url)) {
+        return notApplicable("The page is not an http(s) route.");
+      }
+      const headlines = await page.evaluate(() => [...document.querySelectorAll("title, h1, h2")].filter((element) => element.checkVisibility()).map((element) => element.textContent ?? "").join(" ")).catch(() => "");
+      const flowWords = /checkout|cart|payment|\bpay\b|billing|signup|sign-up|register|onboarding|place-order/i;
+      if (!flowWords.test(new URL(url).pathname) && !flowWords.test(headlines.replace(/place order/gi, "place-order"))) {
         return notApplicable("The page is not a recognisable critical flow (checkout, payment, signup).");
       }
-      if (/confirm|success|thank|complete|receipt|done|delivered|welcome/i.test(new URL(url).pathname)) {
+      if (/confirm|success|thank|complete|receipt|done|delivered|welcome/i.test(new URL(url).pathname) || /thank you|confirmed|order placed|payment (received|successful)|all done|you.re all set/i.test(headlines)) {
         return notApplicable("The page is the end of the flow (a confirmation or success page), where a rating prompt is allowed.");
       }
       if (!browser) {
@@ -17590,7 +18845,7 @@ var probes20 = [
           };
         }
         await fresh.clock.fastForward(30000);
-        await settle4(fresh, 300);
+        await settle7(fresh);
         const matches = await fresh.evaluate(() => {
           const added = window.__loupePrompts ?? [];
           const ask = /enjoying|rate (us|the app|your)|how (are we|was)|\bnps\b|recommend/i;
@@ -17638,9 +18893,9 @@ var probes20 = [
       if (!isHttp(url)) {
         return notApplicable("The page is not an http(s) route that can be reopened.");
       }
-      const context = page.context();
       const closeAndCount = async (edit) => {
-        const fresh = await context.newPage();
+        const sibling = await openSiblingPage(page);
+        const fresh = sibling.page;
         const dialogs = [];
         fresh.on("dialog", (dialog) => {
           dialogs.push(dialog.type());
@@ -17683,6 +18938,7 @@ var probes20 = [
             })
           ]);
           clearTimeout(giveUp);
+          await sibling.dispose().catch(() => {});
         }
         return {
           before: dialogs.filter((type) => type === "beforeunload").length,
@@ -17810,8 +19066,20 @@ var probes20 = [
           reason: "The Reject control could not be clicked (covered or detached)."
         };
       }
-      await settle4(page, 500);
-      if (await reject.isVisible().catch(() => false)) {
+      await page.waitForTimeout(500);
+      const stillAsking = await scope.locator("[data-loupe-banner]").first().evaluate((banner) => {
+        const style = getComputedStyle(banner);
+        const box = banner.getBoundingClientRect();
+        if (style.display === "none" || style.visibility === "hidden" || box.width === 0 || box.height === 0)
+          return false;
+        return [
+          ...banner.querySelectorAll('button, [role="button"], a[href], input[type="button"], input[type="submit"]')
+        ].some((control) => {
+          const controlBox = control.getBoundingClientRect();
+          return controlBox.width > 0 && controlBox.height > 0 && getComputedStyle(control).visibility !== "hidden" && /accept|reject|decline|deny|agree|allow|confirm|sure/i.test(`${control.textContent ?? ""} ${control.value ?? ""}`);
+        });
+      }).catch(() => false);
+      if (stillAsking || await reject.isVisible().catch(() => false)) {
         findings.push({
           message: "one click on Reject did not complete the choice (limit: exactly 1 click)"
         });
@@ -17830,7 +19098,8 @@ var probes20 = [
 
 // src/probes/categories/rich.ts
 var result3 = (findings) => findings.length > 0 ? { status: "fail", findings } : { status: "pass" };
-var settle5 = (page, milliseconds = 150) => page.waitForTimeout(milliseconds);
+var settle8 = (page, milliseconds = 150) => page.waitForTimeout(milliseconds);
+var frames = (page) => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
 var notApplicable2 = (reason) => ({
   status: "not-applicable",
   reason
@@ -17914,15 +19183,28 @@ var probes21 = [
         });
         await input.setInputFiles({
           ...acceptedFile(await input.getAttribute("accept")),
-          buffer: Buffer.alloc(8 * 1024 * 1024, 1)
+          buffer: Buffer.alloc(2 * 1024 * 1024, 1)
         });
         const form = input.locator("xpath=ancestor::form[1]");
+        let submit = null;
         if (await form.count() > 0) {
-          const submit = form.locator('button[type="submit"], input[type="submit"], button:not([type])').filter({ hasNotText: /cancel|reset|clear|remove/i }).first();
-          if (await submit.count() > 0)
-            await submit.click({ noWaitAfter: true, timeout: 2000 }).catch(() => {});
+          const candidate = form.locator('button[type="submit"], input[type="submit"], button:not([type])').filter({ hasNotText: /cancel|reset|clear|remove/i }).first();
+          if (await candidate.count() > 0)
+            submit = candidate;
         }
-        await settle5(page, 3000);
+        if (!submit) {
+          for (let depth = 1;depth <= 3 && !submit; depth++) {
+            const candidate = input.locator(`xpath=ancestor::*[${depth}]`).getByRole("button", {
+              name: /upload|send|submit|start|save|attach|import|post/i
+            }).filter({ visible: true }).filter({
+              hasNotText: /cancel|stop|abort|reset|clear|remove|choose|browse/i
+            }).first();
+            if (await candidate.count() > 0)
+              submit = candidate;
+          }
+        }
+        if (submit)
+          await submit.click({ noWaitAfter: true, timeout: 2000 }).catch(() => {});
         const sample = () => scope.evaluate((root) => {
           const bar = [
             ...root.querySelectorAll('progress, [role="progressbar"]')
@@ -17936,8 +19218,68 @@ var probes21 = [
           const raw = bar instanceof HTMLProgressElement && bar.hasAttribute("value") ? bar.value : Number.parseFloat(bar.getAttribute("aria-valuenow") ?? "");
           return { value: Number.isNaN(raw) ? null : raw };
         });
+        await page.waitForFunction(() => new Promise((resolve) => {
+          const visibleBar = () => [
+            ...document.querySelectorAll('progress, [role="progressbar"]')
+          ].some((element) => {
+            const style = getComputedStyle(element);
+            const box = element.getBoundingClientRect();
+            return style.display !== "none" && style.visibility !== "hidden" && box.width > 0 && box.height > 0;
+          });
+          let quiet;
+          const finish = () => {
+            observer.disconnect();
+            clearTimeout(quiet);
+            clearTimeout(cap);
+            resolve(true);
+          };
+          const arm = () => {
+            clearTimeout(quiet);
+            quiet = setTimeout(finish, 1000);
+          };
+          const observer = new MutationObserver(() => {
+            if (visibleBar())
+              finish();
+            else
+              arm();
+          });
+          observer.observe(document, {
+            subtree: true,
+            childList: true,
+            attributes: true,
+            characterData: true
+          });
+          const cap = setTimeout(finish, 3000);
+          if (visibleBar())
+            finish();
+          else
+            arm();
+        }), undefined, { timeout: 4000 }).catch(() => {});
         const first = await sample();
-        await settle5(page, 2000);
+        if (first && first.value !== null) {
+          await scope.evaluate((root, base) => new Promise((resolve) => {
+            const read = () => {
+              const bar = [
+                ...root.querySelectorAll('progress, [role="progressbar"]')
+              ].find((element) => {
+                const style = getComputedStyle(element);
+                const box = element.getBoundingClientRect();
+                return style.display !== "none" && style.visibility !== "hidden" && box.width > 0 && box.height > 0;
+              });
+              if (!bar)
+                return null;
+              return bar instanceof HTMLProgressElement && bar.hasAttribute("value") ? bar.value : Number.parseFloat(bar.getAttribute("aria-valuenow") ?? "");
+            };
+            const started = performance.now();
+            const tick = () => {
+              const value = read();
+              if (value !== null && value > base || performance.now() - started > 2000)
+                return resolve();
+              requestAnimationFrame(tick);
+            };
+            tick();
+          }), first.value).catch(() => {});
+        }
         const second = await sample();
         const findings = [];
         if (!first) {
@@ -17946,7 +19288,7 @@ var probes21 = [
           });
         } else if (first.value === null || second?.value === null || second === null || second.value <= first.value) {
           findings.push({
-            message: `progress value ${first.value ?? "indeterminate"} at 3s and ${second?.value ?? "indeterminate"} at 5s (limit: strictly higher at the later sample)`
+            message: `progress value ${first.value ?? "indeterminate"} when first seen and ${second?.value ?? "indeterminate"} up to 2 seconds later (limit: strictly higher at the later sample)`
           });
         }
         const cancel = scope.getByRole("button", { name: /cancel|stop|abort/i }).filter({ visible: true });
@@ -18042,7 +19384,7 @@ var probes21 = [
           ...uploaded,
           buffer: Buffer.alloc(limit + 1, 1)
         });
-        await settle5(page, 1000);
+        await settle8(page, 1000);
         const after = await readLines();
         const newLines = after.lines.filter((line) => !before.lines.includes(line));
         const newAlerts = after.alerts.filter((line) => !before.alerts.includes(line));
@@ -18072,16 +19414,16 @@ var probes21 = [
       reason: "The fixed specimen has move buttons but no script behind them, so activating one never reorders the list and the live region never speaks."
     },
     async run({ page, scope }) {
-      const handle = scope.getByRole("button", {
+      const moveDown = scope.getByRole("button", {
         name: /\bmove\b.*\b(down|later|lower|forward)\b|^\s*(down|↓|⬇|▼)\s*$/i,
         disabled: false
       }).filter({ visible: true }).first();
-      const hasButton = await handle.count() > 0;
+      const hasButton = await moveDown.count() > 0;
       const reorderable = await scope.evaluate((root) => {
         const groups = new Map;
         for (const element of root.querySelectorAll("*")) {
           const className = String(element.getAttribute("class") ?? "");
-          const marked = element.getAttribute("draggable") === "true" && !["IMG", "A"].includes(element.tagName) || element.hasAttribute("aria-grabbed") || element.getAttribute("aria-roledescription") === "sortable" || /sortable|drag-?handle|grip|draggable|reorder/i.test(className) || element.children.length === 0 && /^[⠿⋮≡☰]+$/.test((element.textContent ?? "").trim());
+          const marked = element.getAttribute("draggable") === "true" && !["IMG", "A"].includes(element.tagName) || element.hasAttribute("aria-grabbed") || element.getAttribute("aria-roledescription") === "sortable" || /sortable|drag-?handle|grip|draggable|reorder/i.test(className) || /\bdrag\b|reorder/i.test(`${element.getAttribute("aria-label") ?? ""} ${element.getAttribute("title") ?? ""}`) || element.children.length === 0 && /^[⠿⋮≡☰]+$/.test((element.textContent ?? "").trim());
           const group = element.parentElement?.parentElement;
           if (marked && group)
             groups.set(group, (groups.get(group) ?? 0) + 1);
@@ -18091,7 +19433,27 @@ var probes21 = [
       if (!hasButton && !reorderable) {
         return notApplicable2("No reorderable list in scope.");
       }
+      let keyboardHandle = false;
       if (!hasButton) {
+        keyboardHandle = await scope.evaluate((root) => {
+          for (const old of document.querySelectorAll("[data-loupe-handle]"))
+            old.removeAttribute("data-loupe-handle");
+          const marker = /drag|reorder|grab|grip|handle|sortable|move/i;
+          const candidate = [
+            ...root.querySelectorAll('button, [role="button"], [tabindex], [aria-roledescription="sortable"]')
+          ].find((element) => {
+            const box = element.getBoundingClientRect();
+            if (element.tabIndex < 0 || box.width === 0 || box.height === 0)
+              return false;
+            const text = (element.textContent ?? "").trim();
+            return /^[⠿⋮≡☰]+$/.test(text) || marker.test(`${element.getAttribute("aria-label") ?? ""} ${element.getAttribute("title") ?? ""} ${element.getAttribute("class") ?? ""} ${element.getAttribute("aria-roledescription") ?? ""}`);
+          });
+          candidate?.setAttribute("data-loupe-handle", "");
+          return candidate !== undefined;
+        });
+      }
+      const handle = keyboardHandle ? scope.locator("[data-loupe-handle]").first() : moveDown;
+      if (!hasButton && !keyboardHandle) {
         return {
           status: "fail",
           findings: [
@@ -18145,9 +19507,42 @@ var probes21 = [
         const reachable = await handle.evaluate((button) => button.tabIndex >= 0);
         const before = await rowsText();
         const liveBefore = await liveText();
+        await page.evaluate(() => {
+          const live = '[aria-live]:not([aria-live="off"]), [role="status"], [role="alert"]';
+          const heard = [];
+          const hear = (node) => {
+            const element = node instanceof Element ? node : node.parentElement;
+            const region = element?.closest(live) ?? element?.querySelector(live);
+            const text = region?.innerText?.trim();
+            if (text)
+              heard.push(text);
+          };
+          const observer = new MutationObserver((records) => {
+            for (const record of records) {
+              hear(record.target);
+              for (const node of record.addedNodes)
+                hear(node);
+            }
+          });
+          observer.observe(document, {
+            subtree: true,
+            childList: true,
+            characterData: true
+          });
+          window.__loupeHeard = {
+            heard,
+            observer
+          };
+        });
         await handle.focus();
-        await page.keyboard.press("Enter");
-        await settle5(page, 300);
+        if (keyboardHandle) {
+          for (const key of ["Space", "ArrowDown", "Space"]) {
+            await page.keyboard.press(key);
+            await settle8(page, 100);
+          }
+        } else
+          await page.keyboard.press("Enter");
+        await settle8(page, 300);
         const after = await rowsText().catch(() => null);
         if (after === null) {
           return {
@@ -18156,6 +19551,12 @@ var probes21 = [
           };
         }
         const liveAfter = await liveText();
+        const heard = await page.evaluate(() => {
+          const holder = window.__loupeHeard;
+          holder?.observer.disconnect();
+          delete window.__loupeHeard;
+          return holder?.heard ?? [];
+        });
         const findings = [];
         if (!reachable) {
           findings.push({
@@ -18173,7 +19574,10 @@ var probes21 = [
             message: `order [${before.join(", ")}] became [${after.join(", ")}] after keyboard activation (limit: item ${index + 1} moved down exactly one position)`
           });
         }
-        const spoken = liveAfter.filter((text) => !liveBefore.includes(text)).join(" ");
+        const spoken = [
+          ...heard.filter((text) => !liveBefore.includes(text)),
+          ...liveAfter.filter((text) => !liveBefore.includes(text))
+        ].join(" ");
         if (!/\b(\d+|first|second|third|fourth|fifth|last|top|bottom)\b|position/i.test(spoken)) {
           findings.push({
             message: `no live region announced the new position: new live text "${spoken.slice(0, 60)}" (limit: names the position)`
@@ -18182,8 +19586,10 @@ var probes21 = [
         return result3(findings);
       } finally {
         await scope.evaluate(() => {
-          for (const element of document.querySelectorAll("[data-loupe-list]"))
+          for (const element of document.querySelectorAll("[data-loupe-list], [data-loupe-handle]")) {
             element.removeAttribute("data-loupe-list");
+            element.removeAttribute("data-loupe-handle");
+          }
         }).catch(() => {});
       }
     }
@@ -18209,11 +19615,12 @@ var probes21 = [
           continue;
         }
         sawOpenable = true;
-        await settle5(page, 250);
         const listbox = page.locator('[role="listbox"][aria-multiselectable="true"]').filter({ visible: true }).first();
+        await listbox.waitFor({ state: "attached", timeout: 250 }).catch(() => {});
+        await frames(page);
         if (await listbox.count() === 0) {
           await page.keyboard.press("Escape");
-          await settle5(page, 100);
+          await settle8(page, 100);
           continue;
         }
         const options = listbox.getByRole("option");
@@ -18229,7 +19636,7 @@ var probes21 = [
 `).map((line) => line.trim()).find(Boolean);
             labels.push(text ?? "");
             await option.click({ timeout: 2000 });
-            await settle5(page, 80);
+            await frames(page);
           }
         } catch {
           await page.keyboard.press("Escape");
@@ -18239,11 +19646,44 @@ var probes21 = [
           };
         }
         await page.keyboard.press("Escape");
-        await settle5(page, 250);
-        const text = await trigger.evaluate((element) => {
-          const wrapper = element instanceof HTMLInputElement ? element.parentElement?.parentElement ?? element.parentElement : element.parentElement;
-          return `${element.innerText ?? ""} ${wrapper?.innerText ?? ""}`.toLowerCase();
-        });
+        await listbox.waitFor({ state: "hidden", timeout: 250 }).catch(() => {});
+        const text = await trigger.evaluate(async (handle, wanted) => {
+          const element = handle;
+          const popup = '[role="listbox"], [role="menu"], [role="dialog"], dialog, [popover]';
+          const containers = [element];
+          for (let parent = element.parentElement, depth = 0;parent && depth < 2; parent = parent.parentElement, depth++) {
+            if (["BODY", "HTML", "MAIN"].includes(parent.tagName))
+              break;
+            containers.push(parent);
+          }
+          const read = () => {
+            const parts = [];
+            if (element instanceof HTMLInputElement)
+              parts.push(element.value);
+            for (const container of containers) {
+              const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+              for (let node = walker.nextNode();node; node = walker.nextNode()) {
+                const parent = node.parentElement;
+                const owner = parent?.closest(popup);
+                if (!parent || owner && !owner.contains(element) || !parent.checkVisibility({
+                  opacityProperty: true,
+                  visibilityProperty: true
+                }))
+                  continue;
+                parts.push(node.textContent ?? "");
+              }
+            }
+            return parts.join(" ").toLowerCase();
+          };
+          const present = (current) => wanted.every((label) => label !== "" && current.includes(label.toLowerCase()));
+          const deadline = performance.now() + 250;
+          let current = read();
+          while (!present(current) && performance.now() < deadline) {
+            await new Promise((resolve) => requestAnimationFrame(resolve));
+            current = read();
+          }
+          return current;
+        }, labels);
         const missing = labels.filter((label) => label === "" || !text.includes(label.toLowerCase()));
         return missing.length === 0 ? { status: "pass" } : {
           status: "fail",
@@ -18318,9 +19758,9 @@ var probes21 = [
       try {
         await start.fill(startValue);
         await end.fill(endValue);
-        await settle5(page, 100);
+        await settle8(page, 100);
         const min = await end.getAttribute("min");
-        if (min === startValue)
+        if (min !== null && /^\d{4}-\d{2}-\d{2}$/.test(min) && min >= startValue)
           return { status: "pass" };
         const alertsBefore = await alertTexts();
         const form = end.locator("xpath=ancestor::form[1]");
@@ -18331,7 +19771,7 @@ var probes21 = [
           await submit.click({ noWaitAfter: true, timeout: 2000 }).catch(() => {});
         else
           await end.press("Enter");
-        await settle5(page, 500);
+        await settle8(page, 500);
         const read = async () => {
           try {
             return {
@@ -18389,7 +19829,7 @@ var probes21 = [
         const before = await input.inputValue();
         await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
         await page.mouse.wheel(0, 100);
-        await settle5(page, 120);
+        await settle8(page, 120);
         const after = await input.inputValue();
         if (before !== after) {
           findings.push({
@@ -18470,7 +19910,7 @@ var probes21 = [
         await field.focus();
         await field.press("End");
         await page.keyboard.type("x");
-        await settle5(page, 120);
+        await settle8(page, 120);
         const after = await nearbyTexts();
         if (!holds(after, [maximum - length - 1, length + 1])) {
           findings.push({
@@ -18547,7 +19987,7 @@ var probes21 = [
         });
         if (!prevented)
           await page.keyboard.insertText("482913");
-        await settle5(page, 200);
+        await settle8(page, 200);
         const state = await inputs.evaluateAll((elements) => ({
           joined: elements.map((element) => element.value).join(""),
           autocomplete: elements.some((element) => element.getAttribute("autocomplete") === "one-time-code")
@@ -18581,7 +20021,7 @@ var probes21 = [
     },
     async run({ scope }) {
       const issues = await scope.evaluate((root) => {
-        const clock = /^\d{1,2}:\d{2}(\s?[ap]\.?m\.?)?$/i;
+        const clock = /^\d{1,2}:\d{2}(:\d{2})?(\s?[ap]\.?m\.?)?$/i;
         const found = [];
         let checked = 0;
         for (const select of root.querySelectorAll("select")) {
@@ -18700,10 +20140,131 @@ async function resultTexts(scope, words = []) {
   return scope.evaluate((root) => [...root.querySelectorAll("[data-loupe-result]")].map((element) => (element.innerText ?? "").replace(/\s+/g, " ").trim()).filter(Boolean));
 }
 var normalise = (text) => text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+var pendingRequests = new WeakMap;
+function trackRequests(page) {
+  let pending = pendingRequests.get(page);
+  if (pending)
+    return pending;
+  const tracked = new Set;
+  pending = tracked;
+  const counts = (request) => ["fetch", "xhr", "document"].includes(request.resourceType());
+  page.on("request", (request) => {
+    if (counts(request))
+      tracked.add(request);
+  });
+  page.on("requestfinished", (request) => tracked.delete(request));
+  page.on("requestfailed", (request) => tracked.delete(request));
+  pendingRequests.set(page, pending);
+  return pending;
+}
+async function armSettle(page) {
+  trackRequests(page);
+  await page.evaluate(() => {
+    const holder = window;
+    holder.__loupeSettle?.observer.disconnect();
+    const state = {
+      count: 0,
+      last: performance.now(),
+      observer: new MutationObserver(() => {
+        state.count++;
+        state.last = performance.now();
+      })
+    };
+    state.observer.observe(document, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      characterData: true
+    });
+    holder.__loupeSettle = state;
+    if (!holder.__loupeTimers) {
+      const pending = new Set;
+      const nativeSet = window.setTimeout.bind(window);
+      const nativeClear = window.clearTimeout.bind(window);
+      holder.__loupeTimers = { pending, setTimeout: nativeSet };
+      window.setTimeout = (handler, delay, ...args) => {
+        if (typeof handler !== "function" || !holder.__loupeSettle || (Number(delay) || 0) > 700)
+          return nativeSet(handler, delay, ...args);
+        const id = nativeSet((...inner) => {
+          pending.delete(id);
+          return handler.apply(window, inner);
+        }, delay, ...args);
+        pending.add(id);
+        return id;
+      };
+      window.clearTimeout = (id) => {
+        if (id !== undefined)
+          pending.delete(id);
+        nativeClear(id);
+      };
+    }
+    holder.__loupeTimers.pending.clear();
+  }).catch(() => {
+    return;
+  });
+}
+async function settle9(page, { quiet = 120, firstWait = 0, cap = 700 } = {}) {
+  const pending = trackRequests(page);
+  const deadline = Date.now() + cap;
+  const pass = (quietFor, firstFor, capFor) => page.evaluate(([quietMilliseconds, firstMilliseconds, capMilliseconds]) => new Promise((resolve) => {
+    const holder = window;
+    if (!holder.__loupeSettle) {
+      const fresh = {
+        count: 0,
+        last: performance.now(),
+        observer: new MutationObserver(() => {
+          fresh.count++;
+          fresh.last = performance.now();
+        })
+      };
+      fresh.observer.observe(document, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        characterData: true
+      });
+      holder.__loupeSettle = fresh;
+    }
+    const state = holder.__loupeSettle;
+    const later = holder.__loupeTimers?.setTimeout ?? window.setTimeout;
+    const started = performance.now();
+    const done = () => {
+      state.observer.disconnect();
+      delete holder.__loupeSettle;
+      resolve();
+    };
+    const tick = () => {
+      const now = performance.now();
+      if (now - started >= capMilliseconds)
+        return done();
+      const timersLeft = (holder.__loupeTimers?.pending.size ?? 0) > 0;
+      const idle = state.count > 0 ? now - state.last >= quietMilliseconds : now - started >= firstMilliseconds;
+      if (idle && !timersLeft)
+        return done();
+      later(tick, 15);
+    };
+    requestAnimationFrame(() => requestAnimationFrame(tick));
+  }), [quietFor, firstFor, capFor]);
+  try {
+    await pass(quiet, firstWait, cap);
+    let waited = false;
+    while (pending.size > 0 && Date.now() < deadline) {
+      waited = true;
+      await page.waitForTimeout(25);
+    }
+    if (waited)
+      await pass(0, 0, 100);
+  } catch {
+    await page.waitForLoadState("domcontentloaded").catch(() => {
+      return;
+    });
+  }
+}
 async function submitQuery(page, box, query) {
+  await armSettle(page);
   await box.fill(query);
   await page.keyboard.press("Enter");
-  await page.waitForTimeout(700);
+  await settle9(page, { firstWait: 400 });
 }
 function withCleanup(probe) {
   return {
@@ -18779,13 +20340,14 @@ var probesWithoutCleanup = [
           reason: `Searching "${typo}" still returned results, so the search tolerated the typo and no empty state appeared.`
         };
       const findings = [];
-      await scope.evaluate((root) => {
+      const tagSuggestion = () => scope.evaluate((root) => {
         const phrase = /did you mean|showing results for|show results for|search instead for|maybe you meant/i;
         const interactive = "a[href], button, [role='button'], [role='link']";
         const holder = [...root.querySelectorAll("*")].find((element) => [...element.childNodes].some((node) => node.nodeType === 3 && phrase.test(node.textContent ?? "")));
         const control = holder ? holder.querySelector(interactive) ?? (holder.matches(interactive) ? holder : null) ?? holder.nextElementSibling?.closest(interactive) ?? holder.nextElementSibling?.querySelector(interactive) : null;
         control?.setAttribute("data-loupe-suggestion", "");
       });
+      await tagSuggestion();
       const suggestion = scope.locator("[data-loupe-suggestion]").or(scope.locator("a, button, [role='button']").filter({
         hasText: /\b(did you mean|show results for|search instead for|maybe you meant)\b/i
       }));
@@ -18802,8 +20364,9 @@ var probesWithoutCleanup = [
           message: `the empty state for "${typo}" offers no clear or loosen-filters control; needs at least 1`
         });
       if (hasSuggestion) {
+        await armSettle(page);
         await suggestion.first().click({ timeout: 1500 });
-        await page.waitForTimeout(700);
+        await settle9(page, { firstWait: 400 });
         if ((await resultTexts(scope)).length === 0)
           findings.push({
             message: "activating the suggestion yields 0 results; needs at least 1"
@@ -18815,10 +20378,22 @@ var probesWithoutCleanup = [
           element.removeAttribute("data-loupe-suggestion");
       });
       if (await clear.count() > 0) {
+        await armSettle(page);
         await clear.first().click({ timeout: 1500 });
-        await page.waitForTimeout(700);
+        await settle9(page, { firstWait: 400 });
         const remaining = await activeFilters();
-        const results = (await resultTexts(scope)).length;
+        let results = (await resultTexts(scope)).length;
+        if (remaining === 0 && results === 0 && hasSuggestion) {
+          if (await box.inputValue() !== typo)
+            await submitQuery(page, box, typo);
+          await tagSuggestion();
+          if (await suggestion.count() > 0) {
+            await armSettle(page);
+            await suggestion.first().click({ timeout: 1500 });
+            await settle9(page, { firstWait: 400 });
+            results = (await resultTexts(scope)).length;
+          }
+        }
         if (remaining > 0 || results === 0)
           findings.push({
             message: `after clearing filters ${remaining} remain active and ${results} results show; needs 0 and at least 1`
@@ -18874,6 +20449,7 @@ var probesWithoutCleanup = [
           reason: "No result list in scope for a filter to narrow."
         };
       const urlBefore = page.url();
+      await armSettle(page);
       const tokens = [];
       const isSelect = await filter.evaluate((el) => el.tagName === "SELECT");
       if (isSelect) {
@@ -18913,7 +20489,7 @@ var probesWithoutCleanup = [
         await nextPage.click({ timeout: 1500 });
         pageApplied = true;
       }
-      await page.waitForTimeout(500);
+      await settle9(page, { firstWait: 300, cap: 500 });
       const findings = [];
       const urlAfter = page.url();
       const decoded = decodeQuery(new URL(urlAfter).search);
@@ -18951,7 +20527,7 @@ var probesWithoutCleanup = [
         await page.waitForLoadState("load");
         await page.goBack();
         await page.waitForLoadState("load");
-        await page.waitForTimeout(300);
+        await settle9(page, { firstWait: 200, cap: 300 });
         const restored = await snapshot();
         if (restored !== stateAfter)
           findings.push({
@@ -19029,8 +20605,9 @@ var probesWithoutCleanup = [
         selected += await selectSome(3);
         const next = scope.locator('a[rel~="next"], [aria-label="Next" i], [aria-label*="next page" i], button:text-is("Next"), a:text-is("Next")').first();
         if (selected > 0 && await next.count() > 0 && await next.isEnabled()) {
+          await armSettle(page);
           await next.click({ timeout: 1500 });
-          await page.waitForTimeout(400);
+          await settle9(page, { firstWait: 300, cap: 400 });
           selected += await selectSome(2);
         }
       }
@@ -19097,9 +20674,10 @@ var probesWithoutCleanup = [
           reason: "The rows are not paginated, so every matching row is on this page."
         };
       const wasChecked = await header.isChecked().catch(() => false);
+      await armSettle(page);
       if (!wasChecked)
         await header.check({ timeout: 1500 });
-      await page.waitForTimeout(300);
+      await settle9(page, { firstWait: 200, cap: 300 });
       const read = (total) => scope.evaluate((root, known) => {
         const ownText = (element) => [...element.childNodes].filter((node) => node.nodeType === 3).map((node) => node.textContent ?? "").join(" ").replace(/\s+/g, " ").trim();
         const visible = [...root.querySelectorAll("*")].filter((element) => {
@@ -19112,13 +20690,13 @@ var probesWithoutCleanup = [
           const text = (element.getAttribute("aria-label") || element.textContent || "").replace(/\s+/g, " ");
           if (/this page|visible|shown/i.test(text))
             continue;
-          const match = /\b(?:select|choose)\s+all\s+(?:[a-z]+\s+)?([\d,]{2,})\b|\ball\s+([\d,]{2,})\s+[a-z]+/i.exec(text);
+          const match = /\b(?:select|choose)\s+all\b[^\d.]{0,40}?([\d,]{2,})\b|\ball\s+([\d,]{2,})\s+[a-z]+/i.exec(text);
           if (match) {
             found = parseInt((match[1] ?? match[2] ?? "").replace(/,/g, ""), 10);
             break;
           }
         }
-        const pageStatement = visible.some((element) => /\d[\d,]*[^.]*\b(this page|on page|visible|shown)\b|\b(this page|current page)\b[^.]*\d/i.test(ownText(element)));
+        const pageStatement = visible.some((element) => /\d[\d,]*[^.]*\b(this page|current page|on page|on the page|visible|shown)\b|\b(this page|current page)\b[^.]*\d/i.test(ownText(element)));
         const target = known ?? found;
         const selectedTotal = target !== null && visible.some((element) => {
           const text = ownText(element).replace(/,/g, "");
@@ -19138,11 +20716,12 @@ var probesWithoutCleanup = [
         });
       else {
         const control = scope.locator("a[href], button, [role='button'], [role='link']").filter({
-          hasText: /select\s+all\s+(?:\w+\s+)?[\d,]{2,}|all\s+[\d,]{2,}/i
+          hasText: /select\s+all\b[^\d.]{0,40}?[\d,]{2,}|all\s+[\d,]{2,}/i
         }).first();
         if (await control.count() > 0) {
+          await armSettle(page);
           await control.click({ timeout: 1500 });
-          await page.waitForTimeout(300);
+          await settle9(page, { firstWait: 200, cap: 300 });
           const after = await read(before.total);
           if (!after.selectedTotal)
             findings.push({
@@ -19186,7 +20765,8 @@ var probesWithoutCleanup = [
           reason: "No result title to build query variants from."
         };
       const addAccent = title.replace(/[aeiou]/i, (v) => ({ a: "á", e: "é", i: "í", o: "ó", u: "ú" })[v.toLowerCase()] ?? v);
-      const middle = Math.floor(title.length / 2);
+      const longest = [...title.matchAll(/\p{L}+/gu)].sort((a, b) => b[0].length - a[0].length)[0];
+      const middle = longest ? longest.index + Math.floor(longest[0].length / 2) : Math.floor(title.length / 2);
       const variants = [
         ["upper case", title.toUpperCase()],
         ["lower case", title.toLowerCase()],
@@ -19194,6 +20774,9 @@ var probesWithoutCleanup = [
         ["accent added", addAccent],
         ["one typo", title.slice(0, middle) + title.slice(middle + 1)]
       ];
+      const unaccented = title.normalize("NFD").replace(/[̀-ͯ]/g, "");
+      if (unaccented !== title.normalize("NFD"))
+        variants.push(["accent removed", unaccented]);
       const original = await box.inputValue();
       const findings = [];
       for (const [name, query] of variants) {
@@ -19308,10 +20891,18 @@ var probesWithoutCleanup = [
         if (!list || list.children.length < 3)
           return null;
         const startTop = element.getBoundingClientRect().top;
+        const readingText = (element.textContent ?? "").trim();
         const pendingPattern = /\b\d+\+?\s+(new|more|unread)\b|\bnew (posts?|items?|messages?|updates?|results?)\b/i;
         let added = 0;
         let inserted = 0;
+        let activity = 0;
+        let arrived = () => {};
+        const firstUpdate = new Promise((resolve) => {
+          arrived = resolve;
+        });
         const observer = new MutationObserver((records) => {
+          if (records.length > 0)
+            arrived();
           for (const record of records)
             for (const node of record.addedNodes) {
               added++;
@@ -19320,14 +20911,37 @@ var probesWithoutCleanup = [
             }
         });
         observer.observe(list, { childList: true });
-        await new Promise((resolve) => setTimeout(resolve, 3000));
+        const controlState = () => [
+          ...document.querySelectorAll("button, a, [role='button']")
+        ].filter((control) => pendingPattern.test(control.textContent ?? "")).map((control) => `${(control.textContent ?? "").trim()}|${control.checkVisibility()}`).join(`
+`);
+        const baseline = controlState();
+        const pageObserver = new MutationObserver(() => {
+          if (controlState() === baseline)
+            return;
+          activity++;
+          arrived();
+        });
+        pageObserver.observe(document.body, {
+          childList: true,
+          subtree: true,
+          characterData: true,
+          attributes: true
+        });
+        await Promise.race([
+          firstUpdate,
+          new Promise((resolve) => setTimeout(resolve, 3000))
+        ]);
+        await new Promise((resolve) => setTimeout(resolve, 250));
         observer.disconnect();
+        pageObserver.disconnect();
         const pendingControl = [
           ...document.querySelectorAll("button, a, [role='button']")
         ].find((control) => pendingPattern.test(control.textContent ?? ""));
         return {
-          moved: element.getBoundingClientRect().top - startTop,
+          moved: (element.isConnected ? element : [...list.children].find((child) => (child.textContent ?? "").trim() === readingText) ?? element).getBoundingClientRect().top - startTop,
           added,
+          activity,
           inserted,
           pending: pendingControl?.textContent?.trim() ?? null
         };
@@ -19337,7 +20951,7 @@ var probesWithoutCleanup = [
           status: "not-verified",
           reason: "The chosen item is not in a list of at least three entries that can be observed."
         };
-      if (outcome.added === 0)
+      if (outcome.added === 0 && outcome.activity === 0)
         return {
           status: "not-verified",
           reason: "No live update arrived within 3 seconds, so the feed's behavior was not exercised; push an item through the app's transport to verify."
@@ -19350,6 +20964,10 @@ var probesWithoutCleanup = [
       if (outcome.inserted > 0)
         findings.push({
           message: `${outcome.inserted} new item(s) were inserted into the list before any "N new" control was activated; they must wait behind one that states the count`
+        });
+      if (outcome.pending && !/\d/.test(outcome.pending))
+        findings.push({
+          message: `the control holding the new items reads "${outcome.pending.slice(0, 40)}" and states no count; limit: its text includes the pending count`
         });
       if (findings.length > 0)
         return { status: "fail", findings };
@@ -19410,7 +21028,8 @@ var probesWithoutCleanup = [
       };
       let after = await readAfter();
       for (let wait = 0;wait < 6 && after.fresh === 0; wait++) {
-        await page.waitForTimeout(500);
+        await armSettle(page);
+        await settle9(page, { quiet: 100, firstWait: 500, cap: 500 });
         after = await readAfter();
       }
       await page.evaluate(() => {
@@ -19456,17 +21075,48 @@ var probesWithoutCleanup = [
         page: root.querySelector('[aria-current="page"]')?.textContent?.trim() ?? "",
         search: location.search
       }));
-      const sorted = scope.locator('[aria-sort]:not([aria-sort="none"])').first();
-      if (await sorted.count() === 0)
+      const sortable = scope.locator("[aria-sort]");
+      if (await sortable.count() === 0)
         return {
           status: "not-applicable",
-          reason: "No column is sorted in scope."
+          reason: "No sortable column in scope."
         };
       const edit = scope.locator("tbody button, [role=row] button, tbody a, [role=row] a").filter({ hasText: /edit|rename/i }).first();
       if (await edit.count() === 0)
         return {
           status: "not-applicable",
           reason: "No row edit control in scope."
+        };
+      const outsideRows = ':not(tbody *, [role="row"] *, dialog *)';
+      const sortedNow = scope.locator('[aria-sort]:not([aria-sort="none"])');
+      const header = await sortedNow.count() > 0 ? sortedNow.first() : sortable.first();
+      const headerControl = header.locator("button, a, [role=button]").first();
+      await (await headerControl.count() > 0 ? headerControl : header).click({ timeout: 1500 }).catch(() => {
+        return;
+      });
+      await settle9(page, { firstWait: 100, cap: 250 });
+      const filterSelect = scope.locator(`select${outsideRows}`).first();
+      if (await filterSelect.count() > 0) {
+        const other = await filterSelect.evaluate((element) => {
+          const select = element;
+          return [...select.options].find((option) => option.value !== select.value && !option.disabled)?.value ?? null;
+        });
+        if (other !== null)
+          await filterSelect.selectOption(other, { timeout: 1500 }).catch(() => {
+            return;
+          });
+        await settle9(page, { firstWait: 100, cap: 250 });
+      }
+      const pageTwo = scope.locator(`a${outsideRows}, button${outsideRows}, [role=button]${outsideRows}`).filter({ hasText: /^\s*(2|next|next page)\s*$/i }).or(scope.locator(`[aria-label="Next" i], [aria-label*="next page" i], a[rel~="next"]`)).first();
+      if (await pageTwo.count() > 0 && await pageTwo.isEnabled())
+        await pageTwo.click({ timeout: 1500 }).catch(() => {
+          return;
+        });
+      await settle9(page, { firstWait: 100, cap: 250 });
+      if (await sortedNow.count() === 0)
+        return {
+          status: "not-applicable",
+          reason: "No column is sorted in scope."
         };
       const before = await state();
       const rowKey = await edit.evaluate((element) => {
@@ -19482,8 +21132,10 @@ var probesWithoutCleanup = [
       }, key);
       const rowBefore = rowKey ? await rowIndex(rowKey) : -1;
       await edit.click({ timeout: 1500 });
-      await page.waitForTimeout(300);
       const field = page.locator('dialog[open] input:not([type="hidden"]), [role="dialog"] input:not([type="hidden"]), tbody input[type="text"], [role=row] input[type="text"]').first();
+      await field.waitFor({ state: "attached", timeout: 300 }).catch(() => {
+        return;
+      });
       if (await field.count() === 0)
         return {
           status: "not-verified",
@@ -19492,11 +21144,12 @@ var probesWithoutCleanup = [
       await field.press("End");
       await field.pressSequentially(" ", { delay: 10 });
       const save = page.locator("button").filter({ hasText: /^\s*(save|done|update|apply)/i }).first();
+      await armSettle(page);
       if (await save.count() > 0)
         await save.click({ timeout: 1500 });
       else
         await page.keyboard.press("Enter");
-      await page.waitForTimeout(700);
+      await settle9(page, { firstWait: 400 });
       const after = await state();
       const findings = [];
       for (const key of ["sort", "page", "search"])
@@ -19533,9 +21186,10 @@ var probesWithoutCleanup = [
       await box.focus();
       let typed = await box.inputValue();
       if (!typed) {
+        await armSettle(page);
         await box.pressSequentially("rep", { delay: 20 });
         typed = "rep";
-        await page.waitForTimeout(400);
+        await settle9(page, { firstWait: 400, cap: 400 });
       }
       const hasSuggestions = await box.evaluate((field) => {
         const fieldBox = field.getBoundingClientRect();
@@ -19568,8 +21222,9 @@ var probesWithoutCleanup = [
       const urlBefore = page.url();
       page.on("request", record);
       try {
+        await armSettle(page);
         await page.keyboard.press("Enter");
-        await page.waitForTimeout(500);
+        await settle9(page, { firstWait: 300, cap: 500 });
       } finally {
         page.off("request", record);
       }
@@ -19599,8 +21254,9 @@ var probesWithoutCleanup = [
           findings.push({
             message: `the request sent on Enter does not carry the typed text "${typed}"`
           });
+        await armSettle(page);
         await box.fill(typed);
-        await page.waitForTimeout(400);
+        await settle9(page, { firstWait: 300, cap: 400 });
         if (await scope.locator('[role="option"]:visible').count() > 0) {
           await box.press("ArrowDown");
           await page.waitForTimeout(150);
@@ -19621,8 +21277,9 @@ var probesWithoutCleanup = [
             const note = (request) => sent.push(request.url());
             page.on("request", note);
             try {
+              await armSettle(page);
               await box.press("Enter");
-              await page.waitForTimeout(500);
+              await settle9(page, { firstWait: 300, cap: 500 });
             } finally {
               page.off("request", note);
             }
@@ -19656,7 +21313,7 @@ async function atViewport2(page, size, work) {
       await page.setViewportSize(previous);
   }
 }
-async function structuralPath(scope) {
+async function structuralPath2(scope) {
   return scope.evaluate((element) => {
     const parts = [];
     for (let node = element;node && node !== document.documentElement; node = node.parentElement) {
@@ -19674,7 +21331,7 @@ async function inMobileContext(page, scope, size, work) {
   const browser = page.context().browser();
   if (!browser)
     return null;
-  const path = await structuralPath(scope);
+  const path = await structuralPath2(scope);
   const context = await browser.newContext({
     viewport: size,
     isMobile: true,
@@ -19706,9 +21363,25 @@ var probes23 = [
         if (!hoverNone)
           return { hoverNone };
         const measured = await mobileScope.evaluate((root) => {
+          const listSelector = "tbody tr, [role=row], li, [role=listitem]";
+          const controlSelector = "button, [role=button], input[type=button]";
+          const repeated = (element) => {
+            const parent = element.parentElement;
+            if (!parent || !element.className || !element.querySelector(controlSelector))
+              return false;
+            const signature = `${element.tagName}.${element.className}`;
+            return [...parent.children].filter((sibling) => `${sibling.tagName}.${sibling.className}` === signature).length >= 2;
+          };
+          const blocks = [
+            ...root.querySelectorAll("div, article, section")
+          ].filter((block) => repeated(block) && !block.querySelector(listSelector) && !block.closest(listSelector));
           const rows = [
-            ...root.querySelectorAll("tbody tr, [role=row], li, [role=listitem]")
-          ].filter((row) => row.checkVisibility() && !row.closest("nav, [role=navigation], [role=menu], [role=menubar], [role=tablist], [role=listbox], [role=tree], [role=toolbar]") && !row.querySelector("th") && !row.parentElement?.closest("li, tr, [role=row], [role=listitem]"));
+            ...root.querySelectorAll(listSelector),
+            ...blocks.filter((block) => !blocks.some((other) => other !== block && other.contains(block)))
+          ].filter((row) => row.checkVisibility({
+            opacityProperty: true,
+            visibilityProperty: true
+          }) && !row.closest("nav, [role=navigation], [role=menu], [role=menubar], [role=tablist], [role=listbox], [role=tree], [role=toolbar]") && !row.querySelector("th") && !row.parentElement?.closest("li, tr, [role=row], [role=listitem]"));
           const hiddenByDesign = "[hidden], [aria-hidden=true], dialog, [role=dialog], [role=alertdialog], [role=menu], template, details:not([open]) > :not(summary)";
           const findings = [];
           for (const row of rows) {
@@ -19797,7 +21470,8 @@ var probes23 = [
           const checkable = tokens.filter((token) => !sections.has(token) && !token.startsWith("section-"));
           const matched = (pattern) => pattern.test(description);
           const isCardSecurityCode = tokens.includes("cc-csc") || matched(/\b(cvv|cvc|cid)\b|cc-csc|card (security|verification)/i);
-          const isCode = !isCardSecurityCode && (tokens.includes("one-time-code") || matched(/\botp\b|one[-_ ]?time|(verification|verify|authenticat\w*|auth|confirmation|login|sign[-\s]?in|sms|text|security|2fa|mfa)[-_ ]?code|\b(2fa|mfa)\b|passcode/i));
+          const sizedLikeCode = matched(/\bcode\b/i) && !matched(/promo|coupon|discount|voucher|referral|invite|gift|access|redeem|reward|zip|postal|area|country|language|source|vat|tracking|order|booking|reservation|confirmation (number|no)/i) && (matched(/\b(\d|four|five|six|seven|eight)[-\s]?digit/i) || input.maxLength >= 4 && input.maxLength <= 8);
+          const isCode = !isCardSecurityCode && (tokens.includes("one-time-code") || sizedLikeCode || matched(/\botp\b|one[-_ ]?time|(verification|verify|authenticat\w*|auth|confirmation|login|sign[-\s]?in|sms|text|security|2fa|mfa)[-_ ]?code|\b(2fa|mfa)\b|passcode/i));
           const isPhone = matched(/phone|\btel\b|\bmobile\b|\bcell\b/i);
           const isNumeric = matched(/\bpin\b|\bzip|postal|card[-_ ]?number|cc-number/i);
           if (!isCode && !isPhone && !isNumeric && !tokens.some((token) => token.length > 0))
@@ -19895,13 +21569,29 @@ var probes23 = [
     },
     async run({ page, scope }) {
       const mapSelector = 'iframe[src*="maps" i], iframe[src*="mapbox" i], iframe[src*="openstreetmap" i], [class*="leaflet-container"], [class*="mapboxgl-map"], [class*="gm-style"], [class~="map"], [id="map"]';
+      const weakMapSelector = '[id*="map" i], [class*="map" i], [aria-label*="map" i], iframe[title*="map" i], [role=application]';
+      const namedLikeMap = /(^|[^a-z])map($|[^a-z])|^map|mapbox|mapkit|mapview/i;
       let map = null;
-      for (const candidate of await scope.locator(mapSelector).all()) {
-        const box = await candidate.boundingBox();
-        if (box && box.width >= 150 && box.height >= 100) {
+      for (const selector of [mapSelector, weakMapSelector]) {
+        for (const candidate of await scope.locator(selector).all()) {
+          const box = await candidate.boundingBox();
+          if (!box || box.width < 150 || box.height < 100)
+            continue;
+          if (selector === weakMapSelector && !await candidate.evaluate((element, pattern) => {
+            const label = [
+              element.id,
+              String(element.getAttribute("class") ?? ""),
+              element.getAttribute("aria-label") ?? "",
+              element.getAttribute("title") ?? ""
+            ].join(" ");
+            return !/^(A|NAV|UL|OL|LI|TABLE|SELECT|INPUT|BUTTON|IMG|PICTURE|SVG)$/i.test(element.tagName) && (new RegExp(pattern, "i").test(label) || element.getAttribute("role") === "application");
+          }, namedLikeMap.source))
+            continue;
           map = candidate;
           break;
         }
+        if (map)
+          break;
       }
       if (!map)
         return {
@@ -20063,12 +21753,21 @@ var probes23 = [
           deviceScaleFactor: 2
         });
         try {
+          await context.clock.install();
           const mobile = await context.newPage();
           await mobile.goto(page.url(), { waitUntil: "load" });
           await mobile.waitForLoadState("networkidle", { timeout: 3000 }).catch(() => {
             return;
           });
-          await mobile.waitForTimeout(1500);
+          await mobile.clock.runFor(3000);
+          await mobile.evaluate((milliseconds) => {
+            for (const animation of document.getAnimations()) {
+              try {
+                animation.currentTime = Number(animation.currentTime ?? 0) + milliseconds;
+              } catch {}
+            }
+          }, 3000);
+          await mobile.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
           outcome = await measure(mobile);
         } finally {
           await context.close();
@@ -20376,9 +22075,16 @@ var probes24 = [
             if (style.textAlign !== "center")
               continue;
             const nodes = [];
-            for (const child of element.childNodes) {
-              if (child.nodeType === Node.TEXT_NODE && child.data.trim())
-                nodes.push(child);
+            const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+            for (let node = walker.nextNode();node; node = walker.nextNode()) {
+              const text = node;
+              if (!text.data.trim())
+                continue;
+              let owner = text.parentElement;
+              while (owner && owner !== element && ["inline", "contents"].includes(getComputedStyle(owner).display))
+                owner = owner.parentElement;
+              if (owner === element)
+                nodes.push(text);
             }
             if (nodes.length === 0)
               continue;

@@ -6,7 +6,7 @@ Uploads, pickers, and specialty fields that make simple input slow or impossible
 
 - **Why it fails**: A 400 MB video upload shows a spinner and nothing else, so after a minute nobody knows whether it's working or stuck.
 - **Fix**: Show bytes sent, a percentage or time remaining, and a way to cancel.
-- **Check** (Scripted interaction): Open a CDP session and call Network.emulateNetworkConditions with a low uploadThroughput (for example 50 KB/s), then use setInputFiles with a generated large buffer and submit. Sample the DOM at 3 seconds and again 2 seconds later.
+- **Check** (Scripted interaction): Open a CDP session and call Network.emulateNetworkConditions with a low uploadThroughput (for example 50 KB/s), then use setInputFiles with a generated large buffer and submit. Wait until a visible <progress> or [role=progressbar] appears (or the DOM has been quiet for 1 second, at most 3 seconds) and sample it, then wait until its value rises (at most 2 seconds) and sample again.
 - **Passes when**: Within 3 seconds of starting, a <progress> or [role=progressbar] element is visible, its value (or aria-valuenow) is strictly higher at the later sample, and a visible cancel control exists; a spinner alone fails.
 
 ### UI-235 A size limit revealed after the upload

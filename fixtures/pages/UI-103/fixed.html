@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>UI-103 fixed: a backdrop click keeps a draft and says why</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px;
+      }
+      dialog {
+        width: 440px;
+        border: 0;
+        border-radius: 12px;
+        padding: 24px;
+        box-shadow: 0 12px 40px rgba(0, 0, 0, 0.3);
+      }
+      dialog::backdrop {
+        background: rgba(0, 0, 0, 0.5);
+      }
+      h2 {
+        margin: 0 0 12px;
+      }
+      textarea {
+        box-sizing: border-box;
+        width: 100%;
+        height: 120px;
+        font: inherit;
+        padding: 8px;
+      }
+      .actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: 12px;
+        margin-top: 16px;
+      }
+      button {
+        font: inherit;
+        border-radius: 8px;
+        padding: 8px 18px;
+        cursor: pointer;
+      }
+      .hint {
+        margin: 8px 0 0;
+        min-height: 1.5em;
+        color: #8a3b00;
+        font-size: 14px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Inbox</h1>
+    <p>Thread with Maya: Q3 planning.</p>
+    <dialog id="reply" aria-labelledby="reply-title">
+      <h2 id="reply-title">Reply to Maya</h2>
+      <label for="reply-body">Message</label>
+      <textarea id="reply-body" name="body"></textarea>
+      <p class="hint" id="hint" role="status"></p>
+      <div class="actions">
+        <button type="button" id="cancel">Cancel</button>
+        <button type="button" id="send">Send reply</button>
+      </div>
+    </dialog>
+    <script>
+      const dialog = document.getElementById("reply");
+      const body = document.getElementById("reply-body");
+      const hint = document.getElementById("hint");
+      document
+        .getElementById("cancel")
+        .addEventListener("click", () => dialog.close());
+      dialog.addEventListener("click", (event) => {
+        const box = dialog.getBoundingClientRect();
+        const outside =
+          event.clientX < box.left ||
+          event.clientX > box.right ||
+          event.clientY < box.top ||
+          event.clientY > box.bottom;
+        if (!outside) return;
+        if (body.value.trim() !== "") {
+          hint.textContent = "Your draft is unsent. Use Cancel to discard it.";
+          return;
+        }
+        dialog.close();
+      });
+      body.addEventListener("input", () => {
+        hint.textContent = "";
+      });
+      dialog.showModal();
+    </script>
+  </body>
+</html>

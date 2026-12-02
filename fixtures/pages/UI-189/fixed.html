@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>UI-189 fixed: a live search box</title>
+    <style>
+      body { font: 16px/1.5 system-ui, sans-serif; padding: 24px; max-width: 480px; }
+      input { font: inherit; width: 100%; box-sizing: border-box; padding: 8px; }
+      ul { padding-left: 20px; }
+    </style>
+  </head>
+  <body>
+    <h1>Docs</h1>
+    <label for="q">Search the docs</label>
+    <input id="q" type="search" autocomplete="off" />
+    <ul id="results" aria-live="polite"></ul>
+    <script>
+      const input = document.getElementById("q");
+      const list = document.getElementById("results");
+      let latest = 0;
+      input.addEventListener("input", async () => {
+        const query = input.value.trim();
+        if (!query) { list.replaceChildren(); return; }
+        const ticket = ++latest;
+        const response = await fetch("data/" + encodeURIComponent(query) + ".json");
+        const data = await response.json();
+        if (ticket !== latest) return;
+        list.replaceChildren(...data.results.map((text) => Object.assign(document.createElement("li"), { textContent: text })));
+      });
+    </script>
+  </body>
+</html>

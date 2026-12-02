@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>UI-261 fixed: ask for a rating after the order succeeds</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px;
+        max-width: 480px;
+      }
+      label {
+        display: block;
+        font-weight: 600;
+        margin-bottom: 4px;
+      }
+      input {
+        font: inherit;
+        padding: 8px;
+        width: 100%;
+        box-sizing: border-box;
+        border: 1px solid #767676;
+        border-radius: 4px;
+      }
+      .field {
+        margin-bottom: 16px;
+      }
+      button {
+        font: inherit;
+        padding: 10px 18px;
+        background: #2f5bd3;
+        color: #fff;
+        border: 0;
+        border-radius: 4px;
+      }
+      .rate {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: rgba(0, 0, 0, 0.5);
+      }
+      .rate[hidden] {
+        display: none;
+      }
+      .rate > div {
+        background: #fff;
+        padding: 24px;
+        border-radius: 8px;
+        max-width: 320px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1 id="title">Checkout</h1>
+    <section id="flow">
+      <p>Order total: $48.00</p>
+      <form id="checkout" action="/orders" method="post">
+        <div class="field">
+          <label for="name">Name on card</label>
+          <input id="name" name="name" autocomplete="cc-name" />
+        </div>
+        <div class="field">
+          <label for="card">Card number</label>
+          <input
+            id="card"
+            name="card"
+            inputmode="numeric"
+            autocomplete="cc-number"
+          />
+        </div>
+        <button type="submit">Place order</button>
+      </form>
+    </section>
+    <section id="done" hidden>
+      <p>Your order is on its way.</p>
+    </section>
+    <div
+      class="rate"
+      id="rate"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Rate the app"
+      hidden
+    >
+      <div>
+        <p>Enjoying the app? Rate us on the store.</p>
+        <button type="button" id="later">Maybe later</button>
+      </div>
+    </div>
+    <script>
+      // The rating ask waits for the order to succeed, then appears a few seconds after the confirmation.
+      document
+        .getElementById("checkout")
+        .addEventListener("submit", async (event) => {
+          event.preventDefault();
+          const response = await fetch("/orders", {
+            method: "POST",
+            body: new FormData(event.target),
+          });
+          if (!response.ok) return;
+          document.getElementById("title").textContent =
+            "Thank you, your order is confirmed";
+          document.getElementById("flow").hidden = true;
+          document.getElementById("done").hidden = false;
+          setTimeout(
+            () => (document.getElementById("rate").hidden = false),
+            8000,
+          );
+        });
+      document
+        .getElementById("later")
+        .addEventListener(
+          "click",
+          () => (document.getElementById("rate").hidden = true),
+        );
+    </script>
+  </body>
+</html>

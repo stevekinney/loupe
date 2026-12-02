@@ -133,7 +133,7 @@ export const probes: Probe[] = [
       reason:
         "The rule performs an action with a unique object name and reads the toast it produces. The specimen stage is a static div with no live region or role and no action to trigger, so the probe cannot find it by semantics, and the unique-name half of the check has nothing to run against.",
     },
-    async run({ scope }) {
+    async run({ page, scope }) {
       const outcome = await scope.evaluate((root, selector) => {
         const name = (element: Element) =>
           `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
@@ -161,6 +161,85 @@ export const probes: Probe[] = [
         return { count: regions.length, findings };
       }, messageSelector);
       if (outcome.findings.length > 0) return verdict(outcome.findings);
+      // Perform the action: name a new object with a unique, recognisable name in each form that has a text
+      // field, submit it, and read the live region text that appears. Search forms are not actions that create
+      // or change anything, so they are left alone.
+      const forms = scope.locator("form:not([role=search])").filter({
+        has: page.locator("input[type=text], input:not([type]), textarea"),
+      });
+      const formCount = Math.min(await forms.count(), 3);
+      const driven: Finding[] = [];
+      let observed = 0;
+      const startUrl = page.url();
+      // A form with no script handler navigates away: return to the page under test, and stop, so no later form is
+      // driven on a different page.
+      const leftPage = async () => {
+        if (page.url() === startUrl) return false;
+        await page
+          .goBack({ waitUntil: "domcontentloaded", timeout: 3000 })
+          .catch(() => {});
+        return true;
+      };
+      for (let index = 0; index < formCount; index += 1) {
+        if (await leftPage()) break;
+        const form = forms.nth(index);
+        const submit = form
+          .locator(
+            "button[type=submit], input[type=submit], button:not([type])",
+          )
+          .first();
+        if ((await submit.count()) === 0 || !(await submit.isVisible()))
+          continue;
+        const unique = `Quarterly report ${Math.random().toString(16).slice(2, 6)}`;
+        try {
+          for (const field of await form
+            .locator("input[type=text], input:not([type]), textarea")
+            .all())
+            if ((await field.isVisible()) && (await field.isEditable()))
+              await field.fill(unique, { timeout: 1000 });
+          const before = await scope.evaluate(
+            (root, selector) =>
+              [...root.querySelectorAll(selector)]
+                .map((region) => (region.textContent ?? "").trim())
+                .join("\n"),
+            messageSelector,
+          );
+          await submit.click({ timeout: 1500 });
+          let after = before;
+          for (
+            let attempt = 0;
+            attempt < 10 && after === before;
+            attempt += 1
+          ) {
+            await page.waitForTimeout(150);
+            after = await scope.evaluate(
+              (root, selector) =>
+                [...root.querySelectorAll(selector)]
+                  .map((region) => (region.textContent ?? "").trim())
+                  .join("\n"),
+              messageSelector,
+            );
+          }
+          if (after === before) continue;
+          observed += 1;
+          const text = after.replace(/\s+/g, " ").trim();
+          const generic =
+            /^\W*(success|successful|done|saved|ok|operation completed successfully)\W*$/i;
+          if (generic.test(text))
+            driven.push({
+              message: `after creating "${unique}" the message was "${text}", which matches the generic pattern`,
+            });
+          else if (!text.includes(unique))
+            driven.push({
+              message: `after creating "${unique}" the message "${text}" does not contain the object's name`,
+            });
+        } catch {
+          // A form that cannot be filled or submitted here leaves nothing to read.
+        }
+      }
+      await leftPage();
+      if (driven.length > 0) return verdict(driven);
+      if (observed > 0) return { status: "pass" };
       return {
         status: "not-verified",
         reason:

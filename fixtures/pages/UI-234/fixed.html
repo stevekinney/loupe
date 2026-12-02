@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Upload a video</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px 16px;
+        max-width: 460px;
+      }
+      label {
+        display: block;
+        font-weight: 600;
+        margin-bottom: 6px;
+      }
+      button {
+        font: inherit;
+        padding: 8px 16px;
+        margin-top: 12px;
+      }
+      #busy {
+        margin-top: 16px;
+      }
+      #busy[hidden] {
+        display: none;
+      }
+      progress {
+        width: 100%;
+        height: 14px;
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Upload a video</h1>
+    <form id="upload">
+      <label for="clip">Video file</label>
+      <input id="clip" name="clip" type="file" accept="video/mp4" />
+      <div>
+        <button type="submit">Upload</button>
+      </div>
+    </form>
+    <div id="busy" hidden>
+      <div class="row">
+        <progress
+          id="bar"
+          max="100"
+          value="0"
+          aria-label="Upload progress"
+        ></progress>
+        <button type="button" id="cancel" style="margin-top: 0">Cancel</button>
+      </div>
+      <p id="status" role="status">0 KB sent</p>
+    </div>
+    <script>
+      const form = document.getElementById("upload");
+      const busy = document.getElementById("busy");
+      const bar = document.getElementById("bar");
+      const status = document.getElementById("status");
+      let request = null;
+      form.addEventListener("submit", (event) => {
+        event.preventDefault();
+        const file = document.getElementById("clip").files[0];
+        if (!file) return;
+        busy.hidden = false;
+        bar.value = 0;
+        request = new XMLHttpRequest();
+        request.open("POST", "/api/videos");
+        request.upload.onprogress = (progress) => {
+          if (!progress.lengthComputable) return;
+          bar.value = Math.round((progress.loaded / progress.total) * 100);
+          status.textContent =
+            Math.round(progress.loaded / 1024) +
+            " of " +
+            Math.round(progress.total / 1024) +
+            " KB sent";
+        };
+        request.onload = () => {
+          busy.hidden = true;
+        };
+        const body = new FormData();
+        body.append("clip", file);
+        request.send(body);
+      });
+      document.getElementById("cancel").addEventListener("click", () => {
+        if (request) request.abort();
+        busy.hidden = true;
+      });
+    </script>
+  </body>
+</html>

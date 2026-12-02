@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>UI-102 defect: an upsell modal with no way out</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px;
+      }
+      dialog {
+        width: 420px;
+        border: 0;
+        border-radius: 12px;
+        padding: 24px;
+        box-shadow: 0 12px 40px rgba(0, 0, 0, 0.3);
+      }
+      dialog::backdrop {
+        background: rgba(0, 0, 0, 0.5);
+      }
+      h2 {
+        margin: 0 0 8px;
+      }
+      .upgrade {
+        background: #2f5bd3;
+        color: #fff;
+        border: 0;
+        border-radius: 8px;
+        padding: 10px 20px;
+        font: inherit;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Dashboard</h1>
+    <p>Your reports are ready.</p>
+    <dialog id="upsell" aria-labelledby="upsell-title">
+      <h2 id="upsell-title">Go Pro today</h2>
+      <p>Unlock unlimited reports, exports and team sharing.</p>
+      <button class="upgrade" type="button">Upgrade now</button>
+    </dialog>
+    <script>
+      const dialog = document.getElementById("upsell");
+      // Escape is swallowed, so the only way out is the upgrade button.
+      dialog.addEventListener("cancel", (event) => event.preventDefault());
+      dialog.showModal();
+    </script>
+  </body>
+</html>

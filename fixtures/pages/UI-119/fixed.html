@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Write a support message</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 32px 16px;
+        color: #1c2430;
+      }
+      main {
+        max-width: 520px;
+        margin: 0 auto;
+      }
+      label {
+        display: block;
+        font-weight: 600;
+        margin-bottom: 4px;
+      }
+      textarea {
+        width: 100%;
+        box-sizing: border-box;
+        min-height: 140px;
+        font: inherit;
+        padding: 8px 10px;
+        border: 1px solid #8b95a3;
+        border-radius: 6px;
+      }
+      button {
+        font: inherit;
+        padding: 10px 16px;
+        border: 0;
+        border-radius: 6px;
+        background: #2f5bd3;
+        color: #fff;
+      }
+      form button {
+        margin-top: 12px;
+      }
+      dialog {
+        max-width: 380px;
+        border: 1px solid #8b95a3;
+        border-radius: 10px;
+        padding: 20px;
+      }
+    </style>
+  </head>
+  <body>
+    <main id="app">
+      <h1>Contact support</h1>
+      <form id="message-form">
+        <label for="message">Describe the problem</label>
+        <textarea id="message" name="message"></textarea>
+        <button type="submit">Send message</button>
+      </form>
+    </main>
+    <dialog
+      id="timeout-warning"
+      role="alertdialog"
+      aria-labelledby="timeout-title"
+      aria-describedby="timeout-body"
+    >
+      <h2 id="timeout-title">Your session is about to expire</h2>
+      <p id="timeout-body">
+        For your security you will be signed out in one minute. Your draft is
+        saved on this device.
+      </p>
+      <button type="button" id="extend">Stay signed in</button>
+    </dialog>
+    <script>
+      // The session lasts 15 minutes. People are warned a minute before it ends, can extend it, and the draft is
+      // saved as they type so it survives a reload.
+      var SESSION_MILLISECONDS = 15 * 60 * 1000;
+      var WARNING_LEAD_MILLISECONDS = 60 * 1000;
+      var field = document.getElementById("message");
+      var warning = document.getElementById("timeout-warning");
+      var warningTimer;
+      var expiryTimer;
+
+      try {
+        field.addEventListener("input", function () {
+          localStorage.setItem("support-draft", field.value);
+        });
+        var saved = localStorage.getItem("support-draft");
+        if (saved) field.value = saved;
+      } catch (error) {
+        /* storage is unavailable; the warning still protects the draft */
+      }
+
+      function startSession() {
+        clearTimeout(warningTimer);
+        clearTimeout(expiryTimer);
+        warningTimer = setTimeout(function () {
+          warning.showModal();
+        }, SESSION_MILLISECONDS - WARNING_LEAD_MILLISECONDS);
+        expiryTimer = setTimeout(function () {
+          if (warning.open) warning.close();
+          document
+            .getElementById("app")
+            .insertAdjacentHTML(
+              "beforeend",
+              "<p>You were signed out. Your draft is saved; sign in to continue.</p>",
+            );
+        }, SESSION_MILLISECONDS);
+      }
+
+      document.getElementById("extend").addEventListener("click", function () {
+        warning.close();
+        fetch("/session/extend", { method: "POST" });
+        startSession();
+      });
+
+      startSession();
+    </script>
+  </body>
+</html>

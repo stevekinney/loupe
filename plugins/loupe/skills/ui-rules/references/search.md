@@ -48,7 +48,7 @@ Finding, filtering, and acting on many items at once. Each rule names the defect
 
 - **Why it fails**: Live updates insert new posts at the top, so the post you were reading slides down out of view.
 - **Fix**: Hold new items behind a “3 new posts” button, and insert them only when the person asks.
-- **Check** (Scripted interaction): Scroll a live feed until a chosen item is mid-viewport, record its getBoundingClientRect().top, then push a new item through the mocked transport (page.routeWebSocket, an EventSource stub, or a page.route poll response). Assert the chosen item did not move and that new items sit behind a button until clicked.
+- **Check** (Scripted interaction): Scroll a live feed until a chosen item is mid-viewport, record its getBoundingClientRect().top, then wait for the first live update (a change to the list, or to the 'N new' control), at most 3 seconds, plus a 250 ms beat for it to land, pushed through the mocked transport (page.routeWebSocket, an EventSource stub, or a page.route poll response). Assert the chosen item did not move and that new items sit behind a button until clicked.
 - **Passes when**: Absolute change in the chosen item's getBoundingClientRect().top is <=1 CSS px after the new item arrives, the new item is not in the list before the 'N new' control is activated, and the control's text includes the pending count.
 
 ### UI-251 Load more sends you back to the top

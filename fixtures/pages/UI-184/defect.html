@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Book a stay</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px;
+        color: #1b1f24;
+      }
+      form {
+        max-width: 360px;
+      }
+      label {
+        display: block;
+        font-weight: 600;
+        margin-bottom: 4px;
+      }
+      input {
+        font: inherit;
+        padding: 8px 12px;
+        border: 1px solid #8a94a0;
+        border-radius: 4px;
+      }
+      button {
+        font: inherit;
+        padding: 8px 20px;
+        margin-top: 16px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Book a stay</h1>
+    <form id="booking" novalidate>
+      <label for="checkin">Check-in date</label>
+      <input id="checkin" name="checkin" type="date" required />
+      <div>
+        <button type="submit">Reserve a room</button>
+      </div>
+      <p id="confirmation" role="status"></p>
+    </form>
+    <script>
+      const form = document.getElementById("booking");
+      const confirmation = document.getElementById("confirmation");
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        await fetch("/reserve", { method: "POST", body: new FormData(form) });
+        confirmation.textContent = "Room reserved.";
+      });
+    </script>
+  </body>
+</html>

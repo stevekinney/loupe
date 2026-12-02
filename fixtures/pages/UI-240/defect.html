@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Open an account</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px 16px;
+        max-width: 480px;
+      }
+      label {
+        display: block;
+        font-weight: 600;
+        margin-top: 16px;
+      }
+      input {
+        font: inherit;
+        padding: 8px 10px;
+        width: 100%;
+        box-sizing: border-box;
+        border: 1px solid #6b7280;
+        border-radius: 6px;
+        margin-top: 4px;
+      }
+      p {
+        margin: 4px 0 0;
+        color: #4b5563;
+        font-size: 14px;
+      }
+      /* Make the page tall enough to scroll, as a real onboarding form is. */
+      .terms {
+        margin-top: 40px;
+        height: 1200px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Open an account</h1>
+    <form>
+      <label for="name">Full name</label>
+      <input id="name" name="name" type="text" value="Maya Okafor" />
+      <label for="account">Existing policy number</label>
+      <input id="account" name="account" type="number" value="48210377" />
+      <p>Find it at the top of your latest statement.</p>
+      <label for="phone">Mobile number</label>
+      <input id="phone" name="phone" type="number" value="5550142" />
+      <button
+        type="submit"
+        style="margin-top: 20px; font: inherit; padding: 8px 16px"
+      >
+        Continue
+      </button>
+    </form>
+    <div class="terms">
+      <p>By continuing you agree to the terms of service.</p>
+    </div>
+  </body>
+</html>

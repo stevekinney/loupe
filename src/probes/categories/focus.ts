@@ -4,6 +4,85 @@ import type { Finding, Probe } from "../types";
 const FOCUSABLE =
   'a[href], button, input:not([type="hidden"]), select, textarea, summary, [tabindex]:not([tabindex="-1"]), [contenteditable=""], [contenteditable="true"]';
 
+/**
+ * Runs the page's own timers `milliseconds` forward at once. `withClock` installs the fake clock before every probe, so
+ * a delayed close, a debounce or a timed reveal is seen without waiting it out. A no-op without a clock.
+ */
+const advance = (page: Page, milliseconds: number): Promise<void> =>
+  page.clock.runFor(milliseconds).catch(() => undefined);
+
+/**
+ * The window a fixed pause stood in for: let real-time work finish, then run the page's timers through the whole
+ * `milliseconds`, then let whatever they started (an animation, a render) finish. A page that reacts promptly costs a
+ * fraction of the pause, and a timer inside the window is still seen.
+ */
+async function settle(
+  page: Page,
+  milliseconds: number,
+  quietFor = 60,
+): Promise<void> {
+  await quiet(page, milliseconds, quietFor);
+  if (milliseconds <= quietFor) return;
+  await advance(page, milliseconds);
+  await quiet(page, 150, 50);
+}
+
+/**
+ * Waits for the page to go quiet: no DOM mutation and no running finite animation for `quietFor` ms, giving up after
+ * `milliseconds`. It covers what happens in real time (animations, responses); the page's own timers are advanced by
+ * `settle`.
+ */
+async function quiet(
+  page: Page,
+  milliseconds: number,
+  quietFor = 60,
+): Promise<void> {
+  if (milliseconds <= quietFor) return page.waitForTimeout(milliseconds);
+  await page
+    .evaluate(
+      ({ cap, quiet }) =>
+        new Promise<void>((resolve) => {
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          const finish = () => {
+            observer.disconnect();
+            clearTimeout(timer);
+            clearTimeout(limit);
+            resolve();
+          };
+          const arm = () => {
+            clearTimeout(timer);
+            timer = setTimeout(() => {
+              const running = document
+                .getAnimations()
+                .filter(
+                  (animation) =>
+                    animation.playState === "running" &&
+                    Number.isFinite(
+                      animation.effect?.getComputedTiming().endTime ?? 0,
+                    ),
+                );
+              if (running.length === 0) finish();
+              else
+                Promise.allSettled(running.map((one) => one.finished)).then(
+                  arm,
+                );
+            }, quiet);
+          };
+          const observer = new MutationObserver(arm);
+          observer.observe(document, {
+            subtree: true,
+            childList: true,
+            attributes: true,
+            characterData: true,
+          });
+          const limit = setTimeout(finish, cap);
+          arm();
+        }),
+      { cap: milliseconds, quiet: quietFor },
+    )
+    .catch(() => page.waitForTimeout(Math.min(milliseconds, 150)));
+}
+
 /** Controls that are likely to open something. Destructive-looking names are never pressed. */
 const OPENER_SELECTOR =
   'button:not([type="submit"]), [role="button"], [aria-haspopup="dialog"], [aria-haspopup="true"], [popovertarget], [commandfor]';
@@ -175,11 +254,28 @@ async function openerIndexes(scope: Locator): Promise<number[]> {
             element.textContent ||
             ""
           ).trim();
+          // A "Delete" button that declares it opens a dialog (aria-haspopup="dialog", aria-controls naming a
+          // dialog, popovertarget, commandfor) only opens the confirmation, so it is safe to press: it is the
+          // very control the dialog-focus rule is about.
+          const controlled = element.getAttribute("aria-controls")
+            ? document.getElementById(
+                element.getAttribute("aria-controls") ?? "",
+              )
+            : null;
+          const declaresDialog =
+            element.getAttribute("aria-haspopup") === "dialog" ||
+            element.hasAttribute("popovertarget") ||
+            element.hasAttribute("commandfor") ||
+            Boolean(
+              controlled?.matches(
+                'dialog, [role="dialog"], [role="alertdialog"]',
+              ),
+            );
           if (
             box.width > 0 &&
             box.height > 0 &&
             !(element as HTMLButtonElement).disabled &&
-            !pattern.test(name)
+            (declaresDialog || !pattern.test(name))
           )
             indexes.push(index);
         },
@@ -197,12 +293,21 @@ async function openWithEnter(
   await snapshotVisible(page);
   await opener.focus();
   await page.keyboard.press("Enter");
-  await page.waitForTimeout(250);
+  await settle(page, 250);
   const count = await tagRevealed(page, FOCUSABLE);
   return { revealed: count > 0, region: page.locator("[data-loupe-region]") };
 }
 
-export const probes: Probe[] = [
+/** Installs the page's fake clock before the probe acts, so every timer the page sets afterwards can be advanced. */
+const withClock = (probe: Probe): Probe => ({
+  ...probe,
+  async run(context) {
+    await context.page.clock.install().catch(() => undefined);
+    return probe.run(context);
+  },
+});
+
+const probeList: Probe[] = [
   {
     id: "UI-169",
     tier: "dom",
@@ -465,7 +570,7 @@ export const probes: Probe[] = [
             });
           // Close with Escape.
           await page.keyboard.press("Escape");
-          await page.waitForTimeout(300);
+          await settle(page, 300);
           if (!(await stillOpen(region))) {
             closedOnce = true;
             if (!(await isOpenerFocused()))
@@ -486,7 +591,7 @@ export const probes: Probe[] = [
             .getByRole("button", { name: /close|cancel|dismiss|done|×|✕/i });
           if ((await close.count()) > 0 && (await stillOpen(region))) {
             await close.first().click({ timeout: 1500 });
-            await page.waitForTimeout(300);
+            await settle(page, 300);
             closedOnce = true;
             if (!(await isOpenerFocused()))
               findings.push({
@@ -562,7 +667,7 @@ export const probes: Probe[] = [
           });
         });
         await page.keyboard.press(kind === "space" ? "Space" : "Enter");
-        await page.waitForTimeout(250);
+        await settle(page, 250);
         const changes = await page.evaluate(() => {
           const holder = window as unknown as {
             __loupeObserver?: MutationObserver;
@@ -670,7 +775,7 @@ export const probes: Probe[] = [
             )
               return null;
             // The rule waits for the dialog to finish opening; allow up to a second for focus to move.
-            for (let waited = 0; waited < 1000; waited += 100) {
+            for (let waited = 0; waited < 1000; waited += 25) {
               const current = document.activeElement;
               if (
                 current &&
@@ -678,7 +783,7 @@ export const probes: Probe[] = [
                 current !== openerElement
               )
                 break;
-              await new Promise((resolve) => setTimeout(resolve, 100));
+              await new Promise((resolve) => setTimeout(resolve, 25));
             }
             const active = document.activeElement;
             if (!active || !dialog.contains(active) || active === openerElement)
@@ -864,12 +969,12 @@ export const probes: Probe[] = [
         const before = await readState(trigger);
         await trigger.focus();
         await page.keyboard.press("ArrowDown");
-        await page.waitForTimeout(150);
+        await settle(page, 150);
         let opened = await readState(trigger);
         if (opened.expanded !== "true") {
           await trigger.focus();
           await page.keyboard.press("Enter");
-          await page.waitForTimeout(150);
+          await settle(page, 150);
           opened = await readState(trigger);
         }
         if (opened.expanded !== "true") {
@@ -886,7 +991,7 @@ export const probes: Probe[] = [
             message: `"${label}": ArrowDown does not change the active option`,
           });
         await page.keyboard.press("Enter");
-        await page.waitForTimeout(150);
+        await settle(page, 150);
         const selected = await readState(trigger);
         if (selected.expanded === "true" || selected.value === before.value)
           findings.push({
@@ -905,7 +1010,7 @@ export const probes: Probe[] = [
         // Type-ahead: with the popup open, a typed letter moves to the option that starts with it.
         await trigger.focus();
         await page.keyboard.press("Enter");
-        await page.waitForTimeout(150);
+        await settle(page, 150);
         const plan = await trigger.evaluate((element) => {
           const controls = element.getAttribute("aria-controls");
           const list = controls ? document.getElementById(controls) : null;
@@ -941,7 +1046,7 @@ export const probes: Probe[] = [
         });
         if (plan) {
           await page.keyboard.press(plan.letter);
-          await page.waitForTimeout(150);
+          await settle(page, 150);
           const typed = await readState(trigger);
           if (!typed.activeText.toLowerCase().startsWith(plan.letter))
             findings.push({
@@ -1092,8 +1197,11 @@ export const probes: Probe[] = [
               );
             return problems;
           };
+          // Five 200 ms windows of the page's own time, as before, but the clock runs them at once; a CSS transition
+          // that is still running is waited out in real time before each read.
           for (let wait = 0; wait < 5 && problemsOf(after).length > 0; wait++) {
-            await page.waitForTimeout(200);
+            await advance(page, 200);
+            await quiet(page, 200, 60);
             after = await read();
           }
           const problems = problemsOf(after);
@@ -1260,3 +1368,5 @@ export const probes: Probe[] = [
     },
   },
 ];
+
+export const probes: Probe[] = probeList.map(withClock);

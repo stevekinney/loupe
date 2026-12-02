@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Find a store</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 16px;
+      }
+      .map {
+        position: relative;
+        height: 320px;
+        overflow: hidden;
+        border: 1px solid #888;
+        border-radius: 8px;
+        touch-action: pan-y pinch-zoom;
+        background: #dfe9d9;
+      }
+      .map-surface {
+        position: absolute;
+        inset: -400px;
+        background-image:
+          linear-gradient(#b9cdb0 1px, transparent 1px),
+          linear-gradient(90deg, #b9cdb0 1px, transparent 1px);
+        background-size: 48px 48px;
+      }
+      .map-pin {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        width: 16px;
+        height: 16px;
+        border-radius: 50%;
+        background: #c0392b;
+        border: 2px solid #fff;
+      }
+      .hint {
+        color: #555;
+        font-size: 14px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Find a store</h1>
+    <p>Our Portland shop is on the corner of 5th and Pine.</p>
+    <div
+      class="map"
+      id="map"
+      role="img"
+      aria-label="Map showing the Portland store"
+    >
+      <div class="map-surface" id="surface"></div>
+      <div class="map-pin"></div>
+    </div>
+    <p class="hint">Use two fingers to move the map.</p>
+    <h2>Opening hours</h2>
+    <p>Monday to Friday, 9am to 6pm. Saturday, 10am to 4pm.</p>
+    <p>
+      Parking is available behind the building and is free for the first two
+      hours.
+    </p>
+    <p>
+      The shop is step-free from the street and has an accessible fitting room.
+    </p>
+    <p>Call ahead for large orders so we can have them ready for pickup.</p>
+    <p>
+      We repair bikes, boards and helmets in the workshop at the back of the
+      store.
+    </p>
+    <p>Workshop bookings open every Monday for the following two weeks.</p>
+    <p>Gift cards can be bought in store or by phone.</p>
+    <script>
+      const map = document.getElementById("map");
+      const surface = document.getElementById("surface");
+      let last = null,
+        x = 0,
+        y = 0;
+      map.addEventListener(
+        "touchstart",
+        (e) => {
+          last = e.touches[0];
+        },
+        { passive: true },
+      );
+      map.addEventListener(
+        "touchmove",
+        (e) => {
+          // One finger scrolls the page; only a two-finger drag pans the map.
+          if (e.touches.length < 2) return;
+          e.preventDefault();
+          const t = e.touches[0];
+          x += t.clientX - last.clientX;
+          y += t.clientY - last.clientY;
+          last = t;
+          surface.style.transform = `translate(${x}px, ${y}px)`;
+        },
+        { passive: false },
+      );
+    </script>
+  </body>
+</html>

@@ -56,7 +56,7 @@ Wayfinding and page chrome that get in the way. Each rule names the defect, the 
 
 - **Why it fails**: Every time the footer comes into view, more items load and push it away, so Contact and Privacy are unreachable.
 - **Fix**: Use a Load more button, or keep footer links somewhere else.
-- **Check** (Scripted interaction): Scroll the page to the bottom in Playwright, wait for network idle, and try to click a footer link. Assert the click succeeds without the footer being pushed away.
+- **Check** (Scripted interaction): After installing the page's fake clock and reloading, scroll to the bottom, run the page clock 500 ms and wait until no requests are in flight and the DOM is quiet (what network idle stood for), then advance the page clock 1000 ms with page.clock.runFor(1000) and wait for any requests that started to finish. The threshold is unchanged: the footer link's bottom stays <= window.innerHeight, its top moves by at most 1px, and no new fetch/XHR starts or page growth occurs in that 1000 ms window. locator.click({ trial: true, timeout: 5000 }) must succeed.
 - **Passes when**: After scrolling to the bottom, the footer link's getBoundingClientRect().bottom <= window.innerHeight and its top is unchanged across 1000 ms with no new content request; locator.click({timeout: 5000}) succeeds.
 
 ### UI-079 A menu hidden behind the next element

@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Upload a video</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px 16px;
+        max-width: 460px;
+      }
+      label {
+        display: block;
+        font-weight: 600;
+        margin-bottom: 6px;
+      }
+      button {
+        font: inherit;
+        padding: 8px 16px;
+        margin-top: 12px;
+      }
+      #busy {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin-top: 16px;
+      }
+      #busy[hidden] {
+        display: none;
+      }
+      .spinner {
+        width: 18px;
+        height: 18px;
+        border: 3px solid #d1d5db;
+        border-top-color: #2f5bd3;
+        border-radius: 50%;
+        animation: spin 0.8s linear infinite;
+      }
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Upload a video</h1>
+    <form id="upload">
+      <label for="clip">Video file</label>
+      <input id="clip" name="clip" type="file" accept="video/mp4" />
+      <div>
+        <button type="submit">Upload</button>
+      </div>
+    </form>
+    <div id="busy" hidden role="status">
+      <span class="spinner" aria-hidden="true"></span>
+      <span>Uploading...</span>
+    </div>
+    <script>
+      const form = document.getElementById("upload");
+      const busy = document.getElementById("busy");
+      form.addEventListener("submit", (event) => {
+        event.preventDefault();
+        const file = document.getElementById("clip").files[0];
+        if (!file) return;
+        busy.hidden = false;
+        const request = new XMLHttpRequest();
+        request.open("POST", "/api/videos");
+        request.onload = () => {
+          busy.hidden = true;
+        };
+        const body = new FormData();
+        body.append("clip", file);
+        request.send(body);
+      });
+    </script>
+  </body>
+</html>

@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>UI-057 defect: button order changes between dialogs</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px;
+      }
+      .toolbar {
+        display: flex;
+        gap: 12px;
+      }
+      dialog {
+        width: 400px;
+        border: 0;
+        border-radius: 12px;
+        padding: 20px;
+        box-shadow: 0 12px 40px rgba(0, 0, 0, 0.3);
+      }
+      dialog::backdrop {
+        background: rgba(0, 0, 0, 0.5);
+      }
+      h2 {
+        margin: 0 0 8px;
+        font-size: 18px;
+      }
+      .actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: 12px;
+        margin-top: 12px;
+      }
+      button {
+        font: inherit;
+        padding: 6px 16px;
+        border-radius: 8px;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Website redesign</h1>
+    <p>Project settings.</p>
+    <div class="toolbar">
+      <button type="button" data-opens="delete-dialog">Delete project</button>
+      <button type="button" data-opens="discard-dialog">Discard draft</button>
+    </div>
+    <dialog id="delete-dialog" aria-labelledby="delete-title">
+      <h2 id="delete-title">Delete this project?</h2>
+      <p>This cannot be undone.</p>
+      <div class="actions">
+        <button type="button" data-closes>Cancel</button>
+        <button type="button" data-closes>Delete project</button>
+      </div>
+    </dialog>
+    <dialog id="discard-dialog" aria-labelledby="discard-title">
+      <h2 id="discard-title">Discard your changes?</h2>
+      <p>Edits to this page are not saved yet.</p>
+      <div class="actions">
+        <button type="button" data-closes>Discard changes</button>
+        <button type="button" data-closes>Cancel</button>
+      </div>
+    </dialog>
+    <script>
+      for (const opener of document.querySelectorAll("[data-opens]"))
+        opener.addEventListener("click", () =>
+          document.getElementById(opener.dataset.opens).showModal(),
+        );
+      for (const closer of document.querySelectorAll("[data-closes]"))
+        closer.addEventListener("click", () =>
+          closer.closest("dialog").close(),
+        );
+    </script>
+  </body>
+</html>

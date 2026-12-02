@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>UI-198 fixed: a documents list with inline rename</title>
+    <style>
+      body { font: 16px/1.5 system-ui, sans-serif; padding: 24px; max-width: 480px; }
+      ul { list-style: none; padding: 0; }
+      li { display: flex; gap: 12px; align-items: center; padding: 6px 0; border-bottom: 1px solid #eee; }
+      li .name { flex: 1; }
+      input, button { font: inherit; }
+      #toast { min-height: 1.5em; color: #1b6b2a; }
+    </style>
+  </head>
+  <body>
+    <h1>Documents</h1>
+    <ul id="docs">
+      <li data-id="1"><span class="name">Quarterly budget</span><button type="button" class="edit">Rename</button></li>
+      <li data-id="2"><span class="name">Hiring plan</span><button type="button" class="edit">Rename</button></li>
+    </ul>
+    <p id="toast" role="status"></p>
+    <script>
+      const toast = document.getElementById("toast");
+      for (const row of document.querySelectorAll("#docs li")) {
+        row.querySelector(".edit").addEventListener("click", () => {
+          const label = row.querySelector(".name");
+          const form = document.createElement("form");
+          const field = document.createElement("input");
+          field.value = label.textContent;
+          form.append(field);
+          label.replaceWith(form);
+          field.focus();
+          field.select();
+          form.addEventListener("submit", async (event) => {
+            event.preventDefault();
+            const value = field.value;
+            await fetch("documents/" + row.dataset.id, { method: "PATCH", body: JSON.stringify({ name: value }) });
+            const span = document.createElement("span");
+            span.className = "name";
+            span.textContent = value;
+            form.replaceWith(span);
+            toast.textContent = "Rename saved";
+          });
+        });
+      }
+    </script>
+  </body>
+</html>

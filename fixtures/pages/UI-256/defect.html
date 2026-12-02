@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Unsubscribe from the weekly digest</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px;
+        max-width: 420px;
+      }
+      label {
+        display: block;
+        font-weight: 600;
+        margin-bottom: 4px;
+      }
+      input {
+        font: inherit;
+        padding: 8px;
+        width: 100%;
+        box-sizing: border-box;
+        border: 1px solid #767676;
+        border-radius: 4px;
+      }
+      .field {
+        margin-bottom: 16px;
+      }
+      button {
+        font: inherit;
+        padding: 10px 18px;
+        background: #2f5bd3;
+        color: #fff;
+        border: 0;
+        border-radius: 4px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Unsubscribe from the weekly digest</h1>
+    <p>To manage your email preferences, sign in to your account first.</p>
+    <form action="/session" method="post">
+      <div class="field">
+        <label for="email">Email address</label>
+        <input id="email" name="email" type="email" autocomplete="username" />
+      </div>
+      <div class="field">
+        <label for="password">Password</label>
+        <input
+          id="password"
+          name="password"
+          type="password"
+          autocomplete="current-password"
+        />
+      </div>
+      <button type="submit">Sign in</button>
+    </form>
+  </body>
+</html>

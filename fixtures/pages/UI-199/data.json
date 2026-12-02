@@ -1,0 +1,8 @@
+{
+  "metrics": [
+    { "label": "Open orders", "value": 42, "format": "number" },
+    { "label": "Refunds this week", "value": 17, "format": "number" },
+    { "label": "Pending invoices", "value": 9, "format": "number" },
+    { "label": "Average rating", "value": null, "format": "number" }
+  ]
+}

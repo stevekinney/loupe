@@ -56,7 +56,7 @@ export const probes: Probe[] = [
             const name = (
               button.getAttribute("aria-label") ||
               labelledby.trim() ||
-              (button as HTMLInputElement).value ||
+              (button instanceof HTMLInputElement ? button.value : "") ||
               button.textContent ||
               button.title ||
               ""
@@ -392,6 +392,13 @@ export const probes: Probe[] = [
       const result = await scope.evaluate((root) => {
         const dismiss =
           /^(cancel|close|no|no thanks|dismiss|not now|never mind|keep editing|go back)$/i;
+        // The catalog opens every dialog. A native dialog that is closed is opened here for the measurement (setting
+        // `open` fires no event and runs no page code) and closed again below, so dialogs that wait for a button
+        // press are compared too, not only the ones already on screen.
+        const closedDialogs = Array.from(
+          root.querySelectorAll("dialog:not([open])"),
+        );
+        for (const dialog of closedDialogs) dialog.setAttribute("open", "");
         const dialogs = Array.from(
           root.querySelectorAll(
             'dialog[open], [role="dialog"], [role="alertdialog"]',
@@ -407,7 +414,7 @@ export const probes: Probe[] = [
           const name = (button: HTMLElement) =>
             (
               button.getAttribute("aria-label") ||
-              (button as HTMLInputElement).value ||
+              (button instanceof HTMLInputElement ? button.value : "") ||
               button.textContent ||
               ""
             ).trim();
@@ -466,6 +473,7 @@ export const probes: Probe[] = [
               dismissButton.getBoundingClientRect().left,
           });
         }
+        for (const dialog of closedDialogs) dialog.removeAttribute("open");
         return { sides, dialogs: dialogs.length };
       });
       if (result.sides.length < 2)
@@ -752,7 +760,7 @@ export const probes: Probe[] = [
           return (
             labelledby ||
             element.getAttribute("aria-label") ||
-            (element as HTMLInputElement).value ||
+            (element instanceof HTMLInputElement ? element.value : "") ||
             element.textContent ||
             element.title ||
             ""

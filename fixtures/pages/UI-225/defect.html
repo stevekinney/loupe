@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Help center</title>
+    <style>
+      body {
+        font:
+          16px/1.6 system-ui,
+          sans-serif;
+        margin: 0;
+      }
+      .app {
+        /* Promotes the page to its own layer for smoother scrolling. */
+        transform: translateZ(0);
+        max-width: 720px;
+        margin: 0 auto;
+        padding: 24px 16px;
+      }
+      section {
+        height: 420px;
+        border-bottom: 1px solid #dde0e6;
+      }
+      .chat {
+        position: fixed;
+        right: 16px;
+        bottom: 16px;
+        padding: 12px 18px;
+        border: 0;
+        border-radius: 999px;
+        background: #2f5bd3;
+        color: #fff;
+        font: inherit;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="app">
+      <h1>Help center</h1>
+      <section>
+        <h2>Getting started</h2>
+        <p>Create a project and invite your team.</p>
+      </section>
+      <section>
+        <h2>Billing</h2>
+        <p>Invoices are sent on the first of each month.</p>
+      </section>
+      <section>
+        <h2>Security</h2>
+        <p>Turn on two-step sign-in under account settings.</p>
+      </section>
+      <section>
+        <h2>Integrations</h2>
+        <p>Connect your calendar, chat and code host.</p>
+      </section>
+      <button class="chat" type="button">Chat with us</button>
+    </div>
+  </body>
+</html>

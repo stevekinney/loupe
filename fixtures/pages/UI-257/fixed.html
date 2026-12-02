@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>UI-257 fixed: remember the answer</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px;
+        max-width: 560px;
+      }
+      nav a {
+        margin-right: 16px;
+      }
+      .ask {
+        position: fixed;
+        right: 16px;
+        bottom: 16px;
+        width: 300px;
+        box-sizing: border-box;
+        padding: 16px;
+        background: #fff;
+        border: 1px solid #767676;
+        border-radius: 8px;
+        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+      }
+      .ask p {
+        margin: 0 0 12px;
+      }
+      .ask button {
+        font: inherit;
+        padding: 8px 14px;
+        border-radius: 4px;
+        border: 1px solid #2f5bd3;
+        background: #fff;
+        color: #2f5bd3;
+      }
+      .ask button.yes {
+        background: #2f5bd3;
+        color: #fff;
+      }
+    </style>
+  </head>
+  <body>
+    <nav>
+      <a href="fixed.html">Recipes</a>
+      <a href="fixed-pricing.html">Pricing</a>
+    </nav>
+    <h1>Weeknight recipes</h1>
+    <p>Thirty-minute dinners, tested twice, with a shopping list for each.</p>
+    <div class="ask" id="ask" role="dialog" aria-label="Weekly digest">
+      <p>Want the best recipes in your inbox every week?</p>
+      <button type="button" class="yes" id="yes">Yes, sign me up</button>
+      <button type="button" id="no">No thanks</button>
+    </div>
+    <script>
+      // The answer is remembered for 30 days; the prompt is only built when there is no recent answer.
+      const key = "digest-prompt-answered-at";
+      const thirtyDays = 30 * 24 * 60 * 60 * 1000;
+      const ask = document.getElementById("ask");
+      let answeredAt = 0;
+      try {
+        answeredAt = Number(localStorage.getItem(key)) || 0;
+      } catch {}
+      if (Date.now() - answeredAt < thirtyDays) ask.hidden = true;
+      function answer() {
+        ask.hidden = true;
+        try {
+          localStorage.setItem(key, String(Date.now()));
+        } catch {}
+      }
+      document.getElementById("no").addEventListener("click", answer);
+      document.getElementById("yes").addEventListener("click", answer);
+    </script>
+  </body>
+</html>

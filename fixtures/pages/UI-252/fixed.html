@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Customers</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px 16px;
+        max-width: 720px;
+      }
+      label {
+        display: flex;
+        flex-direction: column;
+        font-size: 14px;
+        max-width: 200px;
+        margin-bottom: 16px;
+      }
+      select,
+      button,
+      input[type="text"] {
+        font: inherit;
+        padding: 4px 8px;
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+      }
+      th,
+      td {
+        text-align: left;
+        padding: 8px 10px;
+        border-bottom: 1px solid #e4e7ec;
+      }
+      th button {
+        border: 0;
+        background: transparent;
+        font-weight: 600;
+        padding: 0;
+        cursor: pointer;
+      }
+      nav {
+        display: flex;
+        gap: 8px;
+        margin-top: 16px;
+      }
+      nav button[aria-current="page"] {
+        background: #1d4ed8;
+        color: #fff;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Customers</h1>
+    <label
+      >Status
+      <select id="status" name="status">
+        <option value="all">All</option>
+        <option value="active">Active</option>
+        <option value="paused">Paused</option>
+      </select>
+    </label>
+    <table>
+      <thead>
+        <tr>
+          <th scope="col" id="name-header" aria-sort="ascending">
+            <button type="button" id="sort-name">Name</button>
+          </th>
+          <th scope="col">Plan</th>
+          <th scope="col">Status</th>
+          <th scope="col"><span class="visually">Actions</span></th>
+        </tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <nav aria-label="Pagination" id="pages"></nav>
+    <script>
+      const CUSTOMERS = Array.from({ length: 30 }, (_, i) => ({
+        id: i + 1,
+        name:
+          "Customer " +
+          String.fromCharCode(65 + (i % 26)) +
+          String(i + 1).padStart(2, "0"),
+        plan: ["Free", "Team", "Business"][i % 3],
+        status: i % 5 < 3 ? "active" : "paused",
+      }));
+      const PAGE_SIZE = 5;
+      let view = { sort: "name", dir: "asc", status: "all", page: 1 };
+      const rowsEl = document.getElementById("rows");
+      function visibleRows() {
+        const rows = CUSTOMERS.filter(
+          (c) => view.status === "all" || c.status === view.status,
+        );
+        rows.sort(
+          (a, b) =>
+            a.name.localeCompare(b.name) * (view.dir === "asc" ? 1 : -1),
+        );
+        return rows;
+      }
+      function render() {
+        const all = visibleRows();
+        const pages = Math.max(1, Math.ceil(all.length / PAGE_SIZE));
+        view.page = Math.min(view.page, pages);
+        rowsEl.innerHTML = all
+          .slice((view.page - 1) * PAGE_SIZE, view.page * PAGE_SIZE)
+          .map(
+            (c) =>
+              `<tr data-id="${c.id}"><td class="name">${c.name}</td><td>${c.plan}</td><td>${c.status}</td><td><button type="button" class="edit">Rename</button></td></tr>`,
+          )
+          .join("");
+        document
+          .getElementById("name-header")
+          .setAttribute(
+            "aria-sort",
+            view.dir === "asc" ? "ascending" : "descending",
+          );
+        document.getElementById("status").value = view.status;
+        document.getElementById("pages").innerHTML = Array.from(
+          { length: pages },
+          (_, i) =>
+            `<button type="button" data-page="${i + 1}"${i + 1 === view.page ? ' aria-current="page"' : ""}>${i + 1}</button>`,
+        ).join("");
+        history.replaceState(
+          null,
+          "",
+          "?" + new URLSearchParams(view).toString(),
+        );
+      }
+      document.getElementById("sort-name").addEventListener("click", () => {
+        view.dir = view.dir === "asc" ? "desc" : "asc";
+        render();
+      });
+      document.getElementById("status").addEventListener("change", (e) => {
+        view.status = e.target.value;
+        view.page = 1;
+        render();
+      });
+      document.getElementById("pages").addEventListener("click", (e) => {
+        const button = e.target.closest("button[data-page]");
+        if (button) {
+          view.page = Number(button.dataset.page);
+          render();
+        }
+      });
+      rowsEl.addEventListener("click", (e) => {
+        const edit = e.target.closest(".edit");
+        if (!edit) return;
+        e.stopImmediatePropagation();
+        const row = edit.closest("tr");
+        const cell = row.querySelector(".name");
+        cell.innerHTML = `<input type="text" aria-label="Customer name" value="${cell.textContent}" />`;
+        edit.textContent = "Save";
+        edit.className = "save";
+      });
+      rowsEl.addEventListener("click", (e) => {
+        const save = e.target.closest(".save");
+        if (!save) return;
+        const row = save.closest("tr");
+        const customer = CUSTOMERS.find((c) => c.id === Number(row.dataset.id));
+        customer.name = row.querySelector("input").value;
+        // Update the edited row in place; sort, filter, page and address stay as they were.
+        row.querySelector(".name").textContent = customer.name;
+        save.textContent = "Rename";
+        save.className = "edit";
+      });
+      render();
+    </script>
+  </body>
+</html>

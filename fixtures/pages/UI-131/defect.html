@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Project settings</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 16px;
+      }
+      .tabs {
+        display: flex;
+        border-bottom: 1px solid #c8ccd4;
+      }
+      .tabs button {
+        flex: 1 1 0;
+        min-width: 0;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+        border: 0;
+        background: none;
+        font: inherit;
+        padding: 10px 6px;
+        cursor: pointer;
+      }
+      .tabs button[aria-selected="true"] {
+        border-bottom: 2px solid #2f5bd3;
+        font-weight: 600;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Project</h1>
+    <div class="tabs" role="tablist" aria-label="Project sections">
+      <button role="tab" aria-selected="true" id="t1">Overview</button>
+      <button role="tab" aria-selected="false" id="t2">Settings</button>
+      <button role="tab" aria-selected="false" id="t3">Alerts</button>
+      <button role="tab" aria-selected="false" id="t4">Members</button>
+    </div>
+    <div role="tabpanel" aria-labelledby="t1">
+      <p>Everything about this project at a glance.</p>
+    </div>
+  </body>
+</html>

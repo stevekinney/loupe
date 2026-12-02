@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>UI-200 fixed: numbers sorted by value</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px;
+        max-width: 480px;
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+      }
+      th,
+      td {
+        text-align: left;
+        padding: 8px;
+        border-bottom: 1px solid #ddd;
+      }
+      th button {
+        font: inherit;
+        font-weight: 700;
+        background: none;
+        border: 0;
+        padding: 0;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Plans</h1>
+    <table id="plans">
+      <thead>
+        <tr>
+          <th scope="col">Plan</th>
+          <th scope="col" aria-sort="none">
+            <button type="button" id="sort-seats">Seats</button>
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Studio</td>
+          <td>10</td>
+        </tr>
+        <tr>
+          <td>Solo</td>
+          <td>2</td>
+        </tr>
+        <tr>
+          <td>Enterprise</td>
+          <td>100</td>
+        </tr>
+        <tr>
+          <td>Team</td>
+          <td>9</td>
+        </tr>
+      </tbody>
+    </table>
+    <script>
+      let direction = 1;
+      document
+        .getElementById("sort-seats")
+        .addEventListener("click", (event) => {
+          const body = document.querySelector("#plans tbody");
+          const rows = [...body.rows];
+          rows.sort(
+            (a, b) =>
+              direction *
+              (Number(a.cells[1].textContent) - Number(b.cells[1].textContent)),
+          );
+          direction = -direction;
+          body.append(...rows);
+        });
+    </script>
+  </body>
+</html>

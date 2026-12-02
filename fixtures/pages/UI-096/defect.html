@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>The Quiet Orchard</title>
+    <style>
+      body {
+        font:
+          18px/1.7 Georgia,
+          serif;
+        margin: 0;
+        color: #1c2430;
+      }
+      main {
+        max-width: 620px;
+        margin: 0 auto;
+        padding: 40px 16px;
+      }
+      dialog {
+        max-width: 380px;
+        border: 0;
+        border-radius: 10px;
+        padding: 28px;
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        box-shadow: 0 10px 40px rgba(0, 0, 0, 0.35);
+      }
+      dialog::backdrop {
+        background: rgba(0, 0, 0, 0.55);
+      }
+      input,
+      button {
+        font: inherit;
+        padding: 8px 10px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <article>
+        <h1>What the orchard taught me about waiting</h1>
+        <p>
+          The first spring I looked after the orchard, I pruned too hard and
+          spent two years apologising to the trees.
+        </p>
+        <p>
+          Apple trees keep their own calendar. They set buds long before the
+          frost is gone and drop fruit the week you stop watching.
+        </p>
+        <p>
+          What follows is a season-by-season account of what I got wrong, and
+          the few things that worked.
+        </p>
+      </article>
+    </main>
+    <dialog id="signup" aria-labelledby="signup-title">
+      <h2 id="signup-title">Get the weekly letter</h2>
+      <form method="dialog">
+        <p>Seasonal notes from the orchard, every Friday.</p>
+        <input
+          type="email"
+          name="email"
+          placeholder="you@example.com"
+          aria-label="Email address"
+        />
+        <button type="submit">Subscribe</button>
+      </form>
+    </dialog>
+    <script>
+      setTimeout(function () {
+        document.getElementById("signup").showModal();
+      }, 4000);
+    </script>
+  </body>
+</html>

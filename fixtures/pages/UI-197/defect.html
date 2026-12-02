@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>UI-197 defect: an order history panel</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        padding: 24px;
+        max-width: 480px;
+      }
+      .spinner {
+        width: 28px;
+        height: 28px;
+        border: 3px solid #cfd8ee;
+        border-top-color: #2f5bd3;
+        border-radius: 50%;
+        animation: spin 0.9s linear infinite;
+      }
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      button {
+        font: inherit;
+        padding: 8px 14px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Order history</h1>
+    <div id="panel" aria-live="polite">
+      <div class="spinner" role="progressbar" aria-label="Loading orders"></div>
+    </div>
+    <script>
+      const panel = document.getElementById("panel");
+      async function load() {
+        panel.innerHTML =
+          '<div class="spinner" role="progressbar" aria-label="Loading orders"></div>';
+        try {
+          const response = await fetch("data/orders.json");
+          if (!response.ok) throw new Error("status " + response.status);
+          const data = await response.json();
+          panel.replaceChildren(
+            ...data.orders.map((o) =>
+              Object.assign(document.createElement("p"), { textContent: o }),
+            ),
+          );
+        } catch {}
+      }
+      load();
+    </script>
+  </body>
+</html>

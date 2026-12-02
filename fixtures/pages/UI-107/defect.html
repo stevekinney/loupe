@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>UI-107 defect: menus that stay open together</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px;
+      }
+      .toolbar {
+        display: flex;
+        gap: 16px;
+      }
+      .menu {
+        position: relative;
+      }
+      .trigger {
+        font: inherit;
+        padding: 8px 14px;
+        border-radius: 8px;
+        cursor: pointer;
+      }
+      .popup {
+        position: absolute;
+        top: 100%;
+        left: 0;
+        margin-top: 4px;
+        min-width: 160px;
+        background: #fff;
+        border: 1px solid #c4cad6;
+        border-radius: 8px;
+        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.15);
+        padding: 4px 0;
+      }
+      .popup[hidden] {
+        display: none;
+      }
+      .popup a {
+        display: block;
+        padding: 6px 14px;
+        color: #1d2433;
+        text-decoration: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="toolbar">
+      <div class="menu">
+        <button
+          class="trigger"
+          type="button"
+          aria-haspopup="menu"
+          aria-expanded="false"
+          aria-controls="file-menu"
+        >
+          File
+        </button>
+        <div class="popup" id="file-menu" role="menu" hidden>
+          <a href="#new" role="menuitem">New document</a>
+          <a href="#open" role="menuitem">Open</a>
+        </div>
+      </div>
+      <div class="menu">
+        <button
+          class="trigger"
+          type="button"
+          aria-haspopup="menu"
+          aria-expanded="false"
+          aria-controls="view-menu"
+        >
+          View
+        </button>
+        <div class="popup" id="view-menu" role="menu" hidden>
+          <a href="#zoom" role="menuitem">Zoom in</a>
+          <a href="#full" role="menuitem">Full screen</a>
+        </div>
+      </div>
+    </div>
+    <p>Document body.</p>
+    <script>
+      // Each trigger only toggles its own menu.
+      for (const trigger of document.querySelectorAll(".trigger")) {
+        trigger.addEventListener("click", () => {
+          const open = trigger.getAttribute("aria-expanded") === "true";
+          trigger.setAttribute("aria-expanded", String(!open));
+          document.getElementById(
+            trigger.getAttribute("aria-controls"),
+          ).hidden = open;
+        });
+      }
+    </script>
+  </body>
+</html>

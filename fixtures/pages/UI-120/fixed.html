@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Harbor Books</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        color: #1c2430;
+      }
+      .skip-link {
+        position: absolute;
+        top: -100px;
+        left: 8px;
+        padding: 8px 14px;
+        background: #ffd54a;
+        color: #1c2430;
+        font-weight: 600;
+        border-radius: 0 0 6px 6px;
+        z-index: 10;
+      }
+      .skip-link:focus {
+        top: 0;
+      }
+      header {
+        background: #1c2430;
+        padding: 12px 24px;
+      }
+      nav ul {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 20px;
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      nav a {
+        color: #fff;
+        text-decoration: none;
+      }
+      nav a:focus-visible {
+        outline: 2px solid #ffd54a;
+        outline-offset: 2px;
+      }
+      main {
+        max-width: 640px;
+        margin: 0 auto;
+        padding: 32px 16px;
+      }
+      main:focus {
+        outline: none;
+      }
+    </style>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to main content</a>
+    <header>
+      <nav aria-label="Primary">
+        <ul>
+          <li><a href="/shop/new">New releases</a></li>
+          <li><a href="/shop/fiction">Fiction</a></li>
+          <li><a href="/shop/nonfiction">Nonfiction</a></li>
+          <li><a href="/shop/children">Children</a></li>
+          <li><a href="/shop/cookbooks">Cookbooks</a></li>
+          <li><a href="/shop/gifts">Gifts</a></li>
+          <li><a href="/events">Events</a></li>
+          <li><a href="/about">About</a></li>
+        </ul>
+      </nav>
+    </header>
+    <main id="main" tabindex="-1">
+      <h1>Staff picks for winter</h1>
+      <p>
+        Twelve books our booksellers kept recommending all season, from quiet
+        novels to loud cookbooks.
+      </p>
+    </main>
+  </body>
+</html>

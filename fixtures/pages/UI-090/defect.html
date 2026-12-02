@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Open invoices</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px;
+        color: #1b1f24;
+      }
+      table {
+        border-collapse: collapse;
+        min-width: 560px;
+      }
+      th,
+      td {
+        padding: 8px 16px;
+        border-bottom: 1px solid #d6dbe1;
+        text-align: left;
+      }
+      th button {
+        font: inherit;
+        font-weight: 600;
+        background: none;
+        border: 0;
+        padding: 4px 0;
+        cursor: pointer;
+        color: inherit;
+      }
+      th button:focus-visible {
+        outline: 2px solid #2f5bd3;
+        outline-offset: 2px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Open invoices</h1>
+    <table id="invoices">
+      <thead>
+        <tr>
+          <th><button type="button" data-column="0">Customer</button></th>
+          <th><button type="button" data-column="1">Due date</button></th>
+          <th><button type="button" data-column="2">Amount</button></th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Marlow Supply</td>
+          <td>Mar 18, 2026</td>
+          <td>$1,240.00</td>
+        </tr>
+        <tr>
+          <td>Aster Dental</td>
+          <td>Mar 4, 2026</td>
+          <td>$310.50</td>
+        </tr>
+        <tr>
+          <td>Quill &amp; Co</td>
+          <td>Apr 2, 2026</td>
+          <td>$8,900.00</td>
+        </tr>
+        <tr>
+          <td>Harbor Bikes</td>
+          <td>Feb 27, 2026</td>
+          <td>$642.25</td>
+        </tr>
+        <tr>
+          <td>Fennel Kitchen</td>
+          <td>Mar 29, 2026</td>
+          <td>$95.00</td>
+        </tr>
+      </tbody>
+    </table>
+    <script>
+      const table = document.getElementById("invoices");
+      const body = table.tBodies[0];
+      const keyOf = (text, column) =>
+        column === 0
+          ? text
+          : column === 1
+            ? Date.parse(text)
+            : parseFloat(text.replace(/[$,]/g, ""));
+      let sortedColumn = -1;
+      let ascending = true;
+      table.addEventListener("click", (event) => {
+        const button = event.target.closest("button[data-column]");
+        if (!button) return;
+        const column = Number(button.dataset.column);
+        ascending = column === sortedColumn ? !ascending : true;
+        sortedColumn = column;
+        const rows = [...body.rows].sort((a, b) => {
+          const x = keyOf(a.cells[column].textContent, column);
+          const y = keyOf(b.cells[column].textContent, column);
+          const order = typeof x === "string" ? x.localeCompare(y) : x - y;
+          return ascending ? order : -order;
+        });
+        body.append(...rows);
+      });
+    </script>
+  </body>
+</html>

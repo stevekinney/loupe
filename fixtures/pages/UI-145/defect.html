@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Cabins to rent</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px;
+      }
+      ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: grid;
+        grid-template-columns: repeat(3, 280px);
+        gap: 16px;
+        align-items: start;
+      }
+      li {
+        border: 1px solid #d5d9e0;
+        border-radius: 8px;
+        overflow: hidden;
+      }
+      li img {
+        display: block;
+        width: 100%;
+        height: auto;
+      }
+      li div {
+        padding: 12px 16px;
+      }
+      h2 {
+        font-size: 1.125rem;
+        margin: 0 0 4px;
+      }
+      p {
+        margin: 0;
+        color: #4a5160;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Cabins to rent</h1>
+    <ul>
+      <li>
+        <img src="cabin.jpg" alt="Meadow Cabin" />
+        <div>
+          <h2>Meadow Cabin</h2>
+          <p>Sleeps four.</p>
+        </div>
+      </li>
+      <li>
+        <img src="ridge.jpg" alt="Ridge Cabin" />
+        <div>
+          <h2>Ridge Cabin</h2>
+          <p>Sleeps two.</p>
+        </div>
+      </li>
+      <li>
+        <img src="lake.jpg" alt="Lake Loft" />
+        <div>
+          <h2>Lake Loft</h2>
+          <p>Sleeps six.</p>
+        </div>
+      </li>
+    </ul>
+  </body>
+</html>

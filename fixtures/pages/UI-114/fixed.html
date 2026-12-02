@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Profile settings</title>
+    <style>
+      body { font: 16px/1.5 system-ui, sans-serif; max-width: 480px; margin: 0 auto; padding: 16px; }
+      label { display: block; margin-bottom: 4px; }
+      input { font: inherit; padding: 6px 8px; width: 100%; box-sizing: border-box; }
+      button { font: inherit; padding: 8px 16px; margin-top: 12px; }
+      .message { margin-top: 12px; color: #1b6b32; min-height: 1.5em; }
+    </style>
+  </head>
+  <body>
+    <h1>Profile</h1>
+    <label for="name">Display name</label>
+    <input id="name" value="Ada" />
+    <button type="button" id="save">Save changes</button>
+    <div class="message" id="message" role="status"></div>
+    <script>
+      document.getElementById("save").addEventListener("click", () => {
+        setTimeout(() => {
+          document.getElementById("message").textContent = "Changes saved.";
+        }, 200);
+      });
+    </script>
+  </body>
+</html>

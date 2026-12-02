@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Shipping address</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        max-width: 420px;
+        margin: 32px auto;
+        padding: 0 16px;
+      }
+      label {
+        display: block;
+        margin-top: 12px;
+      }
+      input,
+      select {
+        display: block;
+        width: 100%;
+        box-sizing: border-box;
+        padding: 8px;
+        font: inherit;
+      }
+      button {
+        margin-top: 16px;
+        padding: 8px 16px;
+        font: inherit;
+      }
+      [hidden] {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Shipping address</h1>
+    <form action="/address" method="post">
+      <label for="country">Country</label>
+      <select id="country" name="country" autocomplete="country" required>
+        <option value="">Choose a country</option>
+        <option value="US">United States</option>
+        <option value="GB">United Kingdom</option>
+        <option value="JP">Japan</option>
+        <option value="DE">Germany</option>
+      </select>
+      <div id="fields" hidden>
+        <label for="name">Full name</label>
+        <input id="name" name="full_name" autocomplete="name" required />
+        <label for="street">Street address</label>
+        <input
+          id="street"
+          name="street"
+          autocomplete="address-line1"
+          required
+        />
+        <label for="city">City</label>
+        <input id="city" name="city" autocomplete="address-level2" required />
+        <div id="us-region" hidden>
+          <label for="state">State</label>
+          <select id="state" name="state" autocomplete="address-level1">
+            <option value="">Choose a state</option>
+            <option value="CA">California</option>
+            <option value="NY">New York</option>
+            <option value="TX">Texas</option>
+          </select>
+        </div>
+        <div id="jp-region" hidden>
+          <label for="prefecture">Prefecture</label>
+          <select
+            id="prefecture"
+            name="prefecture"
+            autocomplete="address-level1"
+          >
+            <option value="">Choose a prefecture</option>
+            <option value="13">Tokyo</option>
+            <option value="27">Osaka</option>
+            <option value="01">Hokkaido</option>
+          </select>
+        </div>
+        <label for="postcode" id="postcode-label">Postcode</label>
+        <input
+          id="postcode"
+          name="postcode"
+          autocomplete="postal-code"
+          required
+        />
+      </div>
+      <button type="submit">Save address</button>
+    </form>
+    <script>
+      const formats = {
+        US: { label: "ZIP code", pattern: "\\d{5}(-\\d{4})?", region: "state" },
+        GB: {
+          label: "Postcode",
+          pattern: "[A-Za-z]{1,2}\\d[A-Za-z\\d]? ?\\d[A-Za-z]{2}",
+        },
+        JP: {
+          label: "Postcode",
+          pattern: "\\d{3}-?\\d{4}",
+          region: "prefecture",
+        },
+        DE: { label: "Postcode", pattern: "\\d{5}" },
+      };
+      const country = document.getElementById("country");
+      const fields = document.getElementById("fields");
+      const regions = {
+        state: document.getElementById("us-region"),
+        prefecture: document.getElementById("jp-region"),
+      };
+      country.addEventListener("change", () => {
+        const format = formats[country.value];
+        fields.hidden = !format;
+        for (const [name, wrapper] of Object.entries(regions)) {
+          const active = format?.region === name;
+          wrapper.hidden = !active;
+          wrapper.querySelector("select").required = active;
+        }
+        if (!format) return;
+        document.getElementById("postcode-label").textContent = format.label;
+        document.getElementById("postcode").pattern = format.pattern;
+      });
+    </script>
+  </body>
+</html>

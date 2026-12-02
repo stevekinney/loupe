@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Choose a billing period</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px;
+        color: #1b1f24;
+      }
+      .segments {
+        display: inline-flex;
+        border: 1px solid #8a94a0;
+        border-radius: 8px;
+        overflow: hidden;
+      }
+      .segments button {
+        font: inherit;
+        padding: 8px 20px;
+        border: 0;
+        background: #fff;
+        color: #1b1f24;
+        cursor: pointer;
+      }
+      .segments button + button {
+        border-left: 1px solid #8a94a0;
+      }
+      .segments button[aria-checked="true"] {
+        background: #2f5bd3;
+        color: #fff;
+      }
+      .segments button:focus-visible {
+        outline: 2px solid #1b1f24;
+        outline-offset: -4px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Choose a billing period</h1>
+    <div class="segments" role="radiogroup" aria-label="Billing period">
+      <button type="button" role="radio" aria-checked="false">Monthly</button>
+      <button type="button" role="radio" aria-checked="true">Quarterly</button>
+      <button type="button" role="radio" aria-checked="false">Annual</button>
+    </div>
+    <p id="summary">Billed quarterly.</p>
+    <script>
+      const group = document.querySelector("[role=radiogroup]");
+      const summary = document.getElementById("summary");
+      const options = [...group.querySelectorAll("[role=radio]")];
+      // The markup's own state is the single source of truth: every click rewrites all of it.
+      group.addEventListener("click", (event) => {
+        const chosen = event.target.closest("[role=radio]");
+        if (!chosen) return;
+        for (const option of options)
+          option.setAttribute("aria-checked", String(option === chosen));
+        summary.textContent = `Billed ${chosen.textContent.toLowerCase()}.`;
+      });
+    </script>
+  </body>
+</html>

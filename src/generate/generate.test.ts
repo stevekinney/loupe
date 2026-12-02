@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { join, relative } from "node:path";
-import { renderGeneratedFiles, repositoryRoot, skillPath } from "./generate";
+import {
+  clearedDirectories,
+  renderGeneratedFiles,
+  repositoryRoot,
+  skillPath,
+} from "./generate";
 
 const files = await renderGeneratedFiles();
 const skillFiles = new Map(
@@ -21,6 +26,20 @@ describe("generated output", () => {
       });
     }
   });
+});
+
+test("generate clears only folders whose every file it writes", async () => {
+  // Regression: generate once removed all of fixtures/ and deleted every hand-written page pair in fixtures/pages.
+  for (const directory of clearedDirectories) {
+    const onDisk = [
+      ...new Bun.Glob("**/*").scanSync(join(repositoryRoot, directory)),
+    ].map((file) => join(directory, file));
+    const generated = new Set(files.keys());
+    expect({
+      directory,
+      notGenerated: onDisk.filter((file) => !generated.has(file)),
+    }).toEqual({ directory, notGenerated: [] });
+  }
 });
 
 describe("ui-rules skill", () => {

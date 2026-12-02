@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Product returns</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px;
+        color: #1b1f24;
+      }
+      table {
+        border-collapse: collapse;
+        min-width: 520px;
+      }
+      th,
+      td {
+        padding: 8px 16px;
+        border-bottom: 1px solid #d6dbe1;
+        text-align: left;
+      }
+      .absent {
+        color: #5a6572;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Returns this month</h1>
+    <table>
+      <thead>
+        <tr>
+          <th>Product</th>
+          <th>Returns</th>
+          <th>Units sold</th>
+        </tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <p class="absent">
+      A dash means the count was not reported. A zero means nothing came back.
+    </p>
+    <script type="module">
+      // null: the count was never reported. "": reported as blank by the warehouse feed. 0 is a real zero.
+      const show = (value) => {
+        if (value === null || value === undefined) return "—";
+        if (value === "") return "Not reported";
+        return String(value);
+      };
+      const rows = await (await fetch("data.json")).json();
+      const body = document.getElementById("rows");
+      for (const row of rows) {
+        const tr = document.createElement("tr");
+        for (const text of [row.product, show(row.returns), show(row.sold)]) {
+          const td = document.createElement("td");
+          td.textContent = text;
+          tr.append(td);
+        }
+        body.append(tr);
+      }
+    </script>
+  </body>
+</html>

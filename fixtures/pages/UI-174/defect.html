@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>UI-174 defect: a sticky footer hides the focused field</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 16px 16px 96px;
+      }
+      label {
+        display: block;
+        font-weight: 600;
+        margin-top: 28px;
+      }
+      input {
+        font: inherit;
+        width: 100%;
+        box-sizing: border-box;
+        padding: 10px;
+        margin-top: 6px;
+        border: 1px solid #888;
+        border-radius: 6px;
+      }
+      .total {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        height: 72px;
+        box-sizing: border-box;
+        padding: 12px 16px;
+        background: #fff;
+        border-top: 1px solid #ccc;
+        box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.12);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+      .total button {
+        font: inherit;
+        padding: 10px 18px;
+        border: 0;
+        border-radius: 6px;
+        background: #2f5bd3;
+        color: #fff;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Checkout</h1>
+    <form>
+      <label for="name">Full name</label><input id="name" autocomplete="off" />
+      <label for="email">Email</label><input id="email" autocomplete="off" />
+      <label for="phone">Phone</label><input id="phone" autocomplete="off" />
+      <label for="street">Street address</label
+      ><input id="street" autocomplete="off" />
+      <label for="unit">Apartment or suite</label
+      ><input id="unit" autocomplete="off" /> <label for="city">City</label
+      ><input id="city" autocomplete="off" />
+      <label for="region">State or region</label
+      ><input id="region" autocomplete="off" />
+      <label for="postal">Postal code</label
+      ><input id="postal" autocomplete="off" />
+      <label for="country">Country</label
+      ><input id="country" autocomplete="off" />
+      <label for="card">Card number</label
+      ><input id="card" autocomplete="off" /> <label for="expiry">Expiry</label
+      ><input id="expiry" autocomplete="off" />
+      <label for="code">Security code</label
+      ><input id="code" autocomplete="off" />
+      <label for="notes">Delivery notes</label
+      ><input id="notes" autocomplete="off" />
+    </form>
+    <div class="total">
+      <strong>Total: $84.20</strong>
+      <button type="button">Place order</button>
+    </div>
+  </body>
+</html>

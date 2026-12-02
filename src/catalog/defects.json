@@ -933,7 +933,7 @@
     "fix": "Reserve the space with a fixed height or aspect-ratio.",
     "detection": {
       "tier": "behavior",
-      "check": "Install a PerformanceObserver for layout-shift entries before load, use page.route to delay every image response by 3 seconds, load the page, and wait for the images to finish. Sum entry.value for entries where hadRecentInput is false and also check that each img has width and height attributes or a CSS aspect-ratio.",
+      "check": "Install a PerformanceObserver for layout-shift entries before load, use page.route to hold every image response until the page has painted its text and its own startup scripts have had 600 ms to request their images (so the images arrive after the text, as with a 3 second delay), then release them and wait for the images to finish. Sum entry.value for entries where hadRecentInput is false and also check that each img has width and height attributes or a CSS aspect-ratio.",
       "threshold": "Summed layout-shift value <= 0.1 (the Core Web Vitals \"good\" CLS boundary) and every visible img has width and height attributes or a computed aspect-ratio other than auto.",
       "question": null,
       "alternatives": [
@@ -1148,7 +1148,7 @@
     "fix": "Use a Load more button, or keep footer links somewhere else.",
     "detection": {
       "tier": "behavior",
-      "check": "Scroll the page to the bottom in Playwright, wait for network idle, and try to click a footer link. Assert the click succeeds without the footer being pushed away.",
+      "check": "After installing the page's fake clock and reloading, scroll to the bottom, run the page clock 500 ms and wait until no requests are in flight and the DOM is quiet (what network idle stood for), then advance the page clock 1000 ms with page.clock.runFor(1000) and wait for any requests that started to finish. The threshold is unchanged: the footer link's bottom stays <= window.innerHeight, its top moves by at most 1px, and no new fetch/XHR starts or page growth occurs in that 1000 ms window. locator.click({ trial: true, timeout: 5000 }) must succeed.",
       "threshold": "After scrolling to the bottom, the footer link's getBoundingClientRect().bottom <= window.innerHeight and its top is unchanged across 1000 ms with no new content request; locator.click({timeout: 5000}) succeeds.",
       "question": null,
       "alternatives": []
@@ -1935,7 +1935,7 @@
     "fix": "Use a slim, dismissible banner and show the page they asked for.",
     "detection": {
       "tier": "dom",
-      "check": "Open the site in a fresh Playwright context (no cookies or storage) at 375x812 with `isMobile: true`, locate the page's primary heading in the main content, and check that nothing covers it. Do not click any prompt first.",
+      "check": "Open the site in a fresh Playwright context (no cookies or storage) at 375x812 with `isMobile: true`, with the page clock installed. After load, advance the clock 3 seconds so timer-driven first-visit prompts fire, then locate the page's primary heading in the main content and check that nothing covers it. Do not click any prompt first.",
       "threshold": "`document.elementFromPoint` at the center of the main-content `h1` returns the heading or one of its descendants, its bounding box is inside the viewport, and `document.body` computed `overflow` is not `hidden`.",
       "question": null,
       "alternatives": []
@@ -2919,7 +2919,7 @@
     "fix": "Handle failure and timeout as states of their own, with a message and a retry.",
     "detection": {
       "tier": "behavior",
-      "check": "Make the request fail (`route.abort` or a 500) in one run and never respond in another, using `page.clock` to advance time in the second. Assert the spinner is gone and a message with a retry control is shown.",
+      "check": "The writer's rewording stands: the 1 second after the failure is measured on the page's own clock (page.clock.runFor in 100 ms steps), not wall-clock time; the clock is installed before the reload so load-time timers are on it, and no timer is advanced between delivering the failure and the start of the window.",
       "threshold": "After a failed response the spinner element count is 0 within 1 second and a retry control is visible; for a hang, the same holds once simulated time passes the product's stated timeout.",
       "question": null,
       "alternatives": []
@@ -3474,7 +3474,7 @@
     "fix": "Show bytes sent, a percentage or time remaining, and a way to cancel.",
     "detection": {
       "tier": "behavior",
-      "check": "Open a CDP session and call Network.emulateNetworkConditions with a low uploadThroughput (for example 50 KB/s), then use setInputFiles with a generated large buffer and submit. Sample the DOM at 3 seconds and again 2 seconds later.",
+      "check": "Open a CDP session and call Network.emulateNetworkConditions with a low uploadThroughput (for example 50 KB/s), then use setInputFiles with a generated large buffer and submit. Wait until a visible <progress> or [role=progressbar] appears (or the DOM has been quiet for 1 second, at most 3 seconds) and sample it, then wait until its value rises (at most 2 seconds) and sample again.",
       "threshold": "Within 3 seconds of starting, a <progress> or [role=progressbar] element is visible, its value (or aria-valuenow) is strictly higher at the later sample, and a visible cancel control exists; a spinner alone fails.",
       "question": null,
       "alternatives": []
@@ -3702,7 +3702,7 @@
     "fix": "Hold new items behind a “3 new posts” button, and insert them only when the person asks.",
     "detection": {
       "tier": "behavior",
-      "check": "Scroll a live feed until a chosen item is mid-viewport, record its getBoundingClientRect().top, then push a new item through the mocked transport (page.routeWebSocket, an EventSource stub, or a page.route poll response). Assert the chosen item did not move and that new items sit behind a button until clicked.",
+      "check": "Scroll a live feed until a chosen item is mid-viewport, record its getBoundingClientRect().top, then wait for the first live update (a change to the list, or to the 'N new' control), at most 3 seconds, plus a 250 ms beat for it to land, pushed through the mocked transport (page.routeWebSocket, an EventSource stub, or a page.route poll response). Assert the chosen item did not move and that new items sit behind a button until clicked.",
       "threshold": "Absolute change in the chosen item's getBoundingClientRect().top is <=1 CSS px after the new item arrives, the new item is not in the list before the 'N new' control is activated, and the control's text includes the pending count.",
       "question": null,
       "alternatives": []

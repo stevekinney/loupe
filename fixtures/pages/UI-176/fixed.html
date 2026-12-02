@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>UI-176 fixed: the link and button are siblings</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px;
+      }
+      ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        max-width: 520px;
+      }
+      li {
+        position: relative;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 12px 16px;
+        border: 1px solid #ccc;
+        border-radius: 8px;
+        margin-bottom: 8px;
+      }
+      a.row {
+        color: inherit;
+        text-decoration: none;
+      }
+      a.row::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+      }
+      .meta {
+        color: #555;
+        font-size: 14px;
+      }
+      button {
+        position: relative;
+        z-index: 1;
+        font: inherit;
+        padding: 6px 12px;
+        border: 1px solid #888;
+        border-radius: 6px;
+        background: #fff;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Inbox</h1>
+    <ul>
+      <li>
+        <a class="row" href="/threads/launch-plan"
+          ><strong>Launch plan</strong><br /><span class="meta"
+            >Maya Chen, 9:14 AM</span
+          ></a
+        >
+        <button type="button">Archive</button>
+      </li>
+      <li>
+        <a class="row" href="/threads/invoice-4471"
+          ><strong>Invoice 4471</strong><br /><span class="meta"
+            >Billing, Yesterday</span
+          ></a
+        >
+        <button type="button">Archive</button>
+      </li>
+    </ul>
+  </body>
+</html>

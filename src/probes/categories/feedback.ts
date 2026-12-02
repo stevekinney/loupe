@@ -213,17 +213,38 @@ export const probes: Probe[] = [
           /* layout-shift unsupported */
         }
       });
-      const cleanup = await interceptRequests(
+      // Every image response is held until the page has painted its text, then released: the images arrive after
+      // the text, as they would after a 3 second network delay, without spending the 3 seconds.
+      let release: () => void = () => {};
+      const released = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const stopIntercepting = await interceptRequests(
         page,
         ["image"],
         async (route) => {
-          await new Promise((resolve) => setTimeout(resolve, 3000));
+          await released;
           await route.fallback().catch(() => undefined);
         },
       );
+      const cleanup = async () => {
+        release();
+        await stopIntercepting();
+      };
       try {
         await page.reload({ waitUntil: "domcontentloaded" });
-        // Every image response is held for 3 seconds, so this is the state before any image has arrived.
+        // No image has arrived yet: every response is held. Two paints put the text on screen, and the page's own
+        // startup scripts then get 600 milliseconds to ask for the images they add after the first paint (a list
+        // rendered from a response, a hydrated component). Nothing announces "no more images are coming", so this
+        // stays a duration; it is the window the held 3 seconds used to start with.
+        await page.evaluate(
+          () =>
+            new Promise<void>((resolve) =>
+              requestAnimationFrame(() =>
+                requestAnimationFrame(() => resolve()),
+              ),
+            ),
+        );
         await page.waitForTimeout(600);
         const measureImages = () =>
           scope.evaluate((root) =>
@@ -242,6 +263,7 @@ export const probes: Probe[] = [
             }),
           );
         const before = await measureImages();
+        release();
         await page
           .waitForFunction(
             () =>
@@ -252,7 +274,14 @@ export const probes: Probe[] = [
             { timeout: 6000 },
           )
           .catch(() => undefined);
-        await page.waitForTimeout(300);
+        await page.evaluate(
+          () =>
+            new Promise<void>((resolve) =>
+              requestAnimationFrame(() =>
+                requestAnimationFrame(() => resolve()),
+              ),
+            ),
+        );
         const after = await measureImages();
         const shift = await page.evaluate(
           () =>
@@ -488,13 +517,20 @@ export const probes: Probe[] = [
         const row = button.closest(
           "li, tr, [role=row], [role=listitem], article",
         );
-        return [
+        const names = [
           ...(row?.querySelectorAll("a, b, strong, h2, h3, h4, td, span") ??
             []),
         ]
           .filter((element) => !button.contains(element))
           .map((element) => element.textContent?.trim() ?? "")
           .filter((text) => text.length >= 2 && text.length <= 80);
+        // A row whose name is a bare text node ("<li>Alpha <button>Delete</button></li>") has no element to read.
+        const rowText = (row?.textContent ?? "")
+          .replace(button.textContent ?? "", "")
+          .replace(/\s+/g, " ")
+          .trim();
+        if (rowText.length >= 2 && rowText.length <= 80) names.push(rowText);
+        return names;
       });
       try {
         await trigger.click({ timeout: 3000 });
@@ -565,6 +601,8 @@ export const probes: Probe[] = [
               ),
             ].some(
               (row) =>
+                // A row hidden with display none or the hidden attribute is still in the DOM but not back.
+                row.checkVisibility() &&
                 row.textContent?.toLowerCase().includes(name.toLowerCase()) &&
                 !row.closest("[role=status], [aria-live], [role=alert]"),
             ),
@@ -767,6 +805,8 @@ export const probes: Probe[] = [
           },
         );
         await page.reload({ waitUntil: "domcontentloaded" });
+        // The rule looks at 2 seconds: a spinner that is shown only after a delay (to avoid a flash) is not on screen
+        // at the first request, and nothing announces the moment it should be.
         await page.waitForTimeout(2000);
         if (target === null) {
           await cleanup();

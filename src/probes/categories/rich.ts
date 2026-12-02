@@ -7,6 +7,15 @@ const result = (findings: Finding[]): ProbeResult =>
 const settle = (page: Page, milliseconds = 150) =>
   page.waitForTimeout(milliseconds);
 
+/** Waits for the page to render two frames, so a state change the click triggered has painted. */
+const frames = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      ),
+  );
+
 const notApplicable = (reason: string): ProbeResult => ({
   status: "not-applicable",
   reason,
@@ -106,22 +115,43 @@ export const probes: Probe[] = [
         });
         await input.setInputFiles({
           ...acceptedFile(await input.getAttribute("accept")),
-          buffer: Buffer.alloc(8 * 1024 * 1024, 1),
+          // Large enough to take far longer than the whole check at 50 KB/s (40 seconds), small enough that handing it
+          // to the browser costs little of the budget.
+          buffer: Buffer.alloc(2 * 1024 * 1024, 1),
         });
         const form = input.locator("xpath=ancestor::form[1]");
+        let submit: Locator | null = null;
         if ((await form.count()) > 0) {
-          const submit = form
+          const candidate = form
             .locator(
               'button[type="submit"], input[type="submit"], button:not([type])',
             )
             .filter({ hasNotText: /cancel|reset|clear|remove/i })
             .first();
-          if ((await submit.count()) > 0)
-            await submit
-              .click({ noWaitAfter: true, timeout: 2000 })
-              .catch(() => {});
+          if ((await candidate.count()) > 0) submit = candidate;
         }
-        await settle(page, 3000);
+        if (!submit) {
+          // An upload control outside a form, or in one without a submit button: the nearest visible button that
+          // says it uploads or sends.
+          for (let depth = 1; depth <= 3 && !submit; depth++) {
+            const candidate = input
+              .locator(`xpath=ancestor::*[${depth}]`)
+              .getByRole("button", {
+                name: /upload|send|submit|start|save|attach|import|post/i,
+              })
+              .filter({ visible: true })
+              .filter({
+                hasNotText:
+                  /cancel|stop|abort|reset|clear|remove|choose|browse/i,
+              })
+              .first();
+            if ((await candidate.count()) > 0) submit = candidate;
+          }
+        }
+        if (submit)
+          await submit
+            .click({ noWaitAfter: true, timeout: 2000 })
+            .catch(() => {});
         const sample = () =>
           scope.evaluate((root) => {
             const bar = [
@@ -143,8 +173,102 @@ export const probes: Probe[] = [
                 : Number.parseFloat(bar.getAttribute("aria-valuenow") ?? "");
             return { value: Number.isNaN(raw) ? null : raw };
           });
+        // Stand-in for the 3 second wait: resolve once a visible bar exists, or the DOM has gone quiet for a full second, capped at 3 seconds.
+        await page
+          .waitForFunction(
+            () =>
+              new Promise<boolean>((resolve) => {
+                const visibleBar = () =>
+                  [
+                    ...document.querySelectorAll(
+                      'progress, [role="progressbar"]',
+                    ),
+                  ].some((element) => {
+                    const style = getComputedStyle(element);
+                    const box = element.getBoundingClientRect();
+                    return (
+                      style.display !== "none" &&
+                      style.visibility !== "hidden" &&
+                      box.width > 0 &&
+                      box.height > 0
+                    );
+                  });
+                let quiet: ReturnType<typeof setTimeout> | undefined;
+                const finish = () => {
+                  observer.disconnect();
+                  clearTimeout(quiet);
+                  clearTimeout(cap);
+                  resolve(true);
+                };
+                const arm = () => {
+                  clearTimeout(quiet);
+                  quiet = setTimeout(finish, 1000);
+                };
+                const observer = new MutationObserver(() => {
+                  if (visibleBar()) finish();
+                  else arm();
+                });
+                observer.observe(document, {
+                  subtree: true,
+                  childList: true,
+                  attributes: true,
+                  characterData: true,
+                });
+                const cap = setTimeout(finish, 3000);
+                if (visibleBar()) finish();
+                else arm();
+              }),
+            undefined,
+            { timeout: 4000 },
+          )
+          .catch(() => {});
         const first = await sample();
-        await settle(page, 2000);
+        // Stand-in for the 2 second wait: poll until the value rises, capped at 2 seconds.
+        if (first && first.value !== null) {
+          await scope
+            .evaluate(
+              (root, base) =>
+                new Promise<void>((resolve) => {
+                  const read = () => {
+                    // The same bar `sample` reads: the first visible one.
+                    const bar = [
+                      ...root.querySelectorAll(
+                        'progress, [role="progressbar"]',
+                      ),
+                    ].find((element) => {
+                      const style = getComputedStyle(element);
+                      const box = element.getBoundingClientRect();
+                      return (
+                        style.display !== "none" &&
+                        style.visibility !== "hidden" &&
+                        box.width > 0 &&
+                        box.height > 0
+                      );
+                    });
+                    if (!bar) return null;
+                    return bar instanceof HTMLProgressElement &&
+                      bar.hasAttribute("value")
+                      ? bar.value
+                      : Number.parseFloat(
+                          bar.getAttribute("aria-valuenow") ?? "",
+                        );
+                  };
+                  const started = performance.now();
+                  const tick = () => {
+                    const value = read();
+                    if (
+                      (value !== null && value > base) ||
+                      performance.now() - started > 2000
+                    )
+                      return resolve();
+                    requestAnimationFrame(tick);
+                  };
+                  tick();
+                }),
+              first.value,
+            )
+            .catch(() => {});
+        }
         const second = await sample();
         const findings: Finding[] = [];
         if (!first) {
@@ -159,7 +283,7 @@ export const probes: Probe[] = [
           second.value <= first.value
         ) {
           findings.push({
-            message: `progress value ${first.value ?? "indeterminate"} at 3s and ${second?.value ?? "indeterminate"} at 5s (limit: strictly higher at the later sample)`,
+            message: `progress value ${first.value ?? "indeterminate"} when first seen and ${second?.value ?? "indeterminate"} up to 2 seconds later (limit: strictly higher at the later sample)`,
           });
         }
         const cancel = scope
@@ -327,14 +451,14 @@ export const probes: Probe[] = [
         "The fixed specimen has move buttons but no script behind them, so activating one never reorders the list and the live region never speaks.",
     },
     async run({ page, scope }) {
-      const handle = scope
+      const moveDown = scope
         .getByRole("button", {
           name: /\bmove\b.*\b(down|later|lower|forward)\b|^\s*(down|↓|⬇|▼)\s*$/i,
           disabled: false,
         })
         .filter({ visible: true })
         .first();
-      const hasButton = (await handle.count()) > 0;
+      const hasButton = (await moveDown.count()) > 0;
       // Drag-only reordering shows up as the same handle or draggable marker repeated across three or more sibling
       // rows. A single slider or resize handle is not a list.
       const reorderable = await scope.evaluate((root) => {
@@ -347,6 +471,9 @@ export const probes: Probe[] = [
             element.hasAttribute("aria-grabbed") ||
             element.getAttribute("aria-roledescription") === "sortable" ||
             /sortable|drag-?handle|grip|draggable|reorder/i.test(className) ||
+            /\bdrag\b|reorder/i.test(
+              `${element.getAttribute("aria-label") ?? ""} ${element.getAttribute("title") ?? ""}`,
+            ) ||
             (element.children.length === 0 &&
               /^[⠿⋮≡☰]+$/.test((element.textContent ?? "").trim()));
           const group = element.parentElement?.parentElement;
@@ -357,7 +484,38 @@ export const probes: Probe[] = [
       if (!hasButton && !reorderable) {
         return notApplicable("No reorderable list in scope.");
       }
+      // Without move buttons, a reorder handle that works from the keyboard (Space to pick up, an arrow key to move,
+      // Space to drop) also satisfies the rule: the first focusable control marked as a handle.
+      let keyboardHandle = false;
       if (!hasButton) {
+        keyboardHandle = await scope.evaluate((root) => {
+          for (const old of document.querySelectorAll("[data-loupe-handle]"))
+            old.removeAttribute("data-loupe-handle");
+          const marker = /drag|reorder|grab|grip|handle|sortable|move/i;
+          const candidate = [
+            ...root.querySelectorAll<HTMLElement>(
+              'button, [role="button"], [tabindex], [aria-roledescription="sortable"]',
+            ),
+          ].find((element) => {
+            const box = element.getBoundingClientRect();
+            if (element.tabIndex < 0 || box.width === 0 || box.height === 0)
+              return false;
+            const text = (element.textContent ?? "").trim();
+            return (
+              /^[⠿⋮≡☰]+$/.test(text) ||
+              marker.test(
+                `${element.getAttribute("aria-label") ?? ""} ${element.getAttribute("title") ?? ""} ${element.getAttribute("class") ?? ""} ${element.getAttribute("aria-roledescription") ?? ""}`,
+              )
+            );
+          });
+          candidate?.setAttribute("data-loupe-handle", "");
+          return candidate !== undefined;
+        });
+      }
+      const handle = keyboardHandle
+        ? scope.locator("[data-loupe-handle]").first()
+        : moveDown;
+      if (!hasButton && !keyboardHandle) {
         return {
           status: "fail",
           findings: [
@@ -447,8 +605,42 @@ export const probes: Probe[] = [
         );
         const before = await rowsText();
         const liveBefore = await liveText();
+        // Everything a live region says while the keys are pressed: a handle may announce each step, and the last
+        // message alone (such as "Dropped") need not name the position.
+        await page.evaluate(() => {
+          const live =
+            '[aria-live]:not([aria-live="off"]), [role="status"], [role="alert"]';
+          const heard: string[] = [];
+          const hear = (node: Node) => {
+            const element = node instanceof Element ? node : node.parentElement;
+            const region =
+              element?.closest(live) ?? element?.querySelector(live);
+            const text = (region as HTMLElement | null)?.innerText?.trim();
+            if (text) heard.push(text);
+          };
+          const observer = new MutationObserver((records) => {
+            for (const record of records) {
+              hear(record.target);
+              for (const node of record.addedNodes) hear(node);
+            }
+          });
+          observer.observe(document, {
+            subtree: true,
+            childList: true,
+            characterData: true,
+          });
+          (window as unknown as Record<string, unknown>).__loupeHeard = {
+            heard,
+            observer,
+          };
+        });
         await handle.focus();
-        await page.keyboard.press("Enter");
+        if (keyboardHandle) {
+          for (const key of ["Space", "ArrowDown", "Space"]) {
+            await page.keyboard.press(key);
+            await settle(page, 100);
+          }
+        } else await page.keyboard.press("Enter");
         await settle(page, 300);
         const after = await rowsText().catch(() => null);
         if (after === null) {
@@ -459,6 +651,14 @@ export const probes: Probe[] = [
           };
         }
         const liveAfter = await liveText();
+        const heard = await page.evaluate(() => {
+          const holder = (window as unknown as Record<string, unknown>)
+            .__loupeHeard as
+            { heard: string[]; observer: MutationObserver } | undefined;
+          holder?.observer.disconnect();
+          delete (window as unknown as Record<string, unknown>).__loupeHeard;
+          return holder?.heard ?? [];
+        });
         const findings: Finding[] = [];
         if (!reachable) {
           findings.push({
@@ -477,9 +677,10 @@ export const probes: Probe[] = [
             message: `order [${before.join(", ")}] became [${after.join(", ")}] after keyboard activation (limit: item ${index + 1} moved down exactly one position)`,
           });
         }
-        const spoken = liveAfter
-          .filter((text) => !liveBefore.includes(text))
-          .join(" ");
+        const spoken = [
+          ...heard.filter((text) => !liveBefore.includes(text)),
+          ...liveAfter.filter((text) => !liveBefore.includes(text)),
+        ].join(" ");
         if (
           !/\b(\d+|first|second|third|fourth|fifth|last|top|bottom)\b|position/i.test(
             spoken,
@@ -494,9 +695,11 @@ export const probes: Probe[] = [
         await scope
           .evaluate(() => {
             for (const element of document.querySelectorAll(
-              "[data-loupe-list]",
-            ))
+              "[data-loupe-list], [data-loupe-handle]",
+            )) {
               element.removeAttribute("data-loupe-list");
+              element.removeAttribute("data-loupe-handle");
+            }
           })
           .catch(() => {});
       }
@@ -528,11 +731,15 @@ export const probes: Probe[] = [
           continue;
         }
         sawOpenable = true;
-        await settle(page, 250);
         const listbox = page
           .locator('[role="listbox"][aria-multiselectable="true"]')
           .filter({ visible: true })
           .first();
+        // The menu is the opening's result: wait for it (up to the old 250 ms) rather than for a fixed delay.
+        await listbox
+          .waitFor({ state: "attached", timeout: 250 })
+          .catch(() => {});
+        await frames(page);
         if ((await listbox.count()) === 0) {
           await page.keyboard.press("Escape");
           await settle(page, 100);
@@ -556,7 +763,7 @@ export const probes: Probe[] = [
               .find(Boolean);
             labels.push(text ?? "");
             await option.click({ timeout: 2000 });
-            await settle(page, 80);
+            await frames(page);
           }
         } catch {
           await page.keyboard.press("Escape");
@@ -567,15 +774,68 @@ export const probes: Probe[] = [
           };
         }
         await page.keyboard.press("Escape");
-        await settle(page, 250);
-        const text = await trigger.evaluate((element) => {
-          // Chips sit beside an input trigger, so read the wrapper around it as well as the trigger itself.
-          const wrapper =
-            element instanceof HTMLInputElement
-              ? (element.parentElement?.parentElement ?? element.parentElement)
-              : element.parentElement;
-          return `${(element as HTMLElement).innerText ?? ""} ${(wrapper as HTMLElement | null)?.innerText ?? ""}`.toLowerCase();
-        });
+        // The labels must show in the closed control, not in the menu: wait for the menu to close (up to the old 250 ms).
+        await listbox
+          .waitFor({ state: "hidden", timeout: 250 })
+          .catch(() => {});
+        // The closed control updates after the menu closes: read what it shows, waiting until every label does (up to
+        // the old 250 ms). The control's own text, its wrapper's and its grandparent's count, so chips beside the
+        // control are read; the menu's own text never does, whether it is closed by display, visibility, opacity or
+        // a clip, and neither does any other text a person cannot see.
+        const text = await trigger.evaluate(async (handle, wanted) => {
+          const element = handle as Element;
+          const popup =
+            '[role="listbox"], [role="menu"], [role="dialog"], dialog, [popover]';
+          const containers: Element[] = [element];
+          for (
+            let parent = element.parentElement, depth = 0;
+            parent && depth < 2;
+            parent = parent.parentElement, depth++
+          ) {
+            if (["BODY", "HTML", "MAIN"].includes(parent.tagName)) break;
+            containers.push(parent);
+          }
+          const read = () => {
+            const parts: string[] = [];
+            if (element instanceof HTMLInputElement) parts.push(element.value);
+            for (const container of containers) {
+              const walker = document.createTreeWalker(
+                container,
+                NodeFilter.SHOW_TEXT,
+              );
+              for (
+                let node = walker.nextNode();
+                node;
+                node = walker.nextNode()
+              ) {
+                const parent = node.parentElement;
+                const owner = parent?.closest(popup);
+                if (
+                  !parent ||
+                  (owner && !owner.contains(element)) ||
+                  !parent.checkVisibility({
+                    opacityProperty: true,
+                    visibilityProperty: true,
+                  })
+                )
+                  continue;
+                parts.push(node.textContent ?? "");
+              }
+            }
+            return parts.join(" ").toLowerCase();
+          };
+          const present = (current: string) =>
+            wanted.every(
+              (label) => label !== "" && current.includes(label.toLowerCase()),
+            );
+          const deadline = performance.now() + 250;
+          let current = read();
+          while (!present(current) && performance.now() < deadline) {
+            await new Promise((resolve) => requestAnimationFrame(resolve));
+            current = read();
+          }
+          return current;
+        }, labels);
         const missing = labels.filter(
           (label) => label === "" || !text.includes(label.toLowerCase()),
         );
@@ -697,7 +957,14 @@ export const probes: Probe[] = [
         await end.fill(endValue);
         await settle(page, 100);
         const min = await end.getAttribute("min");
-        if (min === startValue) return { status: "pass" };
+        // A minimum on the start date, or the day after it (a check-out must follow its check-in), leaves no way to
+        // pick an end before the start. ISO dates sort as text.
+        if (
+          min !== null &&
+          /^\d{4}-\d{2}-\d{2}$/.test(min) &&
+          min >= startValue
+        )
+          return { status: "pass" };
         const alertsBefore = await alertTexts();
         const form = end.locator("xpath=ancestor::form[1]");
         const submit =
@@ -1040,7 +1307,7 @@ export const probes: Probe[] = [
     },
     async run({ scope }) {
       const issues = await scope.evaluate((root) => {
-        const clock = /^\d{1,2}:\d{2}(\s?[ap]\.?m\.?)?$/i;
+        const clock = /^\d{1,2}:\d{2}(:\d{2})?(\s?[ap]\.?m\.?)?$/i;
         const found: string[] = [];
         let checked = 0;
         for (const select of root.querySelectorAll("select")) {

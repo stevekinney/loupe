@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>UI-078 defect: field notes</title>
+    <style>
+body{margin:0;font:16px/1.5 system-ui,sans-serif;color:#1a1a1a;background:#fff}
+
+main{max-width:640px;margin:0 auto;padding:24px}
+.item{padding:12px 0;border-bottom:1px solid #e4e4e7;height:72px;box-sizing:border-box}
+.item h2{font-size:16px;margin:0}
+.item p{margin:4px 0 0;color:#52525b;font-size:14px}
+footer{background:#f4f4f5;padding:24px;text-align:center}
+footer a{color:#1d4ed8;margin:0 12px}
+#more{font:inherit;display:block;margin:20px auto;padding:10px 18px;border-radius:6px;border:1px solid #1d4ed8;background:#fff;color:#1d4ed8}
+#sentinel{height:1px}
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Field notes</h1>
+      <div id="list"></div>
+      <div id="sentinel" aria-hidden="true"></div>
+    </main>
+    <footer>
+      <a href="#contact">Contact</a>
+      <a href="#privacy">Privacy</a>
+      <a href="#terms">Terms</a>
+    </footer>
+    <script>
+      const list = document.getElementById("list");
+      const size = 12;
+      let offset = 0;
+      let loading = false;
+      async function loadMore() {
+        if (loading) return;
+        loading = true;
+        const response = await fetch("items.json?offset=" + offset);
+        const all = await response.json();
+        for (const note of all.slice(offset, offset + size)) {
+          const article = document.createElement("article");
+          article.className = "item";
+          article.innerHTML = "<h2></h2><p></p>";
+          article.querySelector("h2").textContent = note.title;
+          article.querySelector("p").textContent = note.summary;
+          list.append(article);
+        }
+        offset += size;
+        loading = false;
+      }
+      const sentinel = document.getElementById("sentinel");
+      const observer = new IntersectionObserver(async (entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return;
+        await loadMore();
+        // Look again: if the sentinel is still on screen, the next batch is due.
+        observer.unobserve(sentinel);
+        observer.observe(sentinel);
+      });
+      observer.observe(sentinel);
+    </script>
+  </body>
+</html>

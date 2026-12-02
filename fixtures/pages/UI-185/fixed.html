@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Create your account</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px;
+        color: #1b1f24;
+      }
+      form {
+        max-width: 400px;
+      }
+      .field {
+        margin-bottom: 16px;
+      }
+      label {
+        display: block;
+        font-weight: 600;
+        margin-bottom: 4px;
+      }
+      label.inline {
+        display: inline;
+        font-weight: 400;
+      }
+      input[type="text"],
+      input[type="email"],
+      select {
+        font: inherit;
+        width: 100%;
+        box-sizing: border-box;
+        padding: 8px 12px;
+        border: 1px solid #8a94a0;
+        border-radius: 4px;
+      }
+      input[aria-invalid="true"] {
+        border-color: #b3261e;
+      }
+      fieldset {
+        border: 0;
+        padding: 0;
+        margin: 0 0 16px;
+      }
+      .error {
+        color: #b3261e;
+        margin: 4px 0 0;
+      }
+      button {
+        font: inherit;
+        padding: 8px 20px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Create your account</h1>
+    <form id="account" novalidate>
+      <div class="field">
+        <label for="name">Full name</label>
+        <input id="name" name="name" type="text" autocomplete="name" />
+      </div>
+      <div class="field">
+        <label for="email">Email address</label>
+        <input id="email" name="email" type="email" autocomplete="email" />
+        <p class="error" id="email-error" hidden>
+          Enter an email address like name@example.com.
+        </p>
+      </div>
+      <div class="field">
+        <label for="country">Country</label>
+        <select id="country" name="country">
+          <option value="">Choose a country</option>
+          <option value="us">United States</option>
+          <option value="ca">Canada</option>
+          <option value="gb">United Kingdom</option>
+        </select>
+      </div>
+      <fieldset>
+        <legend>Plan</legend>
+        <input id="plan-free" name="plan" type="radio" value="free" checked />
+        <label class="inline" for="plan-free">Free</label>
+        <input id="plan-team" name="plan" type="radio" value="team" />
+        <label class="inline" for="plan-team">Team</label>
+      </fieldset>
+      <div class="field">
+        <input id="news" name="news" type="checkbox" />
+        <label class="inline" for="news">Send me product news</label>
+      </div>
+      <button type="submit">Create account</button>
+    </form>
+    <script>
+      const form = document.getElementById("account");
+      const email = document.getElementById("email");
+      const error = document.getElementById("email-error");
+      form.addEventListener("submit", (event) => {
+        event.preventDefault();
+        error.hidden = true;
+        email.removeAttribute("aria-invalid");
+        if (!email.validity.valid || email.value === "") {
+          // Keep everything the person typed; mark only the email.
+          error.hidden = false;
+          email.setAttribute("aria-invalid", "true");
+          email.setAttribute("aria-describedby", "email-error");
+          email.focus();
+          return;
+        }
+        fetch("/accounts", { method: "POST", body: new FormData(form) });
+      });
+    </script>
+  </body>
+</html>

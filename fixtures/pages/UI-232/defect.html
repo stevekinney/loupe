@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Plans</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px;
+      }
+      .row {
+        display: flex;
+        gap: 16px;
+      }
+      .card {
+        position: relative;
+        width: 240px;
+        box-sizing: border-box;
+        padding: 16px;
+        background: #fff;
+        border: 1px solid #d5d9e0;
+        border-radius: 8px;
+      }
+      /* The soft shadow around the first card is a filter. */
+      .card.shadowed {
+        filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.18));
+      }
+      h2 {
+        font-size: 1.125rem;
+        margin: 0 0 8px;
+      }
+      p {
+        margin: 0 0 8px;
+      }
+      .help {
+        font: inherit;
+        padding: 2px 10px;
+        border: 1px solid #aab0bc;
+        border-radius: 999px;
+        background: #f3f4f7;
+        cursor: help;
+      }
+      .tip {
+        display: none;
+        position: absolute;
+        z-index: 10;
+        top: 120px;
+        left: 120px;
+        width: 200px;
+        padding: 10px 12px;
+        border-radius: 6px;
+        background: #1f2430;
+        color: #fff;
+        font-size: 0.875rem;
+      }
+      .help:hover + .tip,
+      .help:focus-visible + .tip {
+        display: block;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="row">
+      <div class="card shadowed">
+        <h2>Starter</h2>
+        <p>Up to three projects.</p>
+        <button class="help" type="button" aria-describedby="seats-tip">
+          What is a seat?
+        </button>
+        <div class="tip" id="seats-tip" role="tooltip">
+          A seat is one person who can edit. Viewers are always free.
+        </div>
+      </div>
+      <div class="card">
+        <h2>Team</h2>
+        <p>
+          Unlimited projects, with shared reports and audit history for every
+          member.
+        </p>
+      </div>
+    </div>
+  </body>
+</html>

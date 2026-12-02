@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Live feed</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px 16px;
+        max-width: 560px;
+      }
+      #feed article {
+        padding: 16px 12px;
+        border-bottom: 1px solid #e4e7ec;
+        min-height: 90px;
+      }
+      #feed h2 {
+        margin: 0 0 4px;
+        font-size: 16px;
+      }
+      #feed p {
+        margin: 0;
+        color: #475467;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Team updates</h1>
+    <div id="feed"></div>
+    <script>
+      const feed = document.getElementById("feed");
+      const posts = [];
+      let counter = 0;
+      // The feed is drawn from the list of posts, newest first, every time the list changes.
+      function render() {
+        feed.innerHTML = posts
+          .map(
+            (title) =>
+              `<article><h2>${title}</h2><p>Posted just now by the team.</p></article>`,
+          )
+          .join("");
+      }
+      for (let i = 12; i >= 1; i--) posts.push("Update " + i);
+      render();
+      // A live update arrives every second and goes straight to the top of the feed.
+      setInterval(() => {
+        counter++;
+        posts.unshift("Live update " + counter);
+        render();
+      }, 1000);
+    </script>
+  </body>
+</html>

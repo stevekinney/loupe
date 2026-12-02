@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Edit profile</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px 16px;
+        max-width: 520px;
+      }
+      label {
+        display: block;
+        font-weight: 600;
+        margin-top: 16px;
+      }
+      textarea {
+        font: inherit;
+        width: 100%;
+        box-sizing: border-box;
+        min-height: 110px;
+        padding: 8px 10px;
+        border: 1px solid #6b7280;
+        border-radius: 6px;
+        margin-top: 4px;
+      }
+      .counter {
+        margin: 4px 0 0;
+        font-size: 14px;
+        color: #4b5563;
+        text-align: right;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Edit profile</h1>
+    <form>
+      <label for="bio">Short bio</label>
+      <textarea
+        id="bio"
+        name="bio"
+        maxlength="280"
+        aria-describedby="bio-count"
+      >
+Product designer who writes about accessibility.</textarea>
+      <p class="counter" id="bio-count">
+        <span id="remaining">232</span> characters left
+      </p>
+      <p
+        class="sr-only"
+        id="bio-status"
+        role="status"
+        aria-live="polite"
+        style="position: absolute; left: -9999px"
+      ></p>
+      <button
+        type="submit"
+        style="margin-top: 16px; font: inherit; padding: 8px 16px"
+      >
+        Save
+      </button>
+    </form>
+    <script>
+      const bio = document.getElementById("bio");
+      const remaining = document.getElementById("remaining");
+      const status = document.getElementById("bio-status");
+      const limit = Number(bio.getAttribute("maxlength"));
+      function update() {
+        const left = limit - bio.value.length;
+        remaining.textContent = String(left);
+        // Only speak near the end, so the live region does not chatter on every keystroke.
+        status.textContent = left <= 20 ? left + " characters left" : "";
+      }
+      bio.addEventListener("input", update);
+      update();
+    </script>
+  </body>
+</html>

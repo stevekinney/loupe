@@ -76,5 +76,5 @@ Desktop assumptions that fall apart on a phone. Each rule names the defect, the 
 
 - **Why it fails**: The page someone opened is hidden behind an app pitch, with the way to continue in tiny gray text.
 - **Fix**: Use a slim, dismissible banner and show the page they asked for.
-- **Check** (Rendered measurement): Open the site in a fresh Playwright context (no cookies or storage) at 375x812 with `isMobile: true`, locate the page's primary heading in the main content, and check that nothing covers it. Do not click any prompt first.
+- **Check** (Rendered measurement): Open the site in a fresh Playwright context (no cookies or storage) at 375x812 with `isMobile: true`, with the page clock installed. After load, advance the clock 3 seconds so timer-driven first-visit prompts fire, then locate the page's primary heading in the main content and check that nothing covers it. Do not click any prompt first.
 - **Passes when**: `document.elementFromPoint` at the center of the main-content `h1` returns the heading or one of its descendants, its bounding box is inside the viewport, and `document.body` computed `overflow` is not `hidden`.

@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Billing records</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px 16px;
+        max-width: 640px;
+      }
+      form {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        align-items: center;
+      }
+      input[type="search"] {
+        font: inherit;
+        padding: 8px 10px;
+        flex: 1 1 240px;
+      }
+      fieldset {
+        border: 0;
+        padding: 0;
+        margin: 0;
+      }
+      #results {
+        list-style: none;
+        padding: 0;
+        margin: 16px 0 0;
+      }
+      #results li {
+        padding: 10px 12px;
+        border: 1px solid #d1d5db;
+        border-radius: 6px;
+        margin-bottom: 6px;
+      }
+      #empty {
+        margin-top: 16px;
+      }
+      #empty button {
+        font: inherit;
+        padding: 4px 10px;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Billing records</h1>
+    <form id="search-form" role="search">
+      <input
+        id="q"
+        type="search"
+        name="q"
+        aria-label="Search billing records"
+        placeholder="Search records"
+      />
+      <fieldset>
+        <label
+          ><input type="checkbox" id="open-only" checked /> Open only</label
+        >
+      </fieldset>
+    </form>
+    <ul id="results"></ul>
+    <div id="empty" hidden>
+      <p id="empty-message"></p>
+      <p id="did-you-mean" hidden>
+        Did you mean <button type="button" id="suggestion"></button>?
+      </p>
+      <p>Filters narrowing these results: <span id="filter-summary"></span></p>
+      <button type="button" id="clear-filters">Clear filters</button>
+    </div>
+    <script>
+      const records = [
+        { title: "Invoice 1042 for Acme Corp", open: true },
+        { title: "Invoice 1043 for Harbor Labs", open: true },
+        { title: "Invoice 1044 for Northwind", open: false },
+        { title: "Receipt 2210 for Harbor Labs", open: true },
+      ];
+      const vocabulary = [
+        ...new Set(records.flatMap((record) => record.title.split(" "))),
+      ].filter((word) => /^[A-Za-z]{4,}$/.test(word));
+      const form = document.getElementById("search-form");
+      const query = document.getElementById("q");
+      const openOnly = document.getElementById("open-only");
+      const list = document.getElementById("results");
+      const empty = document.getElementById("empty");
+      const suggestionLine = document.getElementById("did-you-mean");
+      const suggestion = document.getElementById("suggestion");
+
+      // Optimal string alignment distance: an adjacent swap counts as one edit.
+      function distance(a, b) {
+        const d = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+        for (let j = 1; j <= b.length; j++) d[0][j] = j;
+        for (let i = 1; i <= a.length; i++) {
+          for (let j = 1; j <= b.length; j++) {
+            const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+            d[i][j] = Math.min(
+              d[i - 1][j] + 1,
+              d[i][j - 1] + 1,
+              d[i - 1][j - 1] + cost,
+            );
+            if (
+              i > 1 &&
+              j > 1 &&
+              a[i - 1] === b[j - 2] &&
+              a[i - 2] === b[j - 1]
+            ) {
+              d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+            }
+          }
+        }
+        return d[a.length][b.length];
+      }
+      function closestWord(term) {
+        let best = null;
+        for (const word of vocabulary) {
+          const gap = distance(term.toLowerCase(), word.toLowerCase());
+          if (gap <= 1 && (!best || gap < best.gap)) best = { word, gap };
+        }
+        return best && best.word;
+      }
+      function render() {
+        const term = query.value.trim();
+        const matches = records.filter(
+          (record) =>
+            (!openOnly.checked || record.open) &&
+            record.title.toLowerCase().includes(term.toLowerCase()),
+        );
+        list.replaceChildren(
+          ...matches.map((record) => {
+            const item = document.createElement("li");
+            item.textContent = record.title;
+            return item;
+          }),
+        );
+        empty.hidden = matches.length > 0;
+        if (matches.length > 0) return;
+        document.getElementById("empty-message").textContent =
+          "No results for “" + term + "”.";
+        document.getElementById("filter-summary").textContent = openOnly.checked
+          ? "Open only"
+          : "none";
+        const guess = closestWord(term);
+        suggestionLine.hidden = !guess;
+        if (guess) suggestion.textContent = guess;
+      }
+      form.addEventListener("submit", (event) => {
+        event.preventDefault();
+        render();
+      });
+      openOnly.addEventListener("change", render);
+      suggestion.addEventListener("click", () => {
+        query.value = suggestion.textContent;
+        render();
+      });
+      document.getElementById("clear-filters").addEventListener("click", () => {
+        // Drop the filters that are narrowing the list; the query stays as typed.
+        openOnly.checked = false;
+        render();
+      });
+      render();
+    </script>
+  </body>
+</html>

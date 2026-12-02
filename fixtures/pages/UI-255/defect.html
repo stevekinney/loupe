@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>UI-255 defect: a badge that never clears</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px;
+        max-width: 560px;
+      }
+      header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 16px;
+      }
+      .bell {
+        position: relative;
+        font: inherit;
+        padding: 8px 14px;
+        background: #fff;
+        border: 1px solid #767676;
+        border-radius: 6px;
+      }
+      .badge {
+        position: absolute;
+        top: -8px;
+        right: -8px;
+        min-width: 20px;
+        padding: 0 5px;
+        box-sizing: border-box;
+        background: #b00020;
+        color: #fff;
+        font-size: 12px;
+        line-height: 20px;
+        text-align: center;
+        border-radius: 10px;
+      }
+      ul {
+        list-style: none;
+        padding: 0;
+      }
+      li {
+        padding: 10px 0;
+        border-bottom: 1px solid #ddd;
+      }
+      li.unread {
+        font-weight: 700;
+      }
+      .mark {
+        font: inherit;
+        padding: 8px 14px;
+        background: #2f5bd3;
+        color: #fff;
+        border: 0;
+        border-radius: 4px;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Team inbox</h1>
+      <button
+        class="bell"
+        id="bell"
+        type="button"
+        aria-label="Notifications, 120 unread"
+      >
+        Inbox
+        <span class="badge" id="badge">99+</span>
+      </button>
+    </header>
+    <ul id="items">
+      <li class="unread">Priya commented on the launch checklist</li>
+      <li class="unread">Build 482 finished</li>
+      <li class="unread">Marcus assigned you a review</li>
+    </ul>
+    <button class="mark" id="mark" type="button">Mark all as read</button>
+    <script>
+      // The 120 unread notifications live on the server; the badge is drawn from the count fetched at page load.
+      let unread = 120;
+      const cap = 99;
+      document.getElementById("badge").textContent =
+        unread > cap ? cap + "+" : String(unread);
+      document.getElementById("mark").addEventListener("click", () => {
+        for (const item of document.querySelectorAll("#items li"))
+          item.classList.remove("unread");
+        // The list is updated, but the badge keeps the count it was given at load.
+      });
+    </script>
+  </body>
+</html>

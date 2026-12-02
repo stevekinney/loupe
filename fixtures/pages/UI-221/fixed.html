@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>UI-221 fixed: a pricing comparison</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 16px;
+      }
+      table {
+        border-collapse: collapse;
+        white-space: nowrap;
+      }
+      th,
+      td {
+        border: 1px solid #ccc;
+        padding: 8px 12px;
+        text-align: left;
+      }
+      .table-scroll {
+        overflow-x: auto;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Plans</h1>
+    <p>Compare what each plan includes.</p>
+    <div
+      class="table-scroll"
+      tabindex="0"
+      role="region"
+      aria-label="Plan comparison"
+    >
+      <table>
+        <thead>
+          <tr>
+            <th>Plan</th>
+            <th>Seats</th>
+            <th>Storage</th>
+            <th>Support</th>
+            <th>Audit log</th>
+            <th>Price per month</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Starter</td>
+            <td>3</td>
+            <td>10 GB</td>
+            <td>Email</td>
+            <td>No</td>
+            <td>$9</td>
+          </tr>
+          <tr>
+            <td>Team</td>
+            <td>20</td>
+            <td>500 GB</td>
+            <td>Chat</td>
+            <td>30 days</td>
+            <td>$49</td>
+          </tr>
+          <tr>
+            <td>Business</td>
+            <td>200</td>
+            <td>5 TB</td>
+            <td>Phone</td>
+            <td>1 year</td>
+            <td>$199</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </body>
+</html>

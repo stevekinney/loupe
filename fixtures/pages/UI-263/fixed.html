@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>UI-263 fixed: rejecting is as easy as accepting</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px;
+        max-width: 640px;
+      }
+      .cookie-banner {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        padding: 16px 24px;
+        background: #fff;
+        border-top: 1px solid #767676;
+        box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.15);
+      }
+      .cookie-banner[hidden] {
+        display: none;
+      }
+      .cookie-banner p {
+        margin: 0 0 12px;
+      }
+      .cookie-banner button {
+        font: inherit;
+        padding: 10px 18px;
+        border-radius: 4px;
+        border: 1px solid #2f5bd3;
+        margin-right: 8px;
+      }
+      .cookie-banner .accept {
+        background: #2f5bd3;
+        color: #fff;
+      }
+      .cookie-banner .reject {
+        background: #fff;
+        color: #2f5bd3;
+      }
+      .cookie-banner a {
+        margin-left: 8px;
+        font-size: 14px;
+        color: #555;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Harbor Coffee</h1>
+    <p>Small-batch roasts, shipped the day they are roasted.</p>
+    <div
+      class="cookie-banner"
+      id="banner"
+      role="region"
+      aria-label="Cookie consent"
+    >
+      <p>
+        We use cookies to measure how the site is used and to show you relevant
+        offers.
+      </p>
+      <button type="button" class="accept" id="accept">Accept all</button>
+      <button type="button" class="reject" id="reject">Reject all</button>
+      <a href="manage.html">Manage options</a>
+    </div>
+    <script>
+      const banner = document.getElementById("banner");
+      document.getElementById("accept").addEventListener("click", () => {
+        document.cookie = "_ga=GA1.1.1234567890; path=/";
+        localStorage.setItem("consent", "all");
+        banner.hidden = true;
+      });
+      document.getElementById("reject").addEventListener("click", () => {
+        localStorage.setItem("consent", "essential");
+        banner.hidden = true;
+      });
+    </script>
+  </body>
+</html>

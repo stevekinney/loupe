@@ -1,6 +1,110 @@
+import type { Locator, Page } from "playwright";
 import type { Finding, Probe, ProbeResult } from "../types";
 
 type Raw = { message: string; element?: string };
+
+/** How much page time a freshly loaded copy gets for timer-driven rendering before it is measured. */
+const LATE_RENDER_MILLISECONDS = 400;
+
+/** A selector that finds the same element again on a fresh load of the page. Runs in the page. */
+const cssPathOf = (root: Element): string => {
+  const parts: string[] = [];
+  for (
+    let node: Element | null = root;
+    node && node !== document.documentElement;
+    node = node.parentElement
+  )
+    parts.unshift(
+      `${node.tagName.toLowerCase()}:nth-child(${[...(node.parentElement?.children ?? [])].indexOf(node) + 1})`,
+    );
+  return parts.length > 0 ? `html > ${parts.join(" > ")}` : "html";
+};
+
+/**
+ * Waits until the page has stopped changing on its own: finite animations and transitions have finished and two
+ * frames have painted. An event-based stand-in for a fixed sleep. Infinite animations are not waited on.
+ */
+const settle = (target: Page) =>
+  target.evaluate(async () => {
+    const frame = () =>
+      new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    await frame();
+    await Promise.all(
+      document
+        .getAnimations()
+        .filter(
+          (animation) =>
+            animation.effect?.getComputedTiming().endTime !== Infinity,
+        )
+        .map((animation) => animation.finished.catch(() => undefined)),
+    );
+    await frame();
+    await frame();
+  });
+
+/**
+ * Opens the page's current URL in a second Chromium whose scrollbars take layout space: the rule's own
+ * launch (ignoreDefaultArgs --hide-scrollbars, no overlay scrollbars). A headless browser hides its
+ * scrollbars by default, so the shared one can never show the shift. Returns null when this page has no
+ * browser to launch another from, or the second browser cannot start.
+ */
+async function withVisibleScrollbars<T>(
+  page: Page,
+  work: (launched: Page) => Promise<T>,
+): Promise<T | null> {
+  const type = page.context().browser()?.browserType();
+  if (!type) return null;
+  const storageState = await page
+    .context()
+    .storageState()
+    .catch(() => undefined);
+  const browser = await type
+    .launch({
+      headless: true,
+      ignoreDefaultArgs: ["--hide-scrollbars"],
+      args: ["--disable-features=OverlayScrollbar,FluentOverlayScrollbar"],
+    })
+    .catch(() => null);
+  if (!browser) return null;
+  try {
+    const context = await browser.newContext({
+      storageState,
+      viewport: page.viewportSize() ?? { width: 1280, height: 900 },
+    });
+    // The copy's timers run on a controlled clock, so what the page schedules after load (late-rendered content,
+    // a delayed scroll lock) fires on demand instead of needing a real wait.
+    await context.clock.install();
+    const launched = await context.newPage();
+    // Requests still in flight (a list fetched after load) are waited on by event, for at most two seconds.
+    let inFlight = 0;
+    let drained: (() => void) | null = null;
+    const finished = () => {
+      inFlight -= 1;
+      if (inFlight <= 0) drained?.();
+    };
+    launched.on("request", () => (inFlight += 1));
+    launched.on("requestfinished", finished);
+    launched.on("requestfailed", finished);
+    await launched.goto(page.url(), { waitUntil: "load" });
+    await launched.clock.runFor(LATE_RENDER_MILLISECONDS);
+    if (inFlight > 0) {
+      let giveUp: ReturnType<typeof setTimeout> | undefined;
+      await new Promise<void>((resolve) => {
+        drained = resolve;
+        giveUp = setTimeout(resolve, 2000);
+      });
+      clearTimeout(giveUp);
+    }
+    await settle(launched);
+    return await work(launched);
+  } catch {
+    return null;
+  } finally {
+    // Shutting a browser down can take seconds on a busy machine and nothing reads it afterwards, so the probe
+    // does not wait for it: the process finishes closing on its own.
+    void browser.close().catch(() => undefined);
+  }
+}
 
 function verdict(findings: Raw[], seen: number, noun: string): ProbeResult {
   if (findings.length > 0) {
@@ -228,7 +332,7 @@ export const probes: Probe[] = [
         "The check needs classic scrollbars that take layout space (Chromium launched without --hide-scrollbars) and a whole page that changes between non-scrolling and scrolling; the specimen fakes the bar with a padding difference on two boxes, and the harness runs headless with hidden scrollbars.",
     },
     async run({ page }) {
-      const out = await page.evaluate(async () => {
+      const measureShift = async () => {
         const root = document.documentElement;
         const gutter = getComputedStyle(root).scrollbarGutter;
         const main =
@@ -287,7 +391,20 @@ export const probes: Probe[] = [
             root.style.setProperty("overflow-y", previous, previousPriority);
           else root.style.removeProperty("overflow-y");
         }
-      });
+      };
+      let out = await page.evaluate(measureShift);
+      // A headless browser hides its scrollbars, so nothing can shift. The rule launches Chromium with
+      // classic scrollbars; do the same for a second copy of the page rather than give up.
+      if (
+        out.kind === "measured" &&
+        out.barWidth === 0 &&
+        !out.gutter.startsWith("stable")
+      ) {
+        const visible = await withVisibleScrollbars(page, (launched) =>
+          launched.evaluate(measureShift),
+        );
+        if (visible) out = visible;
+      }
       if (out.kind === "none") {
         return {
           status: "not-applicable",
@@ -426,110 +543,137 @@ export const probes: Probe[] = [
       reason:
         "The specimen fakes the page jump with two static boxes, one given extra left padding, and has no real modal trigger, body scroll lock or classic scrollbar (the harness hides scrollbars).",
     },
-    async run({ page, scope }) {
-      const marked = await scope.evaluate((root) => {
-        const triggers: HTMLElement[] = [];
-        for (const candidate of root.querySelectorAll<HTMLElement>(
-          "[aria-haspopup=dialog], [aria-controls], [data-modal], [data-open-modal], [commandfor]",
-        )) {
-          const targetId =
-            candidate.getAttribute("aria-controls") ??
-            candidate.getAttribute("commandfor");
-          const target = targetId ? document.getElementById(targetId) : null;
-          const isDialog =
-            candidate.getAttribute("aria-haspopup") === "dialog" ||
-            candidate.hasAttribute("data-modal") ||
-            candidate.hasAttribute("data-open-modal") ||
-            (target !== null &&
-              target.matches(
-                "dialog, [role=dialog], [role=alertdialog], [aria-modal=true]",
-              ));
-          if (isDialog && candidate.checkVisibility()) triggers.push(candidate);
-        }
-        triggers.forEach((trigger, index) =>
-          trigger.setAttribute("data-loupe-modal", String(index)),
-        );
-        const root2 = document.documentElement;
-        return {
-          count: triggers.length,
-          scrollable: root2.scrollHeight > innerHeight,
-          barWidth: innerWidth - root2.clientWidth,
-        };
-      });
-      if (marked.count === 0) {
-        return {
-          status: "not-applicable",
-          reason: "No modal trigger in scope.",
-        };
-      }
-      const clear = () =>
-        scope.evaluate((root) =>
-          root
-            .querySelectorAll("[data-loupe-modal]")
-            .forEach((element) => element.removeAttribute("data-loupe-modal")),
-        );
-      if (!marked.scrollable) {
-        await clear();
-        return {
-          status: "not-applicable",
-          reason:
-            "The page does not scroll, so opening a modal cannot remove a scrollbar.",
-        };
-      }
-      if (marked.barWidth === 0) {
-        await clear();
-        return {
-          status: "not-verified",
-          reason:
-            "Scrollbars take no layout space in this browser (overlay or hidden scrollbars); launch Chromium with ignoreDefaultArgs: ['--hide-scrollbars'] and args: ['--disable-features=OverlayScrollbar,FluentOverlayScrollbar'] to measure the shift.",
-        };
-      }
-      const findings: Raw[] = [];
-      const read = () =>
-        page.evaluate(() => {
-          const main =
-            document.querySelector<HTMLElement>("main, [role=main]") ??
-            ([...document.body.children].find(
-              (child) =>
-                child instanceof HTMLElement &&
-                !child.matches("dialog, [role=dialog], script, style"),
-            ) as HTMLElement | undefined);
-          if (!main) return null;
-          const rect = main.getBoundingClientRect();
-          return { left: rect.left, right: rect.right };
-        });
-      try {
-        for (let index = 0; index < Math.min(marked.count, 5); index++) {
-          const trigger = page.locator(`[data-loupe-modal="${index}"]`);
-          const closed = await read();
-          // A trigger that cannot be clicked (covered, or gone after the previous modal) is skipped, not a crash.
-          try {
-            await trigger.click({ timeout: 1500 });
-          } catch {
-            continue;
+    async run({ page: sharedPage, scope: sharedScope, mode }) {
+      const exercise = async (
+        page: Page,
+        scope: Locator,
+        relaunched: boolean,
+      ): Promise<ProbeResult> => {
+        const marked = await scope.evaluate((root) => {
+          const triggers: HTMLElement[] = [];
+          for (const candidate of root.querySelectorAll<HTMLElement>(
+            "[aria-haspopup=dialog], [aria-controls], [data-modal], [data-open-modal], [commandfor]",
+          )) {
+            const targetId =
+              candidate.getAttribute("aria-controls") ??
+              candidate.getAttribute("commandfor");
+            const target = targetId ? document.getElementById(targetId) : null;
+            const isDialog =
+              candidate.getAttribute("aria-haspopup") === "dialog" ||
+              candidate.hasAttribute("data-modal") ||
+              candidate.hasAttribute("data-open-modal") ||
+              (target !== null &&
+                target.matches(
+                  "dialog, [role=dialog], [role=alertdialog], [aria-modal=true]",
+                ));
+            if (isDialog && candidate.checkVisibility())
+              triggers.push(candidate);
           }
-          await page.waitForTimeout(350);
-          const open = await read();
-          await page.keyboard.press("Escape");
-          await page.waitForTimeout(150);
-          if (closed !== null && open !== null) {
-            const left = Math.abs(open.left - closed.left);
-            // A fluid layout loses its scrollbar on the right edge instead of the left, so both edges count.
-            const right = Math.abs(open.right - closed.right);
-            if (left > 0.5 || right > 0.5) {
-              findings.push({
-                message: `background content moved when the modal opened: left edge ${closed.left.toFixed(1)} to ${open.left.toFixed(1)}, right edge ${closed.right.toFixed(1)} to ${open.right.toFixed(1)} (limit 0.5px)`,
-                element: "main",
-              });
+          triggers.forEach((trigger, index) =>
+            trigger.setAttribute("data-loupe-modal", String(index)),
+          );
+          const root2 = document.documentElement;
+          return {
+            count: triggers.length,
+            scrollable: root2.scrollHeight > innerHeight,
+            barWidth: innerWidth - root2.clientWidth,
+          };
+        });
+        if (marked.count === 0) {
+          return {
+            status: "not-applicable",
+            reason: "No modal trigger in scope.",
+          };
+        }
+        const clear = () =>
+          scope.evaluate((root) =>
+            root
+              .querySelectorAll("[data-loupe-modal]")
+              .forEach((element) =>
+                element.removeAttribute("data-loupe-modal"),
+              ),
+          );
+        if (!marked.scrollable) {
+          await clear();
+          return {
+            status: "not-applicable",
+            reason:
+              "The page does not scroll, so opening a modal cannot remove a scrollbar.",
+          };
+        }
+        if (marked.barWidth === 0) {
+          const scopePath = await scope.evaluate(cssPathOf);
+          await clear();
+          // A headless browser hides its scrollbars, so nothing can shift. The rule launches Chromium with
+          // classic scrollbars; do the same for a second copy of the page rather than give up.
+          if (!relaunched && mode === "page") {
+            const visible = await withVisibleScrollbars(page, (launched) =>
+              exercise(launched, launched.locator(scopePath).first(), true),
+            );
+            if (visible) return visible;
+          }
+          return {
+            status: "not-verified",
+            reason:
+              "Scrollbars take no layout space in this browser (overlay or hidden scrollbars); launch Chromium with ignoreDefaultArgs: ['--hide-scrollbars'] and args: ['--disable-features=OverlayScrollbar,FluentOverlayScrollbar'] to measure the shift.",
+          };
+        }
+        const findings: Raw[] = [];
+        const advance = (milliseconds: number) =>
+          relaunched
+            ? page.clock.runFor(milliseconds)
+            : page.waitForTimeout(milliseconds);
+        const read = () =>
+          page.evaluate(() => {
+            const main =
+              document.querySelector<HTMLElement>("main, [role=main]") ??
+              ([...document.body.children].find(
+                (child) =>
+                  child instanceof HTMLElement &&
+                  !child.matches("dialog, [role=dialog], script, style"),
+              ) as HTMLElement | undefined);
+            if (!main) return null;
+            const rect = main.getBoundingClientRect();
+            return { left: rect.left, right: rect.right };
+          });
+        try {
+          for (let index = 0; index < Math.min(marked.count, 5); index++) {
+            const trigger = page.locator(`[data-loupe-modal="${index}"]`);
+            const closed = await read();
+            // A trigger that cannot be clicked (covered, or gone after the previous modal) is skipped, not a crash.
+            try {
+              await trigger.click({ timeout: 1500 });
+            } catch {
+              continue;
+            }
+            // Timers the click scheduled (a scroll lock applied after a beat) run on the copy's clock; the shared
+            // page has no controlled clock, so it waits the same span in real time.
+            await advance(350);
+            await settle(page);
+            const open = await read();
+            await page.keyboard.press("Escape");
+            await advance(150);
+            await settle(page);
+            if (closed !== null && open !== null) {
+              const left = Math.abs(open.left - closed.left);
+              // A fluid layout loses its scrollbar on the right edge instead of the left, so both edges count.
+              const right = Math.abs(open.right - closed.right);
+              if (left > 0.5 || right > 0.5) {
+                findings.push({
+                  message: `background content moved when the modal opened: left edge ${closed.left.toFixed(1)} to ${open.left.toFixed(1)}, right edge ${closed.right.toFixed(1)} to ${open.right.toFixed(1)} (limit 0.5px)`,
+                  element: "main",
+                });
+              }
             }
           }
+        } finally {
+          await clear();
         }
-      } finally {
-        await clear();
-      }
-      return findings.length > 0
-        ? { status: "fail", findings: findings as Finding[] }
-        : { status: "pass" };
+        return findings.length > 0
+          ? { status: "fail", findings: findings as Finding[] }
+          : { status: "pass" };
+      };
+      return exercise(sharedPage, sharedScope, false);
     },
   },
   {
@@ -614,22 +758,57 @@ export const probes: Probe[] = [
           };
         }
         await page.goBack({ waitUntil: "load", timeout: 4000 });
-        await page.waitForTimeout(600);
-        const after = await page.evaluate((href) => {
-          const anchor = [
-            ...document.querySelectorAll<HTMLAnchorElement>("a[href]"),
-          ].find((candidate) => candidate.href === href);
-          if (!anchor) return null;
-          const rect = anchor.getBoundingClientRect();
-          return {
-            intersects:
-              rect.bottom > 0 &&
-              rect.top < innerHeight &&
-              rect.right > 0 &&
-              rect.left < innerWidth,
-            scrollY,
-          };
-        }, prepared.href);
+        // The list may draw, and the position may be restored, some time after load. Watch every frame until the
+        // item has been in place for a run of frames, or until the item has been on the page for 600ms (the span
+        // a fixed wait used to give) with the last reading standing; an item that never appears gives up at 3s.
+        const after = await page.evaluate(
+          async ({ href, before }) => {
+            const frame = () =>
+              new Promise<void>((resolve) =>
+                requestAnimationFrame(() => resolve()),
+              );
+            const read = () => {
+              const anchor = [
+                ...document.querySelectorAll<HTMLAnchorElement>("a[href]"),
+              ].find((candidate) => candidate.href === href);
+              if (!anchor) return null;
+              const rect = anchor.getBoundingClientRect();
+              return {
+                intersects:
+                  rect.bottom > 0 &&
+                  rect.top < innerHeight &&
+                  rect.right > 0 &&
+                  rect.left < innerWidth,
+                scrollY,
+              };
+            };
+            const started = performance.now();
+            let appeared: number | null = null;
+            let inPlace = 0;
+            let latest = read();
+            for (;;) {
+              const now = performance.now();
+              latest = read();
+              if (latest && appeared === null) appeared = now;
+              inPlace =
+                latest &&
+                latest.intersects &&
+                Math.abs(latest.scrollY - before) <= 50
+                  ? inPlace + 1
+                  : 0;
+              if (inPlace >= 20) break;
+              if (
+                appeared === null
+                  ? now - started >= 3000
+                  : now - appeared >= 600
+              )
+                break;
+              await frame();
+            }
+            return latest;
+          },
+          { href: prepared.href, before: prepared.scrollY },
+        );
         if (!after) {
           return {
             status: "not-verified",
@@ -694,6 +873,7 @@ export const probes: Probe[] = [
       }
       const findings: Raw[] = [];
       let measured = 0;
+      let waitBudget = 3000;
       try {
         for (let index = 0; index < Math.min(count, 10); index++) {
           const trigger = page.locator(`[data-loupe-tip="${index}"]`);
@@ -706,7 +886,29 @@ export const probes: Probe[] = [
               .first()
               .hover({ timeout: 1500 })
               .catch(() => undefined);
-            await page.waitForTimeout(250);
+            // A tooltip library may open it after a delay of its own, so wait for it to show and then a beat for any
+            // transition. The wait is bounded across the whole page so a tooltip that never opens cannot stall the rest.
+            const waitedFrom = Date.now();
+            if (waitBudget > 0) {
+              await page
+                .waitForFunction(
+                  (i) => {
+                    const box = document.querySelector<HTMLElement>(
+                      `[data-loupe-tipbox="${i}"]`,
+                    );
+                    return (
+                      !!box &&
+                      box.checkVisibility() &&
+                      box.getBoundingClientRect().width > 0
+                    );
+                  },
+                  index,
+                  { timeout: Math.min(1200, waitBudget), polling: "raf" },
+                )
+                .catch(() => undefined);
+              waitBudget -= Date.now() - waitedFrom;
+            }
+            await page.waitForTimeout(150);
           }
           const result = await page.evaluate((i) => {
             const tooltip = document.querySelector<HTMLElement>(
@@ -715,6 +917,12 @@ export const probes: Probe[] = [
             if (!tooltip || !tooltip.checkVisibility()) return null;
             const rect = tooltip.getBoundingClientRect();
             if (rect.width === 0 || rect.height === 0) return null;
+            // A tooltip with pointer-events: none is invisible to elementFromPoint without being covered by anything,
+            // so let it be hit for the length of this synchronous read.
+            const hittable = document.createElement("style");
+            hittable.textContent =
+              "[data-loupe-tipbox], [data-loupe-tipbox] * { pointer-events: auto !important; }";
+            document.head.append(hittable);
             const points: [number, number, string][] = [
               [
                 rect.left + rect.width / 2,
@@ -739,6 +947,7 @@ export const probes: Probe[] = [
                 );
               }
             }
+            hittable.remove();
             return { bad, checked };
           }, index);
           if (!result) continue;

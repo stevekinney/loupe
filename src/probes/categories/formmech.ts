@@ -95,14 +95,44 @@ async function formExperiment(
         }
       }
     };
-    const pickInvalid = (form: HTMLFormElement) =>
-      controlsOf(form).find(
+    // The field to make invalid. A typed email or a pattern is invalid by a malformed value; failing that, a text
+    // field that is an email by its name, autocomplete or label (validated by script); failing that, a required
+    // field, which is invalid when it is left empty.
+    const pickInvalid = (
+      form: HTMLFormElement,
+    ): { control: HTMLInputElement; blank: boolean } | undefined => {
+      const inputs = controlsOf(form).filter(
         (control): control is HTMLInputElement =>
           control instanceof HTMLInputElement &&
-          (control.type === "email" ||
-            (control.hasAttribute("pattern") &&
-              !["checkbox", "radio"].includes(control.type))),
+          ![
+            "checkbox",
+            "radio",
+            "hidden",
+            "submit",
+            "button",
+            "reset",
+            "image",
+            "file",
+            "password",
+          ].includes(control.type),
       );
+      const strict = inputs.find(
+        (control) =>
+          control.type === "email" || control.hasAttribute("pattern"),
+      );
+      if (strict) return { control: strict, blank: false };
+      const emailish = inputs.find((control) =>
+        /e-?mail/i.test(
+          `${control.name} ${control.id} ${control.autocomplete} ${control.inputMode} ${labelText(control)}`,
+        ),
+      );
+      if (emailish) return { control: emailish, blank: false };
+      const required = inputs.find(
+        (control) =>
+          control.required || control.getAttribute("aria-required") === "true",
+      );
+      return required ? { control: required, blank: true } : undefined;
+    };
     const submit = async (form: HTMLFormElement) => {
       let reached: { prevented: boolean } | null = null;
       const guard = (event: Event) => {
@@ -122,7 +152,15 @@ async function formExperiment(
       const parts: string[] = [];
       const labels = (control as HTMLInputElement).labels;
       if (labels)
-        for (const label of labels) parts.push(label.textContent ?? "");
+        for (const label of labels) {
+          parts.push(label.textContent ?? "");
+          // A marker drawn by CSS (label::after { content: " *" }) is label text a person sees.
+          for (const pseudo of ["::before", "::after"] as const) {
+            const content = getComputedStyle(label, pseudo).content;
+            if (content && content !== "none" && content !== "normal")
+              parts.push(content.replace(/^["']|["']$/g, ""));
+          }
+        }
       parts.push(control.getAttribute("aria-label") ?? "");
       parts.push(text(control.getAttribute("aria-labelledby")));
       return parts.join(" ");
@@ -207,16 +245,19 @@ async function formExperiment(
         continue;
       }
 
-      const target = pickInvalid(form);
-      if (!target) continue;
+      const picked = pickInvalid(form);
+      if (!picked) continue;
+      const target = picked.control;
       seen++;
       fill(form);
-      setValue(
-        target,
-        which === "preserve" && target.type !== "email" ? "!!" : "jordan@",
-      );
+      if (picked.blank) setValue(target, "");
+      else
+        setValue(
+          target,
+          which === "preserve" && target.type !== "email" ? "!!" : "jordan@",
+        );
       // A pattern the first value happens to satisfy needs a value that breaks it.
-      if (target.validity.valid) setValue(target, "!!");
+      if (!picked.blank && target.validity.valid) setValue(target, "!!");
       const ownText = (element: Element) =>
         [...element.childNodes]
           .filter((child) => child.nodeType === Node.TEXT_NODE)
@@ -230,6 +271,16 @@ async function formExperiment(
           .map(ownText)
           .filter(Boolean),
       );
+      // An error summary often sits above the form, outside it; only live regions whose text is new count.
+      const liveRegions = () =>
+        [
+          ...root.querySelectorAll<HTMLElement>(
+            "[role=alert], [aria-live=assertive], [aria-live=polite]",
+          ),
+        ].filter((element) => visible(element) && !form.contains(element));
+      const liveTextOf = (element: HTMLElement) =>
+        (element.textContent ?? "").replace(/\s+/g, " ").trim();
+      const liveBefore = new Set(liveRegions().map(liveTextOf));
       const before = controlsOf(form).map((control) => ({
         control,
         name: control.name,
@@ -307,9 +358,12 @@ async function formExperiment(
               !textBefore.has(ownText(element)),
           )
           .map(ownText);
-        const messages = [...new Set([...announced, ...appeared])].filter(
-          Boolean,
-        );
+        const outside = liveRegions()
+          .map(liveTextOf)
+          .filter((message) => !liveBefore.has(message));
+        const messages = [
+          ...new Set([...announced, ...appeared, ...outside]),
+        ].filter(Boolean);
         const flatDescription = description.replace(/\s+/g, " ");
         if (description === "") {
           // No page error text at all (native validation showed the browser's own bubble) leaves nothing to describe.
@@ -567,7 +621,34 @@ export const probes: Probe[] = [
             .map((label) => label.textContent ?? "")
             .join(" ");
           const hint = `${labels} ${input.name} ${input.id} ${input.getAttribute("aria-label") ?? ""}`;
-          if (!futureWords.test(hint) || /birth|dob|born/i.test(hint)) continue;
+          // A field labelled just "Date" takes its meaning from its form: the submit button ("Reserve"), the form's
+          // own headings and the heading above it ("Book a table").
+          const form = input.form;
+          const headings = [...root.querySelectorAll("h1, h2, h3")].filter(
+            (heading) =>
+              !form ||
+              form.contains(heading) ||
+              heading.compareDocumentPosition(form) &
+                Node.DOCUMENT_POSITION_FOLLOWING,
+          );
+          const context = [
+            form?.getAttribute("aria-label") ?? "",
+            form?.id ?? "",
+            ...[
+              ...(form?.querySelectorAll(
+                "button, input[type=submit], legend",
+              ) ?? []),
+            ].map(
+              (element) =>
+                `${element.textContent} ${(element as HTMLInputElement).value ?? ""}`,
+            ),
+            headings[headings.length - 1]?.textContent ?? "",
+          ].join(" ");
+          if (
+            (!futureWords.test(hint) && !futureWords.test(context)) ||
+            /birth|dob|born/i.test(hint)
+          )
+            continue;
           seen++;
           const minimum = input.min.slice(0, 10);
           if (!minimum || minimum < today) {
@@ -581,13 +662,55 @@ export const probes: Probe[] = [
           input.value =
             input.type === "date" ? yesterday : `${yesterday}T09:00`;
           const underflow = input.validity.rangeUnderflow;
-          input.value = original;
           if (!underflow) {
+            input.value = original;
             findings.push({
               message: "validity.rangeUnderflow is false for a past date",
               element: `input[name=${input.name}]`,
             });
+            continue;
           }
+          // A min the form ignores still books yesterday: submit the past date and watch for a request (fetch, XHR,
+          // a beacon, or a native form submission that nothing stopped).
+          const owner = input.form;
+          if (owner) {
+            let requests = 0;
+            const originalFetch = window.fetch;
+            const originalSend = XMLHttpRequest.prototype.send;
+            const originalBeacon = navigator.sendBeacon;
+            window.fetch = ((...args: Parameters<typeof fetch>) => {
+              requests += 1;
+              return originalFetch.apply(window, args);
+            }) as typeof fetch;
+            XMLHttpRequest.prototype.send = function (...args) {
+              requests += 1;
+              return originalSend.apply(this, args);
+            };
+            navigator.sendBeacon = (...args) => {
+              requests += 1;
+              return originalBeacon.apply(navigator, args);
+            };
+            const guard = (event: Event) => {
+              if (!event.defaultPrevented) requests += 1;
+              event.preventDefault();
+            };
+            window.addEventListener("submit", guard);
+            try {
+              owner.requestSubmit();
+              await new Promise<void>((resolve) => setTimeout(resolve, 120));
+            } finally {
+              window.removeEventListener("submit", guard);
+              window.fetch = originalFetch;
+              XMLHttpRequest.prototype.send = originalSend;
+              navigator.sendBeacon = originalBeacon;
+            }
+            if (requests > 0)
+              findings.push({
+                message: `submitting the past date ${yesterday} sent ${requests} request(s) instead of refusing it`,
+                element: `input[name=${input.name}]`,
+              });
+          }
+          input.value = original;
         }
         return { findings, seen };
       });
@@ -715,7 +838,12 @@ export const probes: Probe[] = [
         }
         for (const radios of nativeGroups.values())
           if (radios.length >= 2) groups.push(radios);
-        for (const group of root.querySelectorAll("[role=radiogroup]")) {
+        // A radiogroup is a single choice by its role. A group of toggle buttons is one only when it calls itself a
+        // segmented control (a toolbar of bold and italic buttons is legitimately multiple choice).
+        const counted = new Set<HTMLElement>();
+        for (const group of root.querySelectorAll<HTMLElement>(
+          "[role=radiogroup], [class*=segment i], [data-segmented]",
+        )) {
           const options = [
             ...group.querySelectorAll<HTMLElement>(
               "[role=radio], [aria-pressed]",
@@ -723,9 +851,12 @@ export const probes: Probe[] = [
           ];
           if (
             options.length >= 2 &&
-            !options.every((option) => option instanceof HTMLInputElement)
-          )
+            !options.every((option) => option instanceof HTMLInputElement) &&
+            !options.some((option) => counted.has(option))
+          ) {
+            for (const option of options) counted.add(option);
             groups.push(options);
+          }
         }
         for (const options of groups) {
           seen++;

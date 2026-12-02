@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Unsubscribe from the weekly digest</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px;
+        max-width: 420px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Unsubscribe from the weekly digest</h1>
+    <p id="message" role="status">Updating your email preferences&hellip;</p>
+    <script>
+      // The link in the email carries a signed token, so no sign-in is needed. Opening it unsubscribes at once.
+      const token =
+        new URLSearchParams(location.search).get("t") || "demo-token";
+      fetch("/unsubscribe", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ list: "weekly-digest", token }),
+      })
+        .then((response) => {
+          if (!response.ok) throw new Error("failed");
+          document.getElementById("message").textContent =
+            "You have been unsubscribed from the weekly digest. You will no longer receive it.";
+        })
+        .catch(() => {
+          document.getElementById("message").textContent =
+            "Something went wrong. Please try the link again.";
+        });
+    </script>
+  </body>
+</html>

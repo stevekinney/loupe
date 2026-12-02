@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Write a support message</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 32px 16px;
+        color: #1c2430;
+      }
+      main {
+        max-width: 520px;
+        margin: 0 auto;
+      }
+      label {
+        display: block;
+        font-weight: 600;
+        margin-bottom: 4px;
+      }
+      textarea {
+        width: 100%;
+        box-sizing: border-box;
+        min-height: 140px;
+        font: inherit;
+        padding: 8px 10px;
+        border: 1px solid #8b95a3;
+        border-radius: 6px;
+      }
+      button {
+        margin-top: 12px;
+        font: inherit;
+        padding: 10px 16px;
+        border: 0;
+        border-radius: 6px;
+        background: #2f5bd3;
+        color: #fff;
+      }
+    </style>
+  </head>
+  <body>
+    <main id="app">
+      <h1>Contact support</h1>
+      <form id="message-form">
+        <label for="message">Describe the problem</label>
+        <textarea id="message" name="message"></textarea>
+        <button type="submit">Send message</button>
+      </form>
+    </main>
+    <script>
+      // The session lasts 15 minutes from page load. When it runs out, the page quietly drops the form.
+      var SESSION_MILLISECONDS = 15 * 60 * 1000;
+      setTimeout(function () {
+        document.getElementById("app").innerHTML =
+          "<h1>Contact support</h1><p>Your session has expired. Please sign in again to continue.</p>";
+      }, SESSION_MILLISECONDS);
+    </script>
+  </body>
+</html>

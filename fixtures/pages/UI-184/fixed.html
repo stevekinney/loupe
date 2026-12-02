@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Book a stay</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px;
+        color: #1b1f24;
+      }
+      form {
+        max-width: 360px;
+      }
+      label {
+        display: block;
+        font-weight: 600;
+        margin-bottom: 4px;
+      }
+      input {
+        font: inherit;
+        padding: 8px 12px;
+        border: 1px solid #8a94a0;
+        border-radius: 4px;
+      }
+      input[aria-invalid="true"] {
+        border-color: #b3261e;
+      }
+      .error {
+        color: #b3261e;
+        margin: 4px 0 0;
+      }
+      button {
+        font: inherit;
+        padding: 8px 20px;
+        margin-top: 16px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Book a stay</h1>
+    <form id="booking" novalidate>
+      <label for="checkin">Check-in date</label>
+      <input
+        id="checkin"
+        name="checkin"
+        type="date"
+        required
+        aria-describedby="checkin-error"
+      />
+      <p class="error" id="checkin-error" role="alert"></p>
+      <div>
+        <button type="submit">Reserve a room</button>
+      </div>
+      <p id="confirmation" role="status"></p>
+    </form>
+    <script>
+      const form = document.getElementById("booking");
+      const checkin = document.getElementById("checkin");
+      const error = document.getElementById("checkin-error");
+      const confirmation = document.getElementById("confirmation");
+      const pad = (value) => String(value).padStart(2, "0");
+      const now = new Date();
+      checkin.min = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        error.textContent = "";
+        checkin.removeAttribute("aria-invalid");
+        if (checkin.validity.rangeUnderflow) {
+          error.textContent =
+            "Check-in can’t be before today. Pick today or a later date.";
+          checkin.setAttribute("aria-invalid", "true");
+          return;
+        }
+        await fetch("/reserve", { method: "POST", body: new FormData(form) });
+        confirmation.textContent = "Room reserved.";
+      });
+    </script>
+  </body>
+</html>

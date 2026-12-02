@@ -1,6 +1,72 @@
 import type { Page } from "playwright";
 import type { Finding, Probe, ProbeResult } from "../types";
 
+/**
+ * Waits for a visible `[role=tooltip]` (or open menu popup, per `selector`) for up to `milliseconds`, then runs the
+ * page's timers through the same `milliseconds` on the fake clock (a show delay or a positioning pass that follows
+ * the reveal must land before the box is read) and lets a running transition finish.
+ */
+async function untilShown(
+  page: Page,
+  selector: string,
+  milliseconds = 100,
+): Promise<void> {
+  await revealed(page, selector, milliseconds);
+  await page.clock.runFor(milliseconds).catch(() => undefined);
+  await page
+    .evaluate(() =>
+      Promise.race([
+        Promise.allSettled(
+          document
+            .getAnimations()
+            .filter(
+              (animation) =>
+                animation.playState === "running" &&
+                Number.isFinite(
+                  animation.effect?.getComputedTiming().endTime ?? 0,
+                ),
+            )
+            .map((animation) => animation.finished),
+        ),
+        new Promise((resolve) => setTimeout(resolve, 150)),
+      ]),
+    )
+    .catch(() => undefined);
+}
+
+/** Installs the page's fake clock before the probe acts, so every timer the page sets afterwards can be advanced. */
+const withClock = (probe: Probe): Probe => ({
+  ...probe,
+  async run(context) {
+    await context.page.clock.install().catch(() => undefined);
+    return probe.run(context);
+  },
+});
+
+async function revealed(
+  page: Page,
+  selector: string,
+  milliseconds: number,
+): Promise<void> {
+  await page
+    .waitForFunction(
+      (query) =>
+        [...document.querySelectorAll<HTMLElement>(query)].some((element) => {
+          const box = element.getBoundingClientRect();
+          const style = getComputedStyle(element);
+          return (
+            box.width > 0 &&
+            box.height > 0 &&
+            style.visibility !== "hidden" &&
+            style.display !== "none"
+          );
+        }),
+      selector,
+      { timeout: milliseconds, polling: "raf" },
+    )
+    .catch(() => undefined);
+}
+
 function verdict(findings: Finding[]): ProbeResult {
   return findings.length > 0
     ? { status: "fail", findings }
@@ -66,7 +132,7 @@ async function documentScrollFindings(
 const fixtureViewportReason =
   "This rule is measured at a phone-sized viewport, and a specimen stage cannot resize the viewport it sits in. Run it in page mode.";
 
-export const probes: Probe[] = [
+const probeList: Probe[] = [
   {
     id: "UI-001",
     tier: "dom",
@@ -626,7 +692,10 @@ export const probes: Probe[] = [
         if (!safe) continue;
         try {
           await trigger.click({ timeout: 500 });
-          await page.waitForTimeout(100);
+          await untilShown(
+            page,
+            '[role="menu"], [role="listbox"], [role="dialog"], [popover]',
+          );
           results.push(await checkOverlays());
           await page.keyboard.press("Escape");
         } catch {
@@ -756,7 +825,11 @@ export const probes: Probe[] = [
               requestAnimationFrame(() => resolve()),
             ),
         );
-        const triggers = scope.locator("[aria-describedby]");
+        // Libraries that build the tooltip on hover (Tippy, Radix, Bootstrap) set aria-describedby only while it is
+        // open, so a trigger is also anything that declares a tooltip in a data attribute.
+        const triggers = scope.locator(
+          "[aria-describedby], [data-tooltip], [data-tip], [data-tippy-content], [data-bs-toggle=tooltip], [data-state=closed]:not([aria-expanded])",
+        );
         const count = await triggers.count();
         const findings: Finding[] = [];
         let tooltips = 0;
@@ -795,31 +868,38 @@ export const probes: Probe[] = [
         for (let index = 0; index < count && tried < 6; index++) {
           const trigger = triggers.nth(index);
           const described = await trigger.getAttribute("aria-describedby");
-          const hasTooltip = described
-            ? await page.evaluate(
-                (ids) =>
-                  ids
-                    .split(/\s+/)
-                    .some(
-                      (id) =>
-                        document.getElementById(id)?.getAttribute("role") ===
-                        "tooltip",
-                    ),
-                described,
-              )
-            : false;
+          const declaresTooltip = await trigger.evaluate((element) =>
+            element.matches(
+              "[data-tooltip], [data-tip], [data-tippy-content], [data-bs-toggle=tooltip], [data-state=closed]:not([aria-expanded])",
+            ),
+          );
+          const hasTooltip = declaresTooltip
+            ? true
+            : described
+              ? await page.evaluate(
+                  (ids) =>
+                    ids
+                      .split(/\s+/)
+                      .some(
+                        (id) =>
+                          document.getElementById(id)?.getAttribute("role") ===
+                          "tooltip",
+                      ),
+                  described,
+                )
+              : false;
           if (!hasTooltip) continue;
           tried++;
           try {
             await trigger.scrollIntoViewIfNeeded({ timeout: 400 });
             await trigger.hover({ timeout: 400 });
-            await page.waitForTimeout(100);
+            await untilShown(page, "[role=tooltip]");
             let result = await measure();
             tooltips += result.seen;
             findings.push(...result.out);
             await page.mouse.move(0, 0);
             await trigger.focus({ timeout: 400 });
-            await page.waitForTimeout(100);
+            await untilShown(page, "[role=tooltip]");
             result = await measure();
             tooltips += result.seen;
             findings.push(...result.out);
@@ -1159,3 +1239,5 @@ export const probes: Probe[] = [
     },
   },
 ];
+
+export const probes: Probe[] = probeList.map(withClock);

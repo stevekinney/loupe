@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Articles</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px 16px;
+        max-width: 560px;
+      }
+      ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      li {
+        padding: 18px 12px;
+        border-bottom: 1px solid #e4e7ec;
+        min-height: 60px;
+      }
+      li:focus {
+        outline: 2px solid #1d4ed8;
+      }
+      button {
+        font: inherit;
+        padding: 8px 16px;
+        margin: 16px 0;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Articles</h1>
+    <ul id="list"></ul>
+    <button type="button" id="more">Load more</button>
+    <script>
+      const list = document.getElementById("list");
+      let shown = 0;
+      const row = (n) =>
+        `<li tabindex="-1">Article ${n}: notes on building interfaces</li>`;
+      function load() {
+        shown += 15;
+        // Re-render the whole list and start from the top again.
+        list.innerHTML = Array.from({ length: shown }, (_, i) =>
+          row(i + 1),
+        ).join("");
+      }
+      load();
+      document.getElementById("more").addEventListener("click", () => {
+        setTimeout(() => {
+          load();
+          window.scrollTo(0, 0);
+        }, 150);
+      });
+    </script>
+  </body>
+</html>

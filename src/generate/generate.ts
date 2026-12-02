@@ -57,6 +57,12 @@ export async function renderGeneratedFiles(): Promise<Map<string, string>> {
   return files;
 }
 
+/**
+ * Folders `generate` empties before writing. Only folders that hold nothing but generated files belong here:
+ * fixtures/ also holds the hand-written page pairs in fixtures/pages, so its generated files are overwritten in place.
+ */
+export const clearedDirectories = [join(skillPath, "references")];
+
 async function main() {
   const files = await renderGeneratedFiles();
   // Results from eval runs live beside the cases; only the generated case folders are replaced.
@@ -65,7 +71,7 @@ async function main() {
       recursive: true,
       force: true,
     });
-  for (const directory of [join(skillPath, "references"), fixturesPath])
+  for (const directory of clearedDirectories)
     await rm(join(repositoryRoot, directory), { recursive: true, force: true });
   for (const [relativePath, contents] of files) {
     await mkdir(dirname(join(repositoryRoot, relativePath)), {

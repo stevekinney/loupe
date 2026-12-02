@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Ridgeline Daypack</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 32px 16px;
+        color: #1c2430;
+      }
+      main {
+        max-width: 480px;
+        margin: 0 auto;
+      }
+      .price {
+        font-size: 28px;
+        font-weight: 700;
+      }
+      button {
+        font: inherit;
+        padding: 12px 20px;
+        border: 0;
+        border-radius: 6px;
+        background: #2f5bd3;
+        color: #fff;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Ridgeline Daypack</h1>
+      <p class="price">$89.00</p>
+      <p id="countdown">Offer ends in 12:00:00</p>
+      <p>Waxed canvas, 24 litres, with a padded laptop sleeve.</p>
+      <button type="button">Add to cart</button>
+    </main>
+    <script>
+      // A real deadline: the sale price ends at a fixed moment, so the time left follows the clock on every visit.
+      var deadline = Date.parse("2026-01-02T00:00:00Z");
+      var countdown = document.getElementById("countdown");
+      function render() {
+        var remaining = Math.max(0, Math.floor((deadline - Date.now()) / 1000));
+        var hours = String(Math.floor(remaining / 3600)).padStart(2, "0");
+        var minutes = String(Math.floor((remaining % 3600) / 60)).padStart(
+          2,
+          "0",
+        );
+        var seconds = String(remaining % 60).padStart(2, "0");
+        countdown.textContent =
+          "Offer ends in " + hours + ":" + minutes + ":" + seconds;
+      }
+      render();
+      setInterval(render, 1000);
+    </script>
+  </body>
+</html>

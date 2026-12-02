@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>UI-155 defect: new document</title>
+    <style>
+body{margin:0;font:16px/1.5 system-ui,sans-serif;color:#1a1a1a;background:#fff}
+
+main{max-width:520px;padding:24px}
+form{display:flex;gap:8px}
+input,button{font:inherit;height:40px;box-sizing:border-box;border:1px solid #71717a;border-radius:6px;padding:0 12px}
+input{flex:1}
+button{background:#1d4ed8;border-color:#1d4ed8;color:#fff}
+#toast{margin-top:16px;padding:12px 16px;border-radius:6px;background:#dcfce7;color:#14532d}
+#toast:empty{display:none}
+#toast a{color:#14532d}
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Documents</h1>
+      <form id="create">
+        <input type="text" name="title" aria-label="Document name" placeholder="Document name" required />
+        <button type="submit">Create document</button>
+      </form>
+      <div id="toast" role="status"></div>
+    </main>
+    <script>
+      const toast = document.getElementById("toast");
+      document.getElementById("create").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const title = event.target.elements.title.value.trim();
+        const response = await fetch("/api/documents", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ title }),
+        });
+        if (!response.ok) return;
+        toast.textContent = "Operation completed successfully";
+        event.target.reset();
+      });
+    </script>
+  </body>
+</html>

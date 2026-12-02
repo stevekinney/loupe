@@ -160,14 +160,178 @@ const normalise = (text: string) =>
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
 
+const pendingRequests = new WeakMap<Page, Set<unknown>>();
+
+/** Counts the page's fetch, XHR and document requests that have started and not yet finished. */
+function trackRequests(page: Page): Set<unknown> {
+  let pending = pendingRequests.get(page);
+  if (pending) return pending;
+  const tracked = new Set<unknown>();
+  pending = tracked;
+  const counts = (request: { resourceType(): string }) =>
+    ["fetch", "xhr", "document"].includes(request.resourceType());
+  page.on("request", (request) => {
+    if (counts(request)) tracked.add(request);
+  });
+  page.on("requestfinished", (request) => tracked.delete(request));
+  page.on("requestfailed", (request) => tracked.delete(request));
+  pendingRequests.set(page, pending);
+  return pending;
+}
+
+/** What `armSettle` leaves on the page for `settle`: a mutation counter and the short timers the page has set since. */
+type SettleWindow = {
+  __loupeSettle?: { count: number; last: number; observer: MutationObserver };
+  __loupeTimers?: {
+    pending: Set<number>;
+    setTimeout: typeof window.setTimeout;
+  };
+};
+
+/**
+ * Starts counting DOM mutations and short `setTimeout` calls (a debounce, a delayed save) so that a following `settle`
+ * sees changes made, and work scheduled, while an action ran.
+ */
+async function armSettle(page: Page): Promise<void> {
+  trackRequests(page);
+  await page
+    .evaluate(() => {
+      const holder = window as unknown as SettleWindow;
+      holder.__loupeSettle?.observer.disconnect();
+      const state = {
+        count: 0,
+        last: performance.now(),
+        observer: new MutationObserver(() => {
+          state.count++;
+          state.last = performance.now();
+        }),
+      };
+      state.observer.observe(document, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        characterData: true,
+      });
+      holder.__loupeSettle = state;
+      if (!holder.__loupeTimers) {
+        const pending = new Set<number>();
+        const nativeSet = window.setTimeout.bind(window);
+        const nativeClear = window.clearTimeout.bind(window);
+        holder.__loupeTimers = { pending, setTimeout: nativeSet };
+        // While a settle is armed, a timer of 700 ms or less counts as work the page still has to do.
+        window.setTimeout = ((
+          handler: TimerHandler,
+          delay?: number,
+          ...args: unknown[]
+        ) => {
+          if (
+            typeof handler !== "function" ||
+            !holder.__loupeSettle ||
+            (Number(delay) || 0) > 700
+          )
+            return nativeSet(handler, delay, ...args);
+          const id: number = nativeSet(
+            (...inner: unknown[]) => {
+              pending.delete(id);
+              return handler.apply(window, inner);
+            },
+            delay,
+            ...args,
+          );
+          pending.add(id);
+          return id;
+        }) as typeof window.setTimeout;
+        window.clearTimeout = ((id?: number) => {
+          if (id !== undefined) pending.delete(id);
+          nativeClear(id);
+        }) as typeof window.clearTimeout;
+      }
+      holder.__loupeTimers.pending.clear();
+    })
+    .catch(() => undefined);
+}
+
+/**
+ * Stand-in for a fixed sleep after an action: resolves when the document has been quiet for `quiet` ms, the page has no
+ * short timer (a debounce, a delayed save) left to fire, and no fetch or XHR is in flight. When nothing has changed at
+ * all, gives up after `firstWait` ms (a request may still be coming), and never waits longer than `cap`. A navigation
+ * ends the wait at the next load.
+ */
+async function settle(
+  page: Page,
+  { quiet = 120, firstWait = 0, cap = 700 } = {},
+): Promise<void> {
+  const pending = trackRequests(page);
+  const deadline = Date.now() + cap;
+  const pass = (quietFor: number, firstFor: number, capFor: number) =>
+    page.evaluate(
+      ([quietMilliseconds, firstMilliseconds, capMilliseconds]) =>
+        new Promise<void>((resolve) => {
+          const holder = window as unknown as SettleWindow;
+          // Without an earlier `armSettle`, count only the changes from here on.
+          if (!holder.__loupeSettle) {
+            const fresh = {
+              count: 0,
+              last: performance.now(),
+              observer: new MutationObserver(() => {
+                fresh.count++;
+                fresh.last = performance.now();
+              }),
+            };
+            fresh.observer.observe(document, {
+              subtree: true,
+              childList: true,
+              attributes: true,
+              characterData: true,
+            });
+            holder.__loupeSettle = fresh;
+          }
+          const state = holder.__loupeSettle;
+          const later = holder.__loupeTimers?.setTimeout ?? window.setTimeout;
+          const started = performance.now();
+          const done = () => {
+            state.observer.disconnect();
+            delete holder.__loupeSettle;
+            resolve();
+          };
+          const tick = () => {
+            const now = performance.now();
+            if (now - started >= capMilliseconds) return done();
+            const timersLeft = (holder.__loupeTimers?.pending.size ?? 0) > 0;
+            const idle =
+              state.count > 0
+                ? now - state.last >= quietMilliseconds
+                : now - started >= firstMilliseconds;
+            if (idle && !timersLeft) return done();
+            later(tick, 15);
+          };
+          requestAnimationFrame(() => requestAnimationFrame(tick));
+        }),
+      [quietFor, firstFor, capFor] as const,
+    );
+  try {
+    await pass(quiet, firstWait, cap);
+    let waited = false;
+    while (pending.size > 0 && Date.now() < deadline) {
+      waited = true;
+      await page.waitForTimeout(25);
+    }
+    // A response has landed: give the page the frames it needs to render it.
+    if (waited) await pass(0, 0, 100);
+  } catch {
+    await page.waitForLoadState("domcontentloaded").catch(() => undefined);
+  }
+}
+
 async function submitQuery(
   page: Page,
   box: Locator,
   query: string,
 ): Promise<void> {
+  await armSettle(page);
   await box.fill(query);
   await page.keyboard.press("Enter");
-  await page.waitForTimeout(700);
+  await settle(page, { firstWait: 400 });
 }
 
 /** Wraps a probe so that the tags and window state it leaves on the page are cleared however it ends. */
@@ -277,25 +441,29 @@ const probesWithoutCleanup: Probe[] = [
       const findings: Finding[] = [];
       // A spelling suggestion is a control inside, or right after, a "did you mean" sentence, or one
       // whose own label offers other results.
-      await scope.evaluate((root) => {
-        const phrase =
-          /did you mean|showing results for|show results for|search instead for|maybe you meant/i;
-        const interactive = "a[href], button, [role='button'], [role='link']";
-        const holder = [...root.querySelectorAll<HTMLElement>("*")].find(
-          (element) =>
-            [...element.childNodes].some(
-              (node) =>
-                node.nodeType === 3 && phrase.test(node.textContent ?? ""),
-            ),
-        );
-        const control = holder
-          ? (holder.querySelector<HTMLElement>(interactive) ??
-            (holder.matches(interactive) ? holder : null) ??
-            holder.nextElementSibling?.closest<HTMLElement>(interactive) ??
-            holder.nextElementSibling?.querySelector<HTMLElement>(interactive))
-          : null;
-        control?.setAttribute("data-loupe-suggestion", "");
-      });
+      const tagSuggestion = () =>
+        scope.evaluate((root) => {
+          const phrase =
+            /did you mean|showing results for|show results for|search instead for|maybe you meant/i;
+          const interactive = "a[href], button, [role='button'], [role='link']";
+          const holder = [...root.querySelectorAll<HTMLElement>("*")].find(
+            (element) =>
+              [...element.childNodes].some(
+                (node) =>
+                  node.nodeType === 3 && phrase.test(node.textContent ?? ""),
+              ),
+          );
+          const control = holder
+            ? (holder.querySelector<HTMLElement>(interactive) ??
+              (holder.matches(interactive) ? holder : null) ??
+              holder.nextElementSibling?.closest<HTMLElement>(interactive) ??
+              holder.nextElementSibling?.querySelector<HTMLElement>(
+                interactive,
+              ))
+            : null;
+          control?.setAttribute("data-loupe-suggestion", "");
+        });
+      await tagSuggestion();
       const suggestion = scope.locator("[data-loupe-suggestion]").or(
         scope.locator("a, button, [role='button']").filter({
           hasText:
@@ -316,8 +484,9 @@ const probesWithoutCleanup: Probe[] = [
           message: `the empty state for "${typo}" offers no clear or loosen-filters control; needs at least 1`,
         });
       if (hasSuggestion) {
+        await armSettle(page);
         await suggestion.first().click({ timeout: 1500 });
-        await page.waitForTimeout(700);
+        await settle(page, { firstWait: 400 });
         if ((await resultTexts(scope)).length === 0)
           findings.push({
             message:
@@ -330,10 +499,24 @@ const probesWithoutCleanup: Probe[] = [
           element.removeAttribute("data-loupe-suggestion");
       });
       if ((await clear.count()) > 0) {
+        await armSettle(page);
         await clear.first().click({ timeout: 1500 });
-        await page.waitForTimeout(700);
+        await settle(page, { firstWait: 400 });
         const remaining = await activeFilters();
-        const results = (await resultTexts(scope)).length;
+        let results = (await resultTexts(scope)).length;
+        // A control that clears the filters and leaves the misspelt query standing cannot bring results back by
+        // itself: no filter change fixes a typo. With every filter gone, the suggestion has to find them.
+        if (remaining === 0 && results === 0 && hasSuggestion) {
+          if ((await box.inputValue()) !== typo)
+            await submitQuery(page, box, typo);
+          await tagSuggestion();
+          if ((await suggestion.count()) > 0) {
+            await armSettle(page);
+            await suggestion.first().click({ timeout: 1500 });
+            await settle(page, { firstWait: 400 });
+            results = (await resultTexts(scope)).length;
+          }
+        }
         if (remaining > 0 || results === 0)
           findings.push({
             message: `after clearing filters ${remaining} remain active and ${results} results show; needs 0 and at least 1`,
@@ -406,6 +589,7 @@ const probesWithoutCleanup: Probe[] = [
           reason: "No result list in scope for a filter to narrow.",
         };
       const urlBefore = page.url();
+      await armSettle(page);
       const tokens: string[] = [];
       const isSelect = await filter.evaluate((el) => el.tagName === "SELECT");
       if (isSelect) {
@@ -461,7 +645,7 @@ const probesWithoutCleanup: Probe[] = [
         await nextPage.click({ timeout: 1500 });
         pageApplied = true;
       }
-      await page.waitForTimeout(500);
+      await settle(page, { firstWait: 300, cap: 500 });
       const findings: Finding[] = [];
       const urlAfter = page.url();
       const decoded = decodeQuery(new URL(urlAfter).search);
@@ -508,7 +692,7 @@ const probesWithoutCleanup: Probe[] = [
         await page.waitForLoadState("load");
         await page.goBack();
         await page.waitForLoadState("load");
-        await page.waitForTimeout(300);
+        await settle(page, { firstWait: 200, cap: 300 });
         const restored = await snapshot();
         if (restored !== stateAfter)
           findings.push({
@@ -619,8 +803,9 @@ const probesWithoutCleanup: Probe[] = [
           (await next.count()) > 0 &&
           (await next.isEnabled())
         ) {
+          await armSettle(page);
           await next.click({ timeout: 1500 });
-          await page.waitForTimeout(400);
+          await settle(page, { firstWait: 300, cap: 400 });
           selected += await selectSome(2);
         }
       }
@@ -727,8 +912,9 @@ const probesWithoutCleanup: Probe[] = [
             "The rows are not paginated, so every matching row is on this page.",
         };
       const wasChecked = await header.isChecked().catch(() => false);
+      await armSettle(page);
       if (!wasChecked) await header.check({ timeout: 1500 });
-      await page.waitForTimeout(300);
+      await settle(page, { firstWait: 200, cap: 300 });
       const read = (total: number | null) =>
         scope.evaluate((root, known) => {
           const ownText = (element: Element) =>
@@ -758,7 +944,7 @@ const probesWithoutCleanup: Probe[] = [
             ).replace(/\s+/g, " ");
             if (/this page|visible|shown/i.test(text)) continue;
             const match =
-              /\b(?:select|choose)\s+all\s+(?:[a-z]+\s+)?([\d,]{2,})\b|\ball\s+([\d,]{2,})\s+[a-z]+/i.exec(
+              /\b(?:select|choose)\s+all\b[^\d.]{0,40}?([\d,]{2,})\b|\ball\s+([\d,]{2,})\s+[a-z]+/i.exec(
                 text,
               );
             if (match) {
@@ -770,7 +956,7 @@ const probesWithoutCleanup: Probe[] = [
             }
           }
           const pageStatement = visible.some((element) =>
-            /\d[\d,]*[^.]*\b(this page|on page|visible|shown)\b|\b(this page|current page)\b[^.]*\d/i.test(
+            /\d[\d,]*[^.]*\b(this page|current page|on page|on the page|visible|shown)\b|\b(this page|current page)\b[^.]*\d/i.test(
               ownText(element),
             ),
           );
@@ -804,12 +990,13 @@ const probesWithoutCleanup: Probe[] = [
         const control = scope
           .locator("a[href], button, [role='button'], [role='link']")
           .filter({
-            hasText: /select\s+all\s+(?:\w+\s+)?[\d,]{2,}|all\s+[\d,]{2,}/i,
+            hasText: /select\s+all\b[^\d.]{0,40}?[\d,]{2,}|all\s+[\d,]{2,}/i,
           })
           .first();
         if ((await control.count()) > 0) {
+          await armSettle(page);
           await control.click({ timeout: 1500 });
-          await page.waitForTimeout(300);
+          await settle(page, { firstWait: 200, cap: 300 });
           const after = await read(before.total);
           if (!after.selectedTotal)
             findings.push({
@@ -864,7 +1051,14 @@ const probesWithoutCleanup: Probe[] = [
             v.toLowerCase() as "a"
           ] ?? v,
       );
-      const middle = Math.floor(title.length / 2);
+      // One letter dropped from the middle of the longest word: a space or a comma at the midpoint would make
+      // the "typo" a punctuation change that the case and punctuation variants already cover.
+      const longest = [...title.matchAll(/\p{L}+/gu)].sort(
+        (a, b) => b[0].length - a[0].length,
+      )[0];
+      const middle = longest
+        ? longest.index + Math.floor(longest[0].length / 2)
+        : Math.floor(title.length / 2);
       const variants: [string, string][] = [
         ["upper case", title.toUpperCase()],
         ["lower case", title.toLowerCase()],
@@ -872,6 +1066,10 @@ const probesWithoutCleanup: Probe[] = [
         ["accent added", addAccent],
         ["one typo", title.slice(0, middle) + title.slice(middle + 1)],
       ];
+      // A title that carries accents is also searched without them.
+      const unaccented = title.normalize("NFD").replace(/[̀-ͯ]/g, "");
+      if (unaccented !== title.normalize("NFD"))
+        variants.push(["accent removed", unaccented]);
       const original = await box.inputValue();
       const findings: Finding[] = [];
       for (const [name, query] of variants) {
@@ -1028,11 +1226,20 @@ const probesWithoutCleanup: Probe[] = [
         const list = element.parentElement;
         if (!list || list.children.length < 3) return null;
         const startTop = element.getBoundingClientRect().top;
+        // A feed that renders its whole list again replaces the item being read; the same item is then the one
+        // with the same text.
+        const readingText = (element.textContent ?? "").trim();
         const pendingPattern =
           /\b\d+\+?\s+(new|more|unread)\b|\bnew (posts?|items?|messages?|updates?|results?)\b/i;
         let added = 0;
         let inserted = 0;
+        let activity = 0;
+        let arrived: () => void = () => {};
+        const firstUpdate = new Promise<void>((resolve) => {
+          arrived = resolve;
+        });
         const observer = new MutationObserver((records) => {
+          if (records.length > 0) arrived();
           for (const record of records)
             for (const node of record.addedNodes) {
               added++;
@@ -1047,16 +1254,56 @@ const probesWithoutCleanup: Probe[] = [
             }
         });
         observer.observe(list, { childList: true });
-        await new Promise((resolve) => setTimeout(resolve, 3000));
+        // A feed that holds updates behind a control changes that control (its text, its presence or its visibility)
+        // rather than the list, so a change to such a control shows that an update arrived. A change elsewhere on the
+        // page (a clock, a cursor) does not: the wait goes on for the feed's own update.
+        const controlState = () =>
+          [
+            ...document.querySelectorAll<HTMLElement>(
+              "button, a, [role='button']",
+            ),
+          ]
+            .filter((control) => pendingPattern.test(control.textContent ?? ""))
+            .map(
+              (control) =>
+                `${(control.textContent ?? "").trim()}|${control.checkVisibility()}`,
+            )
+            .join("\n");
+        const baseline = controlState();
+        const pageObserver = new MutationObserver(() => {
+          if (controlState() === baseline) return;
+          activity++;
+          arrived();
+        });
+        pageObserver.observe(document.body, {
+          childList: true,
+          subtree: true,
+          characterData: true,
+          attributes: true,
+        });
+        // Wait for the first update (at most 3 seconds), then a beat for the rest of that update to land.
+        await Promise.race([
+          firstUpdate,
+          new Promise((resolve) => setTimeout(resolve, 3000)),
+        ]);
+        await new Promise((resolve) => setTimeout(resolve, 250));
         observer.disconnect();
+        pageObserver.disconnect();
         const pendingControl = [
           ...document.querySelectorAll<HTMLElement>(
             "button, a, [role='button']",
           ),
         ].find((control) => pendingPattern.test(control.textContent ?? ""));
         return {
-          moved: element.getBoundingClientRect().top - startTop,
+          moved:
+            (element.isConnected
+              ? element
+              : ([...list.children].find(
+                  (child) => (child.textContent ?? "").trim() === readingText,
+                ) ?? element)
+            ).getBoundingClientRect().top - startTop,
           added,
+          activity,
           inserted,
           pending: pendingControl?.textContent?.trim() ?? null,
         };
@@ -1068,7 +1315,7 @@ const probesWithoutCleanup: Probe[] = [
             "The chosen item is not in a list of at least three entries that can be observed.",
         };
       // Nothing changed in the list while it was watched, so a shifted item has another cause.
-      if (outcome.added === 0)
+      if (outcome.added === 0 && outcome.activity === 0)
         return {
           status: "not-verified",
           reason:
@@ -1082,6 +1329,11 @@ const probesWithoutCleanup: Probe[] = [
       if (outcome.inserted > 0)
         findings.push({
           message: `${outcome.inserted} new item(s) were inserted into the list before any "N new" control was activated; they must wait behind one that states the count`,
+        });
+      // The control that holds the items back says how many are waiting.
+      if (outcome.pending && !/\d/.test(outcome.pending))
+        findings.push({
+          message: `the control holding the new items reads "${outcome.pending.slice(0, 40)}" and states no count; limit: its text includes the pending count`,
         });
       if (findings.length > 0) return { status: "fail", findings };
       if (!outcome.pending)
@@ -1157,7 +1409,8 @@ const probesWithoutCleanup: Probe[] = [
       // New items can take a moment to arrive: look every half second for up to three seconds.
       let after = await readAfter();
       for (let wait = 0; wait < 6 && after.fresh === 0; wait++) {
-        await page.waitForTimeout(500);
+        await armSettle(page);
+        await settle(page, { quiet: 100, firstWait: 500, cap: 500 });
         after = await readAfter();
       }
       await page.evaluate(() => {
@@ -1226,13 +1479,11 @@ const probesWithoutCleanup: Probe[] = [
             "",
           search: location.search,
         }));
-      const sorted = scope
-        .locator('[aria-sort]:not([aria-sort="none"])')
-        .first();
-      if ((await sorted.count()) === 0)
+      const sortable = scope.locator("[aria-sort]");
+      if ((await sortable.count()) === 0)
         return {
           status: "not-applicable",
-          reason: "No column is sorted in scope.",
+          reason: "No sortable column in scope.",
         };
       const edit = scope
         .locator("tbody button, [role=row] button, tbody a, [role=row] a")
@@ -1242,6 +1493,52 @@ const probesWithoutCleanup: Probe[] = [
         return {
           status: "not-applicable",
           reason: "No row edit control in scope.",
+        };
+      // Move the view away from its defaults the way a person would (sort a column, apply a filter, go to
+      // page 2), so a save that falls back to the default view is a change the comparison can see.
+      const outsideRows = ':not(tbody *, [role="row"] *, dialog *)';
+      const sortedNow = scope.locator('[aria-sort]:not([aria-sort="none"])');
+      const header =
+        (await sortedNow.count()) > 0 ? sortedNow.first() : sortable.first();
+      const headerControl = header.locator("button, a, [role=button]").first();
+      await ((await headerControl.count()) > 0 ? headerControl : header)
+        .click({ timeout: 1500 })
+        .catch(() => undefined);
+      await settle(page, { firstWait: 100, cap: 250 });
+      const filterSelect = scope.locator(`select${outsideRows}`).first();
+      if ((await filterSelect.count()) > 0) {
+        const other = await filterSelect.evaluate((element) => {
+          const select = element as HTMLSelectElement;
+          return (
+            [...select.options].find(
+              (option) => option.value !== select.value && !option.disabled,
+            )?.value ?? null
+          );
+        });
+        if (other !== null)
+          await filterSelect
+            .selectOption(other, { timeout: 1500 })
+            .catch(() => undefined);
+        await settle(page, { firstWait: 100, cap: 250 });
+      }
+      const pageTwo = scope
+        .locator(
+          `a${outsideRows}, button${outsideRows}, [role=button]${outsideRows}`,
+        )
+        .filter({ hasText: /^\s*(2|next|next page)\s*$/i })
+        .or(
+          scope.locator(
+            `[aria-label="Next" i], [aria-label*="next page" i], a[rel~="next"]`,
+          ),
+        )
+        .first();
+      if ((await pageTwo.count()) > 0 && (await pageTwo.isEnabled()))
+        await pageTwo.click({ timeout: 1500 }).catch(() => undefined);
+      await settle(page, { firstWait: 100, cap: 250 });
+      if ((await sortedNow.count()) === 0)
+        return {
+          status: "not-applicable",
+          reason: "No column is sorted in scope.",
         };
       const before = await state();
       // Remember which row is edited, by the text of its first cell, to find its place again.
@@ -1267,12 +1564,15 @@ const probesWithoutCleanup: Probe[] = [
         }, key);
       const rowBefore = rowKey ? await rowIndex(rowKey) : -1;
       await edit.click({ timeout: 1500 });
-      await page.waitForTimeout(300);
       const field = page
         .locator(
           'dialog[open] input:not([type="hidden"]), [role="dialog"] input:not([type="hidden"]), tbody input[type="text"], [role=row] input[type="text"]',
         )
         .first();
+      // The field is the edit form's arrival: wait for it (up to the old 300 ms) rather than for a fixed delay.
+      await field
+        .waitFor({ state: "attached", timeout: 300 })
+        .catch(() => undefined);
       if ((await field.count()) === 0)
         return {
           status: "not-verified",
@@ -1284,9 +1584,10 @@ const probesWithoutCleanup: Probe[] = [
         .locator("button")
         .filter({ hasText: /^\s*(save|done|update|apply)/i })
         .first();
+      await armSettle(page);
       if ((await save.count()) > 0) await save.click({ timeout: 1500 });
       else await page.keyboard.press("Enter");
-      await page.waitForTimeout(700);
+      await settle(page, { firstWait: 400 });
       const after = await state();
       const findings: Finding[] = [];
       for (const key of ["sort", "page", "search"] as const)
@@ -1325,9 +1626,10 @@ const probesWithoutCleanup: Probe[] = [
       await box.focus();
       let typed = await box.inputValue();
       if (!typed) {
+        await armSettle(page);
         await box.pressSequentially("rep", { delay: 20 });
         typed = "rep";
-        await page.waitForTimeout(400);
+        await settle(page, { firstWait: 400, cap: 400 });
       }
       // The rule is about a field that shows suggestions: a listbox or options, or a box laid out
       // right under the field. A plain search form with no suggestion list has no Enter to steal.
@@ -1376,8 +1678,9 @@ const probesWithoutCleanup: Probe[] = [
       const urlBefore = page.url();
       page.on("request", record);
       try {
+        await armSettle(page);
         await page.keyboard.press("Enter");
-        await page.waitForTimeout(500);
+        await settle(page, { firstWait: 300, cap: 500 });
       } finally {
         page.off("request", record);
       }
@@ -1417,8 +1720,9 @@ const probesWithoutCleanup: Probe[] = [
           });
         // Second half of the rule: with a suggestion highlighted by ArrowDown, Enter submits that
         // suggestion. It runs only when the field really shows a list of options to arrow through.
+        await armSettle(page);
         await box.fill(typed);
-        await page.waitForTimeout(400);
+        await settle(page, { firstWait: 300, cap: 400 });
         if ((await scope.locator('[role="option"]:visible').count()) > 0) {
           await box.press("ArrowDown");
           await page.waitForTimeout(150);
@@ -1443,8 +1747,9 @@ const probesWithoutCleanup: Probe[] = [
               sent.push(request.url());
             page.on("request", note);
             try {
+              await armSettle(page);
               await box.press("Enter");
-              await page.waitForTimeout(500);
+              await settle(page, { firstWait: 300, cap: 500 });
             } finally {
               page.off("request", note);
             }

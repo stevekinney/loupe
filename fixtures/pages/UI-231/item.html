@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Trail details</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        max-width: 640px;
+        margin: 0 auto;
+        padding: 24px 16px;
+      }
+    </style>
+  </head>
+  <body>
+    <p><a href="javascript:history.back()">Back to all trails</a></p>
+    <h1 id="title">Trail</h1>
+    <p>Distance, elevation and a recent condition report.</p>
+    <script>
+      const id = new URLSearchParams(location.search).get("id");
+      document.getElementById("title").textContent = "Trail " + id;
+    </script>
+  </body>
+</html>

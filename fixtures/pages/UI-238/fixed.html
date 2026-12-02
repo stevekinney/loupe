@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Find a stay</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px 16px;
+        max-width: 420px;
+      }
+      label {
+        display: block;
+        font-weight: 600;
+        margin-top: 16px;
+      }
+      input {
+        font: inherit;
+        padding: 8px 10px;
+        width: 100%;
+        box-sizing: border-box;
+        margin-top: 4px;
+      }
+      #results {
+        margin-top: 16px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Find a stay</h1>
+    <form id="search">
+      <label for="checkin">Check-in</label>
+      <input id="checkin" name="checkin" type="date" />
+      <label for="checkout">Check-out</label>
+      <input id="checkout" name="checkout" type="date" />
+      <button
+        type="submit"
+        style="margin-top: 20px; font: inherit; padding: 8px 16px; width: auto"
+      >
+        Search
+      </button>
+    </form>
+    <p id="results"></p>
+    <script>
+      const checkin = document.getElementById("checkin");
+      const checkout = document.getElementById("checkout");
+      // The check-out picker cannot go earlier than the check-in date.
+      checkin.addEventListener("input", () => {
+        checkout.min = checkin.value;
+        if (checkout.value && checkout.value < checkin.value)
+          checkout.value = checkin.value;
+      });
+      document
+        .getElementById("search")
+        .addEventListener("submit", async (event) => {
+          event.preventDefault();
+          const body = { checkin: checkin.value, checkout: checkout.value };
+          await fetch("/api/stays", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(body),
+          });
+          document.getElementById("results").textContent =
+            "Showing stays for the dates you chose.";
+        });
+    </script>
+  </body>
+</html>

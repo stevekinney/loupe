@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Conversations</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px 16px;
+        max-width: 720px;
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+      }
+      th,
+      td {
+        text-align: left;
+        padding: 8px 10px;
+        border-bottom: 1px solid #e4e7ec;
+      }
+      .meta {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin: 12px 0;
+        color: #475467;
+      }
+      .banner {
+        background: #e8eefc;
+        padding: 8px 12px;
+        border-radius: 6px;
+        margin-bottom: 8px;
+      }
+      button {
+        font: inherit;
+        padding: 4px 10px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Conversations</h1>
+    <div class="meta">
+      <span>Showing 1–25 of 1,240</span>
+      <nav aria-label="Pagination">
+        <button type="button" aria-label="Next page">Next</button>
+      </nav>
+    </div>
+    <div class="banner" id="banner" role="status" hidden></div>
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">
+            <input type="checkbox" id="all" aria-label="Select all rows" />
+          </th>
+          <th scope="col">Subject</th>
+          <th scope="col">Customer</th>
+        </tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <script>
+      const TOTAL = 1240;
+      const rows = document.getElementById("rows");
+      const banner = document.getElementById("banner");
+      for (let i = 1; i <= 25; i++) {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `<td><input type="checkbox" class="row" aria-label="Select conversation ${i}" /></td><td>Order question #${1000 + i}</td><td>Customer ${i}</td>`;
+        rows.append(tr);
+      }
+      function showPage() {
+        banner.hidden = false;
+        banner.innerHTML = `<span>All 25 conversations on this page are selected.</span> <button type="button" id="extend">Select all 1,240 conversations</button>`;
+        document.getElementById("extend").addEventListener("click", () => {
+          banner.innerHTML = `<span>All 1,240 conversations selected.</span> <button type="button" id="undo">Clear selection</button>`;
+          document.getElementById("undo").addEventListener("click", () => {
+            document.getElementById("all").checked = false;
+            for (const box of document.querySelectorAll(".row"))
+              box.checked = false;
+            banner.hidden = true;
+          });
+        });
+      }
+      document.getElementById("all").addEventListener("change", (e) => {
+        for (const box of document.querySelectorAll(".row"))
+          box.checked = e.target.checked;
+        if (e.target.checked) showPage();
+        else banner.hidden = true;
+      });
+    </script>
+  </body>
+</html>

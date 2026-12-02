@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Invoices</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 16px;
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+      }
+      th,
+      td {
+        text-align: left;
+        padding: 8px;
+        border-bottom: 1px solid #ddd;
+      }
+      .actions button {
+        font: inherit;
+        width: 36px;
+        height: 36px;
+        border: 1px solid #888;
+        background: #fff;
+        border-radius: 6px;
+      }
+      .sr {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        white-space: nowrap;
+      }
+      .actions {
+        opacity: 0;
+      }
+      tbody tr:hover .actions,
+      tbody tr:focus-within .actions {
+        opacity: 1;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Invoices</h1>
+    <table>
+      <thead>
+        <tr>
+          <th>Invoice</th>
+          <th>Customer</th>
+          <th>Amount</th>
+          <th><span class="sr">Actions</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>INV-1042</td>
+          <td>Northwind</td>
+          <td>$1,280.00</td>
+          <td class="actions">
+            <button type="button" aria-label="Actions for INV-1042">
+              &#8943;
+            </button>
+          </td>
+        </tr>
+        <tr>
+          <td>INV-1043</td>
+          <td>Contoso</td>
+          <td>$640.00</td>
+          <td class="actions">
+            <button type="button" aria-label="Actions for INV-1043">
+              &#8943;
+            </button>
+          </td>
+        </tr>
+        <tr>
+          <td>INV-1044</td>
+          <td>Fabrikam</td>
+          <td>$2,310.50</td>
+          <td class="actions">
+            <button type="button" aria-label="Actions for INV-1044">
+              &#8943;
+            </button>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  </body>
+</html>

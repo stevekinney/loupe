@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>UI-067 fixed: autosave with a live saved status</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px;
+      }
+      label {
+        display: block;
+        margin-bottom: 4px;
+      }
+      input {
+        font: inherit;
+        padding: 6px 8px;
+        width: 360px;
+      }
+      .status {
+        margin: 8px 0 0;
+        min-height: 1.5em;
+        color: #3d4658;
+        font-size: 14px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Document</h1>
+    <label for="title">Title</label>
+    <input id="title" name="title" type="text" value="Quarterly plan" />
+    <p class="status" role="status"></p>
+    <script>
+      const status = document.querySelector(".status");
+      document
+        .getElementById("title")
+        .addEventListener("change", async (event) => {
+          status.textContent = "Saving…";
+          const response = await fetch("/api/documents/42", {
+            method: "PATCH",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ title: event.target.value }),
+          });
+          status.textContent = response.ok
+            ? "All changes saved"
+            : "Could not save. Try again.";
+        });
+    </script>
+  </body>
+</html>

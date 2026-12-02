@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>UI-190 defect: a settings form</title>
+    <style>
+      body { font: 16px/1.5 system-ui, sans-serif; padding: 24px; max-width: 420px; }
+      label { display: block; margin-bottom: 4px; font-weight: 600; }
+      input { font: inherit; width: 100%; box-sizing: border-box; padding: 8px; }
+      button { font: inherit; padding: 8px 14px; margin-top: 12px; }
+      #status { margin-top: 12px; min-height: 1.5em; }
+      #status.error { color: #a31515; }
+    </style>
+  </head>
+  <body>
+    <h1>Profile</h1>
+    <form id="form">
+      <label for="display">Display name</label>
+      <input id="display" name="display" type="text" value="Ada" />
+      <button type="submit" id="save">Save changes</button>
+    </form>
+    <p id="status" role="status"></p>
+    <script>
+      const form = document.getElementById("form");
+      const status = document.getElementById("status");
+      async function save() {
+        status.className = "";
+        status.textContent = "Saved";
+        try {
+          await fetch("profile", { method: "POST", body: new FormData(form) });
+        } catch {}
+      }
+      
+      form.addEventListener("submit", (event) => { event.preventDefault(); save(); });
+    </script>
+  </body>
+</html>

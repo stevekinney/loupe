@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Traffic sources</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px;
+        color: #1b1f24;
+      }
+      .chart {
+        display: flex;
+        gap: 32px;
+        align-items: center;
+      }
+      ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      li {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .swatch {
+        width: 12px;
+        height: 12px;
+        border-radius: 2px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Where visitors come from</h1>
+    <div class="chart">
+      <svg
+        id="pie"
+        width="260"
+        height="260"
+        viewBox="0 0 260 260"
+        role="img"
+        aria-label="Share of visits by source"
+      ></svg>
+      <ul id="legend"></ul>
+    </div>
+    <script>
+      const sources = [
+        ["Organic search", 24],
+        ["Direct", 19],
+        ["Newsletter", 12],
+        ["Social", 11],
+        ["Referral", 10],
+        ["Paid search", 9],
+        ["Partners", 7],
+        ["Podcasts", 5],
+        ["Print", 3],
+      ];
+      const colors = [
+        "#e6194b",
+        "#f58231",
+        "#ffe119",
+        "#bfef45",
+        "#3cb44b",
+        "#42d4f4",
+        "#4363d8",
+        "#911eb4",
+        "#f032e6",
+      ];
+      const total = sources.reduce((sum, [, value]) => sum + value, 0);
+      const svg = document.getElementById("pie");
+      const legend = document.getElementById("legend");
+      const point = (angle) => [
+        130 + 120 * Math.cos(angle),
+        130 + 120 * Math.sin(angle),
+      ];
+      let start = -Math.PI / 2;
+      sources.forEach(([name, value], index) => {
+        const end = start + (value / total) * Math.PI * 2;
+        const [x0, y0] = point(start);
+        const [x1, y1] = point(end);
+        const large = end - start > Math.PI ? 1 : 0;
+        const path = document.createElementNS(
+          "http://www.w3.org/2000/svg",
+          "path",
+        );
+        path.setAttribute(
+          "d",
+          `M130 130 L${x0.toFixed(2)} ${y0.toFixed(2)} A120 120 0 ${large} 1 ${x1.toFixed(2)} ${y1.toFixed(2)} Z`,
+        );
+        path.setAttribute("fill", colors[index]);
+        svg.append(path);
+        const item = document.createElement("li");
+        item.innerHTML = `<span class="swatch" style="background:${colors[index]}"></span>${name}`;
+        legend.append(item);
+        start = end;
+      });
+    </script>
+  </body>
+</html>

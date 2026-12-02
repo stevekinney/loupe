@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Order summary</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        max-width: 480px;
+        margin: 32px auto;
+        padding: 0 16px;
+      }
+      .row {
+        display: flex;
+        justify-content: space-between;
+        border-bottom: 1px solid #dde0e6;
+        padding: 8px 0;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Order summary</h1>
+    <div class="row">
+      <span>Standing desk frame</span>
+      <span id="price"></span>
+    </div>
+    <script>
+      // The amount is stored in euros and formatted for the reader's locale.
+      const amount = 1234.5;
+      document.getElementById("price").textContent = new Intl.NumberFormat(
+        navigator.language,
+        { style: "currency", currency: "EUR" },
+      ).format(amount);
+    </script>
+  </body>
+</html>

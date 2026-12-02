@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>All trails</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        max-width: 640px;
+        margin: 0 auto;
+        padding: 0 16px 24px;
+      }
+      ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      li a {
+        display: block;
+        padding: 12px 0;
+        border-bottom: 1px solid #dde0e6;
+        color: #1f3fa0;
+        text-decoration: none;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>All trails</h1>
+    <ul id="trails"></ul>
+    <script>
+      // The list manages its own position: it remembers it in history state and restores it once the list is drawn.
+      history.scrollRestoration = "manual";
+      const list = document.getElementById("trails");
+      for (let number = 1; number <= 80; number++) {
+        const item = document.createElement("li");
+        const link = document.createElement("a");
+        link.href = "item.html?id=" + number;
+        link.textContent = "Trail " + number;
+        item.append(link);
+        list.append(item);
+      }
+      list.addEventListener("click", () => {
+        history.replaceState({ scrollY: window.scrollY }, "");
+      });
+      const saved = history.state && history.state.scrollY;
+      if (saved) window.scrollTo(0, saved);
+    </script>
+  </body>
+</html>

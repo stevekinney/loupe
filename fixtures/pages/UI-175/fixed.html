@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>UI-175 fixed: a custom dropdown with listbox keys</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px;
+      }
+      .field {
+        position: relative;
+        width: 240px;
+      }
+      .label {
+        display: block;
+        font-weight: 600;
+        margin-bottom: 6px;
+      }
+      .trigger {
+        box-sizing: border-box;
+        width: 100%;
+        padding: 8px 12px;
+        border: 1px solid #888;
+        border-radius: 6px;
+        background: #fff;
+        cursor: pointer;
+      }
+      .list {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 100%;
+        margin: 4px 0 0;
+        padding: 4px 0;
+        list-style: none;
+        border: 1px solid #888;
+        border-radius: 6px;
+        background: #fff;
+      }
+      .list[hidden] {
+        display: none;
+      }
+      .option {
+        padding: 6px 12px;
+        cursor: pointer;
+      }
+      .option:hover,
+      .option.active {
+        background: #e8eefc;
+      }
+    </style>
+  </head>
+  <body>
+    <span class="label" id="sort-label">Sort by</span>
+    <div class="field">
+      <div
+        class="trigger"
+        id="trigger"
+        tabindex="0"
+        role="combobox"
+        aria-haspopup="listbox"
+        aria-expanded="false"
+        aria-controls="list"
+        aria-labelledby="sort-label"
+      >
+        <span id="value">Newest</span>
+      </div>
+      <ul
+        class="list"
+        id="list"
+        role="listbox"
+        aria-labelledby="sort-label"
+        hidden
+      >
+        <li class="option" role="option" id="o1" aria-selected="true">
+          Newest
+        </li>
+        <li class="option" role="option" id="o2" aria-selected="false">
+          Oldest
+        </li>
+        <li class="option" role="option" id="o3" aria-selected="false">
+          Popular
+        </li>
+        <li class="option" role="option" id="o4" aria-selected="false">
+          Rating
+        </li>
+      </ul>
+    </div>
+    <script>
+      const trigger = document.getElementById("trigger");
+      const list = document.getElementById("list");
+      const value = document.getElementById("value");
+      const options = [...list.querySelectorAll("[role=option]")];
+      let active = 0;
+      let selected = 0;
+
+      function highlight(index) {
+        active = Math.max(0, Math.min(options.length - 1, index));
+        options.forEach((option, position) =>
+          option.classList.toggle("active", position === active),
+        );
+        trigger.setAttribute("aria-activedescendant", options[active].id);
+      }
+      function setOpen(open) {
+        list.hidden = !open;
+        trigger.setAttribute("aria-expanded", String(open));
+        if (open) highlight(selected);
+        else trigger.removeAttribute("aria-activedescendant");
+      }
+      function choose(index) {
+        selected = index;
+        options.forEach((option, position) =>
+          option.setAttribute("aria-selected", String(position === index)),
+        );
+        value.textContent = options[index].textContent;
+        setOpen(false);
+      }
+
+      trigger.addEventListener("click", () => setOpen(list.hidden));
+      trigger.addEventListener("blur", () => setOpen(false));
+      options.forEach((option, index) => {
+        option.addEventListener("mousedown", (event) => event.preventDefault());
+        option.addEventListener("click", () => choose(index));
+      });
+      trigger.addEventListener("keydown", (event) => {
+        const open = !list.hidden;
+        if (event.key === "ArrowDown") {
+          event.preventDefault();
+          if (!open) setOpen(true);
+          else highlight(active + 1);
+        } else if (event.key === "ArrowUp") {
+          event.preventDefault();
+          if (!open) setOpen(true);
+          else highlight(active - 1);
+        } else if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          if (open) choose(active);
+          else setOpen(true);
+        } else if (event.key === "Escape") {
+          if (open) {
+            event.preventDefault();
+            setOpen(false);
+            trigger.focus();
+          }
+        } else if (open && event.key.length === 1) {
+          const letter = event.key.toLowerCase();
+          const match = options.findIndex(
+            (option, index) =>
+              index !== active &&
+              option.textContent.trim().toLowerCase().startsWith(letter),
+          );
+          if (match !== -1) highlight(match);
+        }
+      });
+    </script>
+  </body>
+</html>

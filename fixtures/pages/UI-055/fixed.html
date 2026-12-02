@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>
+      UI-055 fixed: a positively labelled toggle with a visible state
+    </title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px;
+      }
+      .setting {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      .switch {
+        width: 44px;
+        height: 24px;
+        border-radius: 12px;
+        border: 0;
+        background: #9aa3b5;
+        position: relative;
+        cursor: pointer;
+      }
+      .switch::after {
+        content: "";
+        position: absolute;
+        top: 2px;
+        left: 2px;
+        width: 20px;
+        height: 20px;
+        border-radius: 50%;
+        background: #fff;
+        transition: left 0.1s;
+      }
+      .switch[aria-checked="true"] {
+        background: #2f5bd3;
+      }
+      .switch[aria-checked="true"]::after {
+        left: 22px;
+      }
+      .state {
+        min-width: 2em;
+        font-weight: 600;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Notifications</h1>
+    <div class="setting">
+      <span id="label">Email alerts</span>
+      <button
+        class="switch"
+        type="button"
+        role="switch"
+        aria-checked="false"
+        aria-labelledby="label"
+      ></button>
+      <span class="state" aria-hidden="true">Off</span>
+    </div>
+    <script>
+      const toggle = document.querySelector(".switch");
+      const state = document.querySelector(".state");
+      toggle.addEventListener("click", () => {
+        const on = toggle.getAttribute("aria-checked") !== "true";
+        toggle.setAttribute("aria-checked", String(on));
+        state.textContent = on ? "On" : "Off";
+      });
+    </script>
+  </body>
+</html>

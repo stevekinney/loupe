@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>
+      UI-105 fixed: a dialog capped to the screen with a scrolling body
+    </title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px;
+      }
+      .overlay {
+        position: fixed;
+        inset: 0;
+        background: rgba(0, 0, 0, 0.5);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .dialog {
+        background: #fff;
+        width: 360px;
+        max-width: calc(100vw - 16px);
+        max-height: calc(100vh - 16px);
+        box-sizing: border-box;
+        border-radius: 12px;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+      }
+      .dialog h2 {
+        margin: 0;
+        padding: 16px 24px 8px;
+        font-size: 20px;
+      }
+      .body {
+        flex: 1 1 auto;
+        overflow-y: auto;
+        padding: 8px 24px;
+      }
+      label {
+        display: block;
+        margin-bottom: 12px;
+      }
+      input {
+        display: block;
+        box-sizing: border-box;
+        width: 100%;
+        font: inherit;
+        padding: 6px 8px;
+      }
+      .actions {
+        display: flex;
+        gap: 12px;
+        padding: 12px 24px 16px;
+        border-top: 1px solid #d5d9e2;
+      }
+      button {
+        font: inherit;
+        padding: 8px 18px;
+        border-radius: 8px;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Team</h1>
+    <p>Add people to your workspace.</p>
+    <div class="overlay">
+      <form class="dialog" role="dialog" aria-modal="true" aria-labelledby="t">
+        <h2 id="t">Add a teammate</h2>
+        <div class="body">
+          <label>First name <input name="first" /></label>
+          <label>Last name <input name="last" /></label>
+          <label>Email <input name="email" type="email" /></label>
+          <label>Job title <input name="title" /></label>
+          <label>Department <input name="department" /></label>
+          <label>Manager <input name="manager" /></label>
+          <label>Office <input name="office" /></label>
+        </div>
+        <div class="actions">
+          <button type="button">Cancel</button>
+          <button type="submit">Save teammate</button>
+        </div>
+      </form>
+    </div>
+  </body>
+</html>

@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>UI-222 fixed: a dark theme with a native form</title>
+    <style>
+      :root { color-scheme: light dark; }
+      body { font: 16px/1.5 system-ui, sans-serif; padding: 24px; }
+      @media (prefers-color-scheme: dark) {
+        body { background: #14161b; color: #e8eaf0; }
+        a { color: #8fb0ff; }
+      }
+      label { display: block; margin: 12px 0 4px; }
+    </style>
+  </head>
+  <body>
+    <h1>Preferences</h1>
+    <form action="#">
+      <label for="lang">Language</label>
+      <select id="lang"><option>English</option><option>Deutsch</option><option>Espa&ntilde;ol</option></select>
+      <label for="bio">About you</label>
+      <textarea id="bio" rows="3" cols="30"></textarea>
+      <p><label><input type="checkbox" /> Show my profile</label></p>
+    </form>
+  </body>
+</html>

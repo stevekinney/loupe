@@ -1,0 +1,26 @@
+[
+  {
+    "region": "North America",
+    "revenue": 4821937.5,
+    "conversion": 0.0412,
+    "orders": 18342
+  },
+  {
+    "region": "Europe",
+    "revenue": 3190442.25,
+    "conversion": 0.0377,
+    "orders": 12907
+  },
+  {
+    "region": "Asia Pacific",
+    "revenue": 2764108.8,
+    "conversion": 0.0295,
+    "orders": 15120
+  },
+  {
+    "region": "Latin America",
+    "revenue": 905311.4,
+    "conversion": 0.0218,
+    "orders": 4466
+  }
+]

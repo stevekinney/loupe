@@ -1,0 +1,7 @@
+[
+  { "id": 101, "product": "Trail Runner Jacket", "returns": 14, "sold": 420 },
+  { "id": 102, "product": "Merino Base Layer", "returns": 6, "sold": 310 },
+  { "id": 103, "product": "Summit Glove", "returns": 9, "sold": 255 },
+  { "id": 104, "product": "Camp Stove", "returns": 3, "sold": 180 },
+  { "id": 105, "product": "Ridge Headlamp", "returns": 11, "sold": 390 }
+]

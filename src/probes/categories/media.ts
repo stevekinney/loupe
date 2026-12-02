@@ -1,5 +1,60 @@
-import type { Page } from "playwright";
+import type { LaunchOptions, Page } from "playwright";
 import type { Finding, Probe, ProbeResult } from "../types";
+
+/**
+ * Opens the page's current URL in a second Chromium started with `options`, for a check that names a launch
+ * flag (an autoplay policy) the shared browser was not given. Returns null when this page has no browser to
+ * launch another from, or the second browser cannot start.
+ */
+async function withLaunchedBrowser<T>(
+  page: Page,
+  options: LaunchOptions,
+  work: (launched: Page) => Promise<T>,
+  beforeLoad?: (launched: Page) => Promise<void>,
+): Promise<T | null> {
+  const type = page.context().browser()?.browserType();
+  if (!type) return null;
+  const storageState = await page
+    .context()
+    .storageState()
+    .catch(() => undefined);
+  const browser = await type
+    .launch({ headless: true, ...options })
+    .catch(() => null);
+  if (!browser) return null;
+  let launched: Page | null = null;
+  try {
+    const context = await browser.newContext({
+      storageState,
+      viewport: page.viewportSize() ?? { width: 1280, height: 900 },
+    });
+    launched = await context.newPage();
+    await beforeLoad?.(launched);
+    await launched.goto(page.url(), { waitUntil: "load" });
+    return await work(launched);
+  } catch {
+    return null;
+  } finally {
+    // Chromium can wait seconds on a page's open keep-alive connections when it closes; leaving the page first
+    // makes the close immediate.
+    await launched?.goto("about:blank").catch(() => undefined);
+    await browser.close();
+  }
+}
+
+/** A selector that finds the same element again on a fresh load of the page. Runs in the page. */
+const cssPathOf = (root: Element): string => {
+  const parts: string[] = [];
+  for (
+    let node: Element | null = root;
+    node && node !== document.documentElement;
+    node = node.parentElement
+  )
+    parts.unshift(
+      `${node.tagName.toLowerCase()}:nth-child(${[...(node.parentElement?.children ?? [])].indexOf(node) + 1})`,
+    );
+  return parts.length > 0 ? `html > ${parts.join(" > ")}` : "html";
+};
 
 const settleLayout = (page: Page) =>
   page.evaluate(
@@ -54,16 +109,14 @@ export const probes: Probe[] = [
       reason:
         "The specimen is a painted mock of a video tile, not a real video or audio element, so there is no element to read autoplay, muted or paused from. Chromium's autoplay-policy launch flag also cannot be set from a probe.",
     },
-    async run({ page, scope }) {
+    async run({ page, scope, mode }) {
       const count = await scope.locator("video, audio").count();
       if (count === 0)
         return {
           status: "not-applicable",
           reason: "No video or audio elements in scope.",
         };
-      // The rule waits 5 seconds so a script-started player has time to show itself.
-      await page.waitForTimeout(5000);
-      const findings = await scope.evaluate((root) => {
+      const measure = (root: Element) => {
         const found: { message: string; element: string }[] = [];
         for (const media of root.querySelectorAll<HTMLMediaElement>(
           "video, audio",
@@ -77,8 +130,30 @@ export const probes: Probe[] = [
           }
         }
         return found;
-      });
-      return verdict(findings);
+      };
+      // The rule launches Chromium with --autoplay-policy=no-user-gesture-required, loads the page, waits 5 seconds
+      // and reads every media element. The shared browser keeps its default policy, which silently blocks a
+      // script-started player that has no autoplay attribute, so in page mode the page is opened in a second
+      // browser with the flag and a fake clock, and those 5 seconds pass at once.
+      const scopePath =
+        mode === "page" ? await scope.evaluate(cssPathOf) : null;
+      const launched = scopePath
+        ? await withLaunchedBrowser(
+            page,
+            { args: ["--autoplay-policy=no-user-gesture-required"] },
+            async (browserPage) => {
+              await browserPage.clock.runFor(5000);
+              return browserPage.locator(scopePath).first().evaluate(measure);
+            },
+            (browserPage) => browserPage.clock.install(),
+          )
+        : null;
+      // The second browser is the one the rule describes, so its reading is the verdict: the shared page read at its
+      // first paint would judge a state a script changes within the 5 seconds. A fragment has no second browser, and
+      // neither does a page whose second browser could not start; those wait the real 5 seconds on the shared page.
+      if (launched) return verdict(launched);
+      await page.waitForTimeout(5000);
+      return verdict(await scope.evaluate(measure));
     },
   },
   {
@@ -89,8 +164,8 @@ export const probes: Probe[] = [
       reason:
         "The specimen draws its landscape as inline SVG scaled with a CSS blur, so there is no img element with a naturalWidth to compare against its rendered width, and the stage cannot hold a low-resolution raster file.",
     },
-    async run({ scope }) {
-      const result = await scope.evaluate((root) => {
+    async run({ page, scope, mode }) {
+      const measureImages = async (root: Element) => {
         // The rule is measured at deviceScaleFactor 2. A live page keeps its own ratio, so an image that
         // offers a srcset candidate list was already given the candidate for that ratio and cannot be
         // judged against 2x here.
@@ -119,9 +194,17 @@ export const probes: Probe[] = [
         const findings: { message: string; element: string }[] = [];
         for (const image of images) {
           const needed = image.clientWidth * ratio;
-          if (image.clientWidth > 0 && image.naturalWidth < needed) {
+          // naturalWidth is divided by the density a srcset candidate declares; the file's own pixels are what the screen gets.
+          let pixels = image.naturalWidth;
+          if (hasCandidateList(image) && image.currentSrc) {
+            const file = new Image();
+            file.src = image.currentSrc;
+            await file.decode().catch(() => undefined);
+            pixels = Math.max(pixels, file.naturalWidth);
+          }
+          if (image.clientWidth > 0 && pixels < needed) {
             findings.push({
-              message: `naturalWidth ${image.naturalWidth} < clientWidth ${image.clientWidth} * devicePixelRatio ${ratio} = ${needed} (${image.currentSrc.slice(0, 80)})`,
+              message: `naturalWidth ${pixels} < clientWidth ${image.clientWidth} * devicePixelRatio ${ratio} = ${needed} (${image.currentSrc.slice(0, 80)})`,
               element: "img",
             });
           }
@@ -131,7 +214,59 @@ export const probes: Probe[] = [
           skipped,
           findings,
         };
-      });
+      };
+      let result = await scope.evaluate(measureImages);
+      // An image that offers a candidate list was given the candidate for this page's own ratio. The rule's
+      // context has deviceScaleFactor 2, so open the page there and measure again, as the rule says.
+      const browser = page.context().browser();
+      if (result.skipped > 0 && mode === "page" && browser) {
+        const scopePath = await scope.evaluate(cssPathOf);
+        const storageState = await page
+          .context()
+          .storageState()
+          .catch(() => undefined);
+        const context = await browser.newContext({
+          deviceScaleFactor: 2,
+          storageState,
+          viewport: page.viewportSize() ?? { width: 1280, height: 900 },
+        });
+        try {
+          const retina = await context.newPage();
+          await retina.goto(page.url(), { waitUntil: "load" });
+          // A page that never finishes an image is judged on the images it did finish.
+          await retina
+            .waitForFunction(
+              () =>
+                [...document.images].every(
+                  (image) => image.complete || image.loading === "lazy",
+                ),
+              undefined,
+              { timeout: 3000 },
+            )
+            .catch(() => undefined);
+          const measured = await retina
+            .locator(scopePath)
+            .first()
+            .evaluate(measureImages);
+          // The second page opens at its starting state; keep what the live page already found as well.
+          const known = new Set(
+            measured.findings.map((finding) => finding.message),
+          );
+          result = {
+            ...measured,
+            findings: [
+              ...measured.findings,
+              ...result.findings.filter(
+                (finding) => !known.has(finding.message),
+              ),
+            ],
+          };
+        } catch {
+          // Keep the original result: it reports the images it could not judge as not-verified.
+        } finally {
+          await context.close();
+        }
+      }
       if (result.findings.length > 0)
         return { status: "fail", findings: result.findings };
       if (result.checked === 0 && result.skipped > 0)

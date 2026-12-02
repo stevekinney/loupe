@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>UI-218 fixed: a sign-in form</title>
+    <style>
+      body { font: 16px/1.5 system-ui, sans-serif; padding: 24px; max-width: 360px; }
+      label { display: block; margin-top: 12px; }
+      input { font: inherit; width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid #888; border-radius: 4px; }
+      button { font: inherit; margin-top: 16px; padding: 8px 16px; border: 0; border-radius: 4px; background: #2f5bd3; color: #fff; }
+      a { color: #1a3fa6; }
+      input:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid transparent; outline-offset: 2px; box-shadow: 0 0 0 3px #2f5bd3; }
+    </style>
+  </head>
+  <body>
+    <h1>Sign in</h1>
+    <form action="#">
+      <label for="email">Email</label><input id="email" type="email" />
+      <label for="password">Password</label><input id="password" type="password" />
+      <button type="button">Sign in</button>
+    </form>
+    <p><a href="#reset">Forgot your password?</a></p>
+  </body>
+</html>

@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Articles</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px 16px;
+        max-width: 560px;
+      }
+      ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      li {
+        padding: 18px 12px;
+        border-bottom: 1px solid #e4e7ec;
+        min-height: 60px;
+      }
+      li:focus {
+        outline: 2px solid #1d4ed8;
+      }
+      button {
+        font: inherit;
+        padding: 8px 16px;
+        margin: 16px 0;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Articles</h1>
+    <ul id="list"></ul>
+    <button type="button" id="more">Load more</button>
+    <script>
+      const list = document.getElementById("list");
+      let shown = 0;
+      function append() {
+        const first = shown + 1;
+        const items = Array.from({ length: 15 }, (_, i) => {
+          const li = document.createElement("li");
+          li.tabIndex = -1;
+          li.textContent = `Article ${first + i}: notes on building interfaces`;
+          return li;
+        });
+        shown += 15;
+        list.append(...items);
+        return items[0];
+      }
+      append();
+      document.getElementById("more").addEventListener("click", () => {
+        setTimeout(() => {
+          // New items go below the old ones; focus moves to the first new item without scrolling away.
+          append();
+          list.children[shown - 15].focus({ preventScroll: true });
+        }, 150);
+      });
+    </script>
+  </body>
+</html>

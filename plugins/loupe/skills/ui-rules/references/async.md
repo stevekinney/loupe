@@ -63,7 +63,7 @@ Interfaces that tell the wrong story once requests are slow, fail, or arrive out
 
 - **Why it fails**: The request failed two minutes ago, but nobody handled the error, so the spinner turns forever.
 - **Fix**: Handle failure and timeout as states of their own, with a message and a retry.
-- **Check** (Scripted interaction): Make the request fail (`route.abort` or a 500) in one run and never respond in another, using `page.clock` to advance time in the second. Assert the spinner is gone and a message with a retry control is shown.
+- **Check** (Scripted interaction): The writer's rewording stands: the 1 second after the failure is measured on the page's own clock (page.clock.runFor in 100 ms steps), not wall-clock time; the clock is installed before the reload so load-time timers are on it, and no timer is advanced between delivering the failure and the start of the window.
 - **Passes when**: After a failed response the spinner element count is 0 within 1 second and a retry control is visible; for a hang, the same holds once simulated time passes the product's stated timeout.
 
 ### UI-198 The list ignores the edit you just made

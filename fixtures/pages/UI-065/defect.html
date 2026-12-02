@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>UI-065 defect: deleting with no way back</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px;
+        color: #1d2433;
+      }
+      ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        max-width: 480px;
+      }
+      li {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 10px 0;
+        border-bottom: 1px solid #eaecf0;
+      }
+      button {
+        font: inherit;
+        padding: 6px 12px;
+        border-radius: 6px;
+        border: 1px solid #d0d5dd;
+        background: #fff;
+        cursor: pointer;
+      }
+      #notice {
+        position: fixed;
+        left: 24px;
+        bottom: 24px;
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        background: #1d2433;
+        color: #fff;
+        padding: 12px 16px;
+        border-radius: 8px;
+      }
+      #notice[hidden] {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Notes</h1>
+    <ul id="notes">
+      <li data-id="1">
+        <span class="name">Q3 planning notes</span
+        ><button type="button" aria-label="Delete Q3 planning notes">
+          Delete
+        </button>
+      </li>
+      <li data-id="2">
+        <span class="name">Interview scorecard</span
+        ><button type="button" aria-label="Delete Interview scorecard">
+          Delete
+        </button>
+      </li>
+      <li data-id="3">
+        <span class="name">Offsite packing list</span
+        ><button type="button" aria-label="Delete Offsite packing list">
+          Delete
+        </button>
+      </li>
+    </ul>
+    <div id="notice" role="status" hidden></div>
+    <script>
+      const notes = document.getElementById("notes");
+      const notice = document.getElementById("notice");
+      // The note is deleted for good the instant the button is pressed, and the notice says nothing useful.
+      notes.addEventListener("click", (event) => {
+        const row = event.target.closest("li");
+        if (!row || !event.target.closest("button")) return;
+        row.remove();
+        fetch("/api/notes/" + row.dataset.id, { method: "DELETE" });
+        notice.textContent = "Item deleted";
+        notice.hidden = false;
+        setTimeout(() => (notice.hidden = true), 5000);
+      });
+    </script>
+  </body>
+</html>

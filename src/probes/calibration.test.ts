@@ -29,6 +29,11 @@ async function runOn(
   probe: Probe,
   variant: "defect" | "fixed",
 ): Promise<ProbeResult> {
+  // A timed-out test makes bun kill its child processes, Chromium included; relaunch so one timeout can't fail every later test.
+  if (!browser.isConnected()) {
+    browser = await chromium.launch({ headless: true });
+    sharedPage = await openFixturePage();
+  }
   const page = probe.tier === "behavior" ? await openFixturePage() : sharedPage;
   try {
     const scope = page.locator(

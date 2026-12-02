@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>UI-042 fixed: errors beside the fields they describe</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px;
+        max-width: 480px;
+      }
+      label {
+        display: block;
+        font-weight: 600;
+        margin-bottom: 4px;
+      }
+      input {
+        font: inherit;
+        padding: 8px;
+        width: 100%;
+        box-sizing: border-box;
+        border: 1px solid #767676;
+        border-radius: 4px;
+      }
+      input[aria-invalid="true"] {
+        border-color: #b00020;
+      }
+      .field {
+        margin-bottom: 20px;
+      }
+      .error {
+        color: #b00020;
+        margin: 4px 0 0;
+        font-size: 14px;
+      }
+      button {
+        font: inherit;
+        padding: 10px 18px;
+        background: #2f5bd3;
+        color: #fff;
+        border: 0;
+        border-radius: 4px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Contact us</h1>
+    <form id="contact" novalidate>
+      <div class="field">
+        <label for="name">Full name</label>
+        <input id="name" name="name" required autocomplete="name" />
+        <p class="error" id="name-error" hidden></p>
+      </div>
+      <div class="field">
+        <label for="email">Email address</label>
+        <input
+          id="email"
+          name="email"
+          type="email"
+          required
+          autocomplete="email"
+        />
+        <p class="error" id="email-error" hidden></p>
+      </div>
+      <button type="submit">Send message</button>
+    </form>
+    <script>
+      const form = document.getElementById("contact");
+      const rules = {
+        name: [(value) => value.trim().length > 0, "Enter your full name."],
+        email: [
+          (value) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value),
+          "Enter an email address like name@example.com.",
+        ],
+      };
+      form.addEventListener("submit", (event) => {
+        event.preventDefault();
+        for (const [id, [isValid, message]] of Object.entries(rules)) {
+          const input = document.getElementById(id);
+          const error = document.getElementById(id + "-error");
+          if (isValid(input.value)) continue;
+          input.setAttribute("aria-invalid", "true");
+          input.setAttribute("aria-describedby", id + "-error");
+          error.textContent = message;
+          error.hidden = false;
+        }
+        const first = form.querySelector('[aria-invalid="true"]');
+        if (first) first.focus();
+      });
+    </script>
+  </body>
+</html>

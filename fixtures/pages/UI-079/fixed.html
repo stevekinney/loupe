@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>UI-079 fixed: account menu</title>
+    <style>
+body{margin:0;font:16px/1.5 system-ui,sans-serif;color:#1a1a1a;background:#fff}
+
+header{position:relative;display:flex;align-items:center;justify-content:space-between;padding:12px 24px;border-bottom:1px solid #d4d4d8}
+.account{position:relative}
+.trigger{font:inherit;padding:6px 12px;border:1px solid #71717a;border-radius:6px;background:#fff}
+.menu{position:absolute;right:0;top:calc(100% + 4px);z-index:10;min-width:180px;margin:0;padding:6px;list-style:none;background:#fff;border:1px solid #a1a1aa;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.18)}
+.menu[hidden]{display:none}
+.menu a{display:block;padding:8px 10px;color:#1a1a1a;text-decoration:none}
+main{padding:24px;display:grid;gap:16px}
+.card{position:relative;z-index:2;background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:24px;min-height:140px}
+    </style>
+  </head>
+  <body>
+    <header>
+      <strong>Fernhill</strong>
+      <div class="account">
+        <button class="trigger" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="account-menu">Account</button>
+        <ul class="menu" id="account-menu" role="menu" hidden>
+          <li role="none"><a role="menuitem" href="#profile">Profile</a></li>
+          <li role="none"><a role="menuitem" href="#orders">Orders</a></li>
+          <li role="none"><a role="menuitem" href="#help">Help</a></li>
+          <li role="none"><a role="menuitem" href="#signout">Sign out</a></li>
+        </ul>
+      </div>
+    </header>
+    <main>
+      <section class="card"><h2>This week's offers</h2><p>Bulbs are 20% off until Sunday.</p></section>
+      <section class="card"><h2>Recently viewed</h2><p>Hand trowel, pruning shears.</p></section>
+    </main>
+    <script>
+      const trigger = document.querySelector(".trigger");
+      const menu = document.getElementById("account-menu");
+      trigger.addEventListener("click", () => {
+        menu.hidden = !menu.hidden;
+        trigger.setAttribute("aria-expanded", String(!menu.hidden));
+      });
+      document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") { menu.hidden = true; trigger.setAttribute("aria-expanded", "false"); }
+      });
+    </script>
+  </body>
+</html>

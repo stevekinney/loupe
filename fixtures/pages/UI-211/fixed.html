@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Support tickets by day</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px;
+        color: #1b1f24;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(7, 44px);
+        gap: 4px;
+      }
+      .day {
+        width: 44px;
+        height: 44px;
+        border-radius: 4px;
+      }
+      .legend {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 16px;
+        font-size: 14px;
+      }
+      .ramp {
+        width: 160px;
+        height: 12px;
+        border-radius: 6px;
+        background: linear-gradient(90deg, hsl(212 65% 92%), hsl(212 65% 28%));
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Support tickets opened per day</h1>
+    <div
+      class="grid"
+      id="grid"
+      role="img"
+      aria-label="Tickets opened per day over four weeks, shaded by count"
+    ></div>
+    <div class="legend">
+      <span>Fewer</span><span class="ramp"></span><span>More</span>
+    </div>
+    <script>
+      const counts = [
+        4, 9, 14, 21, 18, 6, 2, 7, 12, 25, 31, 22, 8, 3, 10, 16, 28, 36, 29, 11,
+        4, 13, 19, 33, 41, 38, 15, 5,
+      ];
+      const max = Math.max(...counts);
+      const min = Math.min(...counts);
+      const grid = document.getElementById("grid");
+      for (const count of counts) {
+        const cell = document.createElement("div");
+        cell.className = "day";
+        cell.dataset.value = String(count);
+        const share = (count - min) / (max - min);
+        // One hue, light to dark: a darker cell always means more tickets.
+        cell.style.background = `hsl(212 65% ${92 - 64 * share}%)`;
+        grid.append(cell);
+      }
+    </script>
+  </body>
+</html>

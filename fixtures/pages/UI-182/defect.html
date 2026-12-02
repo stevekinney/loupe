@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Reset your password</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px;
+        color: #1b1f24;
+      }
+      form {
+        max-width: 360px;
+      }
+      label {
+        display: block;
+        font-weight: 600;
+        margin-bottom: 4px;
+      }
+      input {
+        font: inherit;
+        width: 100%;
+        box-sizing: border-box;
+        padding: 8px 12px;
+        border: 1px solid #8a94a0;
+        border-radius: 4px;
+      }
+      input.invalid {
+        border-color: #b3261e;
+      }
+      .error {
+        color: #b3261e;
+        margin: 4px 0 16px;
+      }
+      button {
+        font: inherit;
+        padding: 8px 20px;
+        margin-top: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Reset your password</h1>
+    <form id="reset" novalidate>
+      <label for="email">Email address</label>
+      <input id="email" name="email" type="email" autocomplete="email" />
+      <div id="slot"></div>
+      <button type="submit">Send reset link</button>
+    </form>
+    <script>
+      const form = document.getElementById("reset");
+      const email = document.getElementById("email");
+      const slot = document.getElementById("slot");
+      form.addEventListener("submit", (event) => {
+        event.preventDefault();
+        slot.textContent = "";
+        email.classList.remove("invalid");
+        email.removeAttribute("aria-invalid");
+        if (!email.validity.valid || email.value === "") {
+          const message = document.createElement("p");
+          message.className = "error";
+          message.textContent =
+            "That email address is missing an ending like example.com.";
+          slot.append(message);
+          email.classList.add("invalid");
+          email.setAttribute("aria-invalid", "true");
+          return;
+        }
+        fetch("/reset", { method: "POST", body: new FormData(form) });
+      });
+    </script>
+  </body>
+</html>

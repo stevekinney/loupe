@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Ridgeline Daypack</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 32px 16px;
+        color: #1c2430;
+      }
+      main {
+        max-width: 480px;
+        margin: 0 auto;
+      }
+      .price {
+        font-size: 28px;
+        font-weight: 700;
+      }
+      .urgent {
+        color: #b3261e;
+        font-weight: 600;
+      }
+      button {
+        font: inherit;
+        padding: 12px 20px;
+        border: 0;
+        border-radius: 6px;
+        background: #2f5bd3;
+        color: #fff;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Ridgeline Daypack</h1>
+      <p class="price">$89.00</p>
+      <p class="urgent" id="countdown">Offer ends in 14:59</p>
+      <p class="urgent" id="viewers"></p>
+      <p>Waxed canvas, 24 litres, with a padded laptop sleeve.</p>
+      <button type="button">Add to cart</button>
+    </main>
+    <script>
+      // The "deadline" is a counter that starts at 15 minutes on every visit.
+      var remaining = 14 * 60 + 59;
+      var countdown = document.getElementById("countdown");
+      setInterval(function () {
+        if (remaining > 0) remaining -= 1;
+        var minutes = String(Math.floor(remaining / 60)).padStart(2, "0");
+        var seconds = String(remaining % 60).padStart(2, "0");
+        countdown.textContent = "Offer ends in " + minutes + ":" + seconds;
+      }, 1000);
+
+      var count = 12 + Math.floor(Math.random() * 30);
+      document.getElementById("viewers").textContent =
+        count + " people are viewing this right now";
+    </script>
+  </body>
+</html>

@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Release checklist</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px 16px;
+        max-width: 420px;
+      }
+      ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      li {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 10px 12px;
+        margin-bottom: 6px;
+        border: 1px solid #d1d5db;
+        border-radius: 6px;
+        background: #fff;
+      }
+      li > span:nth-child(2) {
+        flex: 1;
+      }
+      .grip {
+        cursor: grab;
+        color: #6b7280;
+      }
+      li.dragging {
+        opacity: 0.5;
+      }
+      li button {
+        font: inherit;
+        padding: 2px 8px;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Release checklist</h1>
+    <p>Drag the rows, or use the move buttons, to set the order.</p>
+    <ul id="list">
+      <li draggable="true">
+        <span class="grip" aria-hidden="true">⠿</span
+        ><span>Cut the changelog</span>
+        <button
+          type="button"
+          data-move="up"
+          aria-label="Move Cut the changelog up"
+        >
+          ↑
+        </button>
+        <button
+          type="button"
+          data-move="down"
+          aria-label="Move Cut the changelog down"
+        >
+          ↓
+        </button>
+      </li>
+      <li draggable="true">
+        <span class="grip" aria-hidden="true">⠿</span
+        ><span>Run the smoke tests</span>
+        <button
+          type="button"
+          data-move="up"
+          aria-label="Move Run the smoke tests up"
+        >
+          ↑
+        </button>
+        <button
+          type="button"
+          data-move="down"
+          aria-label="Move Run the smoke tests down"
+        >
+          ↓
+        </button>
+      </li>
+      <li draggable="true">
+        <span class="grip" aria-hidden="true">⠿</span
+        ><span>Publish the build</span>
+        <button
+          type="button"
+          data-move="up"
+          aria-label="Move Publish the build up"
+        >
+          ↑
+        </button>
+        <button
+          type="button"
+          data-move="down"
+          aria-label="Move Publish the build down"
+        >
+          ↓
+        </button>
+      </li>
+    </ul>
+    <p id="status" role="status" aria-live="polite"></p>
+    <script>
+      const list = document.getElementById("list");
+      const status = document.getElementById("status");
+      let dragged = null;
+      const name = (item) => item.children[1].textContent;
+      function announce(item) {
+        const items = [...list.children];
+        status.textContent =
+          name(item) +
+          " moved to position " +
+          (items.indexOf(item) + 1) +
+          " of " +
+          items.length;
+      }
+      for (const item of list.children) {
+        item.addEventListener("dragstart", () => {
+          dragged = item;
+          item.classList.add("dragging");
+        });
+        item.addEventListener("dragend", () => {
+          item.classList.remove("dragging");
+          dragged = null;
+        });
+        item.addEventListener("dragover", (event) => {
+          event.preventDefault();
+          if (!dragged || dragged === item) return;
+          const after =
+            event.clientY >
+            item.getBoundingClientRect().top + item.offsetHeight / 2;
+          list.insertBefore(dragged, after ? item.nextSibling : item);
+        });
+        for (const button of item.querySelectorAll("button")) {
+          button.addEventListener("click", () => {
+            if (button.dataset.move === "up" && item.previousElementSibling) {
+              list.insertBefore(item, item.previousElementSibling);
+            } else if (
+              button.dataset.move === "down" &&
+              item.nextElementSibling
+            ) {
+              list.insertBefore(item.nextElementSibling, item);
+            }
+            announce(item);
+            button.focus();
+          });
+        }
+      }
+    </script>
+  </body>
+</html>

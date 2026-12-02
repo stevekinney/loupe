@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Schedule a callback</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px;
+        color: #1b1f24;
+      }
+      form {
+        max-width: 360px;
+      }
+      .field {
+        margin-bottom: 16px;
+      }
+      label {
+        display: block;
+        font-weight: 600;
+        margin-bottom: 4px;
+      }
+      .hint {
+        margin: 0 0 4px;
+        color: #4a5460;
+        font-size: 14px;
+      }
+      input {
+        font: inherit;
+        width: 100%;
+        box-sizing: border-box;
+        padding: 8px 12px;
+        border: 1px solid #8a94a0;
+        border-radius: 4px;
+      }
+      button {
+        font: inherit;
+        padding: 8px 20px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Schedule a callback</h1>
+    <form action="/callbacks" method="post">
+      <div class="field">
+        <label for="phone">Phone number</label>
+        <p class="hint" id="phone-hint">Format: (555) 123-4567</p>
+        <input
+          id="phone"
+          name="phone"
+          type="tel"
+          autocomplete="tel"
+          placeholder="(555) 123-4567"
+          aria-describedby="phone-hint"
+        />
+      </div>
+      <div class="field">
+        <label for="day">Preferred day</label>
+        <p class="hint" id="day-hint">Format: MM/DD/YYYY</p>
+        <input
+          id="day"
+          name="day"
+          type="text"
+          placeholder="MM/DD/YYYY"
+          aria-describedby="day-hint"
+        />
+      </div>
+      <button type="submit">Request a callback</button>
+    </form>
+  </body>
+</html>

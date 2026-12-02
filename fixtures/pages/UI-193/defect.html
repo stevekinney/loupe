@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>UI-193 defect: a filtered product list</title>
+    <style>
+      body { font: 16px/1.5 system-ui, sans-serif; padding: 24px; max-width: 480px; }
+      fieldset { border: 1px solid #ccc; margin: 0 0 12px; }
+      ul.products { padding-left: 20px; }
+    </style>
+  </head>
+  <body>
+    <h1>Headphones</h1>
+    <fieldset>
+      <legend>Filters</legend>
+      <label><input type="checkbox" id="stock" /> In stock only</label><br />
+      <label><input type="checkbox" id="cheap" /> Under $100</label>
+    </fieldset>
+    <p id="count" role="status"></p>
+    <ul class="products" id="products"></ul>
+    <script>
+      const products = [
+        { name: "Aria over-ear", price: 249, stock: true },
+        { name: "Bolt earbuds", price: 59, stock: true },
+        { name: "Cove studio", price: 179, stock: false },
+        { name: "Drift sport", price: 89, stock: true },
+        { name: "Echo budget", price: 39, stock: false },
+        { name: "Flux wireless", price: 129, stock: true },
+      ];
+      const list = document.getElementById("products");
+      const count = document.getElementById("count");
+      function render() {
+        const stockOnly = document.getElementById("stock").checked;
+        const cheapOnly = document.getElementById("cheap").checked;
+        const shown = products.filter((p) => (!stockOnly || p.stock) && (!cheapOnly || p.price < 100));
+        list.replaceChildren(...shown.map((p) => Object.assign(document.createElement("li"), { textContent: p.name + " \u2013 $" + p.price })));
+        count.textContent = (products.length === 0 ? "No results" : products.length + " results");
+      }
+      document.getElementById("stock").addEventListener("change", render);
+      document.getElementById("cheap").addEventListener("change", render);
+      render();
+    </script>
+  </body>
+</html>

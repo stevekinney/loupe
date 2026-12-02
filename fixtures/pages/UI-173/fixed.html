@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>UI-173 fixed: focus moves into the dialog</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px;
+      }
+      button {
+        font: inherit;
+        padding: 8px 14px;
+        border: 1px solid #888;
+        border-radius: 6px;
+        background: #fff;
+        cursor: pointer;
+      }
+      button.danger {
+        background: #b3261e;
+        border-color: #b3261e;
+        color: #fff;
+      }
+      .backdrop {
+        position: fixed;
+        inset: 0;
+        background: rgba(0, 0, 0, 0.45);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .backdrop[hidden] {
+        display: none;
+      }
+      .dialog {
+        background: #fff;
+        border-radius: 10px;
+        padding: 24px;
+        width: 360px;
+        max-width: calc(100vw - 32px);
+      }
+      .dialog h2 {
+        margin: 0 0 8px;
+        font-size: 20px;
+      }
+      .actions {
+        display: flex;
+        gap: 8px;
+        justify-content: flex-end;
+        margin-top: 16px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Project settings</h1>
+    <p>Atlas Redesign has 14 members and 212 files.</p>
+    <button type="button" id="open" class="danger" aria-haspopup="dialog">
+      Delete project
+    </button>
+
+    <div class="backdrop" id="backdrop" hidden>
+      <div
+        class="dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="title"
+      >
+        <h2 id="title">Delete this project?</h2>
+        <p>All 212 files will be removed. This cannot be undone.</p>
+        <div class="actions">
+          <button type="button" id="keep">Keep project</button>
+          <button type="button" class="danger" id="confirm">
+            Delete project
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      const backdrop = document.getElementById("backdrop");
+      const opener = document.getElementById("open");
+      opener.addEventListener("click", () => {
+        backdrop.hidden = false;
+        document.getElementById("keep").focus();
+      });
+      document.getElementById("keep").addEventListener("click", () => {
+        backdrop.hidden = true;
+        opener.focus();
+      });
+    </script>
+  </body>
+</html>

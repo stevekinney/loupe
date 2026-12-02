@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>UI-104 fixed: a modal dialog that keeps focus inside</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+      }
+      nav {
+        display: flex;
+        gap: 16px;
+        padding: 16px 24px;
+        border-bottom: 1px solid #d5d9e2;
+      }
+      main {
+        padding: 24px;
+      }
+      dialog {
+        width: 380px;
+        border: 0;
+        border-radius: 12px;
+        padding: 24px;
+      }
+      dialog::backdrop {
+        background: rgba(0, 0, 0, 0.5);
+      }
+      dialog h2 {
+        margin: 0 0 8px;
+      }
+      .actions {
+        display: flex;
+        gap: 12px;
+        margin-top: 16px;
+      }
+      button {
+        font: inherit;
+        padding: 8px 18px;
+        border-radius: 8px;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <nav>
+      <a href="#home">Home</a>
+      <a href="#projects">Projects</a>
+      <a href="#billing">Billing</a>
+    </nav>
+    <main>
+      <h1>Projects</h1>
+      <button type="button">New project</button>
+      <p><a href="#archive">View archived projects</a></p>
+    </main>
+    <dialog id="invite" aria-labelledby="t">
+      <h2 id="t">Invite your team</h2>
+      <p>Add teammates by email.</p>
+      <input type="email" aria-label="Email address" />
+      <div class="actions">
+        <button type="button" id="later">Not now</button>
+        <button type="button">Send invites</button>
+      </div>
+    </dialog>
+    <script>
+      const dialog = document.getElementById("invite");
+      document
+        .getElementById("later")
+        .addEventListener("click", () => dialog.close());
+      // showModal() makes everything behind the dialog inert, so Tab stays inside it.
+      dialog.showModal();
+    </script>
+  </body>
+</html>

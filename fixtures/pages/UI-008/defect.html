@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>UI-008 defect: tooltips</title>
+    <style>
+body{margin:0;font:16px/1.5 system-ui,sans-serif;color:#1a1a1a;background:#fff}
+
+header{display:flex;justify-content:space-between;padding:8px;border-bottom:1px solid #d4d4d8}
+main{padding:16px}
+.bar{position:fixed;left:0;right:0;bottom:0;display:flex;justify-content:space-between;padding:8px;background:#f4f4f5;border-top:1px solid #d4d4d8}
+.tip-trigger{font:inherit;width:36px;height:36px;border-radius:50%;border:1px solid #71717a;background:#fff;cursor:help}
+.tooltip{position:fixed;z-index:10;width:max-content;max-width:220px;box-sizing:border-box;padding:6px 10px;border-radius:6px;background:#1e293b;color:#fff;font-size:14px;line-height:1.4}
+.tooltip[hidden]{display:none}
+    </style>
+  </head>
+  <body>
+    <header>
+      <button class="tip-trigger" type="button" aria-label="About projects" aria-describedby="tip-a">?</button>
+      <button class="tip-trigger" type="button" aria-label="About sharing" aria-describedby="tip-b">?</button>
+    </header>
+    <main>
+      <h1>Workspace</h1>
+      <p>Hover or focus a help button to read what it does.</p>
+    </main>
+    <div class="bar">
+      <button class="tip-trigger" type="button" aria-label="About exports" aria-describedby="tip-c">?</button>
+      <button class="tip-trigger" type="button" aria-label="About archiving" aria-describedby="tip-d">?</button>
+    </div>
+    <div class="tooltip" id="tip-a" role="tooltip" hidden>Projects group related tasks and files for a team.</div>
+    <div class="tooltip" id="tip-b" role="tooltip" hidden>Sharing lets anyone with the link view this workspace.</div>
+    <div class="tooltip" id="tip-c" role="tooltip" hidden>Exports download every task as a spreadsheet.</div>
+    <div class="tooltip" id="tip-d" role="tooltip" hidden>Archived projects are hidden but can be restored.</div>
+    <script>
+      const margin = 8;
+      function place(trigger, tip) {
+        tip.hidden = false;
+        const anchor = trigger.getBoundingClientRect();
+        const box = tip.getBoundingClientRect();
+        let left = anchor.left + anchor.width / 2 - box.width / 2;
+        let top = anchor.bottom + 6;
+
+        tip.style.left = left + "px";
+        tip.style.top = top + "px";
+      }
+      for (const trigger of document.querySelectorAll(".tip-trigger")) {
+        const tip = document.getElementById(trigger.getAttribute("aria-describedby"));
+        const show = () => place(trigger, tip);
+        const hide = () => { tip.hidden = true; };
+        trigger.addEventListener("mouseenter", show);
+        trigger.addEventListener("focus", show);
+        trigger.addEventListener("mouseleave", hide);
+        trigger.addEventListener("blur", hide);
+        trigger.addEventListener("keydown", (event) => { if (event.key === "Escape") hide(); });
+      }
+    </script>
+  </body>
+</html>

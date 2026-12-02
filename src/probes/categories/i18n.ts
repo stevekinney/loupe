@@ -4,6 +4,84 @@ import type { Finding, Probe, ProbeResult } from "../types";
 const asResult = (findings: Finding[]): ProbeResult =>
   findings.length > 0 ? { status: "fail", findings } : { status: "pass" };
 
+/**
+ * Runs the page's own timers `milliseconds` forward at once. `guarded` installs the fake clock before every probe (and
+ * `withContext` before it loads the localized copy), so a late render or a debounced validation is seen without waiting
+ * it out. A no-op without a clock.
+ */
+const advance = (page: Page, milliseconds: number): Promise<void> =>
+  page.clock.runFor(milliseconds).catch(() => undefined);
+
+/**
+ * The window a fixed pause stood in for: let real-time work finish, then run the page's timers through the whole
+ * `milliseconds`, then let whatever they started (a render) finish. A page that reacts promptly costs a fraction of
+ * the pause, and a timer inside the window is still seen.
+ */
+async function settle(
+  page: Page,
+  milliseconds: number,
+  quietFor = 80,
+): Promise<void> {
+  await quiet(page, milliseconds, quietFor);
+  await advance(page, milliseconds);
+  await quiet(page, 150, 50);
+}
+
+/**
+ * Waits for the page to go quiet: no DOM mutation and no running finite animation for `quietFor` ms, giving up after
+ * `milliseconds`. It covers what happens in real time (animations, responses); the page's own timers are advanced by
+ * `settle`.
+ */
+async function quiet(
+  page: Page,
+  milliseconds: number,
+  quietFor = 80,
+): Promise<void> {
+  await page
+    .evaluate(
+      ({ cap, quiet }) =>
+        new Promise<void>((resolve) => {
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          const finish = () => {
+            observer.disconnect();
+            clearTimeout(timer);
+            clearTimeout(limit);
+            resolve();
+          };
+          const arm = () => {
+            clearTimeout(timer);
+            timer = setTimeout(() => {
+              const running = document
+                .getAnimations()
+                .filter(
+                  (animation) =>
+                    animation.playState === "running" &&
+                    Number.isFinite(
+                      animation.effect?.getComputedTiming().endTime ?? 0,
+                    ),
+                );
+              if (running.length === 0) finish();
+              else
+                Promise.allSettled(running.map((one) => one.finished)).then(
+                  arm,
+                );
+            }, quiet);
+          };
+          const observer = new MutationObserver(arm);
+          observer.observe(document, {
+            subtree: true,
+            childList: true,
+            attributes: true,
+            characterData: true,
+          });
+          const limit = setTimeout(finish, cap);
+          arm();
+        }),
+      { cap: milliseconds, quiet: quietFor },
+    )
+    .catch(() => page.waitForTimeout(Math.min(milliseconds, 150)));
+}
+
 /** Opens the page's current URL in a fresh context with the given locale or time zone, and closes it afterwards. */
 async function withContext<T>(
   page: Page,
@@ -24,8 +102,10 @@ async function withContext<T>(
   });
   try {
     const localized = await context.newPage();
+    // Installed before the load, so a render the page schedules on a timer can be advanced too.
+    await localized.clock.install().catch(() => undefined);
     await localized.goto(page.url(), { waitUntil: "load" });
-    await localized.waitForTimeout(400);
+    await settle(localized, 400);
     return await work(localized);
   } finally {
     await context.close();
@@ -165,6 +245,8 @@ const lastNameProbe: Probe = {
       const pattern = /last[\s_-]?name|surname|family[\s_-]?name/i;
       const findings: { message: string; element: string }[] = [];
       let examined = 0;
+      // A form that asks for a person's name with one full-name field has no family-name field to judge, and passes.
+      let personNameFields = 0;
       for (const field of root.querySelectorAll<HTMLInputElement>(
         "input, select, textarea",
       )) {
@@ -194,6 +276,18 @@ const lastNameProbe: Probe = {
         ].join(" ");
         const matches =
           pattern.test(described) || /\bfamily-name\b/.test(autocomplete);
+        // A person's name field: declared by autocomplete, or by its label, name or placeholder ("Full name", "Your name").
+        if (
+          !matches &&
+          (/^(name|given-name|nickname)$/.test(autocomplete.trim()) ||
+            (/(?:^|[\s_-])(?:full[\s_-]?name|first[\s_-]?name|given[\s_-]?name|nick[\s_-]?name|name)(?:$|[\s_-])/i.test(
+              described,
+            ) &&
+              !/user|company|business|organi[sz]ation|team|project|file|workspace|domain|host|card/i.test(
+                described,
+              )))
+        )
+          personNameFields += 1;
         if (!matches) continue;
         examined += 1;
         if (field.required || field.getAttribute("aria-required") === "true") {
@@ -204,8 +298,10 @@ const lastNameProbe: Probe = {
           });
         }
       }
-      return { findings, examined };
+      return { findings, examined, personNameFields };
     });
+    if (outcome.examined === 0 && outcome.personNameFields > 0)
+      return { status: "pass" };
     if (outcome.examined === 0) {
       return {
         status: "not-applicable",
@@ -404,7 +500,7 @@ const addressProbe: Probe = {
         });
         continue;
       }
-      await page.waitForTimeout(250);
+      await settle(page, 250);
       const outcome = await select.evaluate(async (node, data) => {
         const form = node.closest("form");
         if (!form) return { noForm: true, problems: [] as string[] };
@@ -514,6 +610,8 @@ const addressProbe: Probe = {
             );
           }
         }
+        // The whole 200 ms is kept: a validation message is something that must not appear, so a quiet form is not
+        // proof that a debounced check has not fired yet.
         await new Promise((resolve) => setTimeout(resolve, 200));
         // A visible validation message that is about the address.
         const aboutAddress =
@@ -752,6 +850,7 @@ const guarded = (probe: Probe): Probe => ({
   ...probe,
   async run(context) {
     try {
+      await context.page.clock.install().catch(() => undefined);
       return await probe.run(context);
     } catch (error) {
       const reason = String(error).split("\n")[0] ?? "unknown error";

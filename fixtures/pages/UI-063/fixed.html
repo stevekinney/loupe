@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>UI-063 fixed: the image reserves its space</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px;
+        max-width: 800px;
+      }
+      img {
+        display: block;
+        max-width: 100%;
+        height: auto;
+      }
+      button {
+        font: inherit;
+        padding: 8px 18px;
+        border-radius: 8px;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <article>
+      <img
+        src="trail.svg"
+        width="800"
+        height="400"
+        alt="A ridge line above a green valley"
+      />
+      <h1>Ridge trail guide</h1>
+      <p>
+        The loop climbs through pine forest to an open ridge with views over the
+        valley. Allow four hours and bring water.
+      </p>
+      <p>
+        The first mile is steady and shaded, with a few roots to watch for after
+        rain. Past the old quarry the trees thin out and the path follows the
+        crest for another two miles before it drops back toward the trailhead.
+      </p>
+      <p>
+        There is no water on the ridge and the wind picks up after noon, so
+        start early and carry a layer. Dogs are welcome on a leash.
+      </p>
+      <p>Trail conditions are updated every Friday by the volunteer crew.</p>
+      <h2>What to bring</h2>
+      <p>
+        Closed shoes with real tread, two liters of water per person, a hat, and
+        a paper copy of the map in case your phone loses signal on the ridge.
+        The volunteer crew keeps a log at the trailhead; add your name when you
+        leave and cross it off when you return.
+      </p>
+      <button type="button">Download the map</button>
+    </article>
+  </body>
+</html>

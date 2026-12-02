@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Upload a receipt</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px 16px;
+        max-width: 460px;
+      }
+      label {
+        display: block;
+        font-weight: 600;
+        margin-bottom: 6px;
+      }
+      #message {
+        margin-top: 12px;
+      }
+      .error {
+        color: #b42318;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Expense claim</h1>
+    <div class="uploader">
+      <label for="receipt">Receipt</label>
+      <input id="receipt" type="file" accept=".pdf" />
+      <p id="message"></p>
+    </div>
+    <script>
+      const input = document.getElementById("receipt");
+      const message = document.getElementById("message");
+      input.addEventListener("change", async () => {
+        const file = input.files[0];
+        if (!file) return;
+        message.className = "";
+        message.textContent = "Uploading " + file.name + "...";
+        const body = new FormData();
+        body.append("receipt", file);
+        // The file goes up first; the server decides afterwards whether it was too big.
+        const response = await fetch("/api/receipts", { method: "POST", body });
+        const outcome = await response.json();
+        if (file.size > 2 * 1024 * 1024 || !outcome.ok) {
+          message.className = "error";
+          message.setAttribute("role", "alert");
+          message.textContent = "Upload failed: the file was too large.";
+        } else {
+          message.textContent = "Receipt attached.";
+        }
+      });
+    </script>
+  </body>
+</html>

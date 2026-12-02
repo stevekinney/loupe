@@ -26,6 +26,60 @@ async function inScope<T>(
   }
 }
 
+/**
+ * Waits for the page to go quiet: no DOM mutation and no running finite animation for `quietFor` ms, giving up after
+ * `milliseconds`. It replaces a fixed pause that stood in for "let the page react".
+ */
+async function quiet(
+  page: Page,
+  milliseconds: number,
+  quietFor = 80,
+): Promise<void> {
+  await page
+    .evaluate(
+      ({ cap, quiet }) =>
+        new Promise<void>((resolve) => {
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          const finish = () => {
+            observer.disconnect();
+            clearTimeout(timer);
+            clearTimeout(limit);
+            resolve();
+          };
+          const arm = () => {
+            clearTimeout(timer);
+            timer = setTimeout(() => {
+              const running = document
+                .getAnimations()
+                .filter(
+                  (animation) =>
+                    animation.playState === "running" &&
+                    Number.isFinite(
+                      animation.effect?.getComputedTiming().endTime ?? 0,
+                    ),
+                );
+              if (running.length === 0) finish();
+              else
+                Promise.allSettled(running.map((one) => one.finished)).then(
+                  arm,
+                );
+            }, quiet);
+          };
+          const observer = new MutationObserver(arm);
+          observer.observe(document, {
+            subtree: true,
+            childList: true,
+            attributes: true,
+            characterData: true,
+          });
+          const limit = setTimeout(finish, cap);
+          arm();
+        }),
+      { cap: milliseconds, quiet: quietFor },
+    )
+    .catch(() => page.waitForTimeout(Math.min(milliseconds, 150)));
+}
+
 const verdict = (findings: Finding[]): ProbeResult =>
   findings.length > 0 ? { status: "fail", findings } : { status: "pass" };
 
@@ -133,7 +187,9 @@ async function visit(page: Page, href: string): Promise<boolean> {
   }
 }
 
-const normalizePath = (path: string): string => path.replace(/\/+$/, "") || "/";
+/** A directory index is its directory (`/billing/index.html` is `/billing`), and a trailing slash is not part of a route. */
+const normalizePath = (path: string): string =>
+  path.replace(/\/index\.html?$/i, "").replace(/\/+$/, "") || "/";
 
 /**
  * Reads aria-current state and the properties that tell the current item apart from its peers. `peerOf` is the
@@ -360,7 +416,14 @@ export const probes: Probe[] = [
             const topLevel = [
               ...nav.querySelectorAll<HTMLAnchorElement>("a[href]"),
             ].filter((anchor) => !anchor.closest("[role=menu], ul ul"));
-            const hidden = topLevel.filter((anchor) => !visible(anchor));
+            // A link parked off-canvas (a drawer translated out of view) is as hidden as display: none.
+            const hidden = topLevel.filter((anchor) => {
+              if (!visible(anchor)) return true;
+              const rect = anchor.getBoundingClientRect();
+              return (
+                rect.right <= 0 || rect.left >= innerWidth || rect.bottom <= 0
+              );
+            });
             // A hamburger is a disclosure button that lives in the nav or controls it, and is not an account,
             // language or search disclosure.
             const named = (toggle: Element) =>
@@ -393,14 +456,14 @@ export const probes: Probe[] = [
               );
             });
             const shown = toggles.filter(visible);
-            if (shown.length === 0 || hidden.length === 0) return [];
-            // "When the links fit in one row": estimate the row from each hidden link's text in the nav's font.
+            if (shown.length === 0) return [];
+            // "When the links fit in one row": estimate the row from every primary link's text in the nav's font.
             const style = getComputedStyle(nav);
             const canvas = document.createElement("canvas").getContext("2d");
             let needed = 0;
             if (canvas) {
               canvas.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-              for (const link of hidden)
+              for (const link of topLevel)
                 needed +=
                   canvas.measureText((link.textContent ?? "").trim()).width +
                   28;
@@ -411,7 +474,7 @@ export const probes: Probe[] = [
             const rect = toggle.getBoundingClientRect();
             return [
               {
-                message: `menu toggle is displayed (${Math.round(rect.width)}x${Math.round(rect.height)}px) at ${innerWidth}px wide while ${hidden.length} of ${topLevel.length} primary links are hidden; they need about ${Math.round(needed)}px of a ${budget}px row`,
+                message: `menu toggle is displayed (${Math.round(rect.width)}x${Math.round(rect.height)}px) at ${innerWidth}px wide while ${hidden.length} of ${topLevel.length} primary links are hidden or off-screen; the links need about ${Math.round(needed)}px of a ${budget}px row`,
               },
             ];
           })) as Finding[] | null,
@@ -593,12 +656,87 @@ export const probes: Probe[] = [
         if (opens) openers.push(index);
       }
       let initial = await countModals();
-      if (openers.length === 0 && initial === 0)
+      const findings: Finding[] = [];
+      let sawDialog = false;
+      // Many pages open dialogs from plain buttons that carry no aria-haspopup or aria-controls. With no marked
+      // trigger, press each plain button that is not a dismiss, destructive or submit control, then follow the
+      // flow one level inside whatever dialog opened.
+      if (openers.length === 0 && initial === 0) {
+        const modalSelector =
+          "dialog[open], [role=dialog], [role=alertdialog], [aria-modal=true]";
+        const skip =
+          /close|cancel|dismiss|back|delete|remove|sign.?out|log.?out|pay|buy|purchase|order|submit|send|confirm|save|subscribe|yes|accept|reject|agree/i
+            .source;
+        const eligible = (element: Element, pattern: string) => {
+          const style = getComputedStyle(element);
+          const rect = element.getBoundingClientRect();
+          const form = (element as HTMLButtonElement).form;
+          const type = (element as HTMLButtonElement).type;
+          const label = `${element.getAttribute("aria-label") ?? ""} ${element.textContent ?? ""}`;
+          return (
+            style.display !== "none" &&
+            style.visibility !== "hidden" &&
+            rect.width > 0 &&
+            rect.height > 0 &&
+            !(element as HTMLButtonElement).disabled &&
+            element.getAttribute("aria-disabled") !== "true" &&
+            !(form && type === "submit") &&
+            !new RegExp(pattern, "i").test(label)
+          );
+        };
+        const plain = scope.locator(
+          `:is(button, [role=button]):not(:is(${modalSelector}) *)`,
+        );
+        const inside = page.locator(
+          `:is(${modalSelector}) :is(button, [role=button])`,
+        );
+        const guesses: number[] = [];
+        const plainTotal = Math.min(await plain.count(), 40);
+        for (let index = 0; index < plainTotal; index += 1)
+          if (
+            await plain
+              .nth(index)
+              .evaluate(eligible, skip)
+              .catch(() => false)
+          )
+            guesses.push(index);
+        for (const index of guesses.slice(0, 10)) {
+          try {
+            await plain.nth(index).click({ timeout: 1000 });
+          } catch {
+            continue;
+          }
+          let count = await countModals();
+          if (count > 0) {
+            sawDialog = true;
+            const innerTotal = Math.min(await inside.count(), 8);
+            let pressed = 0;
+            for (let at = 0; at < innerTotal && pressed < 3; at += 1) {
+              const button = inside.nth(at);
+              if (!(await button.evaluate(eligible, skip).catch(() => false)))
+                continue;
+              pressed += 1;
+              try {
+                await button.click({ timeout: 1000 });
+                count = Math.max(count, await countModals());
+              } catch {
+                // The inner button could not be pressed; the count so far stands.
+              }
+            }
+          }
+          if (count > 1)
+            findings.push({
+              message: `${count} modal dialogs open at once after pressing button ${index + 1}, limit 1`,
+            });
+          for (let escape = 0; escape < 3; escape += 1)
+            await page.keyboard.press("Escape");
+        }
+      }
+      if (openers.length === 0 && initial === 0 && !sawDialog)
         return {
           status: "not-applicable",
           reason: "No dialog on the page and no control that opens one.",
         };
-      const findings: Finding[] = [];
       if (initial > 1)
         findings.push({
           message: `${initial} modal dialogs open at once on load, limit 1`,
@@ -925,15 +1063,40 @@ export const probes: Probe[] = [
         if (["fetch", "xhr"].includes(request.resourceType())) requests += 1;
       };
       page.on("request", onRequest);
+      let inflight = 0;
+      const onStart = () => {
+        inflight += 1;
+      };
+      const onEnd = () => {
+        inflight = Math.max(0, inflight - 1);
+      };
+      page.on("request", onStart);
+      page.on("requestfinished", onEnd);
+      page.on("requestfailed", onEnd);
+      /** The page's requests have finished and its DOM has stopped changing: what network idle stands for, without its fixed 500 ms. */
+      const idle = async (milliseconds: number) => {
+        for (let waited = 0; waited < milliseconds; waited += 100) {
+          await quiet(page, 300, 100);
+          if (inflight === 0) return;
+        }
+      };
       try {
         const scrollToBottom = () =>
           page.evaluate(() =>
             window.scrollTo(0, document.documentElement.scrollHeight),
           );
+        // The page's own timers run on a clock the probe can advance, so the 1000 ms window costs no real second. The
+        // clock is installed before a reload, so a timer the page sets while loading (a late ad slot, a deferred
+        // module) is on the clock too and cannot slip past the window.
+        const clocked = await page.clock
+          .install()
+          .then(() => true)
+          .catch(() => false);
+        if (clocked) await page.reload({ waitUntil: "load" });
         await scrollToBottom();
-        await page
-          .waitForLoadState("networkidle", { timeout: 2500 })
-          .catch(() => {});
+        // Network idle stands for 500 ms with nothing in flight: run the page's timers through those 500 ms first.
+        if (clocked) await page.clock.runFor(500).catch(() => undefined);
+        await idle(2500);
         const read = () =>
           footerLink.evaluate((el) => {
             const rect = el.getBoundingClientRect();
@@ -946,7 +1109,11 @@ export const probes: Probe[] = [
           });
         const first = await read();
         requests = 0;
-        await page.waitForTimeout(1000);
+        if (clocked) {
+          // Let the page's timers run through the whole window, then let whatever they started finish.
+          await page.clock.runFor(1000);
+          await idle(1000);
+        } else await page.waitForTimeout(1000);
         const second = await read();
         const findings: Finding[] = [];
         if (second.bottom > second.viewport + 1)
@@ -971,6 +1138,9 @@ export const probes: Probe[] = [
         return verdict(findings);
       } finally {
         page.off("request", onRequest);
+        page.off("request", onStart);
+        page.off("requestfinished", onEnd);
+        page.off("requestfailed", onEnd);
       }
     },
   },
@@ -1241,7 +1411,7 @@ export const probes: Probe[] = [
           await check("deep link");
           const under = await page
             .evaluate(
-              `(${nestedRoutes.toString()})(document.body, ${pickNav.toString()}, ${JSON.stringify(new URL(href).pathname)})`,
+              `(${nestedRoutes.toString()})(document.body, ${pickNav.toString()}, ${JSON.stringify(normalizePath(new URL(href).pathname))})`,
             )
             .catch(() => [] as string[]);
           for (const route of (under as string[]).slice(0, 1))

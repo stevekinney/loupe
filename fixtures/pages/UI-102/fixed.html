@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>
+      UI-102 fixed: an upsell modal with a close button, a decline and Escape
+    </title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px;
+      }
+      dialog {
+        width: 420px;
+        border: 0;
+        border-radius: 12px;
+        padding: 24px;
+        box-shadow: 0 12px 40px rgba(0, 0, 0, 0.3);
+      }
+      dialog::backdrop {
+        background: rgba(0, 0, 0, 0.5);
+      }
+      h2 {
+        margin: 0 0 8px;
+      }
+      .actions {
+        display: flex;
+        gap: 12px;
+        margin-top: 16px;
+      }
+      button {
+        font: inherit;
+        border-radius: 8px;
+        padding: 10px 20px;
+        cursor: pointer;
+      }
+      .upgrade {
+        background: #2f5bd3;
+        color: #fff;
+        border: 0;
+      }
+      .decline {
+        background: #fff;
+        color: #1d2433;
+        border: 1px solid #8a93a6;
+      }
+      .close {
+        position: absolute;
+        top: 12px;
+        right: 12px;
+        width: 32px;
+        height: 32px;
+        padding: 0;
+        border: 0;
+        background: transparent;
+        font-size: 22px;
+        line-height: 1;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Dashboard</h1>
+    <p>Your reports are ready.</p>
+    <dialog id="upsell" aria-labelledby="upsell-title">
+      <button class="close" type="button" aria-label="Close">&times;</button>
+      <h2 id="upsell-title">Go Pro today</h2>
+      <p>Unlock unlimited reports, exports and team sharing.</p>
+      <div class="actions">
+        <button class="upgrade" type="button">Upgrade now</button>
+        <button class="decline" type="button">Cancel</button>
+      </div>
+    </dialog>
+    <script>
+      const dialog = document.getElementById("upsell");
+      for (const button of dialog.querySelectorAll(".close, .decline"))
+        button.addEventListener("click", () => dialog.close());
+      // Escape closes a modal dialog natively; nothing cancels it here.
+      dialog.showModal();
+    </script>
+  </body>
+</html>

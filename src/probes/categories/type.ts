@@ -342,13 +342,30 @@ export const probes: Probe[] = [
               // An inline element is part of its block's lines; the block is what the rule measures.
               if (style.display === "inline") continue;
               if (style.textAlign !== "center") continue;
+              // The block's own text, including text wrapped in inline elements (<p><em>...</em></p>), which
+              // still sits in this block's lines. A nested block is measured on its own.
               const nodes: Text[] = [];
-              for (const child of element.childNodes) {
-                if (
-                  child.nodeType === Node.TEXT_NODE &&
-                  (child as Text).data.trim()
+              const walker = document.createTreeWalker(
+                element,
+                NodeFilter.SHOW_TEXT,
+              );
+              for (
+                let node = walker.nextNode();
+                node;
+                node = walker.nextNode()
+              ) {
+                const text = node as Text;
+                if (!text.data.trim()) continue;
+                let owner: Element | null = text.parentElement;
+                while (
+                  owner &&
+                  owner !== element &&
+                  ["inline", "contents"].includes(
+                    getComputedStyle(owner).display,
+                  )
                 )
-                  nodes.push(child as Text);
+                  owner = owner.parentElement;
+                if (owner === element) nodes.push(text);
               }
               if (nodes.length === 0) continue;
               seen++;

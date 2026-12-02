@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>
+      UI-060 fixed: Delete separated from Edit and styled as destructive
+    </title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px;
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        width: 420px;
+        padding: 10px 0;
+        border-bottom: 1px solid #e6e9f0;
+      }
+      .tools {
+        display: flex;
+        gap: 32px;
+      }
+      .tools button {
+        font: inherit;
+        padding: 4px 10px;
+        border: 1px solid #c4cad6;
+        border-radius: 6px;
+        background: #f3f5f9;
+        color: #1d2433;
+        cursor: pointer;
+      }
+      .tools .delete {
+        background: #fff;
+        color: #b42318;
+        border-color: #b42318;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Invoices</h1>
+    <div class="row">
+      <span>INV-1042</span>
+      <span class="tools">
+        <button type="button" aria-label="Edit invoice INV-1042">
+          &#9998;
+        </button>
+        <button
+          type="button"
+          class="delete"
+          aria-label="Delete invoice INV-1042"
+        >
+          &#128465;
+        </button>
+      </span>
+    </div>
+    <div class="row">
+      <span>INV-1043</span>
+      <span class="tools">
+        <button type="button" aria-label="Edit invoice INV-1043">
+          &#9998;
+        </button>
+        <button
+          type="button"
+          class="delete"
+          aria-label="Delete invoice INV-1043"
+        >
+          &#128465;
+        </button>
+      </span>
+    </div>
+  </body>
+</html>

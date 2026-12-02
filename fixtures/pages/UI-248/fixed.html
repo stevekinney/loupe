@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Customers</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px 16px;
+        max-width: 640px;
+      }
+      form {
+        margin-bottom: 16px;
+      }
+      input[type="search"] {
+        font: inherit;
+        padding: 6px 10px;
+        width: 100%;
+        box-sizing: border-box;
+      }
+      ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      li {
+        padding: 10px 12px;
+        border-bottom: 1px solid #e4e7ec;
+      }
+      h3 {
+        margin: 0;
+        font-size: 16px;
+      }
+      p {
+        margin: 0;
+        color: #475467;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Customers</h1>
+    <form id="search" role="search">
+      <label for="q" class="visually">Search customers</label>
+      <input id="q" name="q" type="search" placeholder="Search customers" />
+    </form>
+    <ul id="results"></ul>
+    <script>
+      const CUSTOMERS = [
+        { name: "Acme, Inc.", city: "Phoenix" },
+        { name: "Globex Corporation", city: "Springfield" },
+        { name: "Initech", city: "Austin" },
+        { name: "Umbrella Holdings", city: "Raccoon City" },
+        { name: "Café Rouge", city: "Montreal" },
+      ];
+      // Fold case, accents and punctuation, then match words, tolerating one typo in longer words.
+      const fold = (text) =>
+        text
+          .normalize("NFD")
+          .replace(/[̀-ͯ]/g, "")
+          .toLowerCase()
+          .split(/[^a-z0-9]+/)
+          .filter(Boolean);
+      function within(a, b, limit) {
+        if (Math.abs(a.length - b.length) > limit) return false;
+        const d = Array.from({ length: a.length + 1 }, (_, i) => [
+          i,
+          ...Array(b.length).fill(0),
+        ]);
+        for (let j = 0; j <= b.length; j++) d[0][j] = j;
+        for (let i = 1; i <= a.length; i++)
+          for (let j = 1; j <= b.length; j++)
+            d[i][j] = Math.min(
+              d[i - 1][j] + 1,
+              d[i][j - 1] + 1,
+              d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1),
+            );
+        return d[a.length][b.length] <= limit;
+      }
+      function matches(customer, query) {
+        const words = fold(customer.name + " " + customer.city);
+        return fold(query).every((term) =>
+          words.some(
+            (w) =>
+              w.startsWith(term) || within(term, w, term.length >= 3 ? 1 : 0),
+          ),
+        );
+      }
+      const q = document.getElementById("q");
+      function render() {
+        const rows = CUSTOMERS.filter((c) => matches(c, q.value));
+        document.getElementById("results").innerHTML = rows
+          .map((c) => `<li><h3>${c.name}</h3><p>${c.city}</p></li>`)
+          .join("");
+      }
+      document.getElementById("search").addEventListener("submit", (e) => {
+        e.preventDefault();
+        render();
+      });
+      render();
+    </script>
+  </body>
+</html>

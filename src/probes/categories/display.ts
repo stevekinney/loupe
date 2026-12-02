@@ -125,6 +125,18 @@ export const probes: Probe[] = [
                 element: name,
               });
             }
+            // A fixed pixel height that makes the bar scroll vertically hides its overflowing items behind a scrollbar:
+            // the same defect as clipping them. A bar with no fixed CSS height (a tall sidebar) is left alone.
+            if (
+              /auto|scroll/.test(style.overflowY) &&
+              /^[\d.]+px$/.test(height) &&
+              bar.scrollHeight > bar.clientHeight + 1
+            ) {
+              findings.push({
+                message: `scrollHeight ${bar.scrollHeight} > clientHeight ${bar.clientHeight} + 1 in a bar with a fixed CSS height of ${height} and overflow ${style.overflowY}`,
+                element: name,
+              });
+            }
             if (clips && !scrolls && bar.scrollWidth > bar.clientWidth + 1) {
               findings.push({
                 message: `scrollWidth ${bar.scrollWidth} > clientWidth ${bar.clientWidth} + 1 with overflow ${style.overflowX}`,
@@ -221,7 +233,27 @@ export const probes: Probe[] = [
               await page.evaluate(() =>
                 (document.activeElement as HTMLElement | null)?.blur(),
               );
-              await page.waitForTimeout(200);
+              await page.evaluate(async () => {
+                const frame = () =>
+                  new Promise<void>((resolve) =>
+                    requestAnimationFrame(() => resolve()),
+                  );
+                await frame();
+                await Promise.all(
+                  document
+                    .getAnimations()
+                    .filter(
+                      (animation) =>
+                        animation.effect?.getComputedTiming().endTime !==
+                        Infinity,
+                    )
+                    .map((animation) =>
+                      animation.finished.catch(() => undefined),
+                    ),
+                );
+                await frame();
+                await frame();
+              });
               return marked.first().screenshot({ timeout: 3000 });
             };
             const first = await shot();
@@ -230,7 +262,12 @@ export const probes: Probe[] = [
             } catch {
               continue;
             }
-            const second = await shot();
+            let second = await shot();
+            // A mark drawn from state that settles a beat after the click (a debounced handler) may not be on
+            // screen yet. Photograph again until the pictures differ or the 200ms a fixed wait used to give runs out.
+            const deadline = Date.now() + 200;
+            while (first.equals(second) && Date.now() < deadline)
+              second = await marked.first().screenshot({ timeout: 3000 });
             const toggled = await control.evaluate((element) => {
               const input = element as HTMLInputElement;
               return (
@@ -715,9 +752,10 @@ export const probes: Probe[] = [
               0.7152 * channel(color.g) +
               0.0722 * channel(color.b)
             : 1;
-          const declared = [document.documentElement, document.body]
-            .map((element) => getComputedStyle(element).colorScheme)
-            .join(" ");
+          // The root element only: the viewport scrollbar and the page canvas follow it, not the body.
+          const declared = getComputedStyle(
+            document.documentElement,
+          ).colorScheme;
           const meta = Array.from(
             document.querySelectorAll<HTMLMetaElement>(
               'meta[name="color-scheme"]',

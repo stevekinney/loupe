@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Customers</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px;
+        color: #1b1f24;
+      }
+      table {
+        border-collapse: collapse;
+        min-width: 560px;
+        margin: 16px 0;
+      }
+      th,
+      td {
+        padding: 8px 16px;
+        border-bottom: 1px solid #d6dbe1;
+        text-align: left;
+      }
+      button {
+        font: inherit;
+        padding: 8px 16px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Customers</h1>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>ZIP</th>
+          <th>Account number</th>
+        </tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <button type="button" id="export">Export CSV</button>
+    <script>
+      const customers = [
+        { name: "Ada Okafor", zip: "02139", account: "4856123409871234" },
+        { name: "Bram Visser", zip: "07030", account: "4012888888881881" },
+        { name: "Chiara Rossi", zip: "90210", account: "5500005555555559" },
+      ];
+      const body = document.getElementById("rows");
+      for (const customer of customers) {
+        const tr = document.createElement("tr");
+        for (const text of [customer.name, customer.zip, customer.account]) {
+          const td = document.createElement("td");
+          td.textContent = text;
+          tr.append(td);
+        }
+        body.append(tr);
+      }
+      document.getElementById("export").addEventListener("click", () => {
+        const lines = [
+          ["Name", "ZIP", "Account number"],
+          ...customers.map((c) => [c.name, c.zip, c.account]),
+        ];
+        const blob = new Blob(
+          [lines.map((line) => line.join(",")).join("\n") + "\n"],
+          { type: "text/csv" },
+        );
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(blob);
+        link.download = "customers.csv";
+        document.body.append(link);
+        link.click();
+        link.remove();
+      });
+    </script>
+  </body>
+</html>

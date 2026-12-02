@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>UI-176 defect: a button nested inside a link</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px;
+      }
+      ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        max-width: 520px;
+      }
+      li {
+        border: 1px solid #ccc;
+        border-radius: 8px;
+        margin-bottom: 8px;
+      }
+      a.row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 12px 16px;
+        color: inherit;
+        text-decoration: none;
+      }
+      .meta {
+        color: #555;
+        font-size: 14px;
+      }
+      button {
+        font: inherit;
+        padding: 6px 12px;
+        border: 1px solid #888;
+        border-radius: 6px;
+        background: #fff;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Inbox</h1>
+    <ul>
+      <li>
+        <a class="row" href="/threads/launch-plan">
+          <span
+            ><strong>Launch plan</strong><br /><span class="meta"
+              >Maya Chen, 9:14 AM</span
+            ></span
+          >
+          <button type="button">Archive</button>
+        </a>
+      </li>
+      <li>
+        <a class="row" href="/threads/invoice-4471">
+          <span
+            ><strong>Invoice 4471</strong><br /><span class="meta"
+              >Billing, Yesterday</span
+            ></span
+          >
+          <button type="button">Archive</button>
+        </a>
+      </li>
+    </ul>
+  </body>
+</html>

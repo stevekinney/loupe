@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>UI-214 defect: a site header</title>
+    <style>
+      body {
+        margin: 0;
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+      }
+      header {
+        background: #12284f;
+        color: #fff;
+        height: 56px;
+        box-sizing: border-box;
+        padding: 0 16px;
+        display: flex;
+        align-items: center;
+        gap: 24px;
+      }
+      .brand {
+        font-weight: 700;
+        font-size: 20px;
+        white-space: nowrap;
+      }
+      nav ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 20px;
+      }
+      nav a {
+        color: #fff;
+        text-decoration: none;
+      }
+      main {
+        position: relative;
+        background: #fff;
+        padding: 24px 16px;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <span class="brand">Fernwood Outfitters</span>
+      <nav aria-label="Main">
+        <ul>
+          <li><a href="#tents">Tents</a></li>
+          <li><a href="#packs">Backpacks</a></li>
+          <li><a href="#bags">Sleeping bags</a></li>
+          <li><a href="#stoves">Camp stoves</a></li>
+          <li><a href="#boots">Hiking boots</a></li>
+          <li><a href="#jackets">Rain jackets</a></li>
+          <li><a href="#sale">Clearance</a></li>
+          <li><a href="#stores">Find a store</a></li>
+          <li><a href="#guides">Trail guides</a></li>
+        </ul>
+      </nav>
+    </header>
+    <main>
+      <h1>Winter sale</h1>
+      <p>Up to forty percent off selected gear.</p>
+    </main>
+  </body>
+</html>

@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Trail Notes</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        color: #1c2430;
+      }
+      main {
+        padding: 24px 16px;
+        max-width: 640px;
+        margin: 0 auto;
+      }
+      body.locked {
+        overflow: hidden;
+      }
+      .app-wall {
+        position: fixed;
+        inset: 0;
+        z-index: 100;
+        background: #fff;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 20px;
+        padding: 24px;
+        text-align: center;
+      }
+      .app-wall[hidden] {
+        display: none;
+      }
+      .app-wall h2 {
+        font-size: 28px;
+        margin: 0;
+      }
+      .app-wall .install {
+        font: inherit;
+        font-size: 18px;
+        padding: 14px 28px;
+        border: 0;
+        border-radius: 8px;
+        background: #2f5bd3;
+        color: #fff;
+      }
+      .app-wall a {
+        font-size: 10px;
+        color: #b4b9c0;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Ten ridge walks within an hour of the city</h1>
+      <p>
+        Every route here has been walked in the last year, with notes on
+        parking, mud and where the view opens up.
+      </p>
+    </main>
+    <div class="app-wall" id="app-wall" hidden>
+      <h2>Trail Notes is better in the app</h2>
+      <button class="install" type="button">Get the app</button>
+      <a href="#continue" id="continue">continue to mobile site</a>
+    </div>
+    <script>
+      // First visit on a phone: after a couple of seconds, cover the page with the app pitch.
+      if (window.matchMedia("(max-width: 600px)").matches) {
+        setTimeout(function () {
+          document.getElementById("app-wall").hidden = false;
+          document.body.classList.add("locked");
+        }, 2000);
+      }
+      document
+        .getElementById("continue")
+        .addEventListener("click", function (event) {
+          event.preventDefault();
+          document.getElementById("app-wall").hidden = true;
+          document.body.classList.remove("locked");
+        });
+    </script>
+  </body>
+</html>

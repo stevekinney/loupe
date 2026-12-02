@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>UI-043 defect: required fields left unmarked</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px;
+        max-width: 480px;
+      }
+      label {
+        display: block;
+        font-weight: 600;
+        margin-bottom: 4px;
+      }
+      input {
+        font: inherit;
+        padding: 8px;
+        width: 100%;
+        box-sizing: border-box;
+        border: 1px solid #767676;
+        border-radius: 4px;
+      }
+      .field {
+        margin-bottom: 20px;
+      }
+      button {
+        font: inherit;
+        padding: 10px 18px;
+        background: #2f5bd3;
+        color: #fff;
+        border: 0;
+        border-radius: 4px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Request a quote</h1>
+    <form action="/quote" method="post">
+      <div class="field">
+        <label for="name">Full name</label>
+        <input id="name" name="name" required autocomplete="name" />
+      </div>
+      <div class="field">
+        <label for="email">Email address</label>
+        <input
+          id="email"
+          name="email"
+          type="email"
+          required
+          autocomplete="email"
+        />
+      </div>
+      <div class="field">
+        <label for="company">Company</label>
+        <input id="company" name="company" autocomplete="organization" />
+      </div>
+      <div class="field">
+        <label for="phone">Phone</label>
+        <input id="phone" name="phone" type="tel" autocomplete="tel" />
+      </div>
+      <div class="field">
+        <label for="referrer">How did you hear about us?</label>
+        <input id="referrer" name="referrer" />
+      </div>
+      <button type="submit">Request quote</button>
+    </form>
+  </body>
+</html>

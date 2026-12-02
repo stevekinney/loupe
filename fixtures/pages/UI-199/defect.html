@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>UI-199 defect: a real zero shown as missing</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px;
+        max-width: 480px;
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+      }
+      th,
+      td {
+        text-align: left;
+        padding: 8px;
+        border-bottom: 1px solid #ddd;
+      }
+      td.value {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Store dashboard</h1>
+    <table>
+      <thead>
+        <tr>
+          <th>Metric</th>
+          <th>Value</th>
+        </tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <script type="module">
+      const { metrics } = await (await fetch("data.json")).json();
+      const rows = document.getElementById("rows");
+      for (const metric of metrics) {
+        const row = document.createElement("tr");
+        const label = document.createElement("td");
+        const value = document.createElement("td");
+        label.textContent = metric.label;
+        value.className = "value";
+        // Falsiness check: 0 is treated the same as missing.
+        value.textContent = metric.value ? String(metric.value) : "—";
+        row.append(label, value);
+        rows.append(row);
+      }
+    </script>
+  </body>
+</html>

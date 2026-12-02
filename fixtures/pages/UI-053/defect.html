@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>UI-053 defect: rows that are links but don't look clickable</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px;
+      }
+      .list {
+        width: 420px;
+        border: 1px solid #d5d9e2;
+        border-radius: 8px;
+      }
+      .row {
+        padding: 12px 16px;
+        border-bottom: 1px solid #e6e9f0;
+        color: #1d2433;
+        background: #fff;
+        cursor: default;
+      }
+      .row:last-child {
+        border-bottom: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Recent files</h1>
+    <div class="list">
+      <div class="row" role="link" tabindex="0" data-href="#budget">
+        Q3 budget.xlsx
+      </div>
+      <div class="row" role="link" tabindex="0" data-href="#roadmap">
+        Roadmap draft.docx
+      </div>
+      <div class="row" role="link" tabindex="0" data-href="#notes">
+        Meeting notes.md
+      </div>
+    </div>
+    <script>
+      for (const row of document.querySelectorAll(".row")) {
+        row.addEventListener("click", () => {
+          location.hash = row.dataset.href;
+        });
+      }
+    </script>
+  </body>
+</html>

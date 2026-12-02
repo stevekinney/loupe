@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>UI-177 defect: a disclosure that lies about its state</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px;
+        max-width: 560px;
+      }
+      .item {
+        border-bottom: 1px solid #ccc;
+      }
+      .toggle {
+        display: block;
+        width: 100%;
+        text-align: left;
+        font: inherit;
+        font-weight: 600;
+        padding: 12px 0;
+        border: 0;
+        background: none;
+        cursor: pointer;
+      }
+      .panel {
+        padding: 0 0 12px;
+      }
+      .panel[hidden] {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Shipping questions</h1>
+    <div class="item">
+      <button
+        type="button"
+        class="toggle"
+        id="t1"
+        aria-expanded="false"
+        aria-controls="answer-1"
+      >
+        How long does delivery take?
+      </button>
+      <div class="panel" id="panel-1" hidden>
+        Most orders arrive within three business days.
+      </div>
+    </div>
+    <div class="item">
+      <button
+        type="button"
+        class="toggle"
+        id="t2"
+        aria-expanded="false"
+        aria-controls="answer-2"
+      >
+        Can I return an item?
+      </button>
+      <div class="panel" id="panel-2" hidden>
+        Yes, within 30 days of delivery, unused and in its packaging.
+      </div>
+    </div>
+    <script>
+      for (const [toggle, panel] of [
+        ["t1", "panel-1"],
+        ["t2", "panel-2"],
+      ]) {
+        const button = document.getElementById(toggle);
+        const target = document.getElementById(panel);
+        button.addEventListener("click", () => {
+          target.hidden = !target.hidden;
+        });
+      }
+    </script>
+  </body>
+</html>

@@ -21,16 +21,20 @@ async function startTabbingAt(page: Page, root: ReturnType<Page["locator"]>) {
   void page;
 }
 
+const tabbableSelector =
+  'a[href],button:not([disabled]),input:not([type=hidden]):not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex^="-"])';
+
 /**
- * Presses Tab through `container` and reports every stop that moves up the page, or left within a row, relative to the
- * previous stop. Fixed and sticky stops are skipped because their position says nothing about reading order.
+ * Walks the Tab order of `container`, starting on its first focusable element, and reports every stop that moves up the
+ * page, or left within a row, relative to the previous stop. Fixed and sticky stops are skipped because their position
+ * says nothing about reading order. The first stop is focused directly: moving the selection to the container does not
+ * make the next Tab start there, so a container with focusable elements before it would never be entered.
  */
 async function walkTabOrder(
   page: Page,
   container: Locator,
   tabbable: number,
 ): Promise<Finding[]> {
-  await startTabbingAt(page, container);
   type Stop = {
     name: string;
     top: number;
@@ -41,7 +45,18 @@ async function walkTabOrder(
   const stops: Stop[] = [];
   const seen = new Set<string>();
   for (let press = 0; press < Math.min(tabbable + 5, 80); press += 1) {
-    await page.keyboard.press("Tab");
+    if (press === 0) {
+      await container.evaluate((root, selector) => {
+        (document.activeElement as HTMLElement | null)?.blur?.();
+        [...root.querySelectorAll<HTMLElement>(selector)]
+          .find(
+            (element) =>
+              element.tabIndex >= 0 &&
+              element.checkVisibility({ visibilityProperty: true }),
+          )
+          ?.focus();
+      }, tabbableSelector);
+    } else await page.keyboard.press("Tab");
     const stop: Stop | null = await container.evaluate((root) => {
       const active = document.activeElement as HTMLElement | null;
       if (!active || active === document.body || !root.contains(active))
@@ -435,17 +450,79 @@ export const probes: Probe[] = [
         message: "tabindex greater than 0 overrides the natural focus order",
         element,
       }));
-      const tabbableSelector =
-        'a[href],button:not([disabled]),input:not([type=hidden]):not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex^="-"])';
       // A whole page legitimately mixes columns (a sidebar, then the main column), so the upward-move test only applies
       // inside one container: each form on a page, or the scope itself when it is a single stage.
       const containers: Locator[] = [];
+      // Elements this probe tagged so it can walk them, removed again before it returns.
+      const marker = "data-loupe-tab-order";
       if (mode === "fixture") containers.push(scope);
       else {
-        const forms = scope.locator("form, [role=form]");
-        const total = Math.min(await forms.count(), 6);
+        // Forms are always walked, because their fields are meant to be read in order. Any other container (a group, a
+        // toolbar, a page section) is walked only when the layout really puts its children in a different order from the
+        // source: some child sits above, or to the left in the same row of, the child before it. A footer of link
+        // columns or a sidebar beside the main column is read column by column on purpose and is left alone.
+        const total = await scope.evaluate((root, attribute) => {
+          const tabbable =
+            'a[href],button:not([disabled]),input:not([type=hidden]):not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex^="-"])';
+          const usable = (element: HTMLElement) =>
+            element.checkVisibility({ visibilityProperty: true }) &&
+            [...element.querySelectorAll<HTMLElement>(tabbable)].filter(
+              (stop) => stop.checkVisibility({ visibilityProperty: true }),
+            ).length >= 2;
+          const forms = [
+            ...root.querySelectorAll<HTMLElement>("form, [role=form]"),
+          ].filter(usable);
+          const reordered = new Set<HTMLElement>();
+          for (const parent of [
+            root as HTMLElement,
+            ...root.querySelectorAll<HTMLElement>("*"),
+          ]) {
+            const style = getComputedStyle(parent);
+            if (!/flex|grid/.test(style.display) || style.direction === "rtl")
+              continue;
+            const rects = [...parent.children]
+              .filter(
+                (child): child is HTMLElement =>
+                  child instanceof HTMLElement &&
+                  child.checkVisibility({ visibilityProperty: true }) &&
+                  !/absolute|fixed/.test(getComputedStyle(child).position),
+              )
+              .map((child) => child.getBoundingClientRect())
+              .filter((rect) => rect.width > 0 && rect.height > 0);
+            for (let index = 1; index < rects.length; index += 1) {
+              const previous = rects[index - 1]!;
+              const current = rects[index]!;
+              const above = current.bottom <= previous.top + 2;
+              const sameRow =
+                current.top < previous.bottom - 2 &&
+                previous.top < current.bottom - 2;
+              if (above || (sameRow && current.right <= previous.left + 2)) {
+                reordered.add(parent);
+                break;
+              }
+            }
+          }
+          const groups = [
+            ...root.querySelectorAll<HTMLElement>(
+              "fieldset, [role=group], [role=radiogroup], [role=toolbar]",
+            ),
+            ...reordered,
+          ].filter(usable);
+          // A group already inside a form, or inside another group, is walked as part of that container.
+          const outerGroups = [...new Set(groups)].filter(
+            (element) =>
+              !forms.some((form) => form.contains(element)) &&
+              !groups.some(
+                (other) => other !== element && other.contains(element),
+              ),
+          );
+          const chosen = [...forms.slice(0, 6), ...outerGroups.slice(0, 6)];
+          for (const [index, element] of chosen.entries())
+            element.setAttribute(attribute, String(index));
+          return chosen.length;
+        }, marker);
         for (let index = 0; index < total; index += 1)
-          containers.push(forms.nth(index));
+          containers.push(scope.locator(`[${marker}="${index}"]`));
       }
       let examined = 0;
       for (const container of containers) {
@@ -461,16 +538,30 @@ export const probes: Probe[] = [
         examined += 1;
         findings.push(...(await walkTabOrder(page, container, tabbable)));
       }
+      if (mode !== "fixture")
+        await scope.evaluate((root, attribute) => {
+          for (const element of root.querySelectorAll(`[${attribute}]`))
+            element.removeAttribute(attribute);
+        }, marker);
       if (examined === 0 && findings.length === 0) {
         return {
           status: "not-applicable",
           reason:
             mode === "fixture"
               ? "Fewer than two keyboard-focusable elements in scope."
-              : "No form with two or more keyboard-focusable controls and no positive tabindex in scope.",
+              : "No form, group or CSS-reordered container with two or more keyboard-focusable controls, and no positive tabindex, in scope.",
         };
       }
-      return verdict(findings);
+      // A form inside a reordered container is walked twice; report each stop once.
+      const reported = new Set<string>();
+      return verdict(
+        findings.filter((finding) => {
+          const key = `${finding.message}|${finding.element ?? ""}`;
+          if (reported.has(key)) return false;
+          reported.add(key);
+          return true;
+        }),
+      );
     },
   },
   {
@@ -491,28 +582,89 @@ export const probes: Probe[] = [
           reason: "The page clock could not be installed.",
         };
       }
-      const draftField = scope
-        .locator(
-          "input:not([type]), input[type=text], input[type=email], textarea",
-        )
-        .first();
-      let draft: string | null = null;
-      if ((await draftField.count()) > 0 && (await draftField.isVisible())) {
-        await draftField.fill("loupe draft");
-        draft = "loupe draft";
+      // Every text field gets its own draft (up to four), because a page may keep the message and not the subject line.
+      const fields = scope.locator(
+        "textarea, input:not([type]), input[type=text], input[type=email]",
+      );
+      const typed = new Map<number, string>();
+      for (
+        let index = 0;
+        index < Math.min(await fields.count(), 4);
+        index += 1
+      ) {
+        const field = fields.nth(index);
+        if (!(await field.isVisible()) || !(await field.isEditable())) continue;
+        await field.fill(`loupe draft ${index + 1}`);
+        typed.set(index, await field.inputValue());
       }
+      /** What each field that was typed into holds now; null when it is gone. */
+      const readDrafts = async () => {
+        const total = await fields.count();
+        return Promise.all(
+          [...typed].map(async ([index, value]) => ({
+            value,
+            current:
+              index < total
+                ? await fields
+                    .nth(index)
+                    .inputValue({ timeout: 1000 })
+                    .catch(() => null)
+                : null,
+          })),
+        );
+      };
       const dialogSelector = "[role=dialog],[role=alertdialog],dialog[open]";
-      const extend = /extend|stay|keep|renew|continue|still (here|working)/i;
+      const extend =
+        /extend|stay|keep|renew|refresh|prolong|resume|continue|more time|add time|still (here|working)/i;
       // Only a dialog about the session counts; a cookie or newsletter dialog is some other rule's concern.
       const sessionText =
         /session|expir|time[sd]? ?out|inactiv|idle|sign(ed)? ?out|log(ged)? ?out|still (here|working|there)/i;
-      for (let minute = 1; minute <= 30; minute += 1) {
-        await page.clock.runFor(60_000);
+      // A page that ends the session in silence shows no dialog at all: it moves to another address, clears the form,
+      // or announces the end in its text. Only what is new since the first look counts as the session ending.
+      const startUrl = page.url();
+      const endedText =
+        /session (has |had )?(expired|ended|timed out)|(been|were|are now) (signed|logged) out|logged you out|signed you out/i;
+      const readText = () =>
+        scope.evaluate((root) => (root as HTMLElement).innerText ?? "");
+      const alreadyEnded = endedText.test(await readText());
+      const sessionEnd = async (): Promise<string | null> => {
+        try {
+          if (page.url() !== startUrl) return `the page moved to ${page.url()}`;
+          if (
+            typed.size > 0 &&
+            (await readDrafts()).some((entry) => entry.current !== entry.value)
+          )
+            return "the draft field was cleared or removed";
+          if (!alreadyEnded && endedText.test(await readText()))
+            return "the page now says the session has ended";
+        } catch {
+          return page.url() !== startUrl ? "the page navigated away" : null;
+        }
+        return null;
+      };
+      // A timer callback that throws makes runFor throw too; that is the page's own error, not a reason to stop looking.
+      const tick = () => page.clock.runFor(10_000).catch(() => undefined);
+      // Ten-second steps, so a warning shown for the last 20 seconds (WCAG 2.2.1) is never stepped over.
+      for (let step = 1; step <= 180; step += 1) {
+        await tick();
+        const minute = Math.round((step * 10) / 6) / 10;
         const dialog = page
           .locator(dialogSelector)
           .filter({ hasText: sessionText })
           .first();
-        if (!(await dialog.isVisible().catch(() => false))) continue;
+        if (!(await dialog.isVisible().catch(() => false))) {
+          const ended = await sessionEnd();
+          if (ended)
+            return {
+              status: "fail",
+              findings: [
+                {
+                  message: `The session ended after ${minute} minute(s) of simulated time (${ended}) with no dialog warning of it first`,
+                },
+              ],
+            };
+          continue;
+        }
         const button = dialog
           .locator("button, [role=button], a[href]")
           .filter({ hasText: extend })
@@ -527,13 +679,66 @@ export const probes: Probe[] = [
             ],
           };
         }
+        // The warning must come at least 20 seconds before the session ends (WCAG 2.2.1). It appeared within the last ten
+        // seconds, so a session that is already over, or over after ten more, was warned of for under 20 seconds.
+        const lateEnd =
+          (await sessionEnd()) ?? (await tick().then(() => sessionEnd()));
+        if (lateEnd)
+          return {
+            status: "fail",
+            findings: [
+              {
+                message: `A warning dialog appeared after ${minute} minute(s) of simulated time, but the session ended within 20 seconds of it (${lateEnd}); WCAG 2.2.1 needs at least 20 seconds`,
+              },
+            ],
+          };
         await button.click();
         const findings: Finding[] = [];
-        if (draft !== null && (await draftField.inputValue()) !== draft)
+        if (
+          typed.size > 0 &&
+          (await readDrafts()).some((entry) => entry.current !== entry.value)
+        )
           findings.push({
             message:
               "The draft field's value changed after the session was extended",
           });
+        // Extending has to work: the session must not end for a while after it, unless the page warns again first. The
+        // dialog's own wording is the only hint of how long a session lasts, so look as far ahead as one warning period.
+        let warnedAgain = false;
+        let dialogClosed = !(await dialog.isVisible().catch(() => false));
+        for (let later = 1; later <= 150; later += 1) {
+          await tick();
+          const open = await dialog.isVisible().catch(() => false);
+          if (!open) dialogClosed = true;
+          else if (dialogClosed) warnedAgain = true;
+          const ended = await sessionEnd();
+          if (!ended) continue;
+          if (!warnedAgain && later <= 36)
+            findings.push({
+              message: `The session ended ${later * 10} seconds after the extend action was activated (${ended}), with no new warning, so the action did not extend it`,
+            });
+          // The session is over: the draft must still be recoverable, for example restored when the page is reloaded.
+          if (typed.size > 0) {
+            try {
+              await page.goto(startUrl, { waitUntil: "load" });
+              // Only the page the draft was typed on can show it again; a sign-in page's own field says nothing. One
+              // field coming back is a recoverable draft; none of them is not.
+              if (
+                page.url() === startUrl &&
+                !(await readDrafts()).some(
+                  (entry) => entry.current === entry.value,
+                )
+              )
+                findings.push({
+                  message:
+                    "After the session ended no draft was recoverable: every field typed into is empty when the page is loaded again",
+                });
+            } catch {
+              /* the page could not be loaded again, so there is no field to read */
+            }
+          }
+          break;
+        }
         return verdict(findings);
       }
       return {

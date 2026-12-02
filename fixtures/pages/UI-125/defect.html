@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Newsletter signup</title>
+    <style>
+      body { font: 16px/1.5 system-ui, sans-serif; max-width: 400px; margin: 0 auto; padding: 16px; }
+      label { display: block; margin: 12px 0 4px; }
+      input, select { font-family: inherit; font-size: 14px; padding: 8px; width: 100%; box-sizing: border-box; }
+      button { font: inherit; padding: 8px 16px; margin-top: 16px; }
+    </style>
+  </head>
+  <body>
+    <h1>Get the weekly digest</h1>
+    <form action="/subscribe" method="post">
+      <label for="name">Name</label>
+      <input id="name" name="name" autocomplete="name" />
+      <label for="email">Email</label>
+      <input id="email" name="email" type="email" autocomplete="email" />
+      <label for="topic">Topic</label>
+      <select id="topic" name="topic"><option>Design</option><option>Engineering</option></select>
+      <button type="submit">Subscribe</button>
+    </form>
+  </body>
+</html>

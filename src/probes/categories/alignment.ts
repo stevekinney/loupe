@@ -989,13 +989,21 @@ export const probes: Probe[] = [
           const rect = control.getBoundingClientRect();
           return rect.width > 0 && rect.height > 0;
         });
+        // Controls share a row through their parent, or through the grandparent when each one sits in its own
+        // field wrapper (a label and its input in a div, side by side in a flex row).
         const byParent = new Map<Element, HTMLElement[]>();
         for (const control of controls) {
           if (!control.parentElement) continue;
-          byParent.set(control.parentElement, [
-            ...(byParent.get(control.parentElement) ?? []),
-            control,
-          ]);
+          const group =
+            [control.parentElement, control.parentElement.parentElement].find(
+              (ancestor) =>
+                !!ancestor &&
+                ancestor !== root.parentElement &&
+                controls.some(
+                  (other) => other !== control && ancestor.contains(other),
+                ),
+            ) ?? control.parentElement;
+          byParent.set(group, [...(byParent.get(group) ?? []), control]);
         }
         const findings: { message: string; element: string }[] = [];
         let rows = 0;

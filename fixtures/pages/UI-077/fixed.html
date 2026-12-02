@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>UI-077 fixed: account tabs</title>
+    <style>
+body{margin:0;font:16px/1.5 system-ui,sans-serif;color:#1a1a1a;background:#fff}
+
+main{padding:24px;max-width:640px}
+[role=tablist]{display:flex;gap:4px;border-bottom:1px solid #d4d4d8}
+[role=tab]{font:inherit;padding:10px 16px;border:0;border-bottom:3px solid transparent;background:transparent;color:#3f3f46;cursor:pointer}
+[role=tab][aria-selected=true]{color:#1d4ed8;font-weight:700;border-bottom-color:#1d4ed8}
+[role=tabpanel]{padding:16px 0}
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Account</h1>
+      <div role="tablist" aria-label="Account sections">
+        <button role="tab" id="tab-profile" aria-selected="true" aria-controls="panel-profile" type="button">Profile</button>
+        <button role="tab" id="tab-security" aria-selected="false" aria-controls="panel-security" tabindex="-1" type="button">Security</button>
+        <button role="tab" id="tab-billing" aria-selected="false" aria-controls="panel-billing" tabindex="-1" type="button">Billing</button>
+      </div>
+      <div role="tabpanel" id="panel-profile" aria-labelledby="tab-profile"><p>Your name, photo and contact details.</p></div>
+      <div role="tabpanel" id="panel-security" aria-labelledby="tab-security" hidden><p>Password and two-step verification.</p></div>
+      <div role="tabpanel" id="panel-billing" aria-labelledby="tab-billing" hidden><p>Plan, invoices and payment method.</p></div>
+    </main>
+    <script>
+      const tabs = [...document.querySelectorAll("[role=tab]")];
+      for (const tab of tabs) {
+        tab.addEventListener("click", () => {
+          for (const other of tabs) {
+            const on = other === tab;
+            other.setAttribute("aria-selected", String(on));
+            other.tabIndex = on ? 0 : -1;
+            document.getElementById(other.getAttribute("aria-controls")).hidden = !on;
+          }
+        });
+      }
+    </script>
+  </body>
+</html>

@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Schedule a callback</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px;
+        color: #1b1f24;
+      }
+      form {
+        max-width: 360px;
+      }
+      .field {
+        margin-bottom: 16px;
+      }
+      label {
+        display: block;
+        font-weight: 600;
+        margin-bottom: 4px;
+      }
+      input {
+        font: inherit;
+        width: 100%;
+        box-sizing: border-box;
+        padding: 8px 12px;
+        border: 1px solid #8a94a0;
+        border-radius: 4px;
+      }
+      button {
+        font: inherit;
+        padding: 8px 20px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Schedule a callback</h1>
+    <form action="/callbacks" method="post">
+      <div class="field">
+        <label for="phone">Phone number</label>
+        <input
+          id="phone"
+          name="phone"
+          type="tel"
+          autocomplete="tel"
+          placeholder="(555) 123-4567"
+        />
+      </div>
+      <div class="field">
+        <label for="day">Preferred day</label>
+        <input id="day" name="day" type="text" placeholder="MM/DD/YYYY" />
+      </div>
+      <button type="submit">Request a callback</button>
+    </form>
+  </body>
+</html>

@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Catalog</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px 16px;
+        max-width: 640px;
+      }
+      .controls {
+        display: flex;
+        gap: 16px;
+        flex-wrap: wrap;
+        margin-bottom: 16px;
+      }
+      select,
+      button {
+        font: inherit;
+        padding: 6px 10px;
+      }
+      label {
+        display: flex;
+        flex-direction: column;
+        font-size: 14px;
+      }
+      ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      li {
+        padding: 10px 12px;
+        border-bottom: 1px solid #e4e7ec;
+      }
+      nav {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        margin-top: 16px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Catalog</h1>
+    <div class="controls">
+      <label
+        >Category
+        <select id="category" name="category">
+          <option value="all">All</option>
+          <option value="books">Books</option>
+          <option value="games">Games</option>
+        </select>
+      </label>
+      <label
+        >Sort
+        <select id="sort" name="sort">
+          <option value="name">Name</option>
+          <option value="price">Price</option>
+        </select>
+      </label>
+    </div>
+    <ul id="results"></ul>
+    <nav aria-label="Pagination">
+      <button type="button" id="previous" aria-label="Previous">
+        Previous
+      </button>
+      <span aria-current="page" id="page">1</span>
+      <button type="button" id="next" aria-label="Next">Next</button>
+    </nav>
+    <script>
+      const PRODUCTS = Array.from({ length: 24 }, (_, i) => ({
+        id: i + 1,
+        name: "Product " + String(i + 1).padStart(2, "0"),
+        category: i % 3 === 2 ? "games" : "books",
+        price: ((i * 7) % 20) + 5,
+      }));
+      const PAGE_SIZE = 5;
+      // Filters, sort and page live only in memory.
+      const state = { category: "all", sort: "name", page: 1 };
+      function render() {
+        let rows = PRODUCTS.filter(
+          (p) => state.category === "all" || p.category === state.category,
+        );
+        rows = [...rows].sort((a, b) =>
+          state.sort === "price"
+            ? a.price - b.price || a.id - b.id
+            : a.name.localeCompare(b.name),
+        );
+        const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+        state.page = Math.min(state.page, pages);
+        const slice = rows.slice(
+          (state.page - 1) * PAGE_SIZE,
+          state.page * PAGE_SIZE,
+        );
+        document.getElementById("results").innerHTML = slice
+          .map(
+            (p) =>
+              `<li><a href="detail.html?id=${p.id}">${p.name}</a> · ${p.category} · $${p.price}</li>`,
+          )
+          .join("");
+        document.getElementById("page").textContent = String(state.page);
+        document.getElementById("next").disabled = state.page >= pages;
+        document.getElementById("previous").disabled = state.page <= 1;
+      }
+      document.getElementById("category").addEventListener("change", (e) => {
+        state.category = e.target.value;
+        state.page = 1;
+        render();
+      });
+      document.getElementById("sort").addEventListener("change", (e) => {
+        state.sort = e.target.value;
+        state.page = 1;
+        render();
+      });
+      document.getElementById("next").addEventListener("click", () => {
+        state.page++;
+        render();
+      });
+      document.getElementById("previous").addEventListener("click", () => {
+        state.page--;
+        render();
+      });
+      render();
+    </script>
+  </body>
+</html>

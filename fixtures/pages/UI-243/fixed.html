@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Book a table</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px 16px;
+        max-width: 420px;
+      }
+      label {
+        display: block;
+        font-weight: 600;
+        margin-top: 16px;
+      }
+      select,
+      input {
+        font: inherit;
+        padding: 8px 10px;
+        width: 100%;
+        box-sizing: border-box;
+        margin-top: 4px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Book a table</h1>
+    <form>
+      <label for="date">Date</label>
+      <input id="date" name="date" type="date" value="2026-03-14" />
+      <label for="time">Arrival time</label>
+      <select id="time" name="time"></select>
+      <button
+        type="submit"
+        style="margin-top: 20px; font: inherit; padding: 8px 16px; width: auto"
+      >
+        Reserve
+      </button>
+    </form>
+    <script>
+      // A day in 15-minute steps: 96 options.
+      const select = document.getElementById("time");
+      for (let minute = 0; minute < 24 * 60; minute += 15) {
+        const hours = String(Math.floor(minute / 60)).padStart(2, "0");
+        const minutes = String(minute % 60).padStart(2, "0");
+        select.add(new Option(hours + ":" + minutes, hours + ":" + minutes));
+      }
+      select.value = "19:00";
+    </script>
+  </body>
+</html>

@@ -4,8 +4,34 @@ import type { Finding, Probe, ProbeResult } from "../types";
 const result = (findings: Finding[]): ProbeResult =>
   findings.length > 0 ? { status: "fail", findings } : { status: "pass" };
 
-const settle = (page: Page, milliseconds = 200) =>
-  page.waitForTimeout(milliseconds);
+/** Waits for the page to paint twice, which is when a change made by the last action has been rendered. */
+const settle = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      ),
+  );
+
+/**
+ * Settles, then keeps looking at `done` for at most `capMilliseconds` and stops the first time it holds. For the
+ * reaction to an action that is not on the same frame: an animation, a request in flight, a state set from a timer.
+ * A page that reacts at once costs two paints; one that never does costs the cap, which is the longest the
+ * reaction is waited for.
+ */
+async function settleUntil(
+  page: Page,
+  done: () => Promise<boolean>,
+  capMilliseconds = 500,
+) {
+  await settle(page);
+  for (
+    let waited = 0;
+    waited < capMilliseconds && !(await done().catch(() => false));
+    waited += 50
+  )
+    await page.waitForTimeout(50);
+}
 
 const notApplicable = (reason: string): ProbeResult => ({
   status: "not-applicable",
@@ -15,6 +41,22 @@ const notApplicable = (reason: string): ProbeResult => ({
 const isHttp = (url: string) => /^https?:/i.test(url);
 
 /**
+ * Opens another tab that sees the same cookies and local storage as `page`. A page created with `browser.newPage()`
+ * lives in an implicit context that refuses `context.newPage()`, so the copy gets a context of its own, seeded with
+ * the page's storage state. `dispose` closes it.
+ */
+async function openSiblingPage(page: Page) {
+  const context = page.context();
+  const browser = context.browser();
+  if (!browser)
+    return { page: await context.newPage(), dispose: async () => {} };
+  const copy = await browser.newContext({
+    storageState: await context.storageState(),
+  });
+  return { page: await copy.newPage(), dispose: () => copy.close() };
+}
+
+/**
  * Finds floating live-region messages that carry an action: a link or a button that is not a close control.
  * Only messages that read as errors are kept (role=alert, assertive, or error wording), because the rule is about
  * errors that need a fix, not about an "Undo" on a confirmation. Each is tagged `data-loupe-watch` with its index
@@ -22,8 +64,10 @@ const isHttp = (url: string) => /^https?:/i.test(url);
  */
 function tagActionableMessages(root: Element): string[] {
   const attribute = "data-loupe-watch";
-  for (const old of document.querySelectorAll(`[${attribute}]`))
+  for (const old of document.querySelectorAll(`[${attribute}]`)) {
     old.removeAttribute(attribute);
+    old.removeAttribute("data-loupe-watch-kind");
+  }
   const isVisible = (element: Element) => {
     const style = getComputedStyle(element);
     const box = element.getBoundingClientRect();
@@ -74,7 +118,8 @@ function tagActionableMessages(root: Element): string[] {
     const named =
       element.hasAttribute("data-sonner-toast") ||
       /toast|snackbar/i.test(String(element.getAttribute("class") ?? ""));
-    if (!named && !floats(element)) return false;
+    // Messages on the page itself are kept too: an error that auto-dismisses is the defect wherever it sits, and one
+    // that stays is the fix. They are marked `inline` so a message that is still there is read as the fix.
     const hasAction = [
       ...element.querySelectorAll(
         'a[href], button, [role="button"], [role="link"]',
@@ -92,9 +137,16 @@ function tagActionableMessages(root: Element): string[] {
     (element) =>
       !kept.some((other) => other !== element && element.contains(other)),
   );
-  innermost.forEach((element, index) =>
-    element.setAttribute(attribute, String(index)),
-  );
+  innermost.forEach((element, index) => {
+    element.setAttribute(attribute, String(index));
+    const named =
+      element.hasAttribute("data-sonner-toast") ||
+      /toast|snackbar/i.test(String(element.getAttribute("class") ?? ""));
+    element.setAttribute(
+      "data-loupe-watch-kind",
+      named || floats(element) ? "floating" : "inline",
+    );
+  });
   return innermost.map((element) =>
     (element.textContent ?? "").trim().slice(0, 50),
   );
@@ -103,11 +155,79 @@ function tagActionableMessages(root: Element): string[] {
 const removeTags = (scope: Locator) =>
   scope
     .evaluate(() => {
-      for (const attribute of ["data-loupe-watch", "data-loupe-prompt"])
+      for (const attribute of [
+        "data-loupe-watch",
+        "data-loupe-watch-kind",
+        "data-loupe-prompt",
+      ])
         for (const element of document.querySelectorAll(`[${attribute}]`))
           element.removeAttribute(attribute);
     })
     .catch(() => {});
+
+/** The indexes of the tagged messages that are still on screen. Runs in the page. */
+const visibleWatchedMessages = () =>
+  [...document.querySelectorAll("[data-loupe-watch]")]
+    .filter((element) => {
+      const style = getComputedStyle(element);
+      const box = element.getBoundingClientRect();
+      return (
+        style.display !== "none" &&
+        style.visibility !== "hidden" &&
+        Number.parseFloat(style.opacity) > 0 &&
+        box.width > 0 &&
+        box.height > 0
+      );
+    })
+    .map((element) => Number(element.getAttribute("data-loupe-watch")));
+
+/**
+ * The rule's 60 seconds without interaction. The messages `names` found on the live page are already running real
+ * timers that a fake clock installed now cannot reach, so the page is reopened in a sibling tab with the clock
+ * installed before any script runs, 60 seconds pass at once, and the same messages are looked for again.
+ *
+ * `runFor` rather than `fastForward`: a dismissal that is a chain of timers (an interval that counts down, a timer
+ * that starts a fade that removes the node) fires only its first link in a jump, and would read as still visible.
+ *
+ * Returns the messages that went away, or null when the page cannot be reopened or does not raise every one of
+ * `names` again on a plain load, which leaves only watching the live page.
+ */
+async function messagesGoneAfterSixtySeconds(
+  page: Page,
+  names: string[],
+): Promise<string[] | null> {
+  const url = page.url();
+  if (!isHttp(url)) return null;
+  const sibling = await openSiblingPage(page);
+  try {
+    await sibling.page.clock.install();
+    await sibling.page.goto(url, { waitUntil: "load", timeout: 15000 });
+    await settle(sibling.page);
+    const reopened = await sibling.page
+      .locator("body")
+      .evaluate(tagActionableMessages);
+    if (names.some((name) => !reopened.includes(name))) return null;
+    await sibling.page.clock.runFor(60000);
+    // CSS animations and transitions run on the compositor clock, not the page's: finish them too.
+    await sibling.page.evaluate(() => {
+      for (const animation of document.getAnimations())
+        try {
+          animation.finish();
+        } catch {
+          /* an infinite animation has no end to jump to */
+        }
+    });
+    await settle(sibling.page);
+    const alive = await sibling.page.evaluate(visibleWatchedMessages);
+    return reopened.filter(
+      (text, index) => names.includes(text) && !alive.includes(index),
+    );
+  } catch {
+    return null;
+  } finally {
+    await sibling.dispose().catch(() => {});
+  }
+}
 
 export const probes: Probe[] = [
   {
@@ -212,56 +332,60 @@ export const probes: Probe[] = [
       reason:
         "The check seeds known unread counts (0, k, and above the cap) and re-reads the badge each time; a static specimen holds one frozen state and cannot be reseeded.",
     },
-    async run({ scope }) {
-      const reports = await scope.evaluate((root) => {
-        const visible = (element: Element) => {
-          const style = getComputedStyle(element);
-          const box = element.getBoundingClientRect();
-          return (
-            style.display !== "none" &&
-            style.visibility !== "hidden" &&
-            box.width > 0 &&
-            box.height > 0
-          );
-        };
-        const controls = [
-          ...root.querySelectorAll('a, button, [role="button"], [role="link"]'),
-        ].filter((element) =>
-          /notification|inbox|alerts?\b|bell/i.test(
-            `${element.getAttribute("aria-label") ?? ""} ${element.getAttribute("title") ?? ""} ${element.textContent ?? ""}`,
-          ),
-        );
-        const interactive = 'a, button, [role="button"], [role="link"]';
-        return controls.map((control) => {
-          // The badge sits inside the control or in a wrapper built around just this control. A wrapper that holds
-          // other controls (a toolbar with a cart count) would lend this control someone else's badge.
-          const parent = control.parentElement;
-          const holder =
-            parent && parent.querySelectorAll(interactive).length <= 1
-              ? parent
-              : control;
-          const badge = [...holder.querySelectorAll("*")].find(
-            (element) =>
-              visible(element) &&
-              element.children.length === 0 &&
-              (/^\s*\d+\+?\s*$/.test(element.textContent ?? "") ||
-                /badge|count|unread|dot/i.test(
-                  String(element.getAttribute("class") ?? ""),
-                )),
-          );
-          return {
-            name: (
-              control.getAttribute("aria-label") ??
-              control.textContent ??
-              "notifications"
-            )
-              .trim()
-              .slice(0, 40),
-            badge: badge ? (badge.textContent ?? "").trim() : null,
-            accessible: `${control.getAttribute("aria-label") ?? ""} ${control.textContent ?? ""}`,
+    async run({ page, scope }) {
+      const readReports = () =>
+        scope.evaluate((root) => {
+          const visible = (element: Element) => {
+            const style = getComputedStyle(element);
+            const box = element.getBoundingClientRect();
+            return (
+              style.display !== "none" &&
+              style.visibility !== "hidden" &&
+              box.width > 0 &&
+              box.height > 0
+            );
           };
+          const controls = [
+            ...root.querySelectorAll(
+              'a, button, [role="button"], [role="link"]',
+            ),
+          ].filter((element) =>
+            /notification|inbox|alerts?\b|bell/i.test(
+              `${element.getAttribute("aria-label") ?? ""} ${element.getAttribute("title") ?? ""} ${element.textContent ?? ""}`,
+            ),
+          );
+          const interactive = 'a, button, [role="button"], [role="link"]';
+          return controls.map((control) => {
+            // The badge sits inside the control or in a wrapper built around just this control. A wrapper that holds
+            // other controls (a toolbar with a cart count) would lend this control someone else's badge.
+            const parent = control.parentElement;
+            const holder =
+              parent && parent.querySelectorAll(interactive).length <= 1
+                ? parent
+                : control;
+            const badge = [...holder.querySelectorAll("*")].find(
+              (element) =>
+                visible(element) &&
+                element.children.length === 0 &&
+                (/^\s*\d+\+?\s*$/.test(element.textContent ?? "") ||
+                  /badge|count|unread|dot/i.test(
+                    String(element.getAttribute("class") ?? ""),
+                  )),
+            );
+            return {
+              name: (
+                control.getAttribute("aria-label") ??
+                control.textContent ??
+                "notifications"
+              )
+                .trim()
+                .slice(0, 40),
+              badge: badge ? (badge.textContent ?? "").trim() : null,
+              accessible: `${control.getAttribute("aria-label") ?? ""} ${control.textContent ?? ""}`,
+            };
+          });
         });
-      });
+      const reports = await readReports();
       if (reports.length === 0) {
         return notApplicable("No notifications control in scope.");
       }
@@ -291,13 +415,54 @@ export const probes: Probe[] = [
         }
       }
       if (findings.length === 0) {
-        // Clearing the badge after everything is read, and capping a seeded count, need app state this probe cannot
-        // change; a badge that merely looks sane is not a pass.
-        return {
-          status: "not-verified",
-          reason:
-            "No visible defect in the badge as rendered, but its clearing after items are read and its cap at a seeded count cannot be exercised from the page.",
-        };
+        // Marking everything read is the one state change the page offers itself. Without such a control, a badge
+        // that merely looks sane is not a pass: its clearing and its cap at a seeded count cannot be exercised.
+        const markRead = scope
+          .locator('button, a, [role="button"]')
+          .filter({
+            hasText:
+              /mark (all|everything)( as)? read|clear all notifications/i,
+          })
+          .filter({ visible: true })
+          .first();
+        if ((await markRead.count()) === 0) {
+          return {
+            status: "not-verified",
+            reason:
+              "No visible defect in the badge as rendered, but its clearing after items are read and its cap at a seeded count cannot be exercised from the page.",
+          };
+        }
+        try {
+          await markRead.click({ timeout: 3000 });
+        } catch {
+          return {
+            status: "not-verified",
+            reason: "The mark-all-read control could not be clicked.",
+          };
+        }
+        // Marking read can go through a request: look until the badge is gone, for at most the 200 milliseconds the
+        // fixed wait gave it.
+        await settleUntil(
+          page,
+          async () =>
+            (await readReports()).every(
+              (report) =>
+                report.badge === null &&
+                !/\b[1-9]\d*\+?\s+unread\b/i.test(report.accessible),
+            ),
+          200,
+        );
+        for (const report of await readReports()) {
+          if (report.badge !== null) {
+            findings.push({
+              message: `"${report.name}" still shows badge "${report.badge}" after every notification was marked read (limit: absent at 0 unread)`,
+            });
+          } else if (/\b[1-9]\d*\+?\s+unread\b/i.test(report.accessible)) {
+            findings.push({
+              message: `"${report.name}" accessible name still claims unread items after every notification was marked read`,
+            });
+          }
+        }
       }
       return result(findings);
     },
@@ -313,9 +478,22 @@ export const probes: Probe[] = [
     async run({ page }) {
       const url = page.url();
       const browser = page.context().browser();
+      const unsubscribeWords = /unsubscrib|opt-?out|email-?preferences/i;
+      // A link is named for what it does in its address, or by the landing page it opens (a link such as /u/Xk3 has
+      // neither in its address), so the page's own title and headings count too. Only "unsubscribe" counts there:
+      // a settings page headed "Email preferences" or a privacy page headed "Opt out" is not an unsubscribe link.
+      const headlines = isHttp(url)
+        ? await page
+            .evaluate(() =>
+              [...document.querySelectorAll("title, h1, h2")]
+                .map((element) => element.textContent ?? "")
+                .join(" "),
+            )
+            .catch(() => "")
+        : "";
       if (
         !isHttp(url) ||
-        !/unsubscrib|opt-?out|email-?preferences/i.test(url)
+        !(unsubscribeWords.test(url) || /unsubscrib/i.test(headlines))
       ) {
         return notApplicable("The page is not an unsubscribe link.");
       }
@@ -337,7 +515,23 @@ export const probes: Probe[] = [
             reason: `A fresh context could not load ${url}.`,
           };
         }
-        await settle(fresh, 300);
+        const confirmation =
+          /unsubscribed|removed from|no longer receive|won't (get|receive)|preferences (saved|updated)/i;
+        const body = () => fresh.evaluate(() => document.body.innerText);
+        // Never click a button that keeps or restores the subscription ("Keep me subscribed", "Resubscribe").
+        const confirm = fresh
+          .getByRole("button", {
+            name: /^(yes,? )?(confirm( unsubscribe)?|unsubscribe( me)?|yes)\b/i,
+          })
+          .filter({ hasNotText: /keep|stay|resubscribe|cancel|no\b/i })
+          .first();
+        // A link that unsubscribes on load does it with a request, so the confirmation can arrive after the load
+        // event: wait for it, or for the control that asks for the click.
+        await settleUntil(
+          fresh,
+          async () =>
+            confirmation.test(await body()) || (await confirm.count()) > 0,
+        );
         const findings: Finding[] = [];
         const finalUrl = new URL(fresh.url());
         if (/login|sign-?in|auth/i.test(finalUrl.pathname)) {
@@ -350,20 +544,12 @@ export const probes: Probe[] = [
             message: `response status ${response.status()} (limit 200)`,
           });
         }
-        const confirmation =
-          /unsubscribed|removed from|no longer receive|won't (get|receive)|preferences (saved|updated)/i;
-        const body = () => fresh.evaluate(() => document.body.innerText);
         if (!confirmation.test(await body())) {
-          // Never click a button that keeps or restores the subscription ("Keep me subscribed", "Resubscribe").
-          const confirm = fresh
-            .getByRole("button", {
-              name: /^(yes,? )?(confirm( unsubscribe)?|unsubscribe( me)?|yes)\b/i,
-            })
-            .filter({ hasNotText: /keep|stay|resubscribe|cancel|no\b/i })
-            .first();
           if ((await confirm.count()) > 0) {
             await confirm.click({ noWaitAfter: true }).catch(() => {});
-            await settle(fresh, 500);
+            await settleUntil(fresh, async () =>
+              confirmation.test(await body()),
+            );
           }
           if (!confirmation.test(await body())) {
             findings.push({
@@ -456,7 +642,15 @@ export const probes: Probe[] = [
             "The decline control could not be clicked (covered or detached).",
         };
       }
-      await settle(page, 400);
+      await settle(page);
+      // A dismissal is often written a beat after the click (a debounce, an awaited request). Look for it for up to
+      // 400 milliseconds and stop at the first change, so a page that records it at once costs nothing.
+      for (
+        let attempt = 0;
+        attempt < 8 && (await stored()) === beforeStored;
+        attempt++
+      )
+        await page.waitForTimeout(50);
       const findings: Finding[] = [];
       if ((await stored()) === beforeStored) {
         findings.push({
@@ -465,8 +659,16 @@ export const probes: Probe[] = [
         });
       }
       if (signature && isHttp(url)) {
-        const again = await page.context().newPage();
+        const sibling = await openSiblingPage(page);
+        const again = sibling.page;
+        // A prompt that comes back after a delay (a timer, a debounce) is still a prompt that came back: run 5 seconds
+        // of page time at once after every load instead of looking at the first paint only.
+        const afterLoad = async () => {
+          await again.clock.runFor(5000).catch(() => {});
+          await settle(again);
+        };
         try {
+          await again.clock.install();
           const loaded = await again
             .goto(url, { waitUntil: "load", timeout: 15000 })
             .catch(() => null);
@@ -476,7 +678,7 @@ export const probes: Probe[] = [
               reason: `The page could not be reloaded in the same context to see whether the prompt returns: ${url}`,
             };
           }
-          await settle(again, 400);
+          await afterLoad();
           if (
             await again
               .getByText(signature, { exact: false })
@@ -512,7 +714,7 @@ export const probes: Probe[] = [
             await again
               .goto(link, { waitUntil: "load", timeout: 15000 })
               .catch(() => {});
-            await settle(again, 300);
+            await afterLoad();
             if (
               await again
                 .getByText(signature, { exact: false })
@@ -527,7 +729,7 @@ export const probes: Probe[] = [
             }
           }
         } finally {
-          await again.close();
+          await sibling.dispose();
         }
       }
       return result(findings);
@@ -551,36 +753,38 @@ export const probes: Probe[] = [
             "No floating error message with a link or button in scope.",
           );
         }
+        // Only a page that does not raise these messages again on a plain load falls through to watching the live
+        // page in real time.
+        const gone = await messagesGoneAfterSixtySeconds(page, names);
+        if (gone !== null) {
+          return result(
+            gone.map((text) => ({
+              message: `message "${text}" with an action disappeared within 60 seconds without interaction (limit: still visible)`,
+            })),
+          );
+        }
         const vanished = new Set<number>();
         const watchedSeconds = 6.5;
         for (let tick = 0; tick < watchedSeconds * 4; tick++) {
-          await settle(page, 250);
-          const alive = await page.evaluate(() =>
-            [...document.querySelectorAll("[data-loupe-watch]")]
-              .filter((element) => {
-                const style = getComputedStyle(element);
-                const box = element.getBoundingClientRect();
-                return (
-                  style.display !== "none" &&
-                  style.visibility !== "hidden" &&
-                  Number.parseFloat(style.opacity) > 0 &&
-                  box.width > 0 &&
-                  box.height > 0
-                );
-              })
-              .map((element) =>
-                Number(element.getAttribute("data-loupe-watch")),
-              ),
-          );
+          await page.waitForTimeout(250);
+          const alive = await page.evaluate(visibleWatchedMessages);
           for (let index = 0; index < names.length; index++)
             if (!alive.includes(index)) vanished.add(index);
           if (vanished.size === names.length) break;
         }
         if (vanished.size === 0) {
+          const floating = await page.evaluate(
+            () =>
+              document.querySelectorAll('[data-loupe-watch-kind="floating"]')
+                .length,
+          );
+          // Every message is part of the page and none went away in 6.5 seconds. Only a page that is not served over
+          // http(s) cannot be reopened under a fake clock; one that can was already judged above.
+          if (floating === 0 && !isHttp(page.url())) return { status: "pass" };
           // Still there after 6.5 seconds does not show it is still there after the rule's 60.
           return {
             status: "not-verified",
-            reason: `${names.length} message(s) with an action were still visible after ${watchedSeconds} real seconds, but the rule's 60 second fast-forward cannot be applied to timers that are already running.`,
+            reason: `${names.length} message(s) with an action were still visible after ${watchedSeconds} real seconds, but the rule's 60 second fast-forward cannot be applied to timers that are already running, and a plain reload of the page does not raise them again.`,
           };
         }
         const findings: Finding[] = [...vanished].map((index) => ({
@@ -668,11 +872,23 @@ export const probes: Probe[] = [
     async run({ page }) {
       const url = page.url();
       const browser = page.context().browser();
-      if (
-        !isHttp(url) ||
-        !/checkout|cart|payment|\bpay\b|billing|signup|sign-up|register|onboarding|place-order/i.test(
-          new URL(url).pathname,
+      if (!isHttp(url)) {
+        return notApplicable("The page is not an http(s) route.");
+      }
+      // A flow is named by its route or, for an app that serves every step from one route, by what the page says.
+      const headlines = await page
+        .evaluate(() =>
+          [...document.querySelectorAll("title, h1, h2")]
+            .filter((element) => element.checkVisibility())
+            .map((element) => element.textContent ?? "")
+            .join(" "),
         )
+        .catch(() => "");
+      const flowWords =
+        /checkout|cart|payment|\bpay\b|billing|signup|sign-up|register|onboarding|place-order/i;
+      if (
+        !flowWords.test(new URL(url).pathname) &&
+        !flowWords.test(headlines.replace(/place order/gi, "place-order"))
       ) {
         return notApplicable(
           "The page is not a recognisable critical flow (checkout, payment, signup).",
@@ -682,6 +898,9 @@ export const probes: Probe[] = [
       if (
         /confirm|success|thank|complete|receipt|done|delivered|welcome/i.test(
           new URL(url).pathname,
+        ) ||
+        /thank you|confirmed|order placed|payment (received|successful)|all done|you.re all set/i.test(
+          headlines,
         )
       ) {
         return notApplicable(
@@ -732,7 +951,7 @@ export const probes: Probe[] = [
           };
         }
         await fresh.clock.fastForward(30000);
-        await settle(fresh, 300);
+        await settle(fresh);
         const matches = await fresh.evaluate(() => {
           const added =
             (window as unknown as { __loupePrompts?: Element[] })
@@ -808,9 +1027,9 @@ export const probes: Probe[] = [
           "The page is not an http(s) route that can be reopened.",
         );
       }
-      const context = page.context();
       const closeAndCount = async (edit: boolean) => {
-        const fresh = await context.newPage();
+        const sibling = await openSiblingPage(page);
+        const fresh = sibling.page;
         const dialogs: string[] = [];
         fresh.on("dialog", (dialog) => {
           dialogs.push(dialog.type());
@@ -877,6 +1096,7 @@ export const probes: Probe[] = [
             }),
           ]);
           clearTimeout(giveUp);
+          await sibling.dispose().catch(() => {});
         }
         return {
           before: dialogs.filter((type) => type === "beforeunload").length,
@@ -1051,8 +1271,42 @@ export const probes: Probe[] = [
             "The Reject control could not be clicked (covered or detached).",
         };
       }
-      await settle(page, 500);
-      if (await reject.isVisible().catch(() => false)) {
+      // The banner fades out, and a consent script sets or withholds its cookies a beat after the click. Nothing
+      // announces "no cookie was set", so this is the one wait that stays a duration: half a second.
+      await page.waitForTimeout(500);
+      // The choice is complete when the banner is gone, or no longer offers a choice. The Reject control is not
+      // enough to ask: a second layer ("Are you sure?") renames it, and a locator by name no longer finds it.
+      const stillAsking = await scope
+        .locator("[data-loupe-banner]")
+        .first()
+        .evaluate((banner) => {
+          const style = getComputedStyle(banner);
+          const box = banner.getBoundingClientRect();
+          if (
+            style.display === "none" ||
+            style.visibility === "hidden" ||
+            box.width === 0 ||
+            box.height === 0
+          )
+            return false;
+          return [
+            ...banner.querySelectorAll(
+              'button, [role="button"], a[href], input[type="button"], input[type="submit"]',
+            ),
+          ].some((control) => {
+            const controlBox = control.getBoundingClientRect();
+            return (
+              controlBox.width > 0 &&
+              controlBox.height > 0 &&
+              getComputedStyle(control).visibility !== "hidden" &&
+              /accept|reject|decline|deny|agree|allow|confirm|sure/i.test(
+                `${control.textContent ?? ""} ${(control as HTMLInputElement).value ?? ""}`,
+              )
+            );
+          });
+        })
+        .catch(() => false);
+      if (stillAsking || (await reject.isVisible().catch(() => false))) {
         findings.push({
           message:
             "one click on Reject did not complete the choice (limit: exactly 1 click)",

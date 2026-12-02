@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Account settings</title>
+    <style>
+      html {
+        scrollbar-gutter: stable;
+      }
+      body {
+        font:
+          16px/1.6 system-ui,
+          sans-serif;
+        margin: 0;
+      }
+      body.locked {
+        overflow: hidden;
+      }
+      main {
+        max-width: 640px;
+        margin: 0 auto;
+        padding: 24px 16px;
+      }
+      section {
+        height: 360px;
+        border-bottom: 1px solid #dde0e6;
+      }
+      dialog {
+        border: 1px solid #c8ccd4;
+        border-radius: 8px;
+        padding: 20px;
+        max-width: 360px;
+      }
+      button {
+        font: inherit;
+        padding: 8px 14px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Account settings</h1>
+      <section>
+        <h2>Profile</h2>
+        <p>Update your name and photo.</p>
+      </section>
+      <section>
+        <h2>Notifications</h2>
+        <p>Choose what lands in your inbox.</p>
+      </section>
+      <section>
+        <h2>Danger zone</h2>
+        <p>
+          <button
+            id="open-delete"
+            type="button"
+            aria-haspopup="dialog"
+            aria-controls="delete-dialog"
+          >
+            Delete account
+          </button>
+        </p>
+      </section>
+    </main>
+    <dialog id="delete-dialog" aria-labelledby="delete-title">
+      <h2 id="delete-title">Delete your account?</h2>
+      <p>This removes your projects and cannot be undone.</p>
+      <form method="dialog">
+        <button>Cancel</button>
+      </form>
+    </dialog>
+    <script>
+      const dialog = document.getElementById("delete-dialog");
+      document.getElementById("open-delete").addEventListener("click", () => {
+        document.body.classList.add("locked");
+        dialog.showModal();
+      });
+      dialog.addEventListener("close", () => {
+        document.body.classList.remove("locked");
+      });
+    </script>
+  </body>
+</html>

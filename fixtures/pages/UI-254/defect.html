@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>UI-254 defect: a permission prompt on page load</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px;
+        max-width: 560px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Rainier Weather</h1>
+    <p>Hourly forecasts for the trailheads around Mount Rainier.</p>
+    <p>Today: partly cloudy, high of 58 degrees, light wind from the west.</p>
+    <script>
+      // Asks for notification permission the moment the page opens, before the visitor has done anything.
+      if ("Notification" in window) {
+        Notification.requestPermission();
+      }
+    </script>
+  </body>
+</html>

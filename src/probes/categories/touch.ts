@@ -99,13 +99,50 @@ export const probes: Probe[] = [
           if (!hoverNone) return { hoverNone } as const;
           const measured = await mobileScope.evaluate((root) => {
             // Data rows only: not navigation, menu or tab lists, whose items are not rows of records.
+            const listSelector = "tbody tr, [role=row], li, [role=listitem]";
+            const controlSelector = "button, [role=button], input[type=button]";
+            // Rows that are not list or table markup: blocks that repeat under one parent with the same tag and class
+            // (a card grid, a list built from divs) and each hold a control.
+            const repeated = (element: HTMLElement) => {
+              const parent = element.parentElement;
+              if (
+                !parent ||
+                !element.className ||
+                !element.querySelector(controlSelector)
+              )
+                return false;
+              const signature = `${element.tagName}.${element.className}`;
+              return (
+                [...parent.children].filter(
+                  (sibling) =>
+                    `${sibling.tagName}.${sibling.className}` === signature,
+                ).length >= 2
+              );
+            };
+            const blocks = [
+              ...root.querySelectorAll<HTMLElement>("div, article, section"),
+            ].filter(
+              (block) =>
+                repeated(block) &&
+                !block.querySelector(listSelector) &&
+                !block.closest(listSelector),
+            );
             const rows = [
-              ...root.querySelectorAll<HTMLElement>(
-                "tbody tr, [role=row], li, [role=listitem]",
+              ...root.querySelectorAll<HTMLElement>(listSelector),
+              // Outermost blocks only, so a row's own cells are not judged as rows.
+              ...blocks.filter(
+                (block) =>
+                  !blocks.some(
+                    (other) => other !== block && other.contains(block),
+                  ),
               ),
             ].filter(
               (row) =>
-                row.checkVisibility() &&
+                // A whole row that is transparent or hidden (an inactive slide or panel) is not a row of records.
+                row.checkVisibility({
+                  opacityProperty: true,
+                  visibilityProperty: true,
+                }) &&
                 !row.closest(
                   "nav, [role=navigation], [role=menu], [role=menubar], [role=tablist], [role=listbox], [role=tree], [role=toolbar]",
                 ) &&
@@ -230,9 +267,19 @@ export const probes: Probe[] = [
           const isCardSecurityCode =
             tokens.includes("cc-csc") ||
             matched(/\b(cvv|cvc|cid)\b|cc-csc|card (security|verification)/i);
+          // A bare "code" field is a one-time code when it is sized like one ("6-digit code", maxlength 4 to 8) and is not
+          // a promo, postal, access or similar free-form code.
+          const sizedLikeCode =
+            matched(/\bcode\b/i) &&
+            !matched(
+              /promo|coupon|discount|voucher|referral|invite|gift|access|redeem|reward|zip|postal|area|country|language|source|vat|tracking|order|booking|reservation|confirmation (number|no)/i,
+            ) &&
+            (matched(/\b(\d|four|five|six|seven|eight)[-\s]?digit/i) ||
+              (input.maxLength >= 4 && input.maxLength <= 8));
           const isCode =
             !isCardSecurityCode &&
             (tokens.includes("one-time-code") ||
+              sizedLikeCode ||
               matched(
                 /\botp\b|one[-_ ]?time|(verification|verify|authenticat\w*|auth|confirmation|login|sign[-\s]?in|sms|text|security|2fa|mfa)[-_ ]?code|\b(2fa|mfa)\b|passcode/i,
               ));
@@ -347,14 +394,41 @@ export const probes: Probe[] = [
     async run({ page, scope }) {
       const mapSelector =
         'iframe[src*="maps" i], iframe[src*="mapbox" i], iframe[src*="openstreetmap" i], [class*="leaflet-container"], [class*="mapboxgl-map"], [class*="gm-style"], [class~="map"], [id="map"]';
+      // Maps that carry no library class or provider address are found by the word "map" in an id, class, label or
+      // title ("venue-map", "map-container", an iframe titled "Map of the venue"), but not "sitemap" or "heatmap".
+      const weakMapSelector =
+        '[id*="map" i], [class*="map" i], [aria-label*="map" i], iframe[title*="map" i], [role=application]';
+      const namedLikeMap =
+        /(^|[^a-z])map($|[^a-z])|^map|mapbox|mapkit|mapview/i;
       // The first match that is actually a map-sized box (a class named "map" is also given to icons and markers).
       let map: Locator | null = null;
-      for (const candidate of await scope.locator(mapSelector).all()) {
-        const box = await candidate.boundingBox();
-        if (box && box.width >= 150 && box.height >= 100) {
+      for (const selector of [mapSelector, weakMapSelector]) {
+        for (const candidate of await scope.locator(selector).all()) {
+          const box = await candidate.boundingBox();
+          if (!box || box.width < 150 || box.height < 100) continue;
+          if (
+            selector === weakMapSelector &&
+            !(await candidate.evaluate((element, pattern) => {
+              const label = [
+                element.id,
+                String(element.getAttribute("class") ?? ""),
+                element.getAttribute("aria-label") ?? "",
+                element.getAttribute("title") ?? "",
+              ].join(" ");
+              return (
+                !/^(A|NAV|UL|OL|LI|TABLE|SELECT|INPUT|BUTTON|IMG|PICTURE|SVG)$/i.test(
+                  element.tagName,
+                ) &&
+                (new RegExp(pattern, "i").test(label) ||
+                  element.getAttribute("role") === "application")
+              );
+            }, namedLikeMap.source))
+          )
+            continue;
           map = candidate;
           break;
         }
+        if (map) break;
       }
       if (!map)
         return {
@@ -564,13 +638,34 @@ export const probes: Probe[] = [
           deviceScaleFactor: 2,
         });
         try {
+          // The page's timers run on a controlled clock, so a prompt scheduled seconds after load fires on demand.
+          await context.clock.install();
           const mobile = await context.newPage();
           await mobile.goto(page.url(), { waitUntil: "load" });
           await mobile
             .waitForLoadState("networkidle", { timeout: 3000 })
             .catch(() => undefined);
-          // A "Get the app" prompt often appears after a beat; do not click anything, only look.
-          await mobile.waitForTimeout(1500);
+          // A "Get the app" prompt often appears a few seconds after load; do not click anything, only look.
+          await mobile.clock.runFor(3000);
+          // A prompt shown by a delayed CSS animation runs on the document timeline, not the fake clock; move it along too.
+          await mobile.evaluate((milliseconds) => {
+            for (const animation of document.getAnimations()) {
+              try {
+                animation.currentTime =
+                  Number(animation.currentTime ?? 0) + milliseconds;
+              } catch {
+                /* an animation that cannot be moved is left where it is */
+              }
+            }
+          }, 3000);
+          await mobile.evaluate(
+            () =>
+              new Promise<void>((resolve) =>
+                requestAnimationFrame(() =>
+                  requestAnimationFrame(() => resolve()),
+                ),
+              ),
+          );
           outcome = await measure(mobile);
         } finally {
           await context.close();

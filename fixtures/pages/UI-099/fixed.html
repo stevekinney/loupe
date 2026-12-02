@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Hollis Theatre tickets</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 32px 16px;
+        color: #1c2430;
+      }
+      main {
+        max-width: 480px;
+        margin: 0 auto;
+      }
+      .price {
+        font-size: 28px;
+        font-weight: 700;
+      }
+      .summary p {
+        display: flex;
+        justify-content: space-between;
+        margin: 6px 0;
+      }
+      button {
+        font: inherit;
+        padding: 12px 20px;
+        border: 0;
+        border-radius: 6px;
+        background: #2f5bd3;
+        color: #fff;
+      }
+      [hidden] {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <section id="step-listing">
+        <h1>Midwinter Concert</h1>
+        <p>Saturday 7:30 pm, Hollis Theatre, orchestra seating.</p>
+        <p class="price">$41.75</p>
+        <p>All-in price, including service and facility fees.</p>
+        <button type="button" data-next="step-delivery">Continue</button>
+      </section>
+      <section id="step-delivery" hidden>
+        <h1>Delivery</h1>
+        <p>Mobile tickets are sent to your email.</p>
+        <button type="button" data-next="step-review">Continue</button>
+      </section>
+      <section id="step-review" hidden>
+        <h1>Review your order</h1>
+        <div class="summary">
+          <p><span>Ticket</span><span>$29.00</span></p>
+          <p><span>Service fee</span><span>$9.50</span></p>
+          <p><span>Facility fee</span><span>$3.25</span></p>
+          <p><strong>Total</strong><strong>$41.75</strong></p>
+        </div>
+        <button type="button">Place order</button>
+      </section>
+    </main>
+    <script>
+      document.querySelectorAll("[data-next]").forEach(function (button) {
+        button.addEventListener("click", function () {
+          button.closest("section").hidden = true;
+          document.getElementById(button.dataset.next).hidden = false;
+        });
+      });
+    </script>
+  </body>
+</html>

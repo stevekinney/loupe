@@ -8,8 +8,94 @@ import type {
 } from "playwright";
 import type { Finding, Probe, ProbeResult } from "../types";
 
-const settle = (page: Page, milliseconds: number) =>
-  page.waitForTimeout(milliseconds);
+/**
+ * Waits for the page to go quiet: no DOM mutation and no running finite animation for `quietFor` ms, giving up after
+ * `milliseconds`. It covers what happens in real time (animations, responses); the page's own timers are advanced by
+ * `settle`.
+ */
+const quiet = async (
+  page: Page,
+  milliseconds: number,
+  quietFor = 80,
+): Promise<void> => {
+  if (milliseconds <= quietFor) return page.waitForTimeout(milliseconds);
+  await page
+    .evaluate(
+      ({ cap, quiet }) =>
+        new Promise<void>((resolve) => {
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          const finish = () => {
+            observer.disconnect();
+            clearTimeout(timer);
+            clearTimeout(limit);
+            resolve();
+          };
+          const arm = () => {
+            clearTimeout(timer);
+            timer = setTimeout(() => {
+              const running = document
+                .getAnimations()
+                .filter(
+                  (animation) =>
+                    animation.playState === "running" &&
+                    Number.isFinite(
+                      animation.effect?.getComputedTiming().endTime ?? 0,
+                    ),
+                );
+              if (running.length === 0) finish();
+              else
+                Promise.allSettled(running.map((one) => one.finished)).then(
+                  arm,
+                );
+            }, quiet);
+          };
+          const observer = new MutationObserver(arm);
+          observer.observe(document, {
+            subtree: true,
+            childList: true,
+            attributes: true,
+            characterData: true,
+          });
+          const limit = setTimeout(finish, cap);
+          arm();
+        }),
+      { cap: milliseconds, quiet: quietFor },
+    )
+    .catch(() => page.waitForTimeout(Math.min(milliseconds, 150)));
+};
+
+/**
+ * Runs the page's own timers `milliseconds` forward at once. `guarded` installs the fake clock before every probe, so a
+ * debounce, a delayed toast or an optimistic "Saved" timer is seen without waiting it out. A no-op without a clock.
+ */
+const advance = (page: Page, milliseconds: number): Promise<void> =>
+  page.clock.runFor(milliseconds).catch(() => undefined);
+
+/**
+ * The window a fixed pause stood in for: let real-time work finish, then run the page's timers through the whole
+ * `milliseconds`, then let whatever they started (an animation, a render) finish. A page that reacts promptly costs a
+ * fraction of the pause, and a timer inside the window is still seen.
+ */
+const settle = async (
+  page: Page,
+  milliseconds: number,
+  quietFor = 80,
+): Promise<void> => {
+  await quiet(page, milliseconds, quietFor);
+  if (milliseconds <= quietFor) return;
+  await advance(page, milliseconds);
+  await quiet(page, 150, 50);
+};
+
+/** Resolves as soon as `ready()` is true, or after `milliseconds` if it never is. */
+const until = async (
+  page: Page,
+  ready: () => boolean,
+  milliseconds: number,
+): Promise<void> => {
+  for (let waited = 0; waited < milliseconds && !ready(); waited += 20)
+    await page.waitForTimeout(20);
+};
 
 const asResult = (findings: Finding[]): ProbeResult =>
   findings.length > 0 ? { status: "fail", findings } : { status: "pass" };
@@ -89,11 +175,17 @@ const staleSearchProbe: Probe = {
     try {
       await input.click({ timeout: 3000 });
       await input.fill("", { timeout: 3000 });
+      // Wait for the requests a query causes instead of a fixed pause, so a prompt page is judged quickly.
+      const waitForRequests = async (above: number) => {
+        for (let waited = 0; waited < 700 && held.length <= above; waited += 25)
+          await settle(page, 25);
+        await settle(page, 75);
+      };
       await input.pressSequentially("re", { delay: 30, timeout: 3000 });
-      await settle(page, 700);
+      await waitForRequests(0);
       const afterFirstQuery = held.length;
       await input.pressSequentially("p", { delay: 30, timeout: 3000 });
-      await settle(page, 700);
+      await waitForRequests(afterFirstQuery);
       if (afterFirstQuery === 0 || held.length === afterFirstQuery) {
         return {
           status: "not-verified",
@@ -105,13 +197,21 @@ const staleSearchProbe: Probe = {
       if (!older || !newer) {
         return { status: "not-verified", reason: "Held requests vanished." };
       }
+      // Read the newer results once they appear and settle (up to 800 ms), so a page that renders slowly is not misjudged.
+      const readText = () =>
+        scope.evaluate((root) => (root as HTMLElement).innerText);
+      const beforeRelease = await readText();
       await newer.release();
-      await settle(page, 400);
-      const textBefore = await scope.evaluate(
-        (root) => (root as HTMLElement).innerText,
-      );
+      let textBefore = beforeRelease;
+      for (let waited = 0; waited < 800; waited += 50) {
+        await settle(page, 50);
+        textBefore = await readText();
+        if (textBefore !== beforeRelease) break;
+      }
+      await settle(page, 100);
+      textBefore = await readText();
       await older.release();
-      await settle(page, 600);
+      await settle(page, 300);
       const textAfter = await scope.evaluate(
         (root) => (root as HTMLElement).innerText,
       );
@@ -199,6 +299,7 @@ const savedUntilFailureProbe: Probe = {
         if (!(await saveButton.isEnabled().catch(() => false))) break;
         const before = await linesOf(scope);
         await saveButton.click({ timeout: 3000 });
+        await until(page, () => sawRequest, 300);
         await settle(page, 300);
         if (!sawRequest) {
           return failure === "500"
@@ -625,6 +726,7 @@ const resultCountProbe: Probe = {
       label: { text: string; expected: number } | null;
       rows: number | null;
       paginated: boolean;
+      sample?: string;
     };
     const measure = (): Promise<Measurement> =>
       scope.evaluate((root) => {
@@ -693,6 +795,9 @@ const resultCountProbe: Probe = {
           const text = (label.textContent ?? "").trim();
           const expected = read(text) ?? 0;
           let rows: number | null = null;
+          let sample = "";
+          // A list that exists but is empty (an empty-result filter) counts as zero rows, not as no list at all.
+          let emptyList = false;
           let region: Element | null = label.parentElement;
           for (let depth = 0; region && depth < 6; depth += 1) {
             let best = 0;
@@ -708,8 +813,14 @@ const resultCountProbe: Probe = {
                 )
               )
                 continue;
-              const count = rowsOf(container).length;
+              const items = rowsOf(container);
+              const count = items.length;
               if (count > 0) found = true;
+              else emptyList = true;
+              if (count > best)
+                sample = (items[0]?.textContent ?? "")
+                  .replace(/\s+/g, " ")
+                  .trim();
               best = Math.max(best, count);
             }
             if (found) {
@@ -718,6 +829,7 @@ const resultCountProbe: Probe = {
             }
             region = region.parentElement;
           }
+          if (rows === null && emptyList) rows = 0;
           const paginated = Boolean(
             (region ?? root).querySelector(
               'nav[aria-label*="pag" i], [class*="pagination" i], [aria-label*="next page" i]',
@@ -730,7 +842,7 @@ const resultCountProbe: Probe = {
               ),
             ),
           );
-          return { label: { text, expected }, rows, paginated };
+          return { label: { text, expected }, rows, paginated, sample };
         };
         // The first count label that has a list or table of rows beside it.
         const measured = labels.map((candidate) => analyse(candidate));
@@ -794,6 +906,46 @@ const resultCountProbe: Probe = {
         await settle(page, 250);
         compare(await measure(), `after filter control ${index + 1}`);
       }
+    }
+    // A text filter is a filter too: type a prefix of the first row (matches something), then a query that matches nothing.
+    const textFilters = scope.locator(
+      'input[type="search" i], input[type="text" i], input:not([type]), [role="searchbox"]',
+    );
+    const sample = (initial.sample ?? "")
+      .replace(/[^\p{L}\p{N}]+/gu, " ")
+      .trim()
+      .slice(0, 3)
+      .toLowerCase();
+    const filterCount = await textFilters.count();
+    for (
+      let index = 0, tried = 0;
+      index < filterCount && tried < 2 && sample.length >= 2;
+      index += 1
+    ) {
+      const field = textFilters.nth(index);
+      const usable = await field.evaluate((node) => {
+        const box = node.getBoundingClientRect();
+        return (
+          box.width > 0 &&
+          box.height > 0 &&
+          !(node as HTMLInputElement).disabled &&
+          !node.closest(
+            "nav, header, footer, [role='navigation'], [role='dialog'], [role='alertdialog']",
+          )
+        );
+      });
+      if (!usable) continue;
+      tried += 1;
+      for (const [query, step] of [
+        [sample, `after typing "${sample}"`],
+        ["zzqxjv", 'after typing "zzqxjv" (matches nothing)'],
+      ] as const) {
+        await field.fill(query, { timeout: 1500 }).catch(() => undefined);
+        await settle(page, 450);
+        compare(await measure(), step);
+      }
+      await field.fill("", { timeout: 1500 }).catch(() => undefined);
+      await settle(page, 300);
     }
     if (compared === 0) {
       return {
@@ -1282,7 +1434,7 @@ const spinnerProbe: Probe = {
         return { spinners: spinners.size, retry: retry.length };
       });
     const held: Route[] = [];
-    let mode: "hold" | "abort" | "release" = "hold";
+    let mode: "hold" | "release" = "hold";
     const handler = async (route: Route) => {
       if (
         mode === "release" ||
@@ -1291,49 +1443,79 @@ const spinnerProbe: Probe = {
         await route.fallback();
         return;
       }
-      if (mode === "abort") {
-        await route.abort().catch(() => undefined);
-        return;
-      }
       held.push(route);
     };
     await page.route("**/*", handler);
     try {
-      await page.reload({ waitUntil: "load" });
-      await settle(page, 600);
-      if (held.length === 0) {
-        return {
-          status: "not-applicable",
-          reason: "The page made no fetch or XHR requests to fail.",
-        };
-      }
-      if ((await measure()).spinners === 0) {
-        return {
-          status: "not-applicable",
-          reason: "No spinner shows while the page's requests are pending.",
-        };
-      }
-      mode = "abort";
-      for (const route of held) await route.abort().catch(() => undefined);
-      let state = await measure();
-      for (
-        let waited = 0;
-        waited < 1000 && (state.spinners > 0 || state.retry === 0);
-        waited += 100
-      ) {
-        await settle(page, 100);
-        state = await measure();
-      }
       const findings: Finding[] = [];
-      if (state.spinners > 0) {
-        findings.push({
-          message: `${state.spinners} spinner element(s) still visible 1 second after every request failed (limit 0).`,
-        });
-      }
-      if (state.retry === 0) {
-        findings.push({
-          message: "No visible retry control after every request failed.",
-        });
+      let requestsMade = 0;
+      // The page's timers run on a clock the probe can advance, so the 1 second limit costs no real second.
+      await page.clock.install();
+      // The same load fails twice: once as a network failure and once as a server error.
+      for (const failure of ["abort", "500"] as const) {
+        held.length = 0;
+        await page.reload({ waitUntil: "load" });
+        // The first load gets a fixed 600 ms to make its requests; the second waits only for as many as the first made.
+        if (requestsMade === 0) {
+          // Wait for the first request the load makes, then for the burst to end, instead of a fixed 600 ms.
+          await until(page, () => held.length > 0, 600);
+          let seen = -1;
+          while (held.length !== seen) {
+            seen = held.length;
+            await page.waitForTimeout(60);
+          }
+        } else {
+          for (
+            let waited = 0;
+            waited < 600 && held.length < requestsMade;
+            waited += 50
+          )
+            await quiet(page, 50);
+          await quiet(page, 50);
+        }
+        requestsMade = Math.max(requestsMade, held.length);
+        if (held.length === 0) {
+          return {
+            status: "not-applicable",
+            reason: "The page made no fetch or XHR requests to fail.",
+          };
+        }
+        if ((await measure()).spinners === 0) {
+          return {
+            status: "not-applicable",
+            reason: "No spinner shows while the page's requests are pending.",
+          };
+        }
+        const how =
+          failure === "abort" ? "failed (network error)" : "failed (a 500)";
+        for (const route of held.splice(0))
+          await (
+            failure === "abort"
+              ? route.abort()
+              : route.fulfill({ status: 500, body: "server error" })
+          ).catch(() => undefined);
+        // Let the page receive the failures in real time, without moving its clock, then run the clock up to the 1
+        // second limit: the page's timers must not get a head start on the window being measured.
+        await quiet(page, 300);
+        let state = await measure();
+        for (
+          let waited = 0;
+          waited < 1000 && (state.spinners > 0 || state.retry === 0);
+          waited += 100
+        ) {
+          await page.clock.runFor(100);
+          state = await measure();
+        }
+        if (state.spinners > 0) {
+          findings.push({
+            message: `${state.spinners} spinner element(s) still visible 1 second after every request ${how} (limit 0).`,
+          });
+        }
+        if (state.retry === 0) {
+          findings.push({
+            message: `No visible retry control after every request ${how}.`,
+          });
+        }
       }
       return asResult(findings);
     } finally {
@@ -1446,11 +1628,17 @@ const staleListProbe: Probe = {
       await fieldHandle.press("Enter", { timeout: 3000 });
       let confirmation = await waitForConfirmation(before, 1500);
       if (confirmation.length === 0) {
-        await scope
+        // Prefer a Save-style button: a "Rename" button earlier on the page is usually the control that opened the editor.
+        const saveStyle = scope
           .getByRole("button", {
-            name: /^\W*(save|ok|done|rename|update|apply)\b/i,
+            name: /^\W*(save|ok|done|update|apply)\b/i,
           })
-          .first()
+          .first();
+        await (
+          (await saveStyle.count()) > 0
+            ? saveStyle
+            : scope.getByRole("button", { name: /^\W*rename\b/i }).first()
+        )
           .click({ timeout: 500 })
           .catch(() => undefined);
         confirmation = await waitForConfirmation(before, 2500);
@@ -1502,6 +1690,8 @@ const guarded = (probe: Probe): Probe => ({
   ...probe,
   async run(context) {
     try {
+      // Install the page's fake clock before the probe acts, so every timer the page sets afterwards can be advanced.
+      await context.page.clock.install().catch(() => undefined);
       return await probe.run(context);
     } catch (error) {
       const reason = String(error).split("\n")[0] ?? "unknown error";

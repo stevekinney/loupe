@@ -34,7 +34,11 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/ui-probe.mjs" --url http://localhost:3000 --
 
 ### How far the probes are proven
 
-Each probe is checked against the catalog's own specimens: it must flag the planted defect and pass the fixed control. That holds today for 84 of the 212 probes. The other 128 measure something a specimen can't hold, such as a phone-sized viewport, a route change, a network response, or a real dialog, so they were checked against throwaway pages while being written but have no committed regression test yet.
+Every probe has to fail a page with its defect and pass the same page with the fix:
+
+- **84 probes** are proven against the catalog's own specimens in `fixtures/specimens.html`.
+- **126 probes** measure something a specimen can't hold, such as a phone-sized viewport, a route change, a network response, or a real dialog. Each is proven against a purpose-built page pair in `fixtures/pages/<rule>/`, served from a local server.
+- **2 probes** can't be proven in a headless browser against a local server. `fixtures/pages/unprovable.json` records why, and the tests fail if any other probe lacks a proof.
 
 ## Adapting it to a project
 
@@ -68,7 +72,7 @@ bun run generate
 bun run check
 ```
 
-`bun run check` type-checks, runs the tests, and validates the plugin and marketplace. The tests fail when any generated file is out of date with the catalog, and a headless browser test fails when a fixture stage is missing, empty, or identical to its counterpart.
+`bun run check` type-checks, runs the tests (about two minutes, most of it the browser proofs), and validates the plugin and marketplace. The tests fail when any generated file is out of date with the catalog, and a headless browser test fails when a fixture stage is missing, empty, or identical to its counterpart.
 
 The routing evals spend real model usage, so they stay out of `check`. Run them with `bun run eval:routing`, which caps the cost at four US dollars.
 
