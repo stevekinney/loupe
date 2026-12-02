@@ -33,20 +33,24 @@ type Outcome = Capture & {
   /** The report has a HIGH or MEDIUM finding of any kind. */
   seriousFinding: boolean;
   costUsd: number;
+  /** The reviewer's findings table, kept so a judge's call can be checked by hand. */
+  findings?: string;
   error?: string;
 };
 
 let spentUsd = 0;
 
+/** Runs `claude -p` with the prompt on standard input, because a variadic flag such as `--tools` swallows a trailing prompt argument. */
 async function claude(
   args: string[],
+  prompt: string,
   cwd: string,
 ): Promise<{ result: string; costUsd: number }> {
   const child = Bun.spawn(
     ["claude", "-p", "--output-format", "json", ...args],
     {
       cwd,
-      stdin: "ignore",
+      stdin: new Blob([prompt]),
       stdout: "pipe",
       stderr: "pipe",
     },
@@ -99,19 +103,14 @@ async function review(capture: Capture, folder: string): Promise<Outcome> {
         pluginPath,
         "--max-budget-usd",
         "0.75",
-        `Review the capture at ${join(folder, capture.file)}. It shows one component rendered on its own, light theme. You have no record folder, references or source.`,
       ],
+      `Review the capture at ${join(folder, capture.file)}. It shows one component rendered on its own, light theme. You have no record folder, references or source.`,
       folder,
     );
     const findings = findingsSection(report.result);
     const judge = await claude(
-      [
-        "--model",
-        "haiku",
-        "--tools",
-        "",
-        `A reviewer wrote these findings about a screenshot:\n\n${findings || "(no findings section)"}\n\nDoes any finding describe this specific defect, in substance if not in words?\n\nDefect: ${defect.title}. ${defect.why}\n\nAnswer with one word: yes or no.`,
-      ],
+      ["--model", "haiku", "--tools", ""],
+      `A reviewer wrote these findings about a screenshot:\n\n${findings || "(no findings section)"}\n\nDoes any finding describe this specific defect, in substance if not in words?\n\nDefect: ${defect.title}. ${defect.why}\n\nAnswer with one word: yes or no.`,
       folder,
     );
     return {
@@ -119,6 +118,7 @@ async function review(capture: Capture, folder: string): Promise<Outcome> {
       describesDefect: /^\s*yes/i.test(judge.result),
       seriousFinding: /\|\s*(HIGH|MEDIUM)\s*\|/.test(findings),
       costUsd: report.costUsd + judge.costUsd,
+      findings: findings.trim(),
     };
   } catch (error) {
     return {
