@@ -9,7 +9,8 @@
     "typecheck": "tsc --noEmit",
     "validate": "claude plugin validate plugins/loupe && claude plugin validate .",
     "check": "bun run typecheck && bun test && bun run validate",
-    "eval:routing": "claude plugin eval plugins/loupe --tag routing --ablation none --runs 1 -j 4 --no-publish --max-cost-usd 4"
+    "calibrate:reviewer": "bun src/calibrate/reviewer.ts",
+    "eval:routing": "claude plugin eval plugins/loupe --tag routing --ablation none --runs 1 -j 4 --no-publish --max-cost-usd 8"
   },
   "devDependencies": {
     "@types/bun": "^1.4.5",
