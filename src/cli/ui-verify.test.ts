@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { repositoryRoot } from "../generate/generate";
@@ -72,10 +72,79 @@ test("the committed ui-verify.mjs captures, refuses a reference before every cel
     verify("reference", "--record", folder, "--path", "design.png").code,
   ).toBe(0);
 
-  const check = verify("check", "--record", folder);
+  const revision = JSON.parse(readFileSync(join(folder, "record.json"), "utf8")).commit.sha;
+  const check = verify("check", "--record", folder, "--revision", revision);
   expect(check.code).toBe(0);
   expect(check.out).toContain("# UI verification: ready");
   expect(check.out).toContain("## Not verified");
+});
+
+test("a record cannot be recaptured, reused for another revision, or checked after its PNG changed", () => {
+  const recordPath = join(folder, "record.json");
+  const original = readFileSync(recordPath, "utf8");
+  const record = JSON.parse(original);
+  const recapture = verify("capture", "--page", `shop=${page}`, "--out", folder);
+  expect(recapture.code).toBe(2);
+  expect(recapture.error).toContain("empty output folder");
+  expect(readFileSync(recordPath, "utf8")).toBe(original);
+
+  const stale = verify("check", "--record", folder, "--revision", "0".repeat(40));
+  expect(stale.code).toBe(1);
+  expect(stale.out).toContain("Captured revision");
+
+  try {
+    writeFileSync(recordPath, JSON.stringify({ ...record, commit: { ...record.commit, dirty: true } }));
+    const dirty = verify("check", "--record", folder, "--revision", record.commit.sha);
+    expect(dirty.code).toBe(1);
+    expect(dirty.out).toContain("clean checkout");
+  } finally {
+    writeFileSync(recordPath, original);
+  }
+
+  const image = join(folder, record.cells[0].capture);
+  const imageBytes = readFileSync(image);
+  try {
+    writeFileSync(image, "replacement");
+    const changed = verify("check", "--record", folder);
+    expect(changed.code).toBe(1);
+    expect(changed.out).toContain("capture changed");
+    rmSync(image);
+    const missing = verify("check", "--record", folder);
+    expect(missing.code).toBe(1);
+    expect(missing.out).toContain("capture is missing");
+  } finally {
+    writeFileSync(image, imageBytes);
+  }
+});
+
+test("selected probes start at each capture width and color scheme", () => {
+  const matrix = mkdtempSync(join(tmpdir(), "loupe-matrix-"));
+  try {
+    const pagePath = join(matrix, "matrix.html");
+    writeFileSync(pagePath, `<!doctype html><style>
+      .dialog-sample { display: none; width: 24px; white-space: nowrap; overflow: hidden }
+      @media (prefers-color-scheme: dark) and (max-width: 400px) {
+        .dialog-sample { display: block }
+      }
+    </style><main>Matrix control<button class="dialog-sample">Save changes</button></main>`);
+    const output = join(matrix, "record");
+    const capture = verify(
+      "capture", "--page", `matrix=file://${pagePath}`, "--rules", "UI-002",
+      "--widths", "375,1280", "--themes", "light,dark", "--out", output,
+    );
+    expect({ code: capture.code, error: capture.code === 0 ? "" : capture.error }).toEqual({ code: 0, error: "" });
+    const record = JSON.parse(readFileSync(join(output, "record.json"), "utf8"));
+    expect(record.probes.map((probe: {
+      cell: string; width: number; theme: string; rows: { status: string }[];
+    }) => [probe.cell, probe.width, probe.theme, probe.rows[0]?.status])).toEqual([
+      ["matrix@375-light", 375, "light", "not-applicable"],
+      ["matrix@1280-light", 1280, "light", "not-applicable"],
+      ["matrix@375-dark", 375, "dark", "fail"],
+      ["matrix@1280-dark", 1280, "dark", "not-applicable"],
+    ]);
+  } finally {
+    rmSync(matrix, { recursive: true, force: true });
+  }
 });
 
 test("a verdict needs a known cell, ok or problem, and a one-line note", () => {

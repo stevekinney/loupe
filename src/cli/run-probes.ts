@@ -16,7 +16,12 @@ export type ProbeRow = {
   detail: string;
 };
 
-export type ProbeOptions = { scope: string; width: number; height: number };
+export type ProbeOptions = {
+  scope: string;
+  width: number;
+  height: number;
+  colorScheme?: "light" | "dark";
+};
 
 const titleOf = (id: string) =>
   defects.find((defect) => defect.id === id)?.title ?? "";
@@ -72,6 +77,7 @@ async function runProbe(
     probe.tier === "behavior"
       ? await browser.newPage({
           viewport: { width: options.width, height: options.height },
+          colorScheme: options.colorScheme,
         })
       : shared;
   try {
@@ -102,11 +108,15 @@ export async function runProbes(
 ): Promise<ProbeRow[]> {
   const shared = await browser.newPage({
     viewport: { width: options.width, height: options.height },
+    colorScheme: options.colorScheme,
   });
   const rows: ProbeRow[] = [];
   try {
     await shared.goto(url, { waitUntil: "load" });
     for (const probe of probes) {
+      if (options.colorScheme && probe.tier !== "behavior") {
+        await shared.emulateMedia({ colorScheme: options.colorScheme });
+      }
       const result = await runProbe(browser, shared, probe, url, options);
       rows.push({
         id: probe.id,

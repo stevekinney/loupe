@@ -23145,7 +23145,8 @@ function describe(result) {
 }
 async function runProbe(browser, shared, probe, url, options) {
   const page = probe.tier === "behavior" ? await browser.newPage({
-    viewport: { width: options.width, height: options.height }
+    viewport: { width: options.width, height: options.height },
+    colorScheme: options.colorScheme
   }) : shared;
   try {
     if (page !== shared)
@@ -23170,12 +23171,16 @@ async function runProbe(browser, shared, probe, url, options) {
 }
 async function runProbes(browser, url, probes, options) {
   const shared = await browser.newPage({
-    viewport: { width: options.width, height: options.height }
+    viewport: { width: options.width, height: options.height },
+    colorScheme: options.colorScheme
   });
   const rows = [];
   try {
     await shared.goto(url, { waitUntil: "load" });
     for (const probe of probes) {
+      if (options.colorScheme && probe.tier !== "behavior") {
+        await shared.emulateMedia({ colorScheme: options.colorScheme });
+      }
       const result = await runProbe(browser, shared, probe, url, options);
       rows.push({
         id: probe.id,

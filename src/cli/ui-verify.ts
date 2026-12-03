@@ -10,15 +10,14 @@
  */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { arch, platform, release } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import type { Browser } from "playwright";
+import { captureCell, captureHeight } from "../verify/capture-cell";
 import pluginManifest from "../../plugins/loupe/.claude-plugin/plugin.json";
 import {
   type BoxMap,
-  collectBoxes,
   describeChange,
   diffBoxes,
 } from "../verify/boxes";
@@ -30,7 +29,6 @@ import {
   type Theme,
   type VerificationRecord,
   assessReadiness,
-  cellId,
   coverageGaps,
   emptyLedger,
   findWeakenedChecks,
@@ -54,7 +52,7 @@ Commands:
   verdict    --record <folder> --cell <id> --result ok|problem --note "<one line>"
   reference  --record <folder> --path <what you are about to open>
   compare    --base <record folder> --candidate <record folder>
-  check      --record <folder>
+  check      --record <folder> [--revision <full commit SHA>]
 
 The record folder defaults to .loupe/verify/<time> and is printed by capture.`;
 
@@ -121,94 +119,6 @@ function parsePages(entries: string[]): { name: string; url: string }[] {
   });
 }
 
-async function captureCell(
-  browser: Browser,
-  folder: string,
-  page: { name: string; url: string },
-  width: number,
-  theme: Theme,
-): Promise<Cell> {
-  const id = cellId(page.name, width, theme);
-  const context = await browser.newContext({
-    viewport: { width, height: 900 },
-    colorScheme: theme,
-  });
-  const tab = await context.newPage();
-  const pageErrors: string[] = [];
-  tab.on("pageerror", (error) =>
-    pageErrors.push(error.message.split("\n")[0] ?? ""),
-  );
-  tab.on("console", (message) => {
-    if (message.type() === "error")
-      pageErrors.push(`console: ${message.text().split("\n")[0]}`);
-  });
-  try {
-    const response = await tab.goto(page.url, { waitUntil: "load" });
-    await tab.evaluate(() => document.fonts.ready.then(() => undefined));
-    // Wait until the DOM has been quiet for half a second; give up after five and say so.
-    const settled = await tab
-      .waitForFunction(
-        () =>
-          new Promise<boolean>((done) => {
-            let timer = setTimeout(() => done(true), 500);
-            new MutationObserver(() => {
-              clearTimeout(timer);
-              timer = setTimeout(() => done(true), 500);
-            }).observe(document.documentElement, {
-              subtree: true,
-              childList: true,
-              attributes: true,
-              characterData: true,
-            });
-          }),
-        undefined,
-        { timeout: 5_000 },
-      )
-      .then(() => true)
-      .catch(() => false);
-    const image = await tab.screenshot({
-      fullPage: true,
-      animations: "disabled",
-      caret: "hide",
-    });
-    const capture = join("captures", `${id}.png`);
-    writeFileSync(join(folder, capture), image);
-    const blank = await tab.evaluate(() => {
-      const visible = (element: Element) => {
-        const rect = element.getBoundingClientRect();
-        return (
-          rect.width > 0 &&
-          rect.height > 0 &&
-          getComputedStyle(element).visibility !== "hidden"
-        );
-      };
-      const hasText = (document.body.innerText ?? "").trim().length > 0;
-      const hasMedia = [
-        ...document.querySelectorAll("img, svg, canvas, video, picture"),
-      ].some(visible);
-      return !hasText && !hasMedia;
-    });
-    const { boxes, truncated } = await tab.evaluate(collectBoxes, 5_000);
-    writeJson(join(folder, "boxes", `${id}.json`), { truncated, boxes });
-    return {
-      id,
-      page: page.name,
-      url: page.url,
-      width,
-      theme,
-      capture,
-      sha256: createHash("sha256").update(image).digest("hex"),
-      status:
-        response && page.url.startsWith("http") ? response.status() : null,
-      blank,
-      pageErrors,
-      unsettled: !settled,
-    };
-  } finally {
-    await context.close();
-  }
-}
-
 async function capture(
   values: Record<string, string | string[] | boolean | undefined>,
 ): Promise<number> {
@@ -271,11 +181,16 @@ async function capture(
       join(
         ".loupe",
         "verify",
-        createdAt.replaceAll(":", "-").replace(/\.\d+Z$/, "Z"),
+        createdAt.replaceAll(":", "-"),
       ),
   );
-  mkdirSync(join(folder, "captures"), { recursive: true });
-  mkdirSync(join(folder, "boxes"), { recursive: true });
+  mkdirSync(folder, { recursive: true });
+  if (readdirSync(folder).length !== 0) {
+    console.error("Choose a new or empty output folder. Each capture needs its own record and verdicts.");
+    return 2;
+  }
+  mkdirSync(join(folder, "captures"));
+  mkdirSync(join(folder, "boxes"));
 
   const origins = [
     ...new Set(
@@ -301,26 +216,30 @@ async function capture(
           console.error(`captured ${cell.id}`);
         }
     if (probes.length)
-      for (const page of pages) {
-        const rows = await runProbes(browser, page.url, probes, {
+      for (const cell of cells) {
+        const rows = await runProbes(browser, cell.url, probes, {
           scope: "body",
-          width: 1280,
-          height: 900,
+          width: cell.width,
+          height: captureHeight,
+          colorScheme: cell.theme,
         });
+        const exitCode = probeExitCode(rows);
         probeRuns.push({
-          page: page.name,
-          url: page.url,
-          width: 1280,
-          exitCode: probeExitCode(rows),
+          cell: cell.id,
+          page: cell.page,
+          url: cell.url,
+          width: cell.width,
+          theme: cell.theme,
+          exitCode,
           rows,
         });
-        console.error(`probed ${page.name}: exit ${probeExitCode(rows)}`);
+        console.error(`probed ${cell.id}: exit ${exitCode}`);
       }
     const record: VerificationRecord = {
       tool: `loupe ${pluginManifest.version}`,
       createdAt,
       commit: sha
-        ? { sha, dirty: (run("git", ["status", "--porcelain"]) ?? "") !== "" }
+        ? { sha, dirty: run("git", ["status", "--porcelain"]) !== "" }
         : null,
       checkout,
       base,
@@ -346,8 +265,7 @@ async function capture(
       }),
     };
     writeJson(join(folder, "record.json"), record);
-    if (!existsSync(join(folder, "ledger.json")))
-      writeJson(join(folder, "ledger.json"), emptyLedger());
+    writeJson(join(folder, "ledger.json"), emptyLedger());
   } finally {
     await browser.close();
   }
@@ -480,15 +398,40 @@ function check(
   values: Record<string, string | string[] | boolean | undefined>,
 ): number {
   const folder = String(values.record ?? "");
+  const revision = values.revision;
+  if (revision !== undefined && !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(String(revision))) {
+    console.error("--revision needs a full commit SHA.");
+    return 2;
+  }
   const { record, ledger } = loadRecord(folder);
+  const readiness = assessReadiness(record, ledger);
+  if (revision !== undefined && record.commit?.sha !== revision) {
+    readiness.blockers.push(`Captured revision ${record.commit?.sha ?? "unknown"} differs from expected revision ${revision}.`);
+  } else if (revision !== undefined && record.commit?.dirty) {
+    readiness.blockers.push("Capture again from a clean checkout for an exact-revision report.");
+  }
+  for (const cell of record.cells) {
+    const expected = join("captures", `${cell.id}.png`);
+    if (!/^[\w.@-]+$/.test(cell.id) || cell.capture !== expected) {
+      readiness.blockers.push(`${cell.id}: invalid capture path.`);
+      continue;
+    }
+    const path = join(folder, expected);
+    if (!statSync(path, { throwIfNoEntry: false })?.isFile()) {
+      readiness.blockers.push(`${cell.id}: capture is missing.`);
+    } else if (createHash("sha256").update(readFileSync(path)).digest("hex") !== cell.sha256) {
+      readiness.blockers.push(`${cell.id}: capture changed after it was recorded.`);
+    }
+  }
+  readiness.ready = readiness.blockers.length === 0;
   const comparisonPath = join(folder, "comparison.md");
   const comparisons = existsSync(comparisonPath)
     ? readFileSync(comparisonPath, "utf8").trimEnd().split("\n")
     : [];
-  const report = renderReport(record, ledger, comparisons);
+  const report = renderReport(record, readiness, ledger, comparisons);
   writeFileSync(join(folder, "report.md"), report);
   console.log(report);
-  return assessReadiness(record, ledger).ready ? 0 : 1;
+  return readiness.ready ? 0 : 1;
 }
 
 async function main(): Promise<number> {
@@ -510,6 +453,7 @@ async function main(): Promise<number> {
       note: { type: "string" },
       path: { type: "string" },
       candidate: { type: "string" },
+      revision: { type: "string" },
       help: { type: "boolean", default: false },
     },
   });

@@ -1,23 +1,15 @@
 // src/cli/ui-verify.ts
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash as createHash2 } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync as writeFileSync2 } from "node:fs";
 import { arch, platform, release } from "node:os";
-import { join as join2, relative, resolve } from "node:path";
+import { join as join3, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
-// plugins/loupe/.claude-plugin/plugin.json
-var plugin_default = {
-  name: "loupe",
-  displayName: "Loupe",
-  icon: "./assets/icon.png",
-  version: "0.6.0",
-  description: "Interface quality rules and checks for coding agents: 263 known UI defects, each with its fix and one check with an exact pass condition.",
-  author: { name: "Lost Gradient", url: "https://github.com/stevekinney" },
-  homepage: "https://github.com/stevekinney/loupe",
-  repository: "https://github.com/stevekinney/loupe",
-  license: "MIT",
-  keywords: ["ui", "ux", "design", "frontend", "accessibility", "review"]
-};
+
+// src/verify/capture-cell.ts
+import { createHash } from "node:crypto";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 
 // src/verify/boxes.ts
 function collectBoxes(limit) {
@@ -130,6 +122,8 @@ function coverageGaps(options) {
 }
 function assessReadiness(record, ledger) {
   const blockers = [];
+  if (!record.cells.length)
+    blockers.push("No captures in this record.");
   for (const cell of record.cells) {
     if (cell.blank)
       blockers.push(`${cell.id}: the capture is blank.`);
@@ -146,7 +140,7 @@ function assessReadiness(record, ledger) {
   for (const run of record.probes)
     for (const row of run.rows)
       if (row.status === "fail")
-        blockers.push(`${row.id} failed on ${run.page}: ${row.detail}`);
+        blockers.push(`${row.id} failed on ${run.cell ?? run.page}: ${row.detail}`);
   for (const [origin, listener] of Object.entries(record.environment.listeners))
     if (listener.checked && !listener.inCheckout)
       blockers.push(`${origin} is served from ${listener.directory}, not from this checkout (${record.checkout}).`);
@@ -158,7 +152,7 @@ function assessReadiness(record, ledger) {
   for (const run of record.probes)
     for (const row of run.rows)
       if (row.status === "not-verified")
-        notVerified.push(`${row.id} on ${run.page}: ${row.detail}`);
+        notVerified.push(`${row.id} on ${run.cell ?? run.page}: ${row.detail}`);
   for (const [origin, listener] of Object.entries(record.environment.listeners))
     if (!listener.checked)
       notVerified.push(`Which checkout serves ${origin}: ${listener.reason}`);
@@ -178,8 +172,7 @@ function environmentLine(record) {
   const served = Object.entries(environment.listeners).map(([origin, listener]) => listener.checked ? `${origin} served from ${listener.directory}` : `${origin} (serving checkout not verified)`).join("; ");
   return `${revision}; ${environment.platform} ${environment.architecture}; ${environment.runtime}; ${environment.browser}; ${served}; ${record.tier} tier`;
 }
-function renderReport(record, ledger, comparisons = []) {
-  const readiness = assessReadiness(record, ledger);
+function renderReport(record, readiness, ledger, comparisons = []) {
   const lines = [
     `# UI verification: ${readiness.ready ? "ready" : "not ready"}`,
     "",
@@ -201,7 +194,7 @@ function renderReport(record, ledger, comparisons = []) {
       const counts = new Map;
       for (const row of run.rows)
         counts.set(row.status, (counts.get(row.status) ?? 0) + 1);
-      lines.push(`- ${run.page} at ${run.width} px: exit ${run.exitCode}, ${[...counts].map(([status, count]) => `${count} ${status}`).join(", ")}`);
+      lines.push(`- ${run.page} at ${run.width} px${run.theme ? ` (${run.theme})` : ""}: exit ${run.exitCode}, ${[...counts].map(([status, count]) => `${count} ${status}`).join(", ")}`);
     }
     lines.push("");
   }
@@ -217,9 +210,95 @@ function renderReport(record, ledger, comparisons = []) {
 `);
 }
 
+// src/verify/capture-cell.ts
+var captureHeight = 900;
+async function captureCell(browser, folder, page, width, theme) {
+  const id = cellId(page.name, width, theme);
+  const context = await browser.newContext({
+    viewport: { width, height: captureHeight },
+    colorScheme: theme
+  });
+  const tab = await context.newPage();
+  const pageErrors = [];
+  tab.on("pageerror", (error) => pageErrors.push(error.message.split(`
+`)[0] ?? ""));
+  tab.on("console", (message) => {
+    if (message.type() === "error")
+      pageErrors.push(`console: ${message.text().split(`
+`)[0]}`);
+  });
+  try {
+    const response = await tab.goto(page.url, { waitUntil: "load" });
+    await tab.evaluate(() => document.fonts.ready.then(() => {
+      return;
+    }));
+    const settled = await tab.waitForFunction(() => new Promise((done) => {
+      let timer = setTimeout(() => done(true), 500);
+      new MutationObserver(() => {
+        clearTimeout(timer);
+        timer = setTimeout(() => done(true), 500);
+      }).observe(document.documentElement, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        characterData: true
+      });
+    }), undefined, { timeout: 5000 }).then(() => true).catch(() => false);
+    const image = await tab.screenshot({
+      fullPage: true,
+      animations: "disabled",
+      caret: "hide"
+    });
+    const capture = join("captures", `${id}.png`);
+    writeFileSync(join(folder, capture), image);
+    const blank = await tab.evaluate(() => {
+      const visible = (element) => {
+        const rect = element.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0 && getComputedStyle(element).visibility !== "hidden";
+      };
+      const hasText = (document.body.innerText ?? "").trim().length > 0;
+      const hasMedia = [
+        ...document.querySelectorAll("img, svg, canvas, video, picture")
+      ].some(visible);
+      return !hasText && !hasMedia;
+    });
+    const { boxes, truncated } = await tab.evaluate(collectBoxes, 5000);
+    writeFileSync(join(folder, "boxes", `${id}.json`), `${JSON.stringify({ truncated, boxes }, null, 2)}
+`);
+    return {
+      id,
+      page: page.name,
+      url: page.url,
+      width,
+      theme,
+      capture,
+      sha256: createHash("sha256").update(image).digest("hex"),
+      status: response && page.url.startsWith("http") ? response.status() : null,
+      blank,
+      pageErrors,
+      unsettled: !settled
+    };
+  } finally {
+    await context.close();
+  }
+}
+// plugins/loupe/.claude-plugin/plugin.json
+var plugin_default = {
+  name: "loupe",
+  displayName: "Loupe",
+  icon: "./assets/icon.png",
+  version: "0.7.0",
+  description: "Interface quality rules and checks for coding agents: 263 known UI defects, each with its fix and one check with an exact pass condition.",
+  author: { name: "Lost Gradient", url: "https://github.com/stevekinney" },
+  homepage: "https://github.com/stevekinney/loupe",
+  repository: "https://github.com/stevekinney/loupe",
+  license: "MIT",
+  keywords: ["ui", "ux", "design", "frontend", "accessibility", "review"]
+};
+
 // src/cli/run-probes.ts
 import { createRequire } from "node:module";
-import { join } from "node:path";
+import { join as join2 } from "node:path";
 // src/catalog/defects.json
 var defects_default = [
   {
@@ -23334,7 +23413,7 @@ var allProbes = [
 // src/cli/run-probes.ts
 var titleOf = (id) => defects.find((defect) => defect.id === id)?.title ?? "";
 function loadPlaywright() {
-  const requireFromProject = createRequire(join(process.cwd(), "package.json"));
+  const requireFromProject = createRequire(join2(process.cwd(), "package.json"));
   try {
     return requireFromProject("playwright");
   } catch {
@@ -23361,7 +23440,8 @@ function describe(result) {
 }
 async function runProbe(browser, shared, probe, url, options) {
   const page = probe.tier === "behavior" ? await browser.newPage({
-    viewport: { width: options.width, height: options.height }
+    viewport: { width: options.width, height: options.height },
+    colorScheme: options.colorScheme
   }) : shared;
   try {
     if (page !== shared)
@@ -23386,12 +23466,16 @@ async function runProbe(browser, shared, probe, url, options) {
 }
 async function runProbes(browser, url, probes, options) {
   const shared = await browser.newPage({
-    viewport: { width: options.width, height: options.height }
+    viewport: { width: options.width, height: options.height },
+    colorScheme: options.colorScheme
   });
   const rows = [];
   try {
     await shared.goto(url, { waitUntil: "load" });
     for (const probe of probes) {
+      if (options.colorScheme && probe.tier !== "behavior") {
+        await shared.emulateMedia({ colorScheme: options.colorScheme });
+      }
       const result = await runProbe(browser, shared, probe, url, options);
       rows.push({
         id: probe.id,
@@ -23423,7 +23507,7 @@ Commands:
   verdict    --record <folder> --cell <id> --result ok|problem --note "<one line>"
   reference  --record <folder> --path <what you are about to open>
   compare    --base <record folder> --candidate <record folder>
-  check      --record <folder>
+  check      --record <folder> [--revision <full commit SHA>]
 
 The record folder defaults to .loupe/verify/<time> and is printed by capture.`;
 var run = (command, args) => {
@@ -23431,7 +23515,7 @@ var run = (command, args) => {
   return result.status === 0 ? result.stdout.trim() : null;
 };
 var readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
-var writeJson = (path, value) => writeFileSync(path, `${JSON.stringify(value, null, 2)}
+var writeJson = (path, value) => writeFileSync2(path, `${JSON.stringify(value, null, 2)}
 `);
 function findListener(origin, checkout) {
   const url = new URL(origin);
@@ -23479,75 +23563,6 @@ function parsePages(entries) {
     return { name, url: entry.slice(split + 1) };
   });
 }
-async function captureCell(browser, folder, page, width, theme) {
-  const id = cellId(page.name, width, theme);
-  const context = await browser.newContext({
-    viewport: { width, height: 900 },
-    colorScheme: theme
-  });
-  const tab = await context.newPage();
-  const pageErrors = [];
-  tab.on("pageerror", (error) => pageErrors.push(error.message.split(`
-`)[0] ?? ""));
-  tab.on("console", (message) => {
-    if (message.type() === "error")
-      pageErrors.push(`console: ${message.text().split(`
-`)[0]}`);
-  });
-  try {
-    const response = await tab.goto(page.url, { waitUntil: "load" });
-    await tab.evaluate(() => document.fonts.ready.then(() => {
-      return;
-    }));
-    const settled = await tab.waitForFunction(() => new Promise((done) => {
-      let timer = setTimeout(() => done(true), 500);
-      new MutationObserver(() => {
-        clearTimeout(timer);
-        timer = setTimeout(() => done(true), 500);
-      }).observe(document.documentElement, {
-        subtree: true,
-        childList: true,
-        attributes: true,
-        characterData: true
-      });
-    }), undefined, { timeout: 5000 }).then(() => true).catch(() => false);
-    const image = await tab.screenshot({
-      fullPage: true,
-      animations: "disabled",
-      caret: "hide"
-    });
-    const capture = join2("captures", `${id}.png`);
-    writeFileSync(join2(folder, capture), image);
-    const blank = await tab.evaluate(() => {
-      const visible = (element) => {
-        const rect = element.getBoundingClientRect();
-        return rect.width > 0 && rect.height > 0 && getComputedStyle(element).visibility !== "hidden";
-      };
-      const hasText = (document.body.innerText ?? "").trim().length > 0;
-      const hasMedia = [
-        ...document.querySelectorAll("img, svg, canvas, video, picture")
-      ].some(visible);
-      return !hasText && !hasMedia;
-    });
-    const { boxes, truncated } = await tab.evaluate(collectBoxes, 5000);
-    writeJson(join2(folder, "boxes", `${id}.json`), { truncated, boxes });
-    return {
-      id,
-      page: page.name,
-      url: page.url,
-      width,
-      theme,
-      capture,
-      sha256: createHash("sha256").update(image).digest("hex"),
-      status: response && page.url.startsWith("http") ? response.status() : null,
-      blank,
-      pageErrors,
-      unsettled: !settled
-    };
-  } finally {
-    await context.close();
-  }
-}
 async function capture(values) {
   const pages = parsePages(values.page ?? []);
   if (pages.length === 0) {
@@ -23581,9 +23596,14 @@ async function capture(values) {
     weakenedChecks = findWeakenedChecks(diff);
   }
   const createdAt = new Date().toISOString();
-  const folder = resolve(values.out ?? join2(".loupe", "verify", createdAt.replaceAll(":", "-").replace(/\.\d+Z$/, "Z")));
-  mkdirSync(join2(folder, "captures"), { recursive: true });
-  mkdirSync(join2(folder, "boxes"), { recursive: true });
+  const folder = resolve(values.out ?? join3(".loupe", "verify", createdAt.replaceAll(":", "-")));
+  mkdirSync(folder, { recursive: true });
+  if (readdirSync(folder).length !== 0) {
+    console.error("Choose a new or empty output folder. Each capture needs its own record and verdicts.");
+    return 2;
+  }
+  mkdirSync(join3(folder, "captures"));
+  mkdirSync(join3(folder, "boxes"));
   const origins = [
     ...new Set(pages.filter((page) => page.url.startsWith("http")).map((page) => new URL(page.url).origin))
   ];
@@ -23601,25 +23621,29 @@ async function capture(values) {
           console.error(`captured ${cell.id}`);
         }
     if (probes.length)
-      for (const page of pages) {
-        const rows = await runProbes(browser, page.url, probes, {
+      for (const cell of cells) {
+        const rows = await runProbes(browser, cell.url, probes, {
           scope: "body",
-          width: 1280,
-          height: 900
+          width: cell.width,
+          height: captureHeight,
+          colorScheme: cell.theme
         });
+        const exitCode = probeExitCode(rows);
         probeRuns.push({
-          page: page.name,
-          url: page.url,
-          width: 1280,
-          exitCode: probeExitCode(rows),
+          cell: cell.id,
+          page: cell.page,
+          url: cell.url,
+          width: cell.width,
+          theme: cell.theme,
+          exitCode,
           rows
         });
-        console.error(`probed ${page.name}: exit ${probeExitCode(rows)}`);
+        console.error(`probed ${cell.id}: exit ${exitCode}`);
       }
     const record = {
       tool: `loupe ${plugin_default.version}`,
       createdAt,
-      commit: sha ? { sha, dirty: (run("git", ["status", "--porcelain"]) ?? "") !== "" } : null,
+      commit: sha ? { sha, dirty: run("git", ["status", "--porcelain"]) !== "" } : null,
       checkout,
       base,
       environment: {
@@ -23641,9 +23665,8 @@ async function capture(values) {
         base
       })
     };
-    writeJson(join2(folder, "record.json"), record);
-    if (!existsSync(join2(folder, "ledger.json")))
-      writeJson(join2(folder, "ledger.json"), emptyLedger());
+    writeJson(join3(folder, "record.json"), record);
+    writeJson(join3(folder, "ledger.json"), emptyLedger());
   } finally {
     await browser.close();
   }
@@ -23651,14 +23674,14 @@ async function capture(values) {
   console.log(`
 Cells to judge cold, one verdict each, before opening any reference:`);
   for (const cell of cells)
-    console.log(`  ${cell.id}  ${join2(folder, cell.capture)}`);
+    console.log(`  ${cell.id}  ${join3(folder, cell.capture)}`);
   return 0;
 }
 function loadRecord(folder) {
-  const recordPath = join2(folder, "record.json");
+  const recordPath = join3(folder, "record.json");
   if (!existsSync(recordPath))
     throw new Error(`No record.json in ${folder}. Run capture first.`);
-  const ledgerPath = join2(folder, "ledger.json");
+  const ledgerPath = join3(folder, "ledger.json");
   return {
     record: readJson(recordPath),
     ledger: existsSync(ledgerPath) ? readJson(ledgerPath) : emptyLedger()
@@ -23680,7 +23703,7 @@ function verdict14(values) {
     return 2;
   }
   ledger.verdicts[cell] = { result, note, at: new Date().toISOString() };
-  writeJson(join2(folder, "ledger.json"), ledger);
+  writeJson(join3(folder, "ledger.json"), ledger);
   const left = record.cells.filter((candidate) => !ledger.verdicts[candidate.id]).length;
   console.log(`${cell}: ${result}. ${left} cell${left === 1 ? "" : "s"} left to judge.`);
   return 0;
@@ -23699,7 +23722,7 @@ function reference(values) {
     return 1;
   }
   ledger.references.push({ path, at: new Date().toISOString() });
-  writeJson(join2(folder, "ledger.json"), ledger);
+  writeJson(join3(folder, "ledger.json"), ledger);
   console.log(`Recorded. Open ${path} now.`);
   return 0;
 }
@@ -23719,7 +23742,7 @@ function compare(values) {
       lines.push(`- ${cell.id}: identical to the base.`);
       continue;
     }
-    const read = (folder) => readJson(join2(folder, "boxes", `${cell.id}.json`)).boxes;
+    const read = (folder) => readJson(join3(folder, "boxes", `${cell.id}.json`)).boxes;
     const changes = diffBoxes(read(baseFolder), read(candidateFolder));
     lines.push(`- ${cell.id}: pixels differ; ${changes.length} box${changes.length === 1 ? "" : "es"} changed.`);
     for (const change of changes.slice(0, 40))
@@ -23727,7 +23750,7 @@ function compare(values) {
     if (changes.length > 40)
       lines.push(`  - and ${changes.length - 40} more (see the box maps).`);
   }
-  writeFileSync(join2(candidateFolder, "comparison.md"), `${lines.join(`
+  writeFileSync2(join3(candidateFolder, "comparison.md"), `${lines.join(`
 `)}
 `);
   console.log(lines.join(`
@@ -23736,14 +23759,39 @@ function compare(values) {
 }
 function check(values) {
   const folder = String(values.record ?? "");
+  const revision = values.revision;
+  if (revision !== undefined && !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(String(revision))) {
+    console.error("--revision needs a full commit SHA.");
+    return 2;
+  }
   const { record, ledger } = loadRecord(folder);
-  const comparisonPath = join2(folder, "comparison.md");
+  const readiness = assessReadiness(record, ledger);
+  if (revision !== undefined && record.commit?.sha !== revision) {
+    readiness.blockers.push(`Captured revision ${record.commit?.sha ?? "unknown"} differs from expected revision ${revision}.`);
+  } else if (revision !== undefined && record.commit?.dirty) {
+    readiness.blockers.push("Capture again from a clean checkout for an exact-revision report.");
+  }
+  for (const cell of record.cells) {
+    const expected = join3("captures", `${cell.id}.png`);
+    if (!/^[\w.@-]+$/.test(cell.id) || cell.capture !== expected) {
+      readiness.blockers.push(`${cell.id}: invalid capture path.`);
+      continue;
+    }
+    const path = join3(folder, expected);
+    if (!statSync(path, { throwIfNoEntry: false })?.isFile()) {
+      readiness.blockers.push(`${cell.id}: capture is missing.`);
+    } else if (createHash2("sha256").update(readFileSync(path)).digest("hex") !== cell.sha256) {
+      readiness.blockers.push(`${cell.id}: capture changed after it was recorded.`);
+    }
+  }
+  readiness.ready = readiness.blockers.length === 0;
+  const comparisonPath = join3(folder, "comparison.md");
   const comparisons = existsSync(comparisonPath) ? readFileSync(comparisonPath, "utf8").trimEnd().split(`
 `) : [];
-  const report = renderReport(record, ledger, comparisons);
-  writeFileSync(join2(folder, "report.md"), report);
+  const report = renderReport(record, readiness, ledger, comparisons);
+  writeFileSync2(join3(folder, "report.md"), report);
   console.log(report);
-  return assessReadiness(record, ledger).ready ? 0 : 1;
+  return readiness.ready ? 0 : 1;
 }
 async function main() {
   const [command, ...rest] = process.argv.slice(2);
@@ -23764,6 +23812,7 @@ async function main() {
       note: { type: "string" },
       path: { type: "string" },
       candidate: { type: "string" },
+      revision: { type: "string" },
       help: { type: "boolean", default: false }
     }
   });

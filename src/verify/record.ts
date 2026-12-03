@@ -32,6 +32,8 @@ export type Listener =
   | { checked: false; reason: string };
 
 export type ProbeRun = {
+  cell?: string;
+  theme?: Theme;
   page: string;
   url: string;
   width: number;
@@ -151,6 +153,7 @@ export function assessReadiness(
   ledger: Ledger,
 ): Readiness {
   const blockers: string[] = [];
+  if (!record.cells.length) blockers.push("No captures in this record.");
   for (const cell of record.cells) {
     if (cell.blank) blockers.push(`${cell.id}: the capture is blank.`);
     if (cell.status !== null && (cell.status < 200 || cell.status >= 400))
@@ -165,7 +168,7 @@ export function assessReadiness(
   for (const run of record.probes)
     for (const row of run.rows)
       if (row.status === "fail")
-        blockers.push(`${row.id} failed on ${run.page}: ${row.detail}`);
+        blockers.push(`${row.id} failed on ${run.cell ?? run.page}: ${row.detail}`);
   for (const [origin, listener] of Object.entries(record.environment.listeners))
     if (listener.checked && !listener.inCheckout)
       blockers.push(
@@ -187,7 +190,7 @@ export function assessReadiness(
   for (const run of record.probes)
     for (const row of run.rows)
       if (row.status === "not-verified")
-        notVerified.push(`${row.id} on ${run.page}: ${row.detail}`);
+        notVerified.push(`${row.id} on ${run.cell ?? run.page}: ${row.detail}`);
   for (const [origin, listener] of Object.entries(record.environment.listeners))
     if (!listener.checked)
       notVerified.push(`Which checkout serves ${origin}: ${listener.reason}`);
@@ -222,10 +225,10 @@ export function environmentLine(record: VerificationRecord): string {
 /** The Markdown report `check` prints and saves. */
 export function renderReport(
   record: VerificationRecord,
+  readiness: Readiness,
   ledger: Ledger,
   comparisons: string[] = [],
 ): string {
-  const readiness = assessReadiness(record, ledger);
   const lines = [
     `# UI verification: ${readiness.ready ? "ready" : "not ready"}`,
     "",
@@ -248,7 +251,7 @@ export function renderReport(
       for (const row of run.rows)
         counts.set(row.status, (counts.get(row.status) ?? 0) + 1);
       lines.push(
-        `- ${run.page} at ${run.width} px: exit ${run.exitCode}, ${[...counts].map(([status, count]) => `${count} ${status}`).join(", ")}`,
+        `- ${run.page} at ${run.width} px${run.theme ? ` (${run.theme})` : ""}: exit ${run.exitCode}, ${[...counts].map(([status, count]) => `${count} ${status}`).join(", ")}`,
       );
     }
     lines.push("");

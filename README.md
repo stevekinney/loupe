@@ -46,7 +46,7 @@ node "<Loupe plugin root>/scripts/ui-probe.mjs" --url http://localhost:3000 --ca
 
 The `ui-verify` skill loads when an agent is about to report interface work as done, ready for review, or fixed, and when a person says a screen looks wrong. Its script, `ui-verify.mjs`, does the following:
 
-- It screenshots each changed page and state, at 375 and 1280 px by default or the full 320 to 1920 px ladder in light and dark on request, and runs the chosen probes.
+- It screenshots each named page and state, at 375 and 1280 px by default or the full 320 to 1920 px ladder in light and dark on request. Selected probes start at each captured width and theme.
 - It records the commit, the environment, and which checkout is serving the page.
 - It searches the diff for checks that were skipped or silenced.
 
@@ -58,6 +58,10 @@ In Claude Code, the `ui-reviewer` agent (`loupe:ui-reviewer`) reviews captured w
 - It judges each one cold before looking at references.
 - It gives each design row a status.
 - It returns one ranked findings table, with an evidence class per finding (measured, rendered, source-only, or judgment), and a disposition derived from the findings: recapture, rebuild, fix, or ship.
+
+### Use Loupe with Peanut Gallery
+
+Loupe owns the generic UI Defect Catalog and the browser checks for its rules. [Peanut Gallery](https://github.com/stevekinney/peanut-gallery) owns the project's agreed design rows, required evidence and delivery review. Capture once with Loupe, then give Peanut Gallery the original record and screenshots. Use `ui-verify check --record <folder> --revision <full-candidate-sha>` to check capture hashes and the recorded revision. Peanut Gallery maps the applicable observations to its design rows and leads the independent review when both plugins are in use.
 
 ### How far the reviewer is calibrated
 
