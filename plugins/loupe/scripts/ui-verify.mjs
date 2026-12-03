@@ -287,7 +287,7 @@ var plugin_default = {
   name: "loupe",
   displayName: "Loupe",
   icon: "./assets/icon.png",
-  version: "0.7.0",
+  version: "0.7.1",
   description: "Interface quality rules and checks for coding agents: 263 known UI defects, each with its fix and one check with an exact pass condition.",
   author: { name: "Lost Gradient", url: "https://github.com/stevekinney" },
   homepage: "https://github.com/stevekinney/loupe",

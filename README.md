@@ -6,20 +6,20 @@ Loupe is a Claude Code and Codex plugin that helps coding agents build interface
 
 ## Install
 
-Register the [Lost Gradient marketplace](https://github.com/stevekinney/agent-plugins) once for each host. Run the project-scoped command from the project that will use Loupe.
+Register the [Steve Kinney marketplace](https://github.com/stevekinney/agent-plugins) once for each host. Run the project-scoped command from the project that will use Loupe. If you already installed `loupe@lostgradient`, follow the [migration guide](https://github.com/stevekinney/agent-plugins#move-an-existing-installation).
 
 ### Claude Code
 
 ```sh
-claude plugin marketplace add stevekinney/agent-plugins
-claude plugin install loupe@lostgradient --scope project
+claude plugin marketplace add 'stevekinney/agent-plugins#main'
+claude plugin install loupe@stevekinney --scope project
 ```
 
 ### Codex
 
 ```sh
-codex plugin marketplace add stevekinney/agent-plugins
-codex plugin add loupe@lostgradient
+codex plugin marketplace add stevekinney/agent-plugins --ref main
+codex plugin add loupe@stevekinney
 ```
 
 Start a fresh session. Both hosts load the same skills and browser tools. Claude Code can call the bundled `loupe:ui-reviewer` agent. Codex follows the same review contract in a fresh read-only role using `ui-verify`.
