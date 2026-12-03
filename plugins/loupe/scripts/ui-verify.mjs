@@ -23585,6 +23585,7 @@ async function capture(values) {
   }
   const checkout = run("git", ["rev-parse", "--show-toplevel"]) ?? process.cwd();
   const sha = run("git", ["rev-parse", "HEAD"]);
+  const initialStatus = run("git", ["status", "--porcelain"]);
   const base = values.base ?? null;
   let weakenedChecks = null;
   if (base) {
@@ -23643,7 +23644,10 @@ async function capture(values) {
     const record = {
       tool: `loupe ${plugin_default.version}`,
       createdAt,
-      commit: sha ? { sha, dirty: run("git", ["status", "--porcelain"]) !== "" } : null,
+      commit: sha ? {
+        sha,
+        dirty: initialStatus !== "" || run("git", ["rev-parse", "HEAD"]) !== sha || run("git", ["status", "--porcelain"]) !== ""
+      } : null,
       checkout,
       base,
       environment: {
@@ -23769,7 +23773,7 @@ function check(values) {
   if (revision !== undefined && record.commit?.sha !== revision) {
     readiness.blockers.push(`Captured revision ${record.commit?.sha ?? "unknown"} differs from expected revision ${revision}.`);
   } else if (revision !== undefined && record.commit?.dirty) {
-    readiness.blockers.push("Capture again from a clean checkout for an exact-revision report.");
+    readiness.blockers.push("Capture again from a clean checkout at a stable revision for an exact-revision report.");
   }
   for (const cell of record.cells) {
     const expected = join3("captures", `${cell.id}.png`);
