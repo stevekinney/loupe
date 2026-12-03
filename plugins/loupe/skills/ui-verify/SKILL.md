@@ -14,7 +14,7 @@ Run the script from the project's root. It needs Playwright in the project, like
 node "<Loupe plugin root>/scripts/ui-verify.mjs" --help
 ```
 
-Resolve `<Loupe plugin root>` as described by `ui-probe`. Claude Code may use `${CLAUDE_PLUGIN_ROOT}`. Codex uses the `installedPath` for `loupe` from `codex plugin list`, or `plugins/loupe` from a local checkout.
+Resolve `<Loupe plugin root>` as described by `ui-probe`. Claude Code may use `${CLAUDE_PLUGIN_ROOT}`. In Codex, resolve the root from the loaded skill directory or from the exact installed marketplace version as described in `ui-probe`.
 
 ## Capture
 
@@ -63,7 +63,7 @@ It lists every box that moved, resized, appeared or disappeared. Explain each ch
 
 ## Review and repair
 
-For a change to more than one component or page, Claude Code can dispatch the read-only `ui-reviewer` agent with the record folder after your own verdicts are written. In Codex, run the same review as a fresh read-only role in the current session after verdicts are written. Supply the record folder, captures, design rows, and changed source paths, then require the exact eight-section report in `agents/ui-reviewer.md`. The Codex review must use only read-only inspection, must judge each capture before opening comparisons, and must return `Not reviewed` for anything the supplied evidence cannot establish. This is the supported Codex equivalent of the Claude reviewer. Fix what it finds in one batch grouped by cause, then capture again. Stop after two repair rounds and report what is left rather than going round again.
+For a change to more than one component or page, Claude Code can dispatch the read-only `ui-reviewer` agent with the record folder after your own verdicts are written. In Codex, run the same review as a fresh read-only role in the current session after verdicts are written. Supply the record folder, captures, design rows, and changed source paths, then require the exact eight-section report in `<Loupe plugin root>/agents/ui-reviewer.md`. The Codex review must use only read-only inspection, must judge each capture before opening comparisons, and must return `Not reviewed` for anything the supplied evidence cannot establish. This is the supported Codex equivalent of the Claude reviewer. Fix what it finds in one batch grouped by cause, then capture again. Stop after two repair rounds and report what is left rather than going round again.
 
 While repairing:
 

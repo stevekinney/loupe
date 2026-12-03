@@ -1,16 +1,28 @@
 # Loupe
 
-Loupe is a Claude Code plugin that helps coding agents build interfaces without the defects people keep sending back: text that overflows its box, focus that gets lost when a dialog closes, contrast that fails in dark mode, errors that blame the person, numbers that sort as strings. It carries a catalog of 263 known UI defects across 25 areas. Each one comes with why it fails, the fix, and one check with an exact pass condition.
+<img src="./plugins/loupe/assets/icon.png" width="96" height="96" alt="Loupe icon">
+
+Loupe is a Claude Code and Codex plugin that helps coding agents build interfaces without the defects people keep sending back: text that overflows its box, focus that gets lost when a dialog closes, contrast that fails in dark mode, errors that blame the person, numbers that sort as strings. It carries a catalog of 263 known UI defects across 25 areas. Each one comes with why it fails, the fix, and one check with an exact pass condition.
 
 ## Install
 
-```bash
-claude plugin marketplace add stevekinney/loupe
+Register the [Lost Gradient marketplace](https://github.com/stevekinney/agent-plugins) once for each host. Run the project-scoped command from the project that will use Loupe.
+
+### Claude Code
+
+```sh
+claude plugin marketplace add stevekinney/agent-plugins
+claude plugin install loupe@lostgradient --scope project
 ```
 
-```bash
-claude plugin install loupe@loupe
+### Codex
+
+```sh
+codex plugin marketplace add stevekinney/agent-plugins
+codex plugin add loupe@lostgradient
 ```
+
+Start a fresh session. Both hosts load the same skills and browser tools. Claude Code can call the bundled `loupe:ui-reviewer` agent. Codex follows the same review contract in a fresh read-only role using `ui-verify`.
 
 ## What's in it
 
@@ -29,7 +41,7 @@ The agent reports each rule it touched as passed, failed, or not verified, by ru
 The `ui-probe` skill runs only when you name it (`/loupe:ui-probe`). It loads a page in a headless browser and runs the 212 rules whose checks are rendered measurements or scripted interactions, using the Playwright installed in your project. It exits 0 when nothing failed and everything ran, 1 when a rule failed, and 2 when it couldn't run or some rules were not verified.
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/ui-probe.mjs" --url http://localhost:3000 --category forms,focus
+node "<Loupe plugin root>/scripts/ui-probe.mjs" --url http://localhost:3000 --category forms,focus
 ```
 
 The `ui-verify` skill loads when an agent is about to report interface work as done, ready for review, or fixed, and when a person says a screen looks wrong. Its script, `ui-verify.mjs`, does the following:
@@ -40,7 +52,7 @@ The `ui-verify` skill loads when an agent is about to report interface work as d
 
 The agent then writes a cold verdict for each capture before opening any design or reference. `ui-verify check` exits 0 only when every capture loaded, rendered something, and was judged `ok`, and nothing failed. Its report always ends with what was not verified. Records go to `.loupe/verify/` in the project, so add `.loupe/` to your `.gitignore`.
 
-The `ui-reviewer` agent (`loupe:ui-reviewer`) reviews captured work in a fresh context and can only read files. It does the following:
+In Claude Code, the `ui-reviewer` agent (`loupe:ui-reviewer`) reviews captured work in a fresh context and can only read files. It does the following:
 
 - It confirms the captures are usable.
 - It judges each one cold before looking at references.

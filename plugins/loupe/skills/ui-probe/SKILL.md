@@ -17,7 +17,7 @@ disable-model-invocation: true
 
 The page must be reachable from this machine: a running dev server, a preview URL, or a `file://` URL. The project needs Playwright installed. If it doesn't have it, the script says how to add it.
 
-Resolve the installed Loupe plugin root before running the script. Claude Code exposes it as `${CLAUDE_PLUGIN_ROOT}`. In Codex, use the `installedPath` for `loupe` from `codex plugin list` in the active marketplace, or the checkout path `plugins/loupe` during local development. The script is always the copy under that root.
+Resolve the installed Loupe plugin root before running the script. Claude Code exposes it as `${CLAUDE_PLUGIN_ROOT}`. In Codex, use the absolute path of this loaded skill and go up two directories from its skill directory. For a Git marketplace install, `codex plugin list --marketplace lostgradient --json` reports the installed version for `loupe@lostgradient`. Its package is at `${CODEX_HOME:-$HOME/.codex}/plugins/cache/lostgradient/loupe/<version>`. During local development, use the checkout path `plugins/loupe`. The script is always the copy under that root.
 
 ```bash
 node "<Loupe plugin root>/scripts/ui-probe.mjs" --url http://localhost:3000/settings --category forms,formmech,focus

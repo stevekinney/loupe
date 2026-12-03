@@ -1,8 +1,8 @@
 {
   "name": "loupe",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "description": "Interface quality rules and checks for coding agents: 263 known UI defects, each with its fix and one check with an exact pass condition.",
-  "author": { "name": "Steve Kinney" },
+  "author": { "name": "Lost Gradient" },
   "homepage": "https://github.com/stevekinney/loupe",
   "repository": "https://github.com/stevekinney/loupe",
   "license": "MIT",
@@ -12,7 +12,11 @@
     "displayName": "Loupe",
     "shortDescription": "Interface quality rules and checks",
     "longDescription": "Use Loupe to inspect rendered interface work, run measured browser checks, and review captured screens against concrete quality rules.",
-    "developerName": "Steve Kinney",
+    "developerName": "Lost Gradient",
+    "websiteURL": "https://github.com/stevekinney/loupe",
+    "brandColor": "#0D3635",
+    "composerIcon": "./assets/icon.png",
+    "logo": "./assets/icon.png",
     "category": "Developer Tools",
     "capabilities": ["Read interface evidence", "Run browser checks", "Review captured screens"]
   }
