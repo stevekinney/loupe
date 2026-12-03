@@ -9,9 +9,10 @@ import { parseArgs } from "node:util";
 var plugin_default = {
   name: "loupe",
   displayName: "Loupe",
-  version: "0.5.1",
+  icon: "./assets/icon.png",
+  version: "0.6.0",
   description: "Interface quality rules and checks for coding agents: 263 known UI defects, each with its fix and one check with an exact pass condition.",
-  author: { name: "Steve Kinney", url: "https://github.com/stevekinney" },
+  author: { name: "Lost Gradient", url: "https://github.com/stevekinney" },
   homepage: "https://github.com/stevekinney/loupe",
   repository: "https://github.com/stevekinney/loupe",
   license: "MIT",
@@ -23766,9 +23767,9 @@ async function main() {
       help: { type: "boolean", default: false }
     }
   });
-  if (values.help || !command) {
+  if (command === "--help" || values.help || !command) {
     console.log(usage);
-    return command ? 0 : 2;
+    return command || values.help ? 0 : 2;
   }
   switch (command) {
     case "capture":

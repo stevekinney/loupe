@@ -27,6 +27,14 @@ const verify = (...args: string[]) => {
   };
 };
 
+test("explicit help succeeds and a missing command remains a usage error", () => {
+  const help = verify("--help");
+  expect(help.code).toBe(0);
+  expect(help.out).toContain("Usage: ui-verify");
+  expect(verify("check", "--help").code).toBe(0);
+  expect(verify().code).toBe(2);
+});
+
 test("the committed ui-verify.mjs captures, refuses a reference before every cell is judged, and checks ready (run `bun run compile` when this fails)", () => {
   const capture = verify(
     "capture",

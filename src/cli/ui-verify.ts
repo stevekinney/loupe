@@ -513,9 +513,9 @@ async function main(): Promise<number> {
       help: { type: "boolean", default: false },
     },
   });
-  if (values.help || !command) {
+  if (command === "--help" || values.help || !command) {
     console.log(usage);
-    return command ? 0 : 2;
+    return command || values.help ? 0 : 2;
   }
   switch (command) {
     case "capture":
