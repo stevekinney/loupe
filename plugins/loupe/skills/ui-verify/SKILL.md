@@ -11,15 +11,17 @@ Interface work is not done until someone has looked at it rendered, in the envir
 Run the script from the project's root. It needs Playwright in the project, like `ui-probe`, and writes its record to `.loupe/verify/<time>/`. Add `.loupe/` to the project's `.gitignore` if it isn't there.
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/ui-verify.mjs" --help
+node "<Loupe plugin root>/scripts/ui-verify.mjs" --help
 ```
+
+Resolve `<Loupe plugin root>` as described by `ui-probe`. Claude Code may use `${CLAUDE_PLUGIN_ROOT}`. Codex uses the `installedPath` for `loupe` from `codex plugin list`, or `plugins/loupe` from a local checkout.
 
 ## Capture
 
 List every page the change touched, and every state of it the change can show, each as its own named page. A state that needs a query parameter, a fixture, or a seeded record gets its own URL; a state you can't reach by URL goes in your report as not verified.
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/ui-verify.mjs" capture \
+node "<Loupe plugin root>/scripts/ui-verify.mjs" capture \
   --page settings=http://localhost:3000/settings \
   --page settings-error=http://localhost:3000/settings?simulate=save-error \
   --category forms,formmech,focus \
@@ -36,7 +38,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/ui-verify.mjs" capture \
 Open each capture the script lists and write one verdict for it before you open anything to compare it with: the design, the prototype, the base capture, the issue's screenshots, or your own list of what you changed. Comparing first teaches you what to expect, and then you see that instead of the screen.
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/ui-verify.mjs" verdict --record <folder> --cell settings@375-light --result problem --note "Save button wraps to two lines and sits below the fold"
+node "<Loupe plugin root>/scripts/ui-verify.mjs" verdict --record <folder> --cell settings@375-light --result problem --note "Save button wraps to two lines and sits below the fold"
 ```
 
 A verdict is `ok` or `problem` with one line saying what you saw. Look at the whole capture: overflow, clipping, overlap, alignment, spacing, hierarchy, empty or broken regions, and copy. `ok` means you would show it to the person as it is.
@@ -44,7 +46,7 @@ A verdict is `ok` or `problem` with one line saying what you saw. Look at the wh
 Only then record the reference and open it:
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/ui-verify.mjs" reference --record <folder> --path designs/settings.png
+node "<Loupe plugin root>/scripts/ui-verify.mjs" reference --record <folder> --path designs/settings.png
 ```
 
 The script refuses while any capture is unjudged, and the report lists any verdict written after the first reference. This ordering is recorded, not enforced: nothing stops you opening a file. Keep to it anyway.
@@ -54,14 +56,14 @@ The script refuses while any capture is unjudged, and the report lists any verdi
 For a fix to an existing screen, capture the base the same way (check out the base in a separate worktree, serve it on another port, and capture it into its own folder), then:
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/ui-verify.mjs" compare --base <base folder> --candidate <folder>
+node "<Loupe plugin root>/scripts/ui-verify.mjs" compare --base <base folder> --candidate <folder>
 ```
 
 It lists every box that moved, resized, appeared or disappeared. Explain each change you didn't intend, or fix it.
 
 ## Review and repair
 
-For a change to more than one component or page, dispatch the `ui-reviewer` agent with the record folder after your own verdicts are written. It judges the captures in a fresh context and returns ranked findings. Fix what it finds in one batch grouped by cause, then capture again. Stop after two repair rounds and report what is left rather than going round again.
+For a change to more than one component or page, Claude Code can dispatch the read-only `ui-reviewer` agent with the record folder after your own verdicts are written. In Codex, run the same review as a fresh read-only role in the current session after verdicts are written. Supply the record folder, captures, design rows, and changed source paths, then require the exact eight-section report in `agents/ui-reviewer.md`. The Codex review must use only read-only inspection, must judge each capture before opening comparisons, and must return `Not reviewed` for anything the supplied evidence cannot establish. This is the supported Codex equivalent of the Claude reviewer. Fix what it finds in one batch grouped by cause, then capture again. Stop after two repair rounds and report what is left rather than going round again.
 
 While repairing:
 
@@ -72,7 +74,7 @@ While repairing:
 ## Check and report
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/ui-verify.mjs" check --record <folder>
+node "<Loupe plugin root>/scripts/ui-verify.mjs" check --record <folder>
 ```
 
 It prints the report and saves it as `report.md`. It exits 0 when every capture loaded, rendered something, has an `ok` verdict, no probe failed, no weakened check was added, and the page came from this checkout. Otherwise it exits 1 and lists the blockers.

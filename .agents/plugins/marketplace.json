@@ -1,0 +1,12 @@
+{
+  "name": "loupe-local",
+  "plugins": [
+    {
+      "name": "loupe",
+      "source": { "source": "local", "path": "./plugins/loupe" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "interface": { "displayName": "Loupe" },
+      "category": "Developer Tools"
+    }
+  ]
+}

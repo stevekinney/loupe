@@ -17,8 +17,10 @@ disable-model-invocation: true
 
 The page must be reachable from this machine: a running dev server, a preview URL, or a `file://` URL. The project needs Playwright installed. If it doesn't have it, the script says how to add it.
 
+Resolve the installed Loupe plugin root before running the script. Claude Code exposes it as `${CLAUDE_PLUGIN_ROOT}`. In Codex, use the `installedPath` for `loupe` from `codex plugin list` in the active marketplace, or the checkout path `plugins/loupe` during local development. The script is always the copy under that root.
+
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/ui-probe.mjs" --url http://localhost:3000/settings --category forms,formmech,focus
+node "<Loupe plugin root>/scripts/ui-probe.mjs" --url http://localhost:3000/settings --category forms,formmech,focus
 ```
 
 Useful options:

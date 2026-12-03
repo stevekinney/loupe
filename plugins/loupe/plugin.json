@@ -1,0 +1,27 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "loupe",
+  "version": "0.5.1",
+  "description": "Interface quality rules and checks for coding agents: 263 known UI defects, each with its fix and one check with an exact pass condition.",
+  "author": { "name": "Steve Kinney" },
+  "homepage": "https://github.com/stevekinney/loupe",
+  "repository": "https://github.com/stevekinney/loupe",
+  "license": "MIT",
+  "keywords": ["ui", "ux", "design", "frontend", "accessibility", "review"],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Loupe",
+        "shortDescription": "Interface quality rules and checks",
+        "longDescription": "Use Loupe to inspect rendered interface work, run measured browser checks, and review captured screens against concrete quality rules.",
+        "developerName": "Steve Kinney",
+        "category": "Developer Tools",
+        "defaultPrompt": [
+          "Run Loupe's browser checks against this page and report every rule as pass, fail, or not verified.",
+          "Review these interface captures cold and return Loupe's findings table.",
+          "Before I call this interface change done, capture the changed states and check the evidence."
+        ]
+      }
+    }
+  }
+}
