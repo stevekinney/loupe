@@ -83,6 +83,11 @@ function describeChange(change) {
   }
 }
 
+// src/verify/page-ready.ts
+async function waitForExpectedState(page, selector) {
+  return page.locator(selector).first().waitFor({ state: "visible", timeout: 5000 }).then(() => true, () => false);
+}
+
 // src/verify/record.ts
 var emptyLedger = () => ({ verdicts: {}, references: [] });
 var quickWidths = [375, 1280];
@@ -127,6 +132,8 @@ function assessReadiness(record, ledger) {
   for (const cell of record.cells) {
     if (cell.blank)
       blockers.push(`${cell.id}: the capture is blank.`);
+    if (cell.readiness && !cell.readiness.visible)
+      blockers.push(`${cell.id}: expected state never became visible (${cell.readiness.selector}).`);
     if (cell.status !== null && (cell.status < 200 || cell.status >= 400))
       blockers.push(`${cell.id}: the page answered HTTP ${cell.status}.`);
     for (const error of cell.pageErrors)
@@ -136,6 +143,21 @@ function assessReadiness(record, ledger) {
       blockers.push(`${cell.id}: no verdict yet.`);
     else if (verdict.result === "problem")
       blockers.push(`${cell.id}: judged a problem: ${verdict.note}`);
+  }
+  for (const [page, ids] of Object.entries(record.requiredProbes ?? {})) {
+    const cells = record.cells.filter((cell) => cell.page === page);
+    if (!cells.length)
+      blockers.push(`${page}: required probes have no captures.`);
+    for (const cell of cells) {
+      const rows = record.probes.filter((run) => run.cell === cell.id).flatMap((run) => run.rows);
+      for (const id of ids) {
+        const outcomes = rows.filter((row) => row.id === id);
+        if (outcomes.length === 1 && outcomes[0]?.status === "pass")
+          continue;
+        const result = outcomes.length === 1 ? outcomes[0]?.status : outcomes.length ? "ambiguous" : "missing";
+        blockers.push(`${cell.id}: required probe ${id} did not pass (${result}).`);
+      }
+    }
   }
   for (const run of record.probes)
     for (const row of run.rows)
@@ -188,6 +210,12 @@ function renderReport(record, readiness, ledger, comparisons = []) {
     }),
     ""
   ];
+  if (Object.keys(record.requiredProbes ?? {}).length) {
+    lines.push("## Required probes", "");
+    for (const [page, ids] of Object.entries(record.requiredProbes ?? {}))
+      lines.push(`- ${page}: ${ids.join(", ")} must pass at every captured width and theme.`);
+    lines.push("");
+  }
   if (record.probes.length) {
     lines.push("## Probes", "");
     for (const run of record.probes) {
@@ -229,6 +257,10 @@ async function captureCell(browser, folder, page, width, theme) {
   });
   try {
     const response = await tab.goto(page.url, { waitUntil: "load" });
+    const readiness = page.readySelector === undefined ? undefined : {
+      selector: page.readySelector,
+      visible: await waitForExpectedState(tab, page.readySelector)
+    };
     await tab.evaluate(() => document.fonts.ready.then(() => {
       return;
     }));
@@ -276,7 +308,8 @@ async function captureCell(browser, folder, page, width, theme) {
       status: response && page.url.startsWith("http") ? response.status() : null,
       blank,
       pageErrors,
-      unsettled: !settled
+      unsettled: !settled,
+      ...readiness === undefined ? {} : { readiness }
     };
   } finally {
     await context.close();
@@ -23411,6 +23444,10 @@ var allProbes = [
 ].sort((a, b) => a.id.localeCompare(b.id));
 
 // src/cli/run-probes.ts
+var stateUnavailable = (selector) => ({
+  status: "not-verified",
+  reason: `expected state never became visible (${selector})`
+});
 var titleOf = (id) => defects.find((defect) => defect.id === id)?.title ?? "";
 function loadPlaywright() {
   const requireFromProject = createRequire(join2(process.cwd(), "package.json"));
@@ -23444,8 +23481,11 @@ async function runProbe(browser, shared, probe, url, options) {
     colorScheme: options.colorScheme
   }) : shared;
   try {
-    if (page !== shared)
+    if (page !== shared) {
       await page.goto(url, { waitUntil: "load" });
+      if (options.readySelector && !await waitForExpectedState(page, options.readySelector))
+        return stateUnavailable(options.readySelector);
+    }
     const scope = page.locator(options.scope).first();
     if (await scope.count() === 0)
       return {
@@ -23472,11 +23512,12 @@ async function runProbes(browser, url, probes, options) {
   const rows = [];
   try {
     await shared.goto(url, { waitUntil: "load" });
+    const missingState = options.readySelector && !await waitForExpectedState(shared, options.readySelector) ? options.readySelector : undefined;
     for (const probe of probes) {
       if (options.colorScheme && probe.tier !== "behavior") {
         await shared.emulateMedia({ colorScheme: options.colorScheme });
       }
-      const result = await runProbe(browser, shared, probe, url, options);
+      const result = missingState === undefined ? await runProbe(browser, shared, probe, url, options) : stateUnavailable(missingState);
       rows.push({
         id: probe.id,
         title: titleOf(probe.id),
@@ -23503,11 +23544,12 @@ var usage = `Usage: ui-verify <command> [options]
 Commands:
   capture    --page <name>=<url> (repeat for each page and state) [--tier quick|full]
              [--widths 375,1280] [--themes light,dark] [--category <keys>] [--rules <ids>]
+             [--ready <page>=<selector>] [--require-probe <page>=<ids>] (repeat per page)
              [--base <git ref>] [--out <folder>]
   verdict    --record <folder> --cell <id> --result ok|problem --note "<one line>"
   reference  --record <folder> --path <what you are about to open>
   compare    --base <record folder> --candidate <record folder>
-  check      --record <folder> [--revision <full commit SHA>]
+  check      --record <folder> [--revision <full commit SHA>] [--require-probe <page>=<ids>]
 
 The record folder defaults to .loupe/verify/<time> and is printed by capture.`;
 var run = (command, args) => {
@@ -23563,12 +23605,39 @@ function parsePages(entries) {
     return { name, url: entry.slice(split + 1) };
   });
 }
+function pageOptions(entries, option, pageNames) {
+  const parsed = new Map;
+  for (const entry of entries) {
+    const split = entry.indexOf("=");
+    const name = entry.slice(0, split);
+    const value = entry.slice(split + 1).trim();
+    if (split < 1 || !pageNames.includes(name) || !value || parsed.has(name))
+      throw new Error(`--${option} needs <page>=<value> once per named page, got "${entry}"`);
+    parsed.set(name, value);
+  }
+  return parsed;
+}
+function parseRequiredProbes(entries, names) {
+  const required = new Map;
+  for (const [page, value] of pageOptions(entries, "require-probe", names)) {
+    const ids = [...new Set(value.split(",").map((id) => id.trim().toUpperCase()))];
+    if (selectProbes(ids.join(",")).length !== ids.length)
+      throw new Error(`--require-probe ${page} names an unknown or non-runnable probe. Run ui-probe --list.`);
+    required.set(page, ids);
+  }
+  return required;
+}
 async function capture(values) {
   const pages = parsePages(values.page ?? []);
   if (pages.length === 0) {
     console.error("capture needs at least one --page <name>=<url>.");
     return 2;
   }
+  const names = pages.map((page) => page.name);
+  if (new Set(names).size !== names.length)
+    throw new Error("Each --page needs a distinct name.");
+  const ready = pageOptions(values.ready ?? [], "ready", names);
+  const requiredProbes = parseRequiredProbes(values["require-probe"] ?? [], names);
   const tier = values.tier === "full" ? "full" : "quick";
   const widths = values.widths ? String(values.widths).split(",").map(Number) : tier === "full" ? fullWidths : quickWidths;
   const themes = (values.themes ? String(values.themes) : tier === "full" ? "light,dark" : "light").split(",").map((theme) => theme.trim());
@@ -23617,30 +23686,36 @@ async function capture(values) {
     for (const page of pages)
       for (const theme of themes)
         for (const width of widths) {
-          const cell = await captureCell(browser, folder, page, width, theme);
+          const cell = await captureCell(browser, folder, { ...page, readySelector: ready.get(page.name) }, width, theme);
           cells.push(cell);
           console.error(`captured ${cell.id}`);
         }
-    if (probes.length)
-      for (const cell of cells) {
-        const rows = await runProbes(browser, cell.url, probes, {
-          scope: "body",
-          width: cell.width,
-          height: captureHeight,
-          colorScheme: cell.theme
-        });
-        const exitCode = probeExitCode(rows);
-        probeRuns.push({
-          cell: cell.id,
-          page: cell.page,
-          url: cell.url,
-          width: cell.width,
-          theme: cell.theme,
-          exitCode,
-          rows
-        });
-        console.error(`probed ${cell.id}: exit ${exitCode}`);
-      }
+    for (const cell of cells) {
+      const required = requiredProbes.get(cell.page);
+      const selected = required === undefined ? probes : [
+        ...new Map([...probes, ...selectProbes(required.join(","))].map((probe) => [probe.id, probe])).values()
+      ];
+      if (!selected.length)
+        continue;
+      const rows = await runProbes(browser, cell.url, selected, {
+        scope: "body",
+        width: cell.width,
+        height: captureHeight,
+        colorScheme: cell.theme,
+        readySelector: ready.get(cell.page)
+      });
+      const exitCode = probeExitCode(rows);
+      probeRuns.push({
+        cell: cell.id,
+        page: cell.page,
+        url: cell.url,
+        width: cell.width,
+        theme: cell.theme,
+        exitCode,
+        rows
+      });
+      console.error(`probed ${cell.id}: exit ${exitCode}`);
+    }
     const record = {
       tool: `loupe ${plugin_default.version}`,
       createdAt,
@@ -23661,11 +23736,12 @@ async function capture(values) {
       tier,
       cells,
       probes: probeRuns,
+      requiredProbes: Object.fromEntries(requiredProbes),
       weakenedChecks,
       notVerified: coverageGaps({
         widths,
         themes,
-        probesSelected: probes.length > 0,
+        probesSelected: probeRuns.length > 0,
         base
       })
     };
@@ -23769,6 +23845,11 @@ function check(values) {
     return 2;
   }
   const { record, ledger } = loadRecord(folder);
+  const required = new Map(Object.entries(record.requiredProbes ?? {}));
+  const additional = parseRequiredProbes(values["require-probe"] ?? [], record.cells.map((cell) => cell.page));
+  for (const [page, ids] of additional)
+    required.set(page, [...new Set([...required.get(page) ?? [], ...ids])]);
+  record.requiredProbes = Object.fromEntries(required);
   const readiness = assessReadiness(record, ledger);
   if (revision !== undefined && record.commit?.sha !== revision) {
     readiness.blockers.push(`Captured revision ${record.commit?.sha ?? "unknown"} differs from expected revision ${revision}.`);
@@ -23808,6 +23889,8 @@ async function main() {
       themes: { type: "string" },
       category: { type: "string" },
       rules: { type: "string" },
+      ready: { type: "string", multiple: true },
+      "require-probe": { type: "string", multiple: true },
       base: { type: "string" },
       out: { type: "string" },
       record: { type: "string" },

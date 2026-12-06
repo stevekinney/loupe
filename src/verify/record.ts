@@ -25,6 +25,8 @@ export type Cell = {
   pageErrors: string[];
   /** The DOM was still changing when the capture was taken. */
   unsettled: boolean;
+  /** The named page state had to appear before this capture. */
+  readiness?: { selector: string; visible: boolean };
 };
 
 export type Listener =
@@ -60,6 +62,8 @@ export type VerificationRecord = {
   tier: "quick" | "full";
   cells: Cell[];
   probes: ProbeRun[];
+  /** These probes must pass in every capture cell for their named page. */
+  requiredProbes?: Record<string, string[]>;
   /** Added lines that skip, focus, or silence a check, from `git diff <base>`. Null when no base was given. */
   weakenedChecks: WeakenedCheck[] | null;
   notVerified: string[];
@@ -156,6 +160,8 @@ export function assessReadiness(
   if (!record.cells.length) blockers.push("No captures in this record.");
   for (const cell of record.cells) {
     if (cell.blank) blockers.push(`${cell.id}: the capture is blank.`);
+    if (cell.readiness && !cell.readiness.visible)
+      blockers.push(`${cell.id}: expected state never became visible (${cell.readiness.selector}).`);
     if (cell.status !== null && (cell.status < 200 || cell.status >= 400))
       blockers.push(`${cell.id}: the page answered HTTP ${cell.status}.`);
     for (const error of cell.pageErrors)
@@ -164,6 +170,21 @@ export function assessReadiness(
     if (!verdict) blockers.push(`${cell.id}: no verdict yet.`);
     else if (verdict.result === "problem")
       blockers.push(`${cell.id}: judged a problem: ${verdict.note}`);
+  }
+  for (const [page, ids] of Object.entries(record.requiredProbes ?? {})) {
+    const cells = record.cells.filter((cell) => cell.page === page);
+    if (!cells.length) blockers.push(`${page}: required probes have no captures.`);
+    for (const cell of cells) {
+      const rows = record.probes
+        .filter((run) => run.cell === cell.id)
+        .flatMap((run) => run.rows);
+      for (const id of ids) {
+        const outcomes = rows.filter((row) => row.id === id);
+        if (outcomes.length === 1 && outcomes[0]?.status === "pass") continue;
+        const result = outcomes.length === 1 ? outcomes[0]?.status : outcomes.length ? "ambiguous" : "missing";
+        blockers.push(`${cell.id}: required probe ${id} did not pass (${result}).`);
+      }
+    }
   }
   for (const run of record.probes)
     for (const row of run.rows)
@@ -244,6 +265,12 @@ export function renderReport(
     }),
     "",
   ];
+  if (Object.keys(record.requiredProbes ?? {}).length) {
+    lines.push("## Required probes", "");
+    for (const [page, ids] of Object.entries(record.requiredProbes ?? {}))
+      lines.push(`- ${page}: ${ids.join(", ")} must pass at every captured width and theme.`);
+    lines.push("");
+  }
   if (record.probes.length) {
     lines.push("## Probes", "");
     for (const run of record.probes) {

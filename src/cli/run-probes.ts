@@ -8,6 +8,7 @@ import type { Browser, Page } from "playwright";
 import { defects } from "../catalog/load";
 import { allProbes } from "../probes/all";
 import type { Probe, ProbeResult } from "../probes/types";
+import { waitForExpectedState } from "../verify/page-ready";
 
 export type ProbeRow = {
   id: string;
@@ -21,7 +22,13 @@ export type ProbeOptions = {
   width: number;
   height: number;
   colorScheme?: "light" | "dark";
+  readySelector?: string;
 };
+
+const stateUnavailable = (selector: string): ProbeResult => ({
+  status: "not-verified",
+  reason: `expected state never became visible (${selector})`,
+});
 
 const titleOf = (id: string) =>
   defects.find((defect) => defect.id === id)?.title ?? "";
@@ -81,7 +88,11 @@ async function runProbe(
         })
       : shared;
   try {
-    if (page !== shared) await page.goto(url, { waitUntil: "load" });
+    if (page !== shared) {
+      await page.goto(url, { waitUntil: "load" });
+      if (options.readySelector && !(await waitForExpectedState(page, options.readySelector)))
+        return stateUnavailable(options.readySelector);
+    }
     const scope = page.locator(options.scope).first();
     if ((await scope.count()) === 0)
       return {
@@ -113,11 +124,16 @@ export async function runProbes(
   const rows: ProbeRow[] = [];
   try {
     await shared.goto(url, { waitUntil: "load" });
+    const missingState = options.readySelector && !(await waitForExpectedState(shared, options.readySelector))
+      ? options.readySelector
+      : undefined;
     for (const probe of probes) {
       if (options.colorScheme && probe.tier !== "behavior") {
         await shared.emulateMedia({ colorScheme: options.colorScheme });
       }
-      const result = await runProbe(browser, shared, probe, url, options);
+      const result = missingState === undefined
+        ? await runProbe(browser, shared, probe, url, options)
+        : stateUnavailable(missingState);
       rows.push({
         id: probe.id,
         title: titleOf(probe.id),
