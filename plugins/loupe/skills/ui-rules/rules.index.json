@@ -1839,5 +1839,75 @@
     "category": "prompts",
     "tier": "behavior",
     "card": "references/prompts.md"
+  },
+  {
+    "id": "UI-264",
+    "title": "A field outline too faint to see",
+    "category": "color",
+    "tier": "dom",
+    "card": "references/color.md"
+  },
+  {
+    "id": "UI-265",
+    "title": "Content that never appears with reduced motion",
+    "category": "display",
+    "tier": "dom",
+    "card": "references/display.md"
+  },
+  {
+    "id": "UI-266",
+    "title": "A button whose spoken name isn't its label",
+    "category": "a11y",
+    "tier": "a11y-engine",
+    "card": "references/a11y.md"
+  },
+  {
+    "id": "UI-267",
+    "title": "A page with no title or language",
+    "category": "a11y",
+    "tier": "a11y-engine",
+    "card": "references/a11y.md"
+  },
+  {
+    "id": "UI-268",
+    "title": "A visible button hidden from screen readers",
+    "category": "focus",
+    "tier": "a11y-engine",
+    "card": "references/focus.md"
+  },
+  {
+    "id": "UI-269",
+    "title": "Enter sends a half-typed message",
+    "category": "i18n",
+    "tier": "static",
+    "card": "references/i18n.md"
+  },
+  {
+    "id": "UI-270",
+    "title": "A scrolling box the keyboard can't scroll",
+    "category": "focus",
+    "tier": "a11y-engine",
+    "card": "references/focus.md"
+  },
+  {
+    "id": "UI-271",
+    "title": "Information you need, shown only on hover",
+    "category": "touch",
+    "tier": "judgment",
+    "card": "references/touch.md"
+  },
+  {
+    "id": "UI-272",
+    "title": "A required field marked wrong before you touch it",
+    "category": "formmech",
+    "tier": "dom",
+    "card": "references/formmech.md"
+  },
+  {
+    "id": "UI-273",
+    "title": "A failed submit leaves focus on the button",
+    "category": "formmech",
+    "tier": "behavior",
+    "card": "references/formmech.md"
   }
 ]

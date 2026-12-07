@@ -938,4 +938,108 @@ export const probes: Probe[] = [
       return done(result.findings);
     },
   },
+  {
+    id: "UI-265",
+    tier: "dom",
+    calibration: {
+      representable: false,
+      reason:
+        "The catalog picture is taken with motion allowed and every animation finished, so a live entry animation would look the same on both stages; the specimen draws the result instead, and the page pair holds the real animation.",
+    },
+    async run({ page, scope }) {
+      /** Jumps finite animations to their end, then reads the opacity each element ends up with through its ancestors. */
+      const read = (phase: "before" | "after") =>
+        scope.evaluate(async (root, which) => {
+          for (const animation of root.getAnimations({ subtree: true })) {
+            try {
+              animation.finish();
+            } catch {
+              // An infinite animation has no end to jump to.
+            }
+          }
+          await new Promise<void>((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+          );
+          const effective = (element: Element) => {
+            let opacity = 1;
+            for (
+              let node: Element | null = element;
+              node;
+              node = node.parentElement
+            )
+              opacity *= parseFloat(getComputedStyle(node).opacity);
+            return opacity;
+          };
+          const label = (element: Element) =>
+            `${element.tagName.toLowerCase()}${element.id ? `#${element.id}` : ""}${
+              typeof element.className === "string" && element.className
+                ? `.${element.className.trim().split(/\s+/).join(".")}`
+                : ""
+            }`;
+          if (which === "before") {
+            let marked = 0;
+            for (const element of root.querySelectorAll<HTMLElement>("*")) {
+              if (marked >= 2000) break;
+              if (element.closest("script, style, template")) continue;
+              const holdsContent =
+                element.matches("img, svg, canvas, video, picture") ||
+                [...element.childNodes].some(
+                  (child) =>
+                    child.nodeType === Node.TEXT_NODE &&
+                    (child.textContent ?? "").trim() !== "",
+                );
+              if (!holdsContent || !element.checkVisibility()) continue;
+              if (effective(element) <= 0.01) continue;
+              element.setAttribute("data-loupe-shown", "");
+              marked++;
+            }
+            return { seen: marked, gone: [] as string[] };
+          }
+          // Report the element that is itself at opacity 0, once, rather than every piece of text inside it.
+          const culprits = new Set<Element>();
+          const shown = [...root.querySelectorAll("[data-loupe-shown]")];
+          for (const element of shown) {
+            element.removeAttribute("data-loupe-shown");
+            if (!element.isConnected || effective(element) > 0.01) continue;
+            for (
+              let node: Element | null = element;
+              node;
+              node = node.parentElement
+            )
+              if (parseFloat(getComputedStyle(node).opacity) <= 0.01) {
+                culprits.add(node);
+                break;
+              }
+          }
+          return { seen: shown.length, gone: [...culprits].map(label) };
+        }, phase);
+
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      try {
+        const before = await read("before");
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        const after = await read("after");
+        if (before.seen === 0)
+          return {
+            status: "not-applicable",
+            reason: "No visible text or images in scope.",
+          };
+        return done(
+          after.gone.map((element) => ({
+            message:
+              "opacity is above 0 with no motion preference and 0 under prefers-reduced-motion: reduce, so its content never appears",
+            element,
+          })),
+        );
+      } finally {
+        await page.emulateMedia({ reducedMotion: null });
+        await scope
+          .evaluate((root) => {
+            for (const element of root.querySelectorAll("[data-loupe-shown]"))
+              element.removeAttribute("data-loupe-shown");
+          })
+          .catch(() => undefined);
+      }
+    },
+  },
 ];

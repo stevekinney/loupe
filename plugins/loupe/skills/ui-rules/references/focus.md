@@ -77,3 +77,17 @@ Focus that gets clipped, hidden, lost, or sent somewhere the person can't see. E
 - **Check** (Rendered measurement): Evaluate every `label` and every form control on the rendered page: read `label.control` for each label and `labels.length` for each input, select and textarea. Then click each label and assert the matching control receives focus.
 - **Passes when**: Every `label` that is not a pure group caption has `label.control !== null`, every visible `input` (excluding hidden, submit and button types), `select` and `textarea` has `labels.length >= 1` or an `aria-label`/`aria-labelledby`, and clicking each label focuses its control.
 - **Also**: axe-core: label (passes when an `aria-label` masks a broken `for`)
+
+### UI-268 A visible button hidden from screen readers
+
+- **Why it fails**: The toolbar carries aria-hidden="true" but its buttons still take focus, so a screen reader user tabs onto a control that is announced as nothing.
+- **Fix**: Take aria-hidden off anything that holds a focusable control. To hide a region for real, use hidden or inert, which also remove it from the tab order.
+- **Check** (Accessibility engine): Run axe-core on every page and state restricted to the rule `aria-hidden-focus`, and fail on any violation.
+- **Passes when**: Zero `aria-hidden-focus` violations: no element with `aria-hidden="true"` is focusable or contains a focusable element (WCAG 4.1.2 Name, Role, Value).
+
+### UI-270 A scrolling box the keyboard can't scroll
+
+- **Why it fails**: The code block scrolls sideways, but nothing in it takes focus, so a keyboard user can't reach it to scroll and never sees the end of the line.
+- **Fix**: Put tabindex="0" on the scrolling element and give it a role and an accessible name, so it can be focused and scrolled with the arrow keys.
+- **Check** (Accessibility engine): Run axe-core on every page and state restricted to the rule `scrollable-region-focusable`, and fail on any violation.
+- **Passes when**: Zero `scrollable-region-focusable` violations: every element that scrolls its own content is focusable or contains a focusable element (WCAG 2.1.1 Keyboard).

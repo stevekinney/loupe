@@ -80,3 +80,10 @@ Layouts that break when people zoom, enlarge text, or turn on high contrast. Eac
 - **Check** (Rendered measurement): After load, read the computed font-size of every element and set an inline style font-size of twice that value with !important on each, in one pass of reads then writes, to simulate 200% text-only enlargement. Then assert no element with overflow other than visible is clipping its content.
 - **Passes when**: After doubling text sizes, every element with computed overflow-x or overflow-y of hidden or clip, and every element with a fixed CSS height containing text, has scrollHeight <= clientHeight and scrollWidth <= clientWidth (WCAG 1.4.4 Resize Text, 200%).
 - **Also**: stylelint: declaration-property-value-disallowed-list (flag px values for height on text rows)
+
+### UI-265 Content that never appears with reduced motion
+
+- **Why it fails**: The card starts at opacity: 0 and fades in. With reduced motion on, the fade is switched off and the card stays invisible.
+- **Fix**: Make the visible state the default, and add the entry animation only inside prefers-reduced-motion: no-preference.
+- **Check** (Rendered measurement): Load the page, let every finite animation finish, and record the opacity of each element that holds text or an image, multiplied through its ancestors. Emulate `prefers-reduced-motion: reduce`, let animations finish again, and read the same elements.
+- **Passes when**: Zero elements whose opacity is above 0 with no motion preference and 0 under `prefers-reduced-motion: reduce`.

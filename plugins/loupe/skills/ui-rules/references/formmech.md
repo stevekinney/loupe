@@ -74,3 +74,17 @@ Form wiring that looks right and behaves wrong: the wrong button submits, the wr
 - **Fix**: Add the required attribute (or validate on the server and client), so an empty field is caught and announced.
 - **Check** (Rendered measurement): For every form control whose label text, including a visually hidden part, contains `required` or an asterisk, read its `required` property and `aria-required` attribute. Also submit with that field empty and confirm validation blocks the submission.
 - **Passes when**: Every control labelled as required has `required` true (or `aria-required="true"` plus script validation that blocks an empty submit), and an empty submit sends no request and shows an error for that field.
+
+### UI-272 A required field marked wrong before you touch it
+
+- **Why it fails**: The form loads with the empty Email field already set to aria-invalid, so a screen reader says “invalid entry” before the person has typed anything.
+- **Fix**: Keep aria-invalid="false" until the person has left the field or tried to submit, then set it to match the error shown.
+- **Check** (Rendered measurement): Load the form fresh with a GET, without typing, focusing or submitting anything, and read `aria-invalid` on every enabled input, select and textarea whose value is empty.
+- **Passes when**: Zero empty, untouched controls with `aria-invalid="true"` on a fresh load. A value the server rejected and sent back filled in and marked invalid is fine.
+
+### UI-273 A failed submit leaves focus on the button
+
+- **Why it fails**: The email is wrong, but focus stays on Create account. A keyboard or screen reader user hears nothing and has to hunt back up the form for the error.
+- **Fix**: After a failed submit, move focus to the first invalid field, or to an error summary that links to each one.
+- **Check** (Scripted interaction): Fill the form, make one field invalid, focus the submit button and submit. Wait for validation to finish, then read `document.activeElement`.
+- **Passes when**: After the failed submit, `document.activeElement` is the first invalid field in DOM order, or an error summary (a focused element that is not a form control, or one inside `role="alert"`). It is not the submit button or `body`.

@@ -1,6 +1,6 @@
 # The Loupe catalog
 
-Every defect Loupe looks for: 263 rules in 25 areas. Each rule names the defect, why it fails the person using the screen, and the fix, with a picture of the defect on the left and the fixed version on the right. This page is generated from `src/catalog/defects.json`; don't edit it by hand.
+Every defect Loupe looks for: 273 rules in 25 areas. Each rule names the defect, why it fails the person using the screen, and the fix, with a picture of the defect on the left and the fixed version on the right. This page is generated from `src/catalog/defects.json`; don't edit it by hand.
 
 The pictures are screenshots of `fixtures/specimens.html`, which holds every rule as a planted defect beside its fixed control. Open it from a checkout to try the ones that respond to hover, focus or typing. A still can't show a defect that only appears on interaction, at another width, or over time, so some pairs look alike.
 
@@ -8,11 +8,11 @@ The pictures are screenshots of `fixtures/specimens.html`, which holds every rul
 
 | Check | Rules |
 | :-- | --: |
-| Source pattern | 14 |
-| Rendered measurement | 98 |
-| Accessibility engine | 7 |
-| Scripted interaction | 114 |
-| Human judgment | 30 |
+| Source pattern | 15 |
+| Rendered measurement | 101 |
+| Accessibility engine | 11 |
+| Scripted interaction | 115 |
+| Human judgment | 31 |
 
 A source pattern is a search over the changed files. A rendered measurement reads values from the page in a real browser. An accessibility engine check is a named axe-core rule. A scripted interaction drives the page with keyboard, pointer, network or clock, then asserts. A human judgment is a yes-or-no question a reviewer answers from the rendered screen.
 
@@ -23,7 +23,7 @@ A source pattern is a search over the changed files. A rendered measurement read
 | [Overflow and clipping](#overflow-and-clipping) | 11 | Content that escapes, gets cut off, or pushes its neighbors around. |
 | [Alignment and spacing](#alignment-and-spacing) | 12 | Edges, gaps, and rhythm that drift because nothing shared a system. |
 | [Typography](#typography) | 10 | Text that is harder to read than it needs to be. |
-| [Color and contrast](#color-and-contrast) | 10 | Color that hides information or carries it alone. |
+| [Color and contrast](#color-and-contrast) | 11 | Color that hides information or carries it alone. |
 | [Forms](#forms) | 10 | Inputs that make people guess, retype, or fail. |
 | [Buttons and controls](#buttons-and-controls) | 10 | Actions that are hard to find, hit, or trust. |
 | [Feedback and states](#feedback-and-states) | 10 | Empty, loading, saving, and error moments left unhandled. |
@@ -31,16 +31,16 @@ A source pattern is a search over the changed files. A rendered measurement read
 | [Tables and data](#tables-and-data) | 15 | Numbers, dates, and charts that mislead or slow reading. |
 | [Anti-patterns](#anti-patterns) | 10 | Designs that work against the person using them. |
 | [Modals and overlays](#modals-and-overlays) | 10 | Layers that trap people, cover things, or throw away their work. |
-| [Accessibility](#accessibility) | 10 | Interfaces that only work for people who see, point, and move like the designer. |
-| [Touch and mobile](#touch-and-mobile) | 10 | Desktop assumptions that fall apart on a phone. |
-| [Internationalization](#internationalization) | 10 | Text, names, and numbers that only work in one language or country. |
+| [Accessibility](#accessibility) | 12 | Interfaces that only work for people who see, point, and move like the designer. |
+| [Touch and mobile](#touch-and-mobile) | 11 | Desktop assumptions that fall apart on a phone. |
+| [Internationalization](#internationalization) | 11 | Text, names, and numbers that only work in one language or country. |
 | [Images and media](#images-and-media) | 10 | Pictures, video, and icons that crop, blur, blare, or clash. |
 | [Microcopy](#microcopy) | 10 | Words in the interface that confuse, blame, or say nothing. |
-| [Keyboard and focus](#keyboard-and-focus) | 10 | Focus that gets clipped, hidden, lost, or sent somewhere the person can't see. |
-| [Form mechanics](#form-mechanics) | 10 | Form wiring that looks right and behaves wrong: the wrong button submits, the wrong field turns red. |
+| [Keyboard and focus](#keyboard-and-focus) | 12 | Focus that gets clipped, hidden, lost, or sent somewhere the person can't see. |
+| [Form mechanics](#form-mechanics) | 12 | Form wiring that looks right and behaves wrong: the wrong button submits, the wrong field turns red. |
 | [State and timing](#state-and-timing) | 10 | Interfaces that tell the wrong story once requests are slow, fail, or arrive out of order. |
 | [Data integrity](#data-integrity) | 10 | Numbers that are formatted, sorted, or masked into something untrue. |
-| [Zoom and display settings](#zoom-and-display-settings) | 10 | Layouts that break when people zoom, enlarge text, or turn on high contrast. |
+| [Zoom and display settings](#zoom-and-display-settings) | 11 | Layouts that break when people zoom, enlarge text, or turn on high contrast. |
 | [Layers and scrolling](#layers-and-scrolling) | 10 | Stacking, sticking, and scrolling that behave differently from what anyone intended. |
 | [Rich inputs](#rich-inputs) | 10 | Uploads, pickers, and specialty fields that make simple input slow or impossible. |
 | [Search and lists](#search-and-lists) | 10 | Finding, filtering, and acting on many items at once. |
@@ -320,6 +320,12 @@ The disabled button keeps full color while the working one is gray, so people cl
 
 ![Disabled looks enabled, and enabled looks disabled: the defect on the left, the fix on the right](fixtures/catalog/UI-040.png)
 
+### UI-264 A field outline too faint to see
+
+The text field's border is a pale gray on a near-white page, so nothing shows where to click. The checkbox's tick is just as faint. The fix: Give each control's edge, icon and checked mark at least 3:1 contrast against what sits behind it. Checked by: rendered measurement.
+
+![A field outline too faint to see: the defect on the left, the fix on the right](fixtures/catalog/UI-264.png)
+
 ## Forms
 
 Inputs that make people guess, retype, or fail. The checks and pass conditions are in the [Forms card](plugins/loupe/skills/ui-rules/references/forms.md).
@@ -554,7 +560,7 @@ The banner sits on top of the one button people need on this page. The fix: Keep
 
 ### UI-077 A selected tab you can barely pick out
 
-A faint background shift is the only difference between the selected tab and the rest. The fix: Give the selected tab a strong indicator: weight, color, and an underline. Checked by: rendered measurement.
+A faint background shift is the only difference between the selected tab and the rest. The fix: Give the selected tab a strong indicator that doesn't change its size: color plus an underline or bottom border in space every tab already reserves. Checked by: rendered measurement.
 
 ![A selected tab you can barely pick out: the defect on the left, the fix on the right](fixtures/catalog/UI-077.png)
 
@@ -892,6 +898,18 @@ Keyboard users tab through every navigation link on every page before reaching t
 
 ![No way to skip the navigation: the defect on the left, the fix on the right](fixtures/catalog/UI-120.png)
 
+### UI-266 A button whose spoken name isn't its label
+
+The button reads “Send” but its aria-label is “Submit form”, so someone using voice control says “Click Send” and nothing happens. The fix: Start the accessible name with the visible text, word for word. Put any extra context after it, or drop the aria-label. Checked by: accessibility engine.
+
+![A button whose spoken name isn't its label: the defect on the left, the fix on the right](fixtures/catalog/UI-266.png)
+
+### UI-267 A page with no title or language
+
+The tab shows a bare URL, and a screen reader reads the page in the wrong accent, because the document has no title and no lang. The fix: Give every page a title that names it, unique part first, and set lang on the html element. Checked by: accessibility engine.
+
+![A page with no title or language: the defect on the left, the fix on the right](fixtures/catalog/UI-267.png)
+
 ## Touch and mobile
 
 Desktop assumptions that fall apart on a phone. The checks and pass conditions are in the [Touch and mobile card](plugins/loupe/skills/ui-rules/references/touch.md).
@@ -956,6 +974,12 @@ The page someone opened is hidden behind an app pitch, with the way to continue 
 
 ![A full-screen "Get the app" wall: the defect on the left, the fix on the right](fixtures/catalog/UI-130.png)
 
+### UI-271 Information you need, shown only on hover
+
+The order cutoff appears only in a tooltip on the delivery date. A phone has no hover, so there it can't be read at all. The fix: Put what people need on the page. For detail most people can skip, add a small info button that opens on tap, click and Enter. Checked by: human judgment.
+
+![Information you need, shown only on hover: the defect on the left, the fix on the right](fixtures/catalog/UI-271.png)
+
 ## Internationalization
 
 Text, names, and numbers that only work in one language or country. The checks and pass conditions are in the [Internationalization card](plugins/loupe/skills/ui-rules/references/i18n.md).
@@ -1019,6 +1043,12 @@ A time with no zone leaves every attendee guessing whose 3:00 it is. The fix: Sh
 A plain sort compares character codes, so every accented name lands after Z. The fix: Sort with Intl.Collator (or localeCompare), so É sorts with E. Checked by: rendered measurement.
 
 ![Accented names sorted after Z: the defect on the left, the fix on the right](fixtures/catalog/UI-140.png)
+
+### UI-269 Enter sends a half-typed message
+
+Someone typing Japanese presses Enter to confirm a word, and the chat box sends the unfinished message, because the keydown handler treats every Enter as send. The fix: Return early from the Enter handler while event.isComposing is true, so the Enter that confirms a word only confirms it. Checked by: source pattern.
+
+![Enter sends a half-typed message: the defect on the left, the fix on the right](fixtures/catalog/UI-269.png)
 
 ## Images and media
 
@@ -1212,6 +1242,18 @@ The label's for attribute points at an old ID. Click the label: nothing happens,
 
 ![A label that isn't connected to its field: the defect on the left, the fix on the right](fixtures/catalog/UI-178.png)
 
+### UI-268 A visible button hidden from screen readers
+
+The toolbar carries aria-hidden="true" but its buttons still take focus, so a screen reader user tabs onto a control that is announced as nothing. The fix: Take aria-hidden off anything that holds a focusable control. To hide a region for real, use hidden or inert, which also remove it from the tab order. Checked by: accessibility engine.
+
+![A visible button hidden from screen readers: the defect on the left, the fix on the right](fixtures/catalog/UI-268.png)
+
+### UI-270 A scrolling box the keyboard can't scroll
+
+The code block scrolls sideways, but nothing in it takes focus, so a keyboard user can't reach it to scroll and never sees the end of the line. The fix: Put tabindex="0" on the scrolling element and give it a role and an accessible name, so it can be focused and scrolled with the arrow keys. Checked by: accessibility engine.
+
+![A scrolling box the keyboard can't scroll: the defect on the left, the fix on the right](fixtures/catalog/UI-270.png)
+
 ## Form mechanics
 
 Form wiring that looks right and behaves wrong: the wrong button submits, the wrong field turns red. The checks and pass conditions are in the [Form mechanics card](plugins/loupe/skills/ui-rules/references/formmech.md).
@@ -1275,6 +1317,18 @@ A custom segmented control lost track of its state, so Monthly and Annual both l
 The label says required, but the input has no required attribute and nothing checks it, so an empty form goes through. The fix: Add the required attribute (or validate on the server and client), so an empty field is caught and announced. Checked by: rendered measurement.
 
 ![“Required” in the label, but not in the code: the defect on the left, the fix on the right](fixtures/catalog/UI-188.png)
+
+### UI-272 A required field marked wrong before you touch it
+
+The form loads with the empty Email field already set to aria-invalid, so a screen reader says “invalid entry” before the person has typed anything. The fix: Keep aria-invalid="false" until the person has left the field or tried to submit, then set it to match the error shown. Checked by: rendered measurement.
+
+![A required field marked wrong before you touch it: the defect on the left, the fix on the right](fixtures/catalog/UI-272.png)
+
+### UI-273 A failed submit leaves focus on the button
+
+The email is wrong, but focus stays on Create account. A keyboard or screen reader user hears nothing and has to hunt back up the form for the error. The fix: After a failed submit, move focus to the first invalid field, or to an error summary that links to each one. Checked by: scripted interaction.
+
+![A failed submit leaves focus on the button: the defect on the left, the fix on the right](fixtures/catalog/UI-273.png)
 
 ## State and timing
 
@@ -1467,6 +1521,12 @@ The page is dark, but it never declares color-scheme, so scrollbars, selects, an
 Rows have a fixed height in px. Enlarge the text alone (Firefox, Safari, or the OS text size) and descenders and second lines are cut off. The fix: Use padding and min-height, and let rows grow with their text. Checked by: rendered measurement.
 
 ![Text-only zoom clips fixed-height rows: the defect on the left, the fix on the right](fixtures/catalog/UI-223.png)
+
+### UI-265 Content that never appears with reduced motion
+
+The card starts at opacity: 0 and fades in. With reduced motion on, the fade is switched off and the card stays invisible. The fix: Make the visible state the default, and add the entry animation only inside prefers-reduced-motion: no-preference. Checked by: rendered measurement.
+
+![Content that never appears with reduced motion: the defect on the left, the fix on the right](fixtures/catalog/UI-265.png)
 
 ## Layers and scrolling
 

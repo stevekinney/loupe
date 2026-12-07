@@ -2,7 +2,7 @@
 
 <img src="./plugins/loupe/assets/icon.png" width="96" height="96" alt="Loupe icon">
 
-Loupe is a Claude Code and Codex plugin that helps coding agents build interfaces without the defects people keep sending back: text that overflows its box, focus that gets lost when a dialog closes, contrast that fails in dark mode, errors that blame the person, numbers that sort as strings. It carries a catalog of 263 known UI defects across 25 areas. Each one comes with why it fails, the fix, and one check with an exact pass condition. [The catalog](CATALOG.md) shows every one of them on a single page, each with a picture of the defect beside its fix.
+Loupe is a Claude Code and Codex plugin that helps coding agents build interfaces without the defects people keep sending back: text that overflows its box, focus that gets lost when a dialog closes, contrast that fails in dark mode, errors that blame the person, numbers that sort as strings. It carries a catalog of 273 known UI defects across 25 areas. Each one comes with why it fails, the fix, and one check with an exact pass condition. [The catalog](CATALOG.md) shows every one of them on a single page, each with a picture of the defect beside its fix.
 
 Avoiding defects is half of it. Loupe also has the agent design before it builds, capture what it built in every state, and hand those captures to a reviewer that hasn't seen the work, so the mistakes are found before you look.
 

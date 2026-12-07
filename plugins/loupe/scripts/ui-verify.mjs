@@ -449,7 +449,7 @@ var plugin_default = {
   displayName: "Loupe",
   icon: "./assets/icon.png",
   version: "0.8.0",
-  description: "Design guidance, interface rules and visual verification for coding agents: a design step before building, 263 known UI defects each with its fix and check, and screenshots of every state reviewed before the work is called done.",
+  description: "Design guidance, interface rules and visual verification for coding agents: a design step before building, 273 known UI defects each with its fix and check, and screenshots of every state reviewed before the work is called done.",
   author: { name: "Lost Gradient", url: "https://github.com/stevekinney" },
   homepage: "https://github.com/stevekinney/loupe",
   repository: "https://github.com/stevekinney/loupe",
@@ -1594,7 +1594,7 @@ var defects_default = [
     category: "navigation",
     title: "A selected tab you can barely pick out",
     why: "A faint background shift is the only difference between the selected tab and the rest.",
-    fix: "Give the selected tab a strong indicator: weight, color, and an underline.",
+    fix: "Give the selected tab a strong indicator that doesn't change its size: color plus an underline or bottom border in space every tab already reserves.",
     detection: {
       tier: "dom",
       check: 'For each [role=tablist], assert exactly one tab has aria-selected="true". Compare computed styles of the selected tab against its siblings and measure the contrast of the selected indicator.',
@@ -4352,6 +4352,149 @@ var defects_default = [
       tier: "behavior",
       check: "Load the site in a fresh context, find the Accept all and Reject all controls on the first banner view, and count clicks needed to reach each stored choice. Compare their computed font-size and getBoundingClientRect heights.",
       threshold: "Both controls are visible on the first banner layer, each completes its choice in exactly 1 click, computed font-size is equal and bounding-box heights differ by <=1 CSS px, and after Reject all no non-essential cookies are set. This mirrors regulator guidance that refusing must be as easy as accepting.",
+      question: null,
+      alternatives: []
+    }
+  },
+  {
+    id: "UI-264",
+    category: "color",
+    title: "A field outline too faint to see",
+    why: "The text field's border is a pale gray on a near-white page, so nothing shows where to click. The checkbox's tick is just as faint.",
+    fix: "Give each control's edge, icon and checked mark at least 3:1 contrast against what sits behind it.",
+    detection: {
+      tier: "dom",
+      check: "For every enabled text field, select, textarea and custom checkbox, radio or switch, compute the contrast of its border, outline and fill against the surface behind it. For every icon inside a control that has no text of its own, compute the contrast of the icon's stroke or fill against the control's own background.",
+      threshold: "Each control has a border, outline or fill with contrast >= 3:1 against the surface behind it, and each icon or checked mark has >= 3:1 against the control's own background (WCAG 1.4.11 Non-text Contrast). Disabled controls are exempt.",
+      question: null,
+      alternatives: []
+    }
+  },
+  {
+    id: "UI-265",
+    category: "display",
+    title: "Content that never appears with reduced motion",
+    why: "The card starts at opacity: 0 and fades in. With reduced motion on, the fade is switched off and the card stays invisible.",
+    fix: "Make the visible state the default, and add the entry animation only inside prefers-reduced-motion: no-preference.",
+    detection: {
+      tier: "dom",
+      check: "Load the page, let every finite animation finish, and record the opacity of each element that holds text or an image, multiplied through its ancestors. Emulate `prefers-reduced-motion: reduce`, let animations finish again, and read the same elements.",
+      threshold: "Zero elements whose opacity is above 0 with no motion preference and 0 under `prefers-reduced-motion: reduce`.",
+      question: null,
+      alternatives: []
+    }
+  },
+  {
+    id: "UI-266",
+    category: "a11y",
+    title: "A button whose spoken name isn't its label",
+    why: "The button reads “Send” but its aria-label is “Submit form”, so someone using voice control says “Click Send” and nothing happens.",
+    fix: "Start the accessible name with the visible text, word for word. Put any extra context after it, or drop the aria-label.",
+    detection: {
+      tier: "a11y-engine",
+      check: "Run axe-core on every page and state restricted to the rule `label-content-name-mismatch`, and fail on any violation.",
+      threshold: "Zero `label-content-name-mismatch` violations: every control labelled by its content has its visible text, unchanged, inside its accessible name (WCAG 2.5.3 Label in Name).",
+      question: null,
+      alternatives: []
+    }
+  },
+  {
+    id: "UI-267",
+    category: "a11y",
+    title: "A page with no title or language",
+    why: "The tab shows a bare URL, and a screen reader reads the page in the wrong accent, because the document has no title and no lang.",
+    fix: "Give every page a title that names it, unique part first, and set lang on the html element.",
+    detection: {
+      tier: "a11y-engine",
+      check: "Run axe-core on every route restricted to the rules `document-title`, `html-has-lang` and `html-lang-valid`. In a single-page app, also move between two routes and read `document.title` after each.",
+      threshold: "Zero violations of `document-title`, `html-has-lang` and `html-lang-valid` (WCAG 2.4.2 Page Titled; 3.1.1 Language of Page), and `document.title` differs between two different routes.",
+      question: null,
+      alternatives: [
+        "eslint-plugin-jsx-a11y: html-has-lang",
+        "eslint-plugin-jsx-a11y: lang"
+      ]
+    }
+  },
+  {
+    id: "UI-268",
+    category: "focus",
+    title: "A visible button hidden from screen readers",
+    why: 'The toolbar carries aria-hidden="true" but its buttons still take focus, so a screen reader user tabs onto a control that is announced as nothing.',
+    fix: "Take aria-hidden off anything that holds a focusable control. To hide a region for real, use hidden or inert, which also remove it from the tab order.",
+    detection: {
+      tier: "a11y-engine",
+      check: "Run axe-core on every page and state restricted to the rule `aria-hidden-focus`, and fail on any violation.",
+      threshold: 'Zero `aria-hidden-focus` violations: no element with `aria-hidden="true"` is focusable or contains a focusable element (WCAG 4.1.2 Name, Role, Value).',
+      question: null,
+      alternatives: []
+    }
+  },
+  {
+    id: "UI-269",
+    category: "i18n",
+    title: "Enter sends a half-typed message",
+    why: "Someone typing Japanese presses Enter to confirm a word, and the chat box sends the unfinished message, because the keydown handler treats every Enter as send.",
+    fix: "Return early from the Enter handler while event.isComposing is true, so the Enter that confirms a word only confirms it.",
+    detection: {
+      tier: "static",
+      check: 'Grep application source for `keydown` and `keyup` handlers that act on Enter (`key === "Enter"`, `code === "Enter"`, `keyCode === 13`, `which === 13`). Read each one and fail any that submits, sends or searches without first checking `isComposing`.',
+      threshold: "Zero Enter handlers on a text input, textarea or contenteditable that act without an `isComposing` check (optionally with `keyCode === 229` for older Safari) before the action. Handlers that need Ctrl or Cmd with Enter are exempt.",
+      question: null,
+      alternatives: []
+    }
+  },
+  {
+    id: "UI-270",
+    category: "focus",
+    title: "A scrolling box the keyboard can't scroll",
+    why: "The code block scrolls sideways, but nothing in it takes focus, so a keyboard user can't reach it to scroll and never sees the end of the line.",
+    fix: 'Put tabindex="0" on the scrolling element and give it a role and an accessible name, so it can be focused and scrolled with the arrow keys.',
+    detection: {
+      tier: "a11y-engine",
+      check: "Run axe-core on every page and state restricted to the rule `scrollable-region-focusable`, and fail on any violation.",
+      threshold: "Zero `scrollable-region-focusable` violations: every element that scrolls its own content is focusable or contains a focusable element (WCAG 2.1.1 Keyboard).",
+      question: null,
+      alternatives: []
+    }
+  },
+  {
+    id: "UI-271",
+    category: "touch",
+    title: "Information you need, shown only on hover",
+    why: "The order cutoff appears only in a tooltip on the delivery date. A phone has no hover, so there it can't be read at all.",
+    fix: "Put what people need on the page. For detail most people can skip, add a small info button that opens on tap, click and Enter.",
+    detection: {
+      tier: "judgment",
+      check: 'Narrow where to look with a static grep for `title=` attributes, `role="tooltip"`, `popover="hint"` and `:hover` rules that reveal text. For each one, read what the hover shows and where else that text appears.',
+      threshold: null,
+      question: "Leaving aside tooltips that only name an icon button or give the full text of a truncated value, can a person with no hover (a phone, or a keyboard) still read everything they need to finish the task?",
+      alternatives: []
+    }
+  },
+  {
+    id: "UI-272",
+    category: "formmech",
+    title: "A required field marked wrong before you touch it",
+    why: "The form loads with the empty Email field already set to aria-invalid, so a screen reader says “invalid entry” before the person has typed anything.",
+    fix: 'Keep aria-invalid="false" until the person has left the field or tried to submit, then set it to match the error shown.',
+    detection: {
+      tier: "dom",
+      check: "Load the form fresh with a GET, without typing, focusing or submitting anything, and read `aria-invalid` on every enabled input, select and textarea whose value is empty.",
+      threshold: 'Zero empty, untouched controls with `aria-invalid="true"` on a fresh load. A value the server rejected and sent back filled in and marked invalid is fine.',
+      question: null,
+      alternatives: []
+    }
+  },
+  {
+    id: "UI-273",
+    category: "formmech",
+    title: "A failed submit leaves focus on the button",
+    why: "The email is wrong, but focus stays on Create account. A keyboard or screen reader user hears nothing and has to hunt back up the form for the error.",
+    fix: "After a failed submit, move focus to the first invalid field, or to an error summary that links to each one.",
+    detection: {
+      tier: "behavior",
+      check: "Fill the form, make one field invalid, focus the submit button and submit. Wait for validation to finish, then read `document.activeElement`.",
+      threshold: 'After the failed submit, `document.activeElement` is the first invalid field in DOM order, or an error summary (a focused element that is not a form control, or one inside `role="alert"`). It is not the submit button or `body`.',
       question: null,
       alternatives: []
     }
@@ -7602,6 +7745,114 @@ var probes4 = [
       });
       return verdict3(out.findings, out.seen, "control");
     }
+  },
+  {
+    id: "UI-264",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const out = await scope.evaluate((root) => {
+        const findings = [];
+        let seen = 0;
+        const swatch = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+        const parse = (css) => {
+          if (!swatch)
+            return null;
+          swatch.clearRect(0, 0, 1, 1);
+          swatch.fillStyle = "rgba(0, 0, 0, 0)";
+          swatch.fillStyle = css;
+          swatch.fillRect(0, 0, 1, 1);
+          const [r = 0, g = 0, b = 0, a = 0] = swatch.getImageData(0, 0, 1, 1).data;
+          return { rgb: [r, g, b], alpha: a / 255 };
+        };
+        const luminance = (rgb) => {
+          const [r = 0, g = 0, b = 0] = rgb.map((value) => {
+            const channel = value / 255;
+            return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+          });
+          return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        };
+        const contrast = (a, b) => {
+          const [high = 0, low = 0] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+          return (high + 0.05) / (low + 0.05);
+        };
+        const blend = (top, under) => top.rgb.map((value, index) => value * top.alpha + (under[index] ?? 255) * (1 - top.alpha));
+        const backdrop = (element) => {
+          if (!element)
+            return [255, 255, 255];
+          const fill = parse(getComputedStyle(element).backgroundColor);
+          if (!fill || fill.alpha === 0)
+            return backdrop(element.parentElement);
+          if (fill.alpha > 0.99)
+            return fill.rgb;
+          return blend(fill, backdrop(element.parentElement));
+        };
+        const name = (element) => `${element.tagName.toLowerCase()}${element.id ? `#${element.id}` : ""}${element.getAttribute("role") ? `[role=${element.getAttribute("role")}]` : ""}`;
+        const shown = (element) => {
+          const rect = element.getBoundingClientRect();
+          return element.checkVisibility({ visibilityProperty: true }) && rect.width > 1 && rect.height > 1;
+        };
+        const off = (element) => element.matches(":disabled") || element.getAttribute("aria-disabled") === "true";
+        const shadowColors = (value) => value === "none" ? [] : value.match(/(?:rgba?|hsla?|color|oklch|oklab|lab|lch|hwb)\([^)]*\)|#[0-9a-f]{3,8}\b/gi) ?? [];
+        const edges = (box, surface) => {
+          const style = getComputedStyle(box);
+          const colors = [];
+          for (const side of ["Top", "Right", "Bottom", "Left"]) {
+            if (parseFloat(style[`border${side}Width`]) > 0 && !["none", "hidden"].includes(style[`border${side}Style`]))
+              colors.push(style[`border${side}Color`]);
+          }
+          if (parseFloat(style.outlineWidth) > 0 && style.outlineStyle !== "none")
+            colors.push(style.outlineColor);
+          colors.push(...shadowColors(style.boxShadow));
+          colors.push(style.backgroundColor);
+          return colors.map(parse).filter((color) => !!color && color.alpha > 0).map((color) => contrast(blend(color, surface), surface));
+        };
+        const fields = [
+          ...root.querySelectorAll("input:not([type=hidden], [type=checkbox], [type=radio], [type=range], [type=file], [type=color], [type=submit], [type=button], [type=reset], [type=image]), select, textarea, [role=textbox], [role=combobox], [role=checkbox], [role=radio], [role=switch]")
+        ].filter((element) => shown(element) && !off(element));
+        for (const field of fields) {
+          seen++;
+          let box = field;
+          let ratios = edges(box, backdrop(box.parentElement));
+          for (let depth = 0;ratios.length === 0 && depth < 3 && box.parentElement && box.parentElement !== root; depth++) {
+            box = box.parentElement;
+            ratios = edges(box, backdrop(box.parentElement));
+          }
+          const best = Math.max(0, ...ratios);
+          if (best < 3)
+            findings.push({
+              message: ratios.length === 0 ? `${name(field)} has no border, outline or fill to mark its edge; minimum 3:1 against the surface behind it` : `${name(field)}: strongest edge contrast ${best.toFixed(2)}:1 against the surface behind it, minimum 3:1`,
+              element: name(field)
+            });
+        }
+        const holders = [
+          ...root.querySelectorAll("button, a[href], [role=button], [role=checkbox], [role=radio], [role=switch], [role=tab], [role=menuitem]")
+        ].filter((element) => shown(element) && !off(element) && (element.textContent ?? "").trim() === "");
+        for (const holder of holders) {
+          const shapes = [
+            ...holder.querySelectorAll("svg path, svg circle, svg rect, svg line, svg polyline, svg polygon, svg ellipse")
+          ];
+          if (shapes.length === 0)
+            continue;
+          const surface = backdrop(holder);
+          const ratios = shapes.flatMap((shape) => {
+            const style = getComputedStyle(shape);
+            return [style.stroke, style.fill].filter((paint) => paint && paint !== "none");
+          }).map(parse).filter((color) => !!color && color.alpha > 0).map((color) => contrast(blend(color, surface), surface));
+          if (ratios.length === 0)
+            continue;
+          seen++;
+          const best = Math.max(...ratios);
+          if (best < 3)
+            findings.push({
+              message: `icon in ${name(holder)}: contrast ${best.toFixed(2)}:1 against the control's background, minimum 3:1`,
+              element: name(holder)
+            });
+        }
+        return { findings, seen };
+      });
+      return verdict3(out.findings, out.seen, "field or icon-only control");
+    }
   }
 ];
 
@@ -10203,6 +10454,84 @@ var probes8 = [
         };
       return done2(result.findings);
     }
+  },
+  {
+    id: "UI-265",
+    tier: "dom",
+    calibration: {
+      representable: false,
+      reason: "The catalog picture is taken with motion allowed and every animation finished, so a live entry animation would look the same on both stages; the specimen draws the result instead, and the page pair holds the real animation."
+    },
+    async run({ page, scope }) {
+      const read = (phase) => scope.evaluate(async (root, which) => {
+        for (const animation of root.getAnimations({ subtree: true })) {
+          try {
+            animation.finish();
+          } catch {}
+        }
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+        const effective = (element) => {
+          let opacity = 1;
+          for (let node = element;node; node = node.parentElement)
+            opacity *= parseFloat(getComputedStyle(node).opacity);
+          return opacity;
+        };
+        const label = (element) => `${element.tagName.toLowerCase()}${element.id ? `#${element.id}` : ""}${typeof element.className === "string" && element.className ? `.${element.className.trim().split(/\s+/).join(".")}` : ""}`;
+        if (which === "before") {
+          let marked = 0;
+          for (const element of root.querySelectorAll("*")) {
+            if (marked >= 2000)
+              break;
+            if (element.closest("script, style, template"))
+              continue;
+            const holdsContent = element.matches("img, svg, canvas, video, picture") || [...element.childNodes].some((child) => child.nodeType === Node.TEXT_NODE && (child.textContent ?? "").trim() !== "");
+            if (!holdsContent || !element.checkVisibility())
+              continue;
+            if (effective(element) <= 0.01)
+              continue;
+            element.setAttribute("data-loupe-shown", "");
+            marked++;
+          }
+          return { seen: marked, gone: [] };
+        }
+        const culprits = new Set;
+        const shown = [...root.querySelectorAll("[data-loupe-shown]")];
+        for (const element of shown) {
+          element.removeAttribute("data-loupe-shown");
+          if (!element.isConnected || effective(element) > 0.01)
+            continue;
+          for (let node = element;node; node = node.parentElement)
+            if (parseFloat(getComputedStyle(node).opacity) <= 0.01) {
+              culprits.add(node);
+              break;
+            }
+        }
+        return { seen: shown.length, gone: [...culprits].map(label) };
+      }, phase);
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      try {
+        const before = await read("before");
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        const after = await read("after");
+        if (before.seen === 0)
+          return {
+            status: "not-applicable",
+            reason: "No visible text or images in scope."
+          };
+        return done2(after.gone.map((element) => ({
+          message: "opacity is above 0 with no motion preference and 0 under prefers-reduced-motion: reduce, so its content never appears",
+          element
+        })));
+      } finally {
+        await page.emulateMedia({ reducedMotion: null });
+        await scope.evaluate((root) => {
+          for (const element of root.querySelectorAll("[data-loupe-shown]"))
+            element.removeAttribute("data-loupe-shown");
+        }).catch(() => {
+          return;
+        });
+      }
+    }
   }
 ];
 
@@ -11857,7 +12186,7 @@ async function formExperiment(scope, task) {
       const required = inputs.find((control) => control.required || control.getAttribute("aria-required") === "true");
       return required ? { control: required, blank: true } : undefined;
     };
-    const submit = async (form) => {
+    const submit = async (form, fromButton = false) => {
       let reached = null;
       const guard = (event) => {
         reached = { prevented: event.defaultPrevented };
@@ -11865,7 +12194,11 @@ async function formExperiment(scope, task) {
       };
       window.addEventListener("submit", guard);
       try {
-        form.requestSubmit();
+        const button = fromButton ? [
+          ...form.querySelectorAll("button:not([type]), button[type=submit], input[type=submit]")
+        ].find((candidate) => visible(candidate) && !candidate.disabled) : undefined;
+        button?.focus();
+        form.requestSubmit(button);
         await settle();
       } finally {
         window.removeEventListener("submit", guard);
@@ -11968,7 +12301,7 @@ async function formExperiment(scope, task) {
         value: control.value,
         checked: control.checked
       }));
-      const reached = await submit(form);
+      const reached = await submit(form, which === "focus");
       const name = describe(target);
       if (which === "invalid-marking") {
         const marked = controlsOf(form).filter((control) => control.getAttribute("aria-invalid") === "true");
@@ -11989,6 +12322,23 @@ async function formExperiment(scope, task) {
           findings.push({
             message: "invalid field's aria-describedby points at no non-empty message element",
             element: name
+          });
+        }
+      } else if (which === "focus") {
+        const invalid = controlsOf(form).filter((control) => visible(control) && (control.getAttribute("aria-invalid") === "true" || !control.validity.valid));
+        if (invalid.length === 0) {
+          seen--;
+          continue;
+        }
+        const first = invalid[0];
+        const active = document.activeElement;
+        const onPage = active && active !== document.body ? active : null;
+        const isControl = onPage instanceof HTMLInputElement || onPage instanceof HTMLSelectElement || onPage instanceof HTMLTextAreaElement || onPage instanceof HTMLButtonElement;
+        const onSummary = !!onPage && (!isControl || !!onPage.closest("[role=alert], [role=alertdialog]"));
+        if (onPage !== first && !onSummary) {
+          findings.push({
+            message: `after the failed submit focus is on ${onPage ? describe(onPage) : "body"}, expected the first invalid field (${describe(first)}) or an error summary`,
+            element: onPage ? describe(onPage) : "body"
           });
         }
       } else if (which === "description") {
@@ -12403,6 +12753,48 @@ var probes11 = [
     async run({ scope }) {
       const out = await formExperiment(scope, "required");
       return verdict7(out.findings, out.seen, "control labelled as required");
+    }
+  },
+  {
+    id: "UI-272",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope, stepped }) {
+      if (stepped)
+        return {
+          status: "not-verified",
+          reason: "The page was put into this state by --step actions, so its fields are no longer untouched. Run this rule on a fresh load."
+        };
+      const out = await scope.evaluate((root) => {
+        const findings = [];
+        let seen = 0;
+        const controls = [
+          ...root.querySelectorAll("input:not([type=hidden], [type=submit], [type=button], [type=reset], [type=image]), select, textarea")
+        ].filter((control) => control.checkVisibility() && !control.matches(":disabled"));
+        for (const control of controls) {
+          seen++;
+          const empty = control instanceof HTMLInputElement && (control.type === "checkbox" || control.type === "radio") ? !control.checked : control.value === "";
+          if (empty && control.getAttribute("aria-invalid") === "true")
+            findings.push({
+              message: 'an empty field nobody has touched has aria-invalid="true" on a fresh load, expected "false" or no attribute',
+              element: `${control.tagName.toLowerCase()}${control.id ? `#${control.id}` : ""}${control.getAttribute("name") ? `[name=${control.getAttribute("name")}]` : ""}`
+            });
+        }
+        return { findings, seen };
+      });
+      return verdict7(out.findings, out.seen, "form control");
+    }
+  },
+  {
+    id: "UI-273",
+    tier: "behavior",
+    calibration: {
+      representable: false,
+      reason: "The specimen is a static mock of the moment after the failed submit, with the focus ring drawn on a span; there is no real form to submit or focus to read."
+    },
+    async run({ scope }) {
+      const out = await formExperiment(scope, "focus");
+      return verdict7(out.findings, out.seen, "form that rejects an invalid field on submit");
     }
   }
 ];

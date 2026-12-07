@@ -639,4 +639,178 @@ export const probes: Probe[] = [
       return verdict(out.findings, out.seen, "control");
     },
   },
+  {
+    id: "UI-264",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const out = await scope.evaluate((root) => {
+        const findings: { message: string; element: string }[] = [];
+        let seen = 0;
+        const swatch = document
+          .createElement("canvas")
+          .getContext("2d", { willReadFrequently: true });
+        // The canvas resolves any CSS color (named, hsl, color-mix) to the sRGB bytes the browser paints.
+        const parse = (css: string): { rgb: number[]; alpha: number } | null => {
+          if (!swatch) return null;
+          swatch.clearRect(0, 0, 1, 1);
+          swatch.fillStyle = "rgba(0, 0, 0, 0)";
+          swatch.fillStyle = css;
+          swatch.fillRect(0, 0, 1, 1);
+          const [r = 0, g = 0, b = 0, a = 0] = swatch.getImageData(
+            0,
+            0,
+            1,
+            1,
+          ).data;
+          return { rgb: [r, g, b], alpha: a / 255 };
+        };
+        const luminance = (rgb: number[]) => {
+          const [r = 0, g = 0, b = 0] = rgb.map((value) => {
+            const channel = value / 255;
+            return channel <= 0.04045
+              ? channel / 12.92
+              : ((channel + 0.055) / 1.055) ** 2.4;
+          });
+          return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        };
+        const contrast = (a: number[], b: number[]) => {
+          const [high = 0, low = 0] = [luminance(a), luminance(b)].sort(
+            (x, y) => y - x,
+          );
+          return (high + 0.05) / (low + 0.05);
+        };
+        const blend = (top: { rgb: number[]; alpha: number }, under: number[]) =>
+          top.rgb.map(
+            (value, index) =>
+              value * top.alpha + (under[index] ?? 255) * (1 - top.alpha),
+          );
+        /** The color painted behind `element`'s content: its own background over whatever its ancestors paint. */
+        const backdrop = (element: Element | null): number[] => {
+          if (!element) return [255, 255, 255];
+          const fill = parse(getComputedStyle(element).backgroundColor);
+          if (!fill || fill.alpha === 0) return backdrop(element.parentElement);
+          if (fill.alpha > 0.99) return fill.rgb;
+          return blend(fill, backdrop(element.parentElement));
+        };
+        const name = (element: Element) =>
+          `${element.tagName.toLowerCase()}${element.id ? `#${element.id}` : ""}${element.getAttribute("role") ? `[role=${element.getAttribute("role")}]` : ""}`;
+        const shown = (element: HTMLElement) => {
+          const rect = element.getBoundingClientRect();
+          return (
+            element.checkVisibility({ visibilityProperty: true }) &&
+            rect.width > 1 &&
+            rect.height > 1
+          );
+        };
+        const off = (element: Element) =>
+          element.matches(":disabled") ||
+          element.getAttribute("aria-disabled") === "true";
+        const shadowColors = (value: string) =>
+          value === "none"
+            ? []
+            : (value.match(
+                /(?:rgba?|hsla?|color|oklch|oklab|lab|lch|hwb)\([^)]*\)|#[0-9a-f]{3,8}\b/gi,
+              ) ?? []);
+        /** Every contrast ratio a box's own border, outline, shadow and fill reach against `surface`. */
+        const edges = (box: Element, surface: number[]) => {
+          const style = getComputedStyle(box);
+          const colors: string[] = [];
+          for (const side of ["Top", "Right", "Bottom", "Left"] as const) {
+            if (
+              parseFloat(style[`border${side}Width`]) > 0 &&
+              !["none", "hidden"].includes(style[`border${side}Style`])
+            )
+              colors.push(style[`border${side}Color`]);
+          }
+          if (parseFloat(style.outlineWidth) > 0 && style.outlineStyle !== "none")
+            colors.push(style.outlineColor);
+          colors.push(...shadowColors(style.boxShadow));
+          colors.push(style.backgroundColor);
+          return colors
+            .map(parse)
+            .filter(
+              (color): color is { rgb: number[]; alpha: number } =>
+                !!color && color.alpha > 0,
+            )
+            .map((color) => contrast(blend(color, surface), surface));
+        };
+
+        const fields = [
+          ...root.querySelectorAll<HTMLElement>(
+            "input:not([type=hidden], [type=checkbox], [type=radio], [type=range], [type=file], [type=color], [type=submit], [type=button], [type=reset], [type=image]), select, textarea, [role=textbox], [role=combobox], [role=checkbox], [role=radio], [role=switch]",
+          ),
+        ].filter((element) => shown(element) && !off(element));
+        for (const field of fields) {
+          seen++;
+          // A field with no edge of its own often sits in a wrapper that draws the box, so look a few levels up.
+          let box: Element = field;
+          let ratios = edges(box, backdrop(box.parentElement));
+          for (
+            let depth = 0;
+            ratios.length === 0 &&
+            depth < 3 &&
+            box.parentElement &&
+            box.parentElement !== root;
+            depth++
+          ) {
+            box = box.parentElement;
+            ratios = edges(box, backdrop(box.parentElement));
+          }
+          const best = Math.max(0, ...ratios);
+          if (best < 3)
+            findings.push({
+              message:
+                ratios.length === 0
+                  ? `${name(field)} has no border, outline or fill to mark its edge; minimum 3:1 against the surface behind it`
+                  : `${name(field)}: strongest edge contrast ${best.toFixed(2)}:1 against the surface behind it, minimum 3:1`,
+              element: name(field),
+            });
+        }
+
+        const holders = [
+          ...root.querySelectorAll<HTMLElement>(
+            "button, a[href], [role=button], [role=checkbox], [role=radio], [role=switch], [role=tab], [role=menuitem]",
+          ),
+        ].filter(
+          (element) =>
+            shown(element) &&
+            !off(element) &&
+            (element.textContent ?? "").trim() === "",
+        );
+        for (const holder of holders) {
+          const shapes = [
+            ...holder.querySelectorAll<SVGElement>(
+              "svg path, svg circle, svg rect, svg line, svg polyline, svg polygon, svg ellipse",
+            ),
+          ];
+          if (shapes.length === 0) continue;
+          const surface = backdrop(holder);
+          const ratios = shapes
+            .flatMap((shape) => {
+              const style = getComputedStyle(shape);
+              return [style.stroke, style.fill].filter(
+                (paint) => paint && paint !== "none",
+              );
+            })
+            .map(parse)
+            .filter(
+              (color): color is { rgb: number[]; alpha: number } =>
+                !!color && color.alpha > 0,
+            )
+            .map((color) => contrast(blend(color, surface), surface));
+          if (ratios.length === 0) continue;
+          seen++;
+          const best = Math.max(...ratios);
+          if (best < 3)
+            findings.push({
+              message: `icon in ${name(holder)}: contrast ${best.toFixed(2)}:1 against the control's background, minimum 3:1`,
+              element: name(holder),
+            });
+        }
+        return { findings, seen };
+      });
+      return verdict(out.findings, out.seen, "field or icon-only control");
+    },
+  },
 ];
