@@ -24,28 +24,31 @@ export function renderCatalog(categories: Category[], defects: Defect[]): string
     return `| [${category.name}](#${anchor(category.name)}) | ${count} | ${cell(category.summary)} |`;
   });
   const sections = categories.map((category) => {
-    const rows = defects
+    const rules = defects
       .filter((defect) => defect.category === category.key)
-      .map(
-        (defect) =>
-          `| ${defect.id} | ${cell(defect.title)} | ${cell(defect.why)} | ${cell(defect.fix)} | ${tierLabels[defect.detection.tier]} |`,
+      .map((defect) =>
+        [
+          `### ${defect.id} ${defect.title}`,
+          "",
+          `${defect.why} The fix: ${defect.fix} Checked by: ${tierLabels[defect.detection.tier].toLowerCase()}.`,
+          "",
+          `![${defect.title.replaceAll("[", "(").replaceAll("]", ")")}: the defect on the left, the fix on the right](fixtures/catalog/${defect.id}.png)`,
+        ].join("\n"),
       );
     return [
       `## ${category.name}`,
       "",
       `${category.summary} The checks and pass conditions are in the [${category.name} card](plugins/loupe/skills/ui-rules/references/${category.key}.md).`,
       "",
-      "| Rule | Defect | Why it fails | Fix | Checked by |",
-      "| :-- | :-- | :-- | :-- | :-- |",
-      ...rows,
+      rules.join("\n\n"),
     ].join("\n");
   });
   return [
     "# The Loupe catalog",
     "",
-    `Every defect Loupe looks for: ${defects.length} rules in ${categories.length} areas. Each row names the defect, why it fails the person using the screen, and the fix. This page is generated from \`src/catalog/defects.json\`; don't edit it by hand.`,
+    `Every defect Loupe looks for: ${defects.length} rules in ${categories.length} areas. Each rule names the defect, why it fails the person using the screen, and the fix, with a picture of the defect on the left and the fixed version on the right. This page is generated from \`src/catalog/defects.json\`; don't edit it by hand.`,
     "",
-    "To see the defects rendered, open `fixtures/specimens.html` from a checkout in a browser. It shows every rule as a planted defect on the left beside its fixed control on the right.",
+    "The pictures are screenshots of `fixtures/specimens.html`, which holds every rule as a planted defect beside its fixed control. Open it from a checkout to try the ones that respond to hover, focus or typing. A still can't show a defect that only appears on interaction, at another width, or over time, so some pairs look alike.",
     "",
     "## How each rule is checked",
     "",

@@ -2,7 +2,7 @@
 
 <img src="./plugins/loupe/assets/icon.png" width="96" height="96" alt="Loupe icon">
 
-Loupe is a Claude Code and Codex plugin that helps coding agents build interfaces without the defects people keep sending back: text that overflows its box, focus that gets lost when a dialog closes, contrast that fails in dark mode, errors that blame the person, numbers that sort as strings. It carries a catalog of 263 known UI defects across 25 areas. Each one comes with why it fails, the fix, and one check with an exact pass condition. [The catalog](CATALOG.md) lists every one of them on a single page.
+Loupe is a Claude Code and Codex plugin that helps coding agents build interfaces without the defects people keep sending back: text that overflows its box, focus that gets lost when a dialog closes, contrast that fails in dark mode, errors that blame the person, numbers that sort as strings. It carries a catalog of 263 known UI defects across 25 areas. Each one comes with why it fails, the fix, and one check with an exact pass condition. [The catalog](CATALOG.md) shows every one of them on a single page, each with a picture of the defect beside its fix.
 
 Avoiding defects is half of it. Loupe also has the agent design before it builds, capture what it built in every state, and hand those captures to a reviewer that hasn't seen the work, so the mistakes are found before you look.
 
@@ -37,7 +37,7 @@ Start a fresh session. Both hosts load the same skills and browser tools. Claude
 
 ## What Loupe looks for
 
-The catalog has 25 areas, grouped here into eight. [CATALOG.md](CATALOG.md) has every rule in each area, with why it fails and the fix.
+The catalog has 25 areas, grouped here into eight. [CATALOG.md](CATALOG.md) has every rule in each area, with why it fails, the fix, and a picture of the defect beside the fixed version.
 
 | Area | Examples |
 | :-- | :-- |
@@ -50,7 +50,7 @@ The catalog has 25 areas, grouped here into eight. [CATALOG.md](CATALOG.md) has 
 | Accessibility, touch and languages | Icon buttons with no names, the keyboard covers the field you're typing in, tabs sized for English break in German |
 | Copy and anti-patterns | Errors that blame the person, a button that doesn't say what happens, confirmshaming, a buried cancel path |
 
-To see them rendered, open `fixtures/specimens.html` from a checkout: every rule is shown as a planted defect beside its fixed control. Beyond the catalog, the [design card](plugins/loupe/skills/ui-rules/references/design.md) covers what makes a screen well designed and not only free of defects.
+The pictures come from `fixtures/specimens.html`, which you can open from a checkout to try the specimens that respond to hover, focus or typing. Beyond the catalog, the [design card](plugins/loupe/skills/ui-rules/references/design.md) covers what makes a screen well designed and not only free of defects.
 
 ## What's in it
 
@@ -128,7 +128,7 @@ Add `ui.rules.md` at the repository root to change taste values (type scale, rad
 
 - `.claude-plugin/marketplace.json`: the marketplace this repository publishes.
 - `plugins/loupe/`: the installable plugin. The `ui-rules` skill and the eval cases are generated; don't edit them by hand. The design card is copied from `src/templates/design-card.md`. The `ui-probe` and `ui-verify` skills and the `ui-reviewer` agent are hand-written, and `scripts/` is compiled from `src/cli/`.
-- `CATALOG.md`: every rule on one page, generated from the catalog.
+- `CATALOG.md`: every rule on one page, generated from the catalog, with the specimen pictures in `fixtures/catalog/`.
 - `src/catalog/`: the defect catalog, the single source for every rule.
 - `src/generate/`: the generator that writes the skill, fixtures, and evals from the catalog.
 - `src/probes/`: one browser probe per rendered-measurement or scripted-interaction rule, grouped by category, with the calibration test.
@@ -154,6 +154,8 @@ bun run generate
 ```bash
 bun run check
 ```
+
+After changing a specimen, run `bun run catalog:images` to redraw the pictures in `CATALOG.md`; a test fails when a rule has no picture.
 
 `bun run check` type-checks, runs the tests (about two minutes, most of it the browser proofs), and validates the plugin and marketplace. The tests fail when any generated file is out of date with the catalog, and a headless browser test fails when a fixture stage is missing, empty, or identical to its counterpart.
 

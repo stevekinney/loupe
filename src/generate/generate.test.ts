@@ -42,6 +42,15 @@ test("generate clears only folders whose every file it writes", async () => {
   }
 });
 
+test("every rule has its specimen image for CATALOG.md (run `bun run catalog:images` when this fails)", async () => {
+  const { defects } = await import("../catalog/load");
+  const missing = [];
+  for (const defect of defects)
+    if (!(await Bun.file(join(repositoryRoot, "fixtures", "catalog", `${defect.id}.png`)).exists()))
+      missing.push(defect.id);
+  expect(missing).toEqual([]);
+});
+
 describe("ui-rules skill", () => {
   test("SKILL.md stays under 10 KB and each reference card under 12 KB", () => {
     for (const [relativePath, contents] of skillFiles) {
