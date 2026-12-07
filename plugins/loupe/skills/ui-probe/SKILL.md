@@ -27,6 +27,7 @@ Useful options:
 
 - `--rules UI-101,UI-142` runs specific rules; `--category forms,focus` runs whole areas. With neither, every rule runs, which takes a few minutes.
 - `--scope "main form"` limits the checks to one region of the page.
+- `--ready '[data-state="ready"]'` waits for a state-specific visible element before probing. Use it for hydrated pages and required interaction states.
 - `--width 375 --height 812` sets the viewport; several rules also resize it themselves.
 - `--json` prints machine-readable results; `--list` prints every rule the script can check.
 

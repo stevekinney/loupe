@@ -30,6 +30,7 @@ node "<Loupe plugin root>/scripts/ui-verify.mjs" capture \
 
 - **Tier**: the quick tier (375 and 1280 px, light theme) is the default and the only one to run on this machine unless the person asks. `--tier full` captures 320, 375, 768, 1280 and 1920 px in light and dark; run it in CI or a remote sandbox.
 - **Probes**: pass the categories the change touched with `--category`, the same ones the `ui-rules` cards cover. Loupe starts the selected probes at each capture width and color scheme. Individual rules can exercise additional conditions. Without a selection, the record lists probes as a coverage gap.
+- **Required evidence**: for a rule you need to establish, name it with `--require-probe <page>=<ids>` (for example `--require-probe settings=UI-178`). Loupe runs it even if a category excludes it, and every cell for that page must record a pass. Missing, not applicable, and not verified block approval of required probes. A state-dependent page should declare `--ready <page>=<selector>`; pick an element that proves that state has mounted, such as the pending-restart notice. Loupe waits for it before capturing and probing, and a missing state blocks approval.
 - **Base**: `--base <ref>` searches the diff for added `.skip`, `.only`, `.todo`, `@ts-ignore`, `@ts-expect-error` and lint-disable comments. Each one is a blocker until you remove it or say in your report why it has to stay.
 - **Served tree**: for a page on this machine, the script finds the process listening on the port and records the folder it runs from. A server started from another checkout or worktree is a blocker: you would be judging code that isn't yours.
 
@@ -42,6 +43,7 @@ node "<Loupe plugin root>/scripts/ui-verify.mjs" verdict --record <folder> --cel
 ```
 
 A verdict is `ok` or `problem` with one line saying what you saw. Look at the whole capture: overflow, clipping, overlap, alignment, spacing, hierarchy, empty or broken regions, and copy. `ok` means you would show it to the person as it is.
+Start with the whole page. For a notice or shared control, identify the part of the page it governs and what moves when it appears. Check that its placement and width agree with that scope, including empty grid space and displaced navigation. For a claim about a relationship, specify the two things compared and the observed relationship in the verdict. Capture the same route with and without the state when a component can move neighboring regions.
 
 Only then record the reference and open it:
 
@@ -82,6 +84,7 @@ node "<Loupe plugin root>/scripts/ui-verify.mjs" check --record <folder>
 It prints the report and saves it as `report.md`. It checks that each screenshot still matches its recorded hash. It exits 0 when every capture loaded, rendered something, has an `ok` verdict, and the report has no blockers. Exit 1 lists blockers. Read the coverage gaps even after a successful check.
 
 For a handoff tied to an exact Git candidate, add `--revision <full-candidate-sha>`. The record must name that commit and come from a clean checkout. Supply `record.json`, `report.md`, and the original screenshots from the record folder. The caller still checks the named route, fixture, and required states against the project contract.
+In CI, repeat the expected `--require-probe <page>=<ids>` on `check` so omitting the requirement at capture time cannot clear the named rule. A project-specific placement rule still needs a rendered app assertion. General Loupe probe success cannot substitute for it.
 
 Report to the person from that output:
 

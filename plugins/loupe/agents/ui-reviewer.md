@@ -29,6 +29,7 @@ Walk through each region as a first-time user. Read the actual wording and expla
 Answer the part of each question the capture can establish, even when its pre-filter needs more evidence. Report a missing cue when the relevant component is fully visible, its role or state calls for the cue, and no visible equivalent serves the purpose. Name the specific task and gap. Put unverified timing, behavior, and implementation under Not reviewed.
 
 Then check hierarchy, primary action, overflow, clipping, overlap, alignment, spacing, and empty or broken regions. Write a one-line verdict, `ok` or `problem` with what you saw, before reading the builder's ledger, design references, comparison, or source. Record one row per capture (page, width, theme, state) in the coverage ledger. Approval is withheld while any row is unjudged.
+For a notice, name the region it governs, where it sits, and whether it displaces neighboring regions. If a design row specifies placement or alignment, cite both visible edges or regions that establish it. The presence of the notice and its actions is evidence of presence only.
 
 Only after that, open the references. Give each design row a status: `match`, `drifted`, `partial`, `unverified` (no capture shows it), or `deferred` (the builder recorded why). Judge what the builder improvised where the design was silent by the same rules as everything else. A prototype that has the same defect does not excuse it.
 

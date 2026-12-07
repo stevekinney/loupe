@@ -20,6 +20,7 @@ Options:
   --rules <ids>        Comma-separated rule IDs, e.g. UI-001,UI-142
   --category <keys>    Comma-separated categories, e.g. forms,focus
   --scope <selector>   CSS selector to limit checks to one region (default: body)
+  --ready <selector>   Wait for this page state before running checks
   --width <px>         Viewport width (default 1280)
   --height <px>        Viewport height (default 900)
   --json               Print results as JSON
@@ -33,6 +34,7 @@ async function main(): Promise<number> {
       rules: { type: "string" },
       category: { type: "string" },
       scope: { type: "string", default: "body" },
+      ready: { type: "string" },
       width: { type: "string", default: "1280" },
       height: { type: "string", default: "900" },
       json: { type: "boolean", default: false },
@@ -66,6 +68,7 @@ async function main(): Promise<number> {
   try {
     rows = await runProbes(browser, values.url, probes, {
       scope: values.scope,
+      ...(values.ready === undefined ? {} : { readySelector: values.ready }),
       width: Number(values.width),
       height: Number(values.height),
     });

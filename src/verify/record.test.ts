@@ -165,6 +165,24 @@ describe("assessReadiness", () => {
     ]);
   });
 
+  test.each(["missing", "not-applicable", "not-verified"] as const)(
+    "a %s required result cannot borrow a pass from another capture",
+    (result) => {
+      const inputs = record({
+        requiredProbes: { home: ["UI-178"] },
+        probes: [
+          { cell: "home@1280-dark", page: "home", width: 1280, url: "", exitCode: 0,
+            rows: [{ id: "UI-178", title: "", status: "pass", detail: "" }] },
+          { cell: "home@375-light", page: "home", width: 375, url: "", exitCode: 0,
+            rows: result === "missing" ? [] : [{ id: "UI-178", title: "", status: result, detail: "" }] },
+        ],
+      });
+      const readiness = assessReadiness(inputs, judged());
+      expect(readiness.ready).toBe(false);
+      expect(readiness.blockers).toContain(`home@375-light: required probe UI-178 did not pass (${result}).`);
+    },
+  );
+
   test("verdicts written after the first reference was opened are reported as warm", () => {
     const ledger = judged("ok", "2026-12-02T00:05:00.000Z");
     ledger.references.push({

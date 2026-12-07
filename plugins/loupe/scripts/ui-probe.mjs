@@ -23115,7 +23115,16 @@ var allProbes = [
   ...probes25
 ].sort((a, b) => a.id.localeCompare(b.id));
 
+// src/verify/page-ready.ts
+async function waitForExpectedState(page, selector) {
+  return page.locator(selector).first().waitFor({ state: "visible", timeout: 5000 }).then(() => true, () => false);
+}
+
 // src/cli/run-probes.ts
+var stateUnavailable = (selector) => ({
+  status: "not-verified",
+  reason: `expected state never became visible (${selector})`
+});
 var titleOf = (id) => defects.find((defect) => defect.id === id)?.title ?? "";
 function loadPlaywright() {
   const requireFromProject = createRequire(join(process.cwd(), "package.json"));
@@ -23149,8 +23158,11 @@ async function runProbe(browser, shared, probe, url, options) {
     colorScheme: options.colorScheme
   }) : shared;
   try {
-    if (page !== shared)
+    if (page !== shared) {
       await page.goto(url, { waitUntil: "load" });
+      if (options.readySelector && !await waitForExpectedState(page, options.readySelector))
+        return stateUnavailable(options.readySelector);
+    }
     const scope = page.locator(options.scope).first();
     if (await scope.count() === 0)
       return {
@@ -23177,11 +23189,12 @@ async function runProbes(browser, url, probes, options) {
   const rows = [];
   try {
     await shared.goto(url, { waitUntil: "load" });
+    const missingState = options.readySelector && !await waitForExpectedState(shared, options.readySelector) ? options.readySelector : undefined;
     for (const probe of probes) {
       if (options.colorScheme && probe.tier !== "behavior") {
         await shared.emulateMedia({ colorScheme: options.colorScheme });
       }
-      const result = await runProbe(browser, shared, probe, url, options);
+      const result = missingState === undefined ? await runProbe(browser, shared, probe, url, options) : stateUnavailable(missingState);
       rows.push({
         id: probe.id,
         title: titleOf(probe.id),
@@ -23210,6 +23223,7 @@ Options:
   --rules <ids>        Comma-separated rule IDs, e.g. UI-001,UI-142
   --category <keys>    Comma-separated categories, e.g. forms,focus
   --scope <selector>   CSS selector to limit checks to one region (default: body)
+  --ready <selector>   Wait for this page state before running checks
   --width <px>         Viewport width (default 1280)
   --height <px>        Viewport height (default 900)
   --json               Print results as JSON
@@ -23222,6 +23236,7 @@ async function main() {
       rules: { type: "string" },
       category: { type: "string" },
       scope: { type: "string", default: "body" },
+      ready: { type: "string" },
       width: { type: "string", default: "1280" },
       height: { type: "string", default: "900" },
       json: { type: "boolean", default: false },
@@ -23253,6 +23268,7 @@ async function main() {
   try {
     rows = await runProbes(browser, values.url, probes, {
       scope: values.scope,
+      ...values.ready === undefined ? {} : { readySelector: values.ready },
       width: Number(values.width),
       height: Number(values.height)
     });

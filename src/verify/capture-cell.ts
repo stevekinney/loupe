@@ -3,6 +3,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser } from "playwright";
 import { collectBoxes } from "./boxes";
+import { waitForExpectedState } from "./page-ready";
 import { cellId, type Cell, type Theme } from "./record";
 
 export const captureHeight = 900;
@@ -10,7 +11,7 @@ export const captureHeight = 900;
 export async function captureCell(
   browser: Browser,
   folder: string,
-  page: { name: string; url: string },
+  page: { name: string; url: string; readySelector?: string },
   width: number,
   theme: Theme,
 ): Promise<Cell> {
@@ -30,6 +31,10 @@ export async function captureCell(
   });
   try {
     const response = await tab.goto(page.url, { waitUntil: "load" });
+    const readiness = page.readySelector === undefined ? undefined : {
+      selector: page.readySelector,
+      visible: await waitForExpectedState(tab, page.readySelector),
+    };
     await tab.evaluate(() => document.fonts.ready.then(() => undefined));
     // Wait until the DOM has been quiet for half a second; give up after five and say so.
     const settled = await tab
@@ -89,6 +94,7 @@ export async function captureCell(
       blank,
       pageErrors,
       unsettled: !settled,
+      ...(readiness === undefined ? {} : { readiness }),
     };
   } finally {
     await context.close();

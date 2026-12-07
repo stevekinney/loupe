@@ -48,11 +48,12 @@ const usage = `Usage: ui-verify <command> [options]
 Commands:
   capture    --page <name>=<url> (repeat for each page and state) [--tier quick|full]
              [--widths 375,1280] [--themes light,dark] [--category <keys>] [--rules <ids>]
+             [--ready <page>=<selector>] [--require-probe <page>=<ids>] (repeat per page)
              [--base <git ref>] [--out <folder>]
   verdict    --record <folder> --cell <id> --result ok|problem --note "<one line>"
   reference  --record <folder> --path <what you are about to open>
   compare    --base <record folder> --candidate <record folder>
-  check      --record <folder> [--revision <full commit SHA>]
+  check      --record <folder> [--revision <full commit SHA>] [--require-probe <page>=<ids>]
 
 The record folder defaults to .loupe/verify/<time> and is printed by capture.`;
 
@@ -119,6 +120,30 @@ function parsePages(entries: string[]): { name: string; url: string }[] {
   });
 }
 
+function pageOptions(entries: string[], option: string, pageNames: string[]): Map<string, string> {
+  const parsed = new Map<string, string>();
+  for (const entry of entries) {
+    const split = entry.indexOf("=");
+    const name = entry.slice(0, split);
+    const value = entry.slice(split + 1).trim();
+    if (split < 1 || !pageNames.includes(name) || !value || parsed.has(name))
+      throw new Error(`--${option} needs <page>=<value> once per named page, got "${entry}"`);
+    parsed.set(name, value);
+  }
+  return parsed;
+}
+
+function parseRequiredProbes(entries: string[], names: string[]): Map<string, string[]> {
+  const required = new Map<string, string[]>();
+  for (const [page, value] of pageOptions(entries, "require-probe", names)) {
+    const ids = [...new Set(value.split(",").map((id) => id.trim().toUpperCase()))];
+    if (selectProbes(ids.join(",")).length !== ids.length)
+      throw new Error(`--require-probe ${page} names an unknown or non-runnable probe. Run ui-probe --list.`);
+    required.set(page, ids);
+  }
+  return required;
+}
+
 async function capture(
   values: Record<string, string | string[] | boolean | undefined>,
 ): Promise<number> {
@@ -127,6 +152,13 @@ async function capture(
     console.error("capture needs at least one --page <name>=<url>.");
     return 2;
   }
+  const names = pages.map((page) => page.name);
+  if (new Set(names).size !== names.length)
+    throw new Error("Each --page needs a distinct name.");
+  const ready = pageOptions((values.ready as string[] | undefined) ?? [], "ready", names);
+  const requiredProbes = parseRequiredProbes(
+    (values["require-probe"] as string[] | undefined) ?? [], names,
+  );
   const tier = values.tier === "full" ? "full" : "quick";
   const widths = values.widths
     ? String(values.widths).split(",").map(Number)
@@ -212,17 +244,24 @@ async function capture(
     for (const page of pages)
       for (const theme of themes)
         for (const width of widths) {
-          const cell = await captureCell(browser, folder, page, width, theme);
+          const cell = await captureCell(
+            browser, folder, { ...page, readySelector: ready.get(page.name) }, width, theme,
+          );
           cells.push(cell);
           console.error(`captured ${cell.id}`);
         }
-    if (probes.length)
-      for (const cell of cells) {
-        const rows = await runProbes(browser, cell.url, probes, {
+    for (const cell of cells) {
+        const required = requiredProbes.get(cell.page);
+        const selected = required === undefined ? probes : [
+          ...new Map([...probes, ...selectProbes(required.join(","))].map((probe) => [probe.id, probe])).values(),
+        ];
+        if (!selected.length) continue;
+        const rows = await runProbes(browser, cell.url, selected, {
           scope: "body",
           width: cell.width,
           height: captureHeight,
           colorScheme: cell.theme,
+          readySelector: ready.get(cell.page),
         });
         const exitCode = probeExitCode(rows);
         probeRuns.push({
@@ -235,7 +274,7 @@ async function capture(
           rows,
         });
         console.error(`probed ${cell.id}: exit ${exitCode}`);
-      }
+    }
     const record: VerificationRecord = {
       tool: `loupe ${pluginManifest.version}`,
       createdAt,
@@ -262,11 +301,12 @@ async function capture(
       tier,
       cells,
       probes: probeRuns,
+      requiredProbes: Object.fromEntries(requiredProbes),
       weakenedChecks,
       notVerified: coverageGaps({
         widths,
         themes,
-        probesSelected: probes.length > 0,
+        probesSelected: probeRuns.length > 0,
         base,
       }),
     };
@@ -410,6 +450,14 @@ function check(
     return 2;
   }
   const { record, ledger } = loadRecord(folder);
+  const required = new Map(Object.entries(record.requiredProbes ?? {}));
+  const additional = parseRequiredProbes(
+    (values["require-probe"] as string[] | undefined) ?? [],
+    record.cells.map((cell) => cell.page),
+  );
+  for (const [page, ids] of additional)
+    required.set(page, [...new Set([...(required.get(page) ?? []), ...ids])]);
+  record.requiredProbes = Object.fromEntries(required);
   const readiness = assessReadiness(record, ledger);
   if (revision !== undefined && record.commit?.sha !== revision) {
     readiness.blockers.push(`Captured revision ${record.commit?.sha ?? "unknown"} differs from expected revision ${revision}.`);
@@ -451,6 +499,8 @@ async function main(): Promise<number> {
       themes: { type: "string" },
       category: { type: "string" },
       rules: { type: "string" },
+      ready: { type: "string", multiple: true },
+      "require-probe": { type: "string", multiple: true },
       base: { type: "string" },
       out: { type: "string" },
       record: { type: "string" },

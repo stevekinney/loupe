@@ -77,6 +77,9 @@ test("the committed ui-verify.mjs captures, refuses a reference before every cel
   expect(check.code).toBe(0);
   expect(check.out).toContain("# UI verification: ready");
   expect(check.out).toContain("## Not verified");
+  const required = verify("check", "--record", folder, "--require-probe", "shop=UI-178");
+  expect(required.code).toBe(1);
+  expect(required.out).toContain("shop@375-light: required probe UI-178 did not pass (missing)");
 });
 
 test("a record cannot be recaptured, reused for another revision, or checked after its PNG changed", () => {
@@ -146,6 +149,42 @@ test("selected probes start at each capture width and color scheme", () => {
     rmSync(matrix, { recursive: true, force: true });
   }
 });
+
+test("declared evidence blocks approval when the named state or required target is absent", () => {
+  const fixture = mkdtempSync(join(tmpdir(), "loupe-required-"));
+  try {
+    const pagePath = join(fixture, "settings.html");
+    writeFileSync(pagePath, `<!doctype html><main>Settings</main>
+      <script>
+        document.addEventListener("DOMContentLoaded", () => {
+          setTimeout(() => {
+            document.querySelector("main").insertAdjacentHTML("beforeend",
+              '<section id="ready"><label for="days">Days</label><input id="days"></section>');
+          }, 250);
+        });
+      </script>`);
+    const output = join(fixture, "record");
+    const url = new URL(`file://${pagePath}`).href;
+    const capture = verify(
+      "capture", "--page", `settled=${url}`, "--page", `restart=${url}`,
+      "--ready", "settled=#ready", "--ready", "restart=#pending-restart",
+      "--require-probe", "settled=UI-178", "--require-probe", "restart=UI-178",
+      "--widths", "1280", "--out", output,
+    );
+    expect({ code: capture.code, error: capture.code === 0 ? "" : capture.error }).toEqual({ code: 0, error: "" });
+    for (const name of ["settled", "restart"])
+      expect(verify("verdict", "--record", output, "--cell", `${name}@1280-light`,
+        "--result", "ok", "--note", "Settings rendered.").code).toBe(0);
+    const result = verify("check", "--record", output);
+    expect(result.code).toBe(1);
+    expect(result.out).toContain("restart@1280-light: expected state never became visible");
+    expect(result.out).toContain("restart@1280-light: required probe UI-178 did not pass (not-verified)");
+    expect(result.out).not.toContain("settled@1280-light: required probe");
+    expect(result.out).toContain("settled at 1280 px (light): exit 0, 1 pass");
+  } finally {
+    rmSync(fixture, { recursive: true, force: true });
+  }
+}, 20_000);
 
 test("a verdict needs a known cell, ok or problem, and a one-line note", () => {
   expect(
