@@ -27,6 +27,14 @@ const verify = (...args: string[]) => {
   };
 };
 
+test("the install manifests agree on the packaged Loupe version", () => {
+  const plugin = join(repositoryRoot, "plugins", "loupe");
+  const version = (path: string) =>
+    JSON.parse(readFileSync(join(plugin, path), "utf8")).version;
+  expect(version(".codex-plugin/plugin.json")).toBe(version("plugin.json"));
+  expect(version(".claude-plugin/plugin.json")).toBe(version("plugin.json"));
+});
+
 test("explicit help succeeds and a missing command remains a usage error", () => {
   const help = verify("--help");
   expect(help.code).toBe(0);
