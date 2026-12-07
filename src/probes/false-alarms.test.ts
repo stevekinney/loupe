@@ -103,3 +103,71 @@ test("UI-061 still fails a visible table with headers and no rows", async () => 
   const result = await runProbe(emptyTable(false, ""), false, "UI-061");
   expect(result.status).toBe("fail");
 });
+
+// UI-264 reads a field's own border and fill. A borderless input inside a wrapper that draws the box (a search field
+// beside its icon) has a clear edge, and must not fail for the input's own invisible one.
+const wrappedField = (wrapperBorder: string) => `<!doctype html><title>Search</title>
+<body style="background:#fff">
+<div style="display:flex;border:1px solid ${wrapperBorder};border-radius:6px;padding:4px;width:240px">
+  <input aria-label="Search" style="border:0;outline:0;background:#fff;flex:1">
+</div></body>`;
+
+test("UI-264 passes a borderless field whose wrapper draws a strong edge", async () => {
+  expect(await runProbe(wrappedField("#555"), false, "UI-264")).toEqual({
+    status: "pass",
+  });
+});
+
+test("UI-264 still fails when the wrapper's edge is faint too", async () => {
+  const result = await runProbe(wrappedField("#e5e5e5"), false, "UI-264");
+  expect(result.status).toBe("fail");
+});
+
+// UI-272 is about a fresh load. After --step actions an empty field may be marked invalid because the steps submitted
+// the form, so that is not a finding; a stepped page with nothing marked, or with no fields, is still judged.
+const markedField = (invalid: boolean) => `<!doctype html><title>Sign in</title>
+<form novalidate><label for="email">Email</label>
+<input id="email" type="email" required aria-invalid="${invalid}"><button type="submit">Sign in</button></form>
+<script>document.querySelector("form").addEventListener("submit", (event) => event.preventDefault());</script>`;
+
+test("UI-272 does not fail a marked empty field on a page that steps already submitted", async () => {
+  const result = await runProbe(markedField(true), true, "UI-272");
+  expect(result.status).toBe("not-verified");
+});
+
+test("UI-272 still passes a stepped page whose empty field is not marked", async () => {
+  expect(await runProbe(markedField(false), true, "UI-272")).toEqual({
+    status: "pass",
+  });
+});
+
+test("UI-272 fails a marked empty field on a fresh load", async () => {
+  const result = await runProbe(markedField(true), false, "UI-272");
+  expect(result.status).toBe("fail");
+});
+
+// UI-273 judges where focus is after the page rejects a submit. A novalidate form that hands the value to the server
+// rejected nothing on this page, so focus staying on the button is not a finding.
+const signup = (script: string) => `<!doctype html><title>Sign up</title>
+<form novalidate action="/signup" method="post"><label for="email">Email</label>
+<input id="email" name="email" type="email" required><button type="submit">Sign up</button></form>
+<script>${script}</script>`;
+
+test("UI-273 does not judge a form that sends the invalid value to the server", async () => {
+  const result = await runProbe(signup(""), false, "UI-273");
+  expect(result.status).toBe("not-applicable");
+});
+
+test("UI-273 still fails a form that rejects the submit and leaves focus on the button", async () => {
+  const result = await runProbe(
+    signup(
+      `document.querySelector("form").addEventListener("submit", (event) => {
+        event.preventDefault();
+        document.getElementById("email").setAttribute("aria-invalid", "true");
+      });`,
+    ),
+    false,
+    "UI-273",
+  );
+  expect(result.status).toBe("fail");
+});

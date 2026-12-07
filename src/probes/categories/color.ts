@@ -736,26 +736,29 @@ export const probes: Probe[] = [
             .map((color) => contrast(blend(color, surface), surface));
         };
 
+        const fieldSelector =
+          "input:not([type=hidden], [type=checkbox], [type=radio], [type=range], [type=file], [type=color], [type=submit], [type=button], [type=reset], [type=image]), select, textarea, [role=textbox], [role=combobox], [role=checkbox], [role=radio], [role=switch]";
         const fields = [
-          ...root.querySelectorAll<HTMLElement>(
-            "input:not([type=hidden], [type=checkbox], [type=radio], [type=range], [type=file], [type=color], [type=submit], [type=button], [type=reset], [type=image]), select, textarea, [role=textbox], [role=combobox], [role=checkbox], [role=radio], [role=switch]",
-          ),
+          ...root.querySelectorAll<HTMLElement>(fieldSelector),
         ].filter((element) => shown(element) && !off(element));
         for (const field of fields) {
           seen++;
-          // A field with no edge of its own often sits in a wrapper that draws the box, so look a few levels up.
+          // A field with no strong edge of its own often sits in a wrapper that draws the box (a search field beside
+          // its icon), so look a few levels up, but only at a wrapper that holds this one field and hugs it.
           let box: Element = field;
           let ratios = edges(box, backdrop(box.parentElement));
-          for (
-            let depth = 0;
-            ratios.length === 0 &&
-            depth < 3 &&
-            box.parentElement &&
-            box.parentElement !== root;
-            depth++
-          ) {
-            box = box.parentElement;
-            ratios = edges(box, backdrop(box.parentElement));
+          const fieldRect = field.getBoundingClientRect();
+          for (let depth = 0; Math.max(0, ...ratios) < 3 && depth < 3; depth++) {
+            const wrapper: Element | null = box.parentElement;
+            if (!wrapper || wrapper === root) break;
+            const rect = wrapper.getBoundingClientRect();
+            if (
+              wrapper.querySelectorAll(fieldSelector).length !== 1 ||
+              rect.height > fieldRect.height + 24
+            )
+              break;
+            box = wrapper;
+            ratios = [...ratios, ...edges(box, backdrop(box.parentElement))];
           }
           const best = Math.max(0, ...ratios);
           if (best < 3)

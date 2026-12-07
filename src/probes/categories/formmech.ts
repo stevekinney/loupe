@@ -341,8 +341,9 @@ async function formExperiment(
             (control.getAttribute("aria-invalid") === "true" ||
               !control.validity.valid),
         );
-        // Nothing is marked or invalid, so the form took the value and there is no failed submit to judge.
-        if (invalid.length === 0) {
+        // The submit went through to the server (a novalidate form validated there), or nothing is marked or
+        // invalid: either way no failed submit happened on this page, so there is nothing to judge.
+        if ((reached && !reached.prevented) || invalid.length === 0) {
           seen--;
           continue;
         }
@@ -950,12 +951,6 @@ export const probes: Probe[] = [
     tier: "dom",
     calibration: { representable: true },
     async run({ scope, stepped }) {
-      if (stepped)
-        return {
-          status: "not-verified",
-          reason:
-            "The page was put into this state by --step actions, so its fields are no longer untouched. Run this rule on a fresh load.",
-        };
       const out = await scope.evaluate((root) => {
         const findings: { message: string; element: string }[] = [];
         let seen = 0;
@@ -984,6 +979,13 @@ export const probes: Probe[] = [
         }
         return { findings, seen };
       });
+      // After --step actions a marked empty field may be one the steps submitted or left, which is correct marking.
+      if (stepped && out.findings.length > 0)
+        return {
+          status: "not-verified",
+          reason:
+            "An empty field is marked invalid, but the page was put into this state by --step actions, so the field may no longer be untouched. Run this rule on a fresh load.",
+        };
       return verdict(out.findings, out.seen, "form control");
     },
   },

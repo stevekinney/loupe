@@ -7807,16 +7807,24 @@ var probes4 = [
           colors.push(style.backgroundColor);
           return colors.map(parse).filter((color) => !!color && color.alpha > 0).map((color) => contrast(blend(color, surface), surface));
         };
+        const fieldSelector = "input:not([type=hidden], [type=checkbox], [type=radio], [type=range], [type=file], [type=color], [type=submit], [type=button], [type=reset], [type=image]), select, textarea, [role=textbox], [role=combobox], [role=checkbox], [role=radio], [role=switch]";
         const fields = [
-          ...root.querySelectorAll("input:not([type=hidden], [type=checkbox], [type=radio], [type=range], [type=file], [type=color], [type=submit], [type=button], [type=reset], [type=image]), select, textarea, [role=textbox], [role=combobox], [role=checkbox], [role=radio], [role=switch]")
+          ...root.querySelectorAll(fieldSelector)
         ].filter((element) => shown(element) && !off(element));
         for (const field of fields) {
           seen++;
           let box = field;
           let ratios = edges(box, backdrop(box.parentElement));
-          for (let depth = 0;ratios.length === 0 && depth < 3 && box.parentElement && box.parentElement !== root; depth++) {
-            box = box.parentElement;
-            ratios = edges(box, backdrop(box.parentElement));
+          const fieldRect = field.getBoundingClientRect();
+          for (let depth = 0;Math.max(0, ...ratios) < 3 && depth < 3; depth++) {
+            const wrapper = box.parentElement;
+            if (!wrapper || wrapper === root)
+              break;
+            const rect = wrapper.getBoundingClientRect();
+            if (wrapper.querySelectorAll(fieldSelector).length !== 1 || rect.height > fieldRect.height + 24)
+              break;
+            box = wrapper;
+            ratios = [...ratios, ...edges(box, backdrop(box.parentElement))];
           }
           const best = Math.max(0, ...ratios);
           if (best < 3)
@@ -12326,7 +12334,7 @@ async function formExperiment(scope, task) {
         }
       } else if (which === "focus") {
         const invalid = controlsOf(form).filter((control) => visible(control) && (control.getAttribute("aria-invalid") === "true" || !control.validity.valid));
-        if (invalid.length === 0) {
+        if (reached && !reached.prevented || invalid.length === 0) {
           seen--;
           continue;
         }
@@ -12760,11 +12768,6 @@ var probes11 = [
     tier: "dom",
     calibration: { representable: true },
     async run({ scope, stepped }) {
-      if (stepped)
-        return {
-          status: "not-verified",
-          reason: "The page was put into this state by --step actions, so its fields are no longer untouched. Run this rule on a fresh load."
-        };
       const out = await scope.evaluate((root) => {
         const findings = [];
         let seen = 0;
@@ -12782,6 +12785,11 @@ var probes11 = [
         }
         return { findings, seen };
       });
+      if (stepped && out.findings.length > 0)
+        return {
+          status: "not-verified",
+          reason: "An empty field is marked invalid, but the page was put into this state by --step actions, so the field may no longer be untouched. Run this rule on a fresh load."
+        };
       return verdict7(out.findings, out.seen, "form control");
     }
   },

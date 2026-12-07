@@ -2988,7 +2988,7 @@
     },
     "fixed": {
       "style": "",
-      "html": "<div class=\"ux-col\" style=\"width:210px;gap:5px\"><label class=\"ux-lbl\" for=\"u272c\">Email (required)</label><input id=\"u272c\" class=\"ux-in\" type=\"email\" required=\"\" aria-invalid=\"false\"><span class=\"ux-sm\">The page has only just loaded</span></div>"
+      "html": "<div class=\"ux-col\" style=\"width:210px;gap:5px\"><label class=\"ux-lbl\" for=\"u272c\">Email (required)</label><input id=\"u272c\" class=\"ux-in\" style=\"border-color:var(--st-muted)\" type=\"email\" required=\"\" aria-invalid=\"false\"><span class=\"ux-sm\">The page has only just loaded</span></div>"
     }
   },
   {
