@@ -227,3 +227,36 @@ test("a verdict needs a known cell, ok or problem, and a one-line note", () => {
     ).code,
   ).toBe(2);
 });
+
+test("a required probe cannot use a passing control outside the declared scope", () => {
+  const fixture = mkdtempSync(join(tmpdir(), "loupe-scope-"));
+  try {
+    const pagePath = join(fixture, "page.html");
+    writeFileSync(pagePath, `<!doctype html>
+      <main id="table">Namespace table</main>
+      <aside id="filter"><label for="search">Search</label><input id="search"></aside>`);
+    const url = new URL(`file://${pagePath}`).href;
+    const output = join(fixture, "record");
+    const capture = verify(
+      "capture", "--page", `table=${url}`, "--page", `filter=${url}`,
+      "--probe-scope", "table=#table", "--probe-scope", "filter=#filter",
+      "--require-probe", "table=UI-178", "--require-probe", "filter=UI-178",
+      "--widths", "320", "--out", output,
+    );
+    expect({ code: capture.code, error: capture.code === 0 ? "" : capture.error }).toEqual({ code: 0, error: "" });
+    for (const name of ["table", "filter"])
+      expect(verify("verdict", "--record", output, "--cell", `${name}@320-light`,
+        "--result", "ok", "--note", "The region is visible.").code).toBe(0);
+
+    const result = verify("check", "--record", output, "--probe-scope", "table=#table");
+    expect(result.code).toBe(1);
+    expect(result.out).toContain("table@320-light: required probe UI-178 did not pass (not-applicable)");
+    expect(result.out).toContain("filter at 320 px (light): exit 0, 1 pass");
+    expect(result.out).toContain("scope: \`#filter\`");
+    const broadened = verify("check", "--record", output, "--probe-scope", "filter=body");
+    expect(broadened.code).toBe(1);
+    expect(broadened.out).toContain("filter: expected probe scope body; capture declared #filter.");
+  } finally {
+    rmSync(fixture, { recursive: true, force: true });
+  }
+}, 20_000);

@@ -143,6 +143,12 @@ function assessReadiness(record, ledger) {
       blockers.push(`${cell.id}: no verdict yet.`);
     else if (verdict.result === "problem")
       blockers.push(`${cell.id}: judged a problem: ${verdict.note}`);
+    const expectedScope = record.probeScopes?.[cell.page];
+    if (expectedScope !== undefined) {
+      const runs = record.probes.filter((run) => run.cell === cell.id);
+      if (!runs.length || !runs.every((run) => run.scope === expectedScope))
+        blockers.push(`${cell.id}: no consistent probe evidence for scope ${expectedScope}.`);
+    }
   }
   for (const [page, ids] of Object.entries(record.requiredProbes ?? {})) {
     const cells = record.cells.filter((cell) => cell.page === page);
@@ -222,7 +228,7 @@ function renderReport(record, readiness, ledger, comparisons = []) {
       const counts = new Map;
       for (const row of run.rows)
         counts.set(row.status, (counts.get(row.status) ?? 0) + 1);
-      lines.push(`- ${run.page} at ${run.width} px${run.theme ? ` (${run.theme})` : ""}: exit ${run.exitCode}, ${[...counts].map(([status, count]) => `${count} ${status}`).join(", ")}`);
+      lines.push(`- ${run.page} at ${run.width} px${run.theme ? ` (${run.theme})` : ""}: exit ${run.exitCode}, ${[...counts].map(([status, count]) => `${count} ${status}`).join(", ")}${run.scope ? `; scope: \`${run.scope}\`` : ""}`);
     }
     lines.push("");
   }
@@ -320,7 +326,7 @@ var plugin_default = {
   name: "loupe",
   displayName: "Loupe",
   icon: "./assets/icon.png",
-  version: "0.7.1",
+  version: "0.7.3",
   description: "Interface quality rules and checks for coding agents: 263 known UI defects, each with its fix and one check with an exact pass condition.",
   author: { name: "Lost Gradient", url: "https://github.com/stevekinney" },
   homepage: "https://github.com/stevekinney/loupe",
@@ -23486,12 +23492,19 @@ async function runProbe(browser, shared, probe, url, options) {
       if (options.readySelector && !await waitForExpectedState(page, options.readySelector))
         return stateUnavailable(options.readySelector);
     }
-    const scope = page.locator(options.scope).first();
-    if (await scope.count() === 0)
+    const matches = page.locator(options.scope);
+    const count = await matches.count();
+    if (count === 0)
       return {
         status: "not-verified",
         reason: `no element matches ${options.scope}`
       };
+    if (options.strictScope && count !== 1)
+      return {
+        status: "not-verified",
+        reason: `scope ${options.scope} matched ${count} elements; expected one`
+      };
+    const scope = matches.first();
     return await probe.run({ page, scope, mode: "page" });
   } catch (error) {
     return {
@@ -23544,12 +23557,14 @@ var usage = `Usage: ui-verify <command> [options]
 Commands:
   capture    --page <name>=<url> (repeat for each page and state) [--tier quick|full]
              [--widths 375,1280] [--themes light,dark] [--category <keys>] [--rules <ids>]
-             [--ready <page>=<selector>] [--require-probe <page>=<ids>] (repeat per page)
+             [--ready <page>=<selector>] [--probe-scope <page>=<selector>]
+             [--require-probe <page>=<ids>] (repeat per page)
              [--base <git ref>] [--out <folder>]
   verdict    --record <folder> --cell <id> --result ok|problem --note "<one line>"
   reference  --record <folder> --path <what you are about to open>
   compare    --base <record folder> --candidate <record folder>
   check      --record <folder> [--revision <full commit SHA>] [--require-probe <page>=<ids>]
+             [--probe-scope <page>=<selector>]
 
 The record folder defaults to .loupe/verify/<time> and is printed by capture.`;
 var run = (command, args) => {
@@ -23637,6 +23652,7 @@ async function capture(values) {
   if (new Set(names).size !== names.length)
     throw new Error("Each --page needs a distinct name.");
   const ready = pageOptions(values.ready ?? [], "ready", names);
+  const probeScopes = pageOptions(values["probe-scope"] ?? [], "probe-scope", names);
   const requiredProbes = parseRequiredProbes(values["require-probe"] ?? [], names);
   const tier = values.tier === "full" ? "full" : "quick";
   const widths = values.widths ? String(values.widths).split(",").map(Number) : tier === "full" ? fullWidths : quickWidths;
@@ -23697,8 +23713,11 @@ async function capture(values) {
       ];
       if (!selected.length)
         continue;
+      const declaredScope = probeScopes.get(cell.page);
+      const scope = declaredScope ?? "body";
       const rows = await runProbes(browser, cell.url, selected, {
-        scope: "body",
+        scope,
+        strictScope: declaredScope !== undefined,
         width: cell.width,
         height: captureHeight,
         colorScheme: cell.theme,
@@ -23711,6 +23730,7 @@ async function capture(values) {
         url: cell.url,
         width: cell.width,
         theme: cell.theme,
+        scope,
         exitCode,
         rows
       });
@@ -23737,6 +23757,7 @@ async function capture(values) {
       cells,
       probes: probeRuns,
       requiredProbes: Object.fromEntries(requiredProbes),
+      probeScopes: Object.fromEntries(probeScopes),
       weakenedChecks,
       notVerified: coverageGaps({
         widths,
@@ -23851,6 +23872,12 @@ function check(values) {
     required.set(page, [...new Set([...required.get(page) ?? [], ...ids])]);
   record.requiredProbes = Object.fromEntries(required);
   const readiness = assessReadiness(record, ledger);
+  const expectedScopes = pageOptions(values["probe-scope"] ?? [], "probe-scope", record.cells.map((cell) => cell.page));
+  for (const [page, scope] of expectedScopes) {
+    const declared = record.probeScopes?.[page];
+    if (declared !== scope)
+      readiness.blockers.push(`${page}: expected probe scope ${scope}; capture declared ${declared ?? "none"}.`);
+  }
   if (revision !== undefined && record.commit?.sha !== revision) {
     readiness.blockers.push(`Captured revision ${record.commit?.sha ?? "unknown"} differs from expected revision ${revision}.`);
   } else if (revision !== undefined && record.commit?.dirty) {
@@ -23890,6 +23917,7 @@ async function main() {
       category: { type: "string" },
       rules: { type: "string" },
       ready: { type: "string", multiple: true },
+      "probe-scope": { type: "string", multiple: true },
       "require-probe": { type: "string", multiple: true },
       base: { type: "string" },
       out: { type: "string" },

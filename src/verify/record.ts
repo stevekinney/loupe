@@ -36,6 +36,7 @@ export type Listener =
 export type ProbeRun = {
   cell?: string;
   theme?: Theme;
+  scope?: string;
   page: string;
   url: string;
   width: number;
@@ -64,6 +65,8 @@ export type VerificationRecord = {
   probes: ProbeRun[];
   /** These probes must pass in every capture cell for their named page. */
   requiredProbes?: Record<string, string[]>;
+  /** Each named page's declared CSS selector for the region to probe. */
+  probeScopes?: Record<string, string>;
   /** Added lines that skip, focus, or silence a check, from `git diff <base>`. Null when no base was given. */
   weakenedChecks: WeakenedCheck[] | null;
   notVerified: string[];
@@ -170,6 +173,12 @@ export function assessReadiness(
     if (!verdict) blockers.push(`${cell.id}: no verdict yet.`);
     else if (verdict.result === "problem")
       blockers.push(`${cell.id}: judged a problem: ${verdict.note}`);
+    const expectedScope = record.probeScopes?.[cell.page];
+    if (expectedScope !== undefined) {
+      const runs = record.probes.filter((run) => run.cell === cell.id);
+      if (!runs.length || !runs.every((run) => run.scope === expectedScope))
+        blockers.push(`${cell.id}: no consistent probe evidence for scope ${expectedScope}.`);
+    }
   }
   for (const [page, ids] of Object.entries(record.requiredProbes ?? {})) {
     const cells = record.cells.filter((cell) => cell.page === page);
@@ -278,7 +287,7 @@ export function renderReport(
       for (const row of run.rows)
         counts.set(row.status, (counts.get(row.status) ?? 0) + 1);
       lines.push(
-        `- ${run.page} at ${run.width} px${run.theme ? ` (${run.theme})` : ""}: exit ${run.exitCode}, ${[...counts].map(([status, count]) => `${count} ${status}`).join(", ")}`,
+        `- ${run.page} at ${run.width} px${run.theme ? ` (${run.theme})` : ""}: exit ${run.exitCode}, ${[...counts].map(([status, count]) => `${count} ${status}`).join(", ")}${run.scope ? `; scope: \`${run.scope}\`` : ""}`,
       );
     }
     lines.push("");
