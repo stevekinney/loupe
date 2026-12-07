@@ -1,0 +1,29 @@
+# Probe reference
+
+A probe is one catalog rule's check, run in a headless browser: a rendered measurement or a scripted interaction. `ui-verify capture` runs probes as part of a record. Run them alone when the person wants the rules measured on a page and nothing else.
+
+```bash
+node "<Loupe plugin root>/scripts/ui-probe.mjs" --url http://localhost:3000/settings --category forms,formmech,focus
+```
+
+The page must be reachable from this machine: a running dev server, a preview URL, or a `file://` URL. The project needs Playwright installed.
+
+- `--rules UI-101,UI-142` runs specific rules; `--category forms,focus` runs whole areas. With neither, every probe runs, which takes a few minutes.
+- `--scope "main form"` limits the checks to one region of the page.
+- `--width 375 --height 812` sets the viewport; several rules also resize it themselves.
+- `--json` prints machine-readable results; `--list` prints every rule the script can check.
+
+Pick the categories from the areas in question, the same way the `ui-rules` skill picks reference cards.
+
+## Results
+
+Each rule reports one of four results:
+
+- **fail**: the check ran and a measured value broke the pass condition. The detail names the element, the value, and the limit.
+- **pass**: the check ran and every value met the pass condition.
+- **not-applicable**: the page has nothing the rule applies to.
+- **not-verified**: the check could not run here. This is never a pass.
+
+Exit code 0 means nothing failed and everything ran, 1 means at least one rule failed, and 2 means the script couldn't run or some rules were not verified. Report failures with their rule ID and detail, fix them, and run the same command again. List not-verified rules as not verified, with the reason the script gave, and never fold them into a pass.
+
+Probes cover what a browser can measure. Rules checked by a source search, an accessibility engine, or a person's judgment are in the `ui-rules` cards and are not run here.

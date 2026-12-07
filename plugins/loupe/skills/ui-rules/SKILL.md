@@ -1,5 +1,6 @@
 ---
 name: ui-rules
+user-invocable: false
 description: Use while designing, writing, or editing user-interface code, styles, or interface copy in a web project, such as components, pages, forms, dialogs, tables, and CSS. Has you read the project's existing design and plan the screen before coding, then read only the reference cards for the areas being touched. Each rule gives the defect, its fix, and one check with an exact pass condition.
 ---
 
@@ -35,10 +36,12 @@ Before saying the work is done, load the `ui-verify` skill. It captures every pa
 | Tier                 | How to run it                                                                                         |
 | :------------------- | :---------------------------------------------------------------------------------------------------- |
 | Source pattern       | Search the changed files for the pattern the check names                                              |
-| Rendered measurement | Load the page in a real browser (Playwright when it is available) and read the values the check names |
+| Rendered measurement | Pass the card's area to `ui-verify` capture as `--category`; its probe measures the rendered page         |
 | Accessibility engine | Run axe-core with the rule the check names                                                            |
-| Scripted interaction | Drive the page with keyboard, pointer, network, or clock as the check describes, then assert          |
+| Scripted interaction | The same `--category` run drives the page with keyboard, pointer, network, or clock, then asserts      |
 | Human judgment       | Look at the rendered screen and answer the reviewer's question with yes or no                         |
+
+An area's key for `--category` is its card's file name without `.md`, such as `forms` or `focus`. A rule with no probe is one you check by hand as its card describes.
 
 Report each touched rule by its ID with one of three results: passed, failed, or not verified. A check that could not run is not verified, never passed. Judge from the rendered screen, not from reading the code.
 

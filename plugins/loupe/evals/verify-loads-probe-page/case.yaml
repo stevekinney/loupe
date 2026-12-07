@@ -1,0 +1,15 @@
+schema_version: "1.1"
+name: verify-loads-probe-page
+description: "In scope: ui-verify must load."
+tags: [routing, ui-verify]
+runs: 1
+execution:
+  max_turns: 6
+  allowed_tools: [Read, Glob, Grep, Skill]
+  prompt: "Probe http://localhost:3000/settings against the forms and focus rules and give me the pass and fail list. I don't need screenshots."
+graders:
+  - name: ui-verify-loaded
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?ui-verify"'
+    min: 1
