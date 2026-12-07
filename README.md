@@ -2,7 +2,18 @@
 
 <img src="./plugins/loupe/assets/icon.png" width="96" height="96" alt="Loupe icon">
 
-Loupe is a Claude Code and Codex plugin that helps coding agents build interfaces without the defects people keep sending back: text that overflows its box, focus that gets lost when a dialog closes, contrast that fails in dark mode, errors that blame the person, numbers that sort as strings. It carries a catalog of 263 known UI defects across 25 areas. Each one comes with why it fails, the fix, and one check with an exact pass condition.
+Loupe is a Claude Code and Codex plugin that helps coding agents build interfaces without the defects people keep sending back: text that overflows its box, focus that gets lost when a dialog closes, contrast that fails in dark mode, errors that blame the person, numbers that sort as strings. It carries a catalog of 263 known UI defects across 25 areas. Each one comes with why it fails, the fix, and one check with an exact pass condition. [The catalog](CATALOG.md) lists every one of them on a single page.
+
+Avoiding defects is half of it. Loupe also has the agent design before it builds, capture what it built in every state, and hand those captures to a reviewer that hasn't seen the work, so the mistakes are found before you look.
+
+## How a change goes through Loupe
+
+- **Design**: the agent reads the project's tokens, components and nearest existing screens, then writes a short brief naming the primary action and every state.
+- **Build**: it reads the rule cards for the areas it is touching and looks at the rendered screen as it goes.
+- **Capture**: `ui-verify` screenshots every page and state, including the ones that need a click or a keypress to reach, and runs the browser checks.
+- **Judge**: the agent writes a verdict for each capture, in a fixed order, before comparing it with anything.
+- **Review**: a read-only reviewer in a fresh context judges the same captures for defects and for design, and the agent fixes what it finds.
+- **Report**: the agent tells you what the evidence shows and lists everything that was not verified.
 
 ## Install
 
@@ -23,6 +34,23 @@ codex plugin add loupe@stevekinney
 ```
 
 Start a fresh session. Both hosts load the same skills and browser tools. Claude Code can call the bundled `loupe:ui-reviewer` agent. Codex follows the same review contract in a fresh read-only role using `ui-verify`.
+
+## What Loupe looks for
+
+The catalog has 25 areas, grouped here into eight. [CATALOG.md](CATALOG.md) has every rule in each area, with why it fails and the fix.
+
+| Area | Rules | Examples |
+| :-- | --: | :-- |
+| Layout, layers and zoom | 43 | Long strings break out of their container, icons sit off the text's center line, a dropdown trapped under the sticky header, a fixed-height header at 200% zoom |
+| Type, color and media | 30 | Lines that run far too long, status shown by color alone, a crop that cuts off the face, dark mode by inverting everything |
+| Forms and inputs | 30 | Placeholders as the only labels, a helper button that submits the form, a size limit revealed after the upload |
+| Controls, feedback and timing | 30 | Mystery-meat icon buttons, a spinner with no context, an old search result overwrites the new one |
+| Navigation, overlays, focus and prompts | 45 | No sign of where you are, a modal with no way out, closing a dialog drops focus on the floor, a permission prompt on page load |
+| Data, search and lists | 35 | Numbers sorted like words, a percentage with no base, filters that vanish when you press Back |
+| Accessibility, touch and languages | 30 | Icon buttons with no names, the keyboard covers the field you're typing in, tabs sized for English break in German |
+| Copy and anti-patterns | 20 | Errors that blame the person, a button that doesn't say what happens, confirmshaming, a buried cancel path |
+
+To see them rendered, open `fixtures/specimens.html` from a checkout: every rule is shown as a planted defect beside its fixed control. Beyond the catalog, the [design card](plugins/loupe/skills/ui-rules/references/design.md) covers what makes a screen well designed and not only free of defects.
 
 ## What's in it
 
@@ -99,11 +127,12 @@ Add `ui.rules.md` at the repository root to change taste values (type scale, rad
 
 - `.claude-plugin/marketplace.json`: the marketplace this repository publishes.
 - `plugins/loupe/`: the installable plugin. The `ui-rules` skill and the eval cases are generated; don't edit them by hand. The design card is copied from `src/templates/design-card.md`. The `ui-probe` and `ui-verify` skills and the `ui-reviewer` agent are hand-written, and `scripts/` is compiled from `src/cli/`.
+- `CATALOG.md`: every rule on one page, generated from the catalog.
 - `src/catalog/`: the defect catalog, the single source for every rule.
 - `src/generate/`: the generator that writes the skill, fixtures, and evals from the catalog.
 - `src/probes/`: one browser probe per rendered-measurement or scripted-interaction rule, grouped by category, with the calibration test.
 - `src/cli/`: the `ui-probe` and `ui-verify` scripts, compiled to `plugins/loupe/scripts/`.
-- `src/verify/`: the verification record, readiness rules, and box comparison behind `ui-verify`.
+- `src/verify/`: the verification record, readiness rules, scripted steps, page slices, and box comparison behind `ui-verify`.
 - `src/calibrate/`: the `ui-reviewer` calibration run; its latest result is `calibration/ui-reviewer.json`.
 - `src/templates/`: the hand-written parts of the generated files.
 - `fixtures/specimens.html`: every catalog defect as a planted defect beside its fixed control, generated from the catalog. Each stage carries `data-defect-id` and `data-variant`, so a check scoped to one specimen can be shown to flag the defect and pass the fix.

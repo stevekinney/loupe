@@ -1,12 +1,13 @@
 /**
  * Generates everything derived from the catalog: the ui-rules skill (SKILL.md, one reference card per
- * category, the hand-written design card, rules.index.json) and the specimen fixtures. Run with `bun run generate`.
+ * category, the hand-written design card, rules.index.json), CATALOG.md and the specimen fixtures. Run with `bun run generate`.
  * `bun test` fails when the committed output is stale.
  */
 import { mkdir, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { categories, defects } from "../catalog/load";
 import specimens from "../catalog/specimens.json";
+import { renderCatalog } from "./render-catalog";
 import { renderFixturePage } from "./render-fixtures";
 import { renderRoutingCase, routingCases } from "./render-routing-evals";
 import {
@@ -45,6 +46,7 @@ export async function renderGeneratedFiles(): Promise<Map<string, string>> {
     join(skillPath, "rules.index.json"),
     `${JSON.stringify(renderRulesIndex(cards, defects), null, 2)}\n`,
   );
+  files.set("CATALOG.md", renderCatalog(categories, defects));
   files.set(
     join(fixturesPath, "specimens.html"),
     renderFixturePage(defects, specimens),
