@@ -1,7 +1,7 @@
 {
   "name": "loupe",
   "version": "0.8.0",
-  "description": "Interface quality rules and checks for coding agents: 263 known UI defects, each with its fix and one check with an exact pass condition.",
+  "description": "Design guidance, interface rules and visual verification for coding agents: a design step before building, 263 known UI defects each with its fix and check, and screenshots of every state reviewed before the work is called done.",
   "author": { "name": "Lost Gradient" },
   "homepage": "https://github.com/stevekinney/loupe",
   "repository": "https://github.com/stevekinney/loupe",
@@ -10,8 +10,8 @@
   "skills": "./skills/",
   "interface": {
     "displayName": "Loupe",
-    "shortDescription": "Interface quality rules and checks",
-    "longDescription": "Use Loupe to inspect rendered interface work, run measured browser checks, and review captured screens against concrete quality rules.",
+    "shortDescription": "Design guidance, interface rules and visual checks",
+    "longDescription": "Use Loupe to design a screen before building it, follow concrete interface rules while writing it, capture every page and state it can show, and have the captures reviewed before the work is called done.",
     "developerName": "Lost Gradient",
     "websiteURL": "https://github.com/stevekinney/loupe",
     "brandColor": "#0D3635",
