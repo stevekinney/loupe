@@ -120,7 +120,7 @@ function coverageGaps(options) {
   const stepped = options.steppedPages ?? [];
   gaps.push(stepped.length ? `Interactive states (hover, pressed, focus-visible, open menus and dialogs, drag) were captured only for the pages with steps: ${stepped.join(", ")}.` : "Hover, pressed, focus-visible, open-menu, open-dialog and drag states were not captured: no page was given a --step. Only probes that script them cover them.");
   if (stepped.length && options.probesSelected)
-    gaps.push(`Probes load each page fresh, so on ${stepped.join(", ")} they measured the page before its steps, not the captured state.`);
+    gaps.push(`On ${stepped.join(", ")}, probes ran after the page's steps. A probe that reloads or navigates the page itself measured it before them.`);
   gaps.push("States other than the pages listed (empty, loading, error, very long content) were not captured unless listed as their own page.");
   if (!options.probesSelected)
     gaps.push("Rendered-measurement and interaction rules: no probes were selected (pass --category or --rules).");
@@ -23565,10 +23565,17 @@ var allProbes = [
 ].sort((a, b) => a.id.localeCompare(b.id));
 
 // src/cli/run-probes.ts
-var stateUnavailable = (selector) => ({
-  status: "not-verified",
-  reason: `expected state never became visible (${selector})`
-});
+async function reachState(page, url, options) {
+  await page.goto(url, { waitUntil: "load" });
+  if (options.steps?.length) {
+    const failed = (await runSteps(page, options.steps)).find((outcome) => !outcome.ok);
+    if (failed)
+      return `step "${failed.action}" failed: ${failed.error ?? "no detail"}`;
+  }
+  if (options.readySelector && !await waitForExpectedState(page, options.readySelector))
+    return `expected state never became visible (${options.readySelector})`;
+  return;
+}
 var titleOf = (id) => defects.find((defect) => defect.id === id)?.title ?? "";
 function loadPlaywright() {
   const requireFromProject = createRequire(join2(process.cwd(), "package.json"));
@@ -23603,9 +23610,9 @@ async function runProbe(browser, shared, probe, url, options) {
   }) : shared;
   try {
     if (page !== shared) {
-      await page.goto(url, { waitUntil: "load" });
-      if (options.readySelector && !await waitForExpectedState(page, options.readySelector))
-        return stateUnavailable(options.readySelector);
+      const unreached = await reachState(page, url, options);
+      if (unreached)
+        return { status: "not-verified", reason: unreached };
     }
     const matches = page.locator(options.scope);
     const count = await matches.count();
@@ -23639,13 +23646,12 @@ async function runProbes(browser, url, probes, options) {
   });
   const rows = [];
   try {
-    await shared.goto(url, { waitUntil: "load" });
-    const missingState = options.readySelector && !await waitForExpectedState(shared, options.readySelector) ? options.readySelector : undefined;
+    const missingState = await reachState(shared, url, options);
     for (const probe of probes) {
       if (options.colorScheme && probe.tier !== "behavior") {
         await shared.emulateMedia({ colorScheme: options.colorScheme });
       }
-      const result = missingState === undefined ? await runProbe(browser, shared, probe, url, options) : stateUnavailable(missingState);
+      const result = missingState === undefined ? await runProbe(browser, shared, probe, url, options) : { status: "not-verified", reason: missingState };
       rows.push({
         id: probe.id,
         title: titleOf(probe.id),
@@ -23846,7 +23852,8 @@ async function capture(values) {
         width: cell.width,
         height: captureHeight,
         colorScheme: cell.theme,
-        readySelector: ready.get(cell.page)
+        readySelector: ready.get(cell.page),
+        steps: steps.get(cell.page)
       });
       const exitCode = probeExitCode(rows);
       probeRuns.push({

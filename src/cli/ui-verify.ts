@@ -285,6 +285,7 @@ async function capture(
           height: captureHeight,
           colorScheme: cell.theme,
           readySelector: ready.get(cell.page),
+          steps: steps.get(cell.page),
         });
         const exitCode = probeExitCode(rows);
         probeRuns.push({

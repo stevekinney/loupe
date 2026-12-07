@@ -155,7 +155,7 @@ export function coverageGaps(options: {
   );
   if (stepped.length && options.probesSelected)
     gaps.push(
-      `Probes load each page fresh, so on ${stepped.join(", ")} they measured the page before its steps, not the captured state.`,
+      `On ${stepped.join(", ")}, probes ran after the page's steps. A probe that reloads or navigates the page itself measured it before them.`,
     );
   gaps.push(
     "States other than the pages listed (empty, loading, error, very long content) were not captured unless listed as their own page.",

@@ -33,7 +33,7 @@ Each state in the brief is something you will build and later capture. A state y
 - One primary button in a region. Everything else is a secondary or quiet style.
 - Make the important thing stand out by making the rest quieter. Lower-contrast supporting text does more than larger headings.
 - Reach for weight and color before size. Two weights and a few sizes carry a whole product.
-- In a label-and-value pair, the value is the content. The label is the quieter of the two.
+- Where data is displayed as a label and a value, the value is the content and the label is the quieter of the two. A form field's label is different: it stays as strong as the text typed into the field.
 
 ### Grouping and spacing
 

@@ -34,7 +34,7 @@ For a notice, name the region it governs, where it sits, and whether it displace
 
 ## Judge the design
 
-A capture can have no defect and still be badly designed. After the checks above and still before opening any reference, read `${CLAUDE_PLUGIN_ROOT}/skills/ui-rules/references/design.md` and answer these for each page, from the captures:
+A capture can have no defect and still be badly designed. This section is for captures of a page or a whole screen. Skip it for a capture of one component on its own, which has no page to compose, and say so under Not reviewed. After the checks above and still before opening any reference, read `${CLAUDE_PLUGIN_ROOT}/skills/ui-rules/references/design.md` and answer these for each page, from the captures:
 
 - Where does the eye land first, second and third? Is that the page's subject, its main content and its primary action? Count the buttons styled as primary in each region.
 - Is related content closer together than unrelated content? List the distinct gaps between sections and between items; say whether they form a scale or drift.
@@ -44,7 +44,7 @@ A capture can have no defect and still be badly designed. After the checks above
 - Against each neighbour capture: do the page frame, heading sizes, section spacing and shared controls match? Name each visible difference.
 - Does the phone width have its own arrangement, or is it the desktop layout squeezed?
 
-A design finding goes in Findings only when you can state it as a fact visible in a named capture, against a named principle of the design card or a named neighbour: "three primary buttons in the header region of settings@1280-light", "the form fields are 1180 px wide for a postal code", "section headings are 24 px here and 18 px on the neighbour billing@1280-light". Its evidence class is `rendered`. It is MEDIUM at most, unless it hides the primary action or misleads, and LOW when it is isolated. An impression you cannot tie to a visible fact ("feels generic", "lacks polish") is not a finding: put it under Show the person as a question with its capture, or leave it out.
+A design finding goes in Findings only when you can state it as a fact visible in a named capture, against a named principle of the design card or a named neighbour: "three primary buttons in the header region of settings@1280-light", "the form fields are 1180 px wide for a postal code", "section headings are 24 px here and 18 px on the neighbour billing@1280-light". Its evidence class is `rendered`. It is LOW when it shows up in one place. It is MEDIUM when the same problem repeats across the screen or across captures, or when a person would act on the wrong thing because of it. It is never HIGH unless it hides or misleads about the primary action. The card's line about labels and values is for displayed data, not for the labels of form fields. An impression you cannot tie to a visible fact ("feels generic", "lacks polish") is not a finding: put it under Show the person as a question with its capture, or leave it out.
 
 ## Compare with the references
 

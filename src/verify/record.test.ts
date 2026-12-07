@@ -270,7 +270,7 @@ test("coverageGaps says which pages had steps and that probes measured them befo
     steppedPages: ["dialog"],
   });
   expect(gaps.some((gap) => gap.includes("only for the pages with steps: dialog"))).toBe(true);
-  expect(gaps.some((gap) => gap.includes("measured the page before its steps"))).toBe(true);
+  expect(gaps.some((gap) => gap.includes("probes ran after the page's steps"))).toBe(true);
 });
 
 test("diffBoxes separates moved, resized, added and removed boxes and ignores sub-pixel jitter", () => {

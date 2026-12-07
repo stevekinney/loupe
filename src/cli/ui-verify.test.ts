@@ -201,7 +201,7 @@ test("steps capture a state the URL cannot reach, a failed step blocks, and a ta
     writeFileSync(pagePath, `<!doctype html><body style="margin: 0"><main style="height: 2400px">
       <button id="open">Delete account</button>
       <label for="name">Name</label><input id="name">
-      <dialog id="confirm"><p id="typed"></p><button>Delete forever</button></dialog>
+      <dialog id="confirm"><p id="typed"></p><label for="reason">Reason</label><input id="reason"><button>Delete forever</button></dialog>
       <script>
         document.querySelector("#open").addEventListener("click", () => {
           document.querySelector("#typed").textContent = document.querySelector("#name").value;
@@ -215,6 +215,8 @@ test("steps capture a state the URL cannot reach, a failed step blocks, and a ta
       "--step", "open=fill:#name=Ada Lovelace", "--step", "open=click:#open", "--step", "open=wait:#confirm[open]",
       "--step", "broken=click:#missing", "--step", "broken=click:#open",
       "--ready", "open=#confirm[open]",
+      "--require-probe", "open=UI-178", "--probe-scope", "open=#confirm",
+      "--require-probe", "broken=UI-178",
       "--widths", "375", "--out", output,
     );
     expect({ code: capture.code, error: capture.code === 0 ? "" : capture.error }).toEqual({ code: 0, error: "" });
@@ -237,6 +239,9 @@ test("steps capture a state the URL cannot reach, a failed step blocks, and a ta
     expect(blocked.code).toBe(1);
     expect(blocked.out).toContain('broken@375-light: step "click:#missing" failed');
     expect(blocked.out).not.toContain("open@375-light: step");
+    // The probe ran the same steps: it measured the open dialog, and could not measure the state that never arrived.
+    expect(blocked.out).not.toContain("open@375-light: required probe");
+    expect(blocked.out).toContain("broken@375-light: required probe UI-178 did not pass (not-verified)");
     expect(blocked.out).toContain("- open@375-light: `fill:#name=Ada Lovelace`, then `click:#open`, then `wait:#confirm[open]`");
     expect(blocked.out).toContain("only for the pages with steps: open, broken");
 

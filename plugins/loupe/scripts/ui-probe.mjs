@@ -23120,11 +23120,49 @@ async function waitForExpectedState(page, selector) {
   return page.locator(selector).first().waitFor({ state: "visible", timeout: 5000 }).then(() => true, () => false);
 }
 
+// src/verify/steps.ts
+var stepTimeout = 5000;
+async function runStep(page, step) {
+  if (step.kind === "press")
+    return page.keyboard.press(step.key);
+  const target = page.locator(step.selector).first();
+  switch (step.kind) {
+    case "click":
+      return target.click({ timeout: stepTimeout });
+    case "hover":
+      return target.hover({ timeout: stepTimeout });
+    case "focus":
+      return target.focus({ timeout: stepTimeout });
+    case "fill":
+      return target.fill(step.value, { timeout: stepTimeout });
+    case "wait":
+      return target.waitFor({ state: "visible", timeout: stepTimeout });
+  }
+}
+async function runSteps(page, steps) {
+  const outcomes = [];
+  for (const { action, step } of steps) {
+    const error = await runStep(page, step).then(() => null, (failure) => failure.message.split(`
+`)[0] ?? "failed");
+    outcomes.push(error === null ? { action, ok: true } : { action, ok: false, error });
+    if (error !== null)
+      break;
+  }
+  return outcomes;
+}
+
 // src/cli/run-probes.ts
-var stateUnavailable = (selector) => ({
-  status: "not-verified",
-  reason: `expected state never became visible (${selector})`
-});
+async function reachState(page, url, options) {
+  await page.goto(url, { waitUntil: "load" });
+  if (options.steps?.length) {
+    const failed = (await runSteps(page, options.steps)).find((outcome) => !outcome.ok);
+    if (failed)
+      return `step "${failed.action}" failed: ${failed.error ?? "no detail"}`;
+  }
+  if (options.readySelector && !await waitForExpectedState(page, options.readySelector))
+    return `expected state never became visible (${options.readySelector})`;
+  return;
+}
 var titleOf = (id) => defects.find((defect) => defect.id === id)?.title ?? "";
 function loadPlaywright() {
   const requireFromProject = createRequire(join(process.cwd(), "package.json"));
@@ -23159,9 +23197,9 @@ async function runProbe(browser, shared, probe, url, options) {
   }) : shared;
   try {
     if (page !== shared) {
-      await page.goto(url, { waitUntil: "load" });
-      if (options.readySelector && !await waitForExpectedState(page, options.readySelector))
-        return stateUnavailable(options.readySelector);
+      const unreached = await reachState(page, url, options);
+      if (unreached)
+        return { status: "not-verified", reason: unreached };
     }
     const matches = page.locator(options.scope);
     const count = await matches.count();
@@ -23195,13 +23233,12 @@ async function runProbes(browser, url, probes, options) {
   });
   const rows = [];
   try {
-    await shared.goto(url, { waitUntil: "load" });
-    const missingState = options.readySelector && !await waitForExpectedState(shared, options.readySelector) ? options.readySelector : undefined;
+    const missingState = await reachState(shared, url, options);
     for (const probe of probes) {
       if (options.colorScheme && probe.tier !== "behavior") {
         await shared.emulateMedia({ colorScheme: options.colorScheme });
       }
-      const result = missingState === undefined ? await runProbe(browser, shared, probe, url, options) : stateUnavailable(missingState);
+      const result = missingState === undefined ? await runProbe(browser, shared, probe, url, options) : { status: "not-verified", reason: missingState };
       rows.push({
         id: probe.id,
         title: titleOf(probe.id),
