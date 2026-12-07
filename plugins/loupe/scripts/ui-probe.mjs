@@ -4051,7 +4051,7 @@ var defects_default = [
     fix: "Size the label column to its longest word (max-content, or a wider minimum), or stack the label above the value. Keep overflow-wrap: anywhere off labels.",
     detection: {
       tier: "dom",
-      check: "For each label in a label-and-value row (dt, th, label, legend, or the left cell of a two-cell row), take every ordinary word, read its Range client rects, and count the rendered lines they fall on. Skip text in code, kbd, samp and pre, and any word that is not all letters or has a lowercase-to-uppercase step.",
+      check: "For each label in a label-and-value row (dt, th, label, legend, or the left cell of a two-cell row), take every ordinary word, read its Range client rects, and count the rendered lines they fall on. Skip text in code, kbd, samp and pre, any word that is not all letters or has a lowercase-to-uppercase step, and scripts written without spaces between words (Chinese, Japanese, Korean, Thai).",
       threshold: "Every ordinary word in a label sits on one rendered line. Text hyphenated on purpose (`hyphens: auto`, or a soft hyphen in the word) is exempt.",
       question: null,
       alternatives: []
@@ -4065,7 +4065,7 @@ var defects_default = [
     fix: "Give the text the width: stack the row, let the neighbour drop below, or set a min-width on the text so it wraps before it is squeezed.",
     detection: {
       tier: "dom",
-      check: "For each block of running text, group its ordinary words by rendered line using Range client rects, and count the lines that hold exactly one word. Skip text in code, kbd, samp and pre, words that are not all letters or have a lowercase-to-uppercase step, and blocks whose lines are set by `<br>` or preformatted white space.",
+      check: "For each block of running text, group its ordinary words by rendered line using Range client rects, and count the lines that hold exactly one word. Skip text in code, kbd, samp and pre, words that are not all letters or have a lowercase-to-uppercase step, scripts written without spaces between words (Chinese, Japanese, Korean, Thai), and blocks whose lines are set by `<br>` or preformatted white space.",
       threshold: "No block of text with 4 or more rendered lines has 75% or more of them holding exactly one ordinary word.",
       question: null,
       alternatives: []
@@ -22298,6 +22298,8 @@ async function measureWords(scope, kind) {
           const whole = match[0];
           const word = whole.replace(/^[“‘("'«]+|[.,!?:;”’)"'»]+$/gu, "");
           if (!/^\p{L}+$/u.test(word) || /\p{Ll}\p{Lu}/u.test(word))
+            continue;
+          if (/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u.test(word))
             continue;
           const start = (match.index ?? 0) + whole.indexOf(word);
           const range = document.createRange();

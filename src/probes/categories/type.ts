@@ -37,6 +37,8 @@ async function atWidths<T>(
 /**
  * Finds the rendered line of every ordinary word, from its Range client rects. An ordinary word is all letters with
  * no lowercase-to-uppercase step, outside code, kbd, samp and pre, so URLs, paths and identifiers are left alone.
+ * Scripts written without spaces between words (Chinese, Japanese, Korean, Thai and the like) are left alone too:
+ * there a line may break between any two characters, so a run of them on two lines is not a split word.
  * `label` reports a label in a label-and-value row whose word is split across lines; `prose` reports a block of
  * running text where most lines hold a single word. Both find their elements themselves.
  */
@@ -93,6 +95,12 @@ async function measureWords(
             "",
           );
           if (!/^\p{L}+$/u.test(word) || /\p{Ll}\p{Lu}/u.test(word)) continue;
+          if (
+            /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u.test(
+              word,
+            )
+          )
+            continue;
           const start = (match.index ?? 0) + whole.indexOf(word);
           const range = document.createRange();
           range.setStart(node, start);

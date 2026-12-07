@@ -84,12 +84,12 @@ Text that is harder to read than it needs to be. Each rule names the defect, the
 
 - **Why it fails**: The label column is narrower than its longest word, so “Organization” is cut partway and finishes on the next line.
 - **Fix**: Size the label column to its longest word (max-content, or a wider minimum), or stack the label above the value. Keep overflow-wrap: anywhere off labels.
-- **Check** (Rendered measurement): For each label in a label-and-value row (dt, th, label, legend, or the left cell of a two-cell row), take every ordinary word, read its Range client rects, and count the rendered lines they fall on. Skip text in code, kbd, samp and pre, and any word that is not all letters or has a lowercase-to-uppercase step.
+- **Check** (Rendered measurement): For each label in a label-and-value row (dt, th, label, legend, or the left cell of a two-cell row), take every ordinary word, read its Range client rects, and count the rendered lines they fall on. Skip text in code, kbd, samp and pre, any word that is not all letters or has a lowercase-to-uppercase step, and scripts written without spaces between words (Chinese, Japanese, Korean, Thai).
 - **Passes when**: Every ordinary word in a label sits on one rendered line. Text hyphenated on purpose (`hyphens: auto`, or a soft hyphen in the word) is exempt.
 
 ### UI-275 A column so narrow it fits one word a line
 
 - **Why it fails**: A wide button takes most of the row, so the sentence beside it is squeezed into a strip that fits one word on each line.
 - **Fix**: Give the text the width: stack the row, let the neighbour drop below, or set a min-width on the text so it wraps before it is squeezed.
-- **Check** (Rendered measurement): For each block of running text, group its ordinary words by rendered line using Range client rects, and count the lines that hold exactly one word. Skip text in code, kbd, samp and pre, words that are not all letters or have a lowercase-to-uppercase step, and blocks whose lines are set by `<br>` or preformatted white space.
+- **Check** (Rendered measurement): For each block of running text, group its ordinary words by rendered line using Range client rects, and count the lines that hold exactly one word. Skip text in code, kbd, samp and pre, words that are not all letters or have a lowercase-to-uppercase step, scripts written without spaces between words (Chinese, Japanese, Korean, Thai), and blocks whose lines are set by `<br>` or preformatted white space.
 - **Passes when**: No block of text with 4 or more rendered lines has 75% or more of them holding exactly one ordinary word.

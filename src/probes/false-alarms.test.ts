@@ -222,3 +222,17 @@ test("UI-275 still fails a sentence squeezed to one word a line", async () => {
   );
   expect(result.status).toBe("fail");
 });
+
+test("UI-274 passes a label in a script that wraps between any two characters", async () => {
+  const before = await runProbe(labelRow("width:30px", "組織名称"), false, "UI-274");
+  expect(before.status).not.toBe("fail");
+});
+
+test("UI-275 passes a narrow column of text in a script written without spaces", async () => {
+  const result = await runProbe(
+    `<!doctype html><title>案内</title><p style="width:30px;font:14px sans-serif">組織 名称 環境 地域 設定 管理</p>`,
+    false,
+    "UI-275",
+  );
+  expect(result.status).not.toBe("fail");
+});
