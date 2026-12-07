@@ -23163,12 +23163,19 @@ async function runProbe(browser, shared, probe, url, options) {
       if (options.readySelector && !await waitForExpectedState(page, options.readySelector))
         return stateUnavailable(options.readySelector);
     }
-    const scope = page.locator(options.scope).first();
-    if (await scope.count() === 0)
+    const matches = page.locator(options.scope);
+    const count = await matches.count();
+    if (count === 0)
       return {
         status: "not-verified",
         reason: `no element matches ${options.scope}`
       };
+    if (options.strictScope && count !== 1)
+      return {
+        status: "not-verified",
+        reason: `scope ${options.scope} matched ${count} elements; expected one`
+      };
+    const scope = matches.first();
     return await probe.run({ page, scope, mode: "page" });
   } catch (error) {
     return {
