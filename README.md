@@ -39,16 +39,16 @@ Start a fresh session. Both hosts load the same skills and browser tools. Claude
 
 The catalog has 25 areas, grouped here into eight. [CATALOG.md](CATALOG.md) has every rule in each area, with why it fails and the fix.
 
-| Area | Rules | Examples |
-| :-- | --: | :-- |
-| Layout, layers and zoom | 43 | Long strings break out of their container, icons sit off the text's center line, a dropdown trapped under the sticky header, a fixed-height header at 200% zoom |
-| Type, color and media | 30 | Lines that run far too long, status shown by color alone, a crop that cuts off the face, dark mode by inverting everything |
-| Forms and inputs | 30 | Placeholders as the only labels, a helper button that submits the form, a size limit revealed after the upload |
-| Controls, feedback and timing | 30 | Mystery-meat icon buttons, a spinner with no context, an old search result overwrites the new one |
-| Navigation, overlays, focus and prompts | 45 | No sign of where you are, a modal with no way out, closing a dialog drops focus on the floor, a permission prompt on page load |
-| Data, search and lists | 35 | Numbers sorted like words, a percentage with no base, filters that vanish when you press Back |
-| Accessibility, touch and languages | 30 | Icon buttons with no names, the keyboard covers the field you're typing in, tabs sized for English break in German |
-| Copy and anti-patterns | 20 | Errors that blame the person, a button that doesn't say what happens, confirmshaming, a buried cancel path |
+| Area | Examples |
+| :-- | :-- |
+| Layout, layers and zoom | Long strings break out of their container, icons sit off the text's center line, a dropdown trapped under the sticky header, a fixed-height header at 200% zoom |
+| Type, color and media | Lines that run far too long, status shown by color alone, a crop that cuts off the face, dark mode by inverting everything |
+| Forms and inputs | Placeholders as the only labels, a helper button that submits the form, a size limit revealed after the upload |
+| Controls, feedback and timing | Mystery-meat icon buttons, a spinner with no context, an old search result overwrites the new one |
+| Navigation, overlays, focus and prompts | No sign of where you are, a modal with no way out, closing a dialog drops focus on the floor, a permission prompt on page load |
+| Data, search and lists | Numbers sorted like words, a percentage with no base, filters that vanish when you press Back |
+| Accessibility, touch and languages | Icon buttons with no names, the keyboard covers the field you're typing in, tabs sized for English break in German |
+| Copy and anti-patterns | Errors that blame the person, a button that doesn't say what happens, confirmshaming, a buried cancel path |
 
 To see them rendered, open `fixtures/specimens.html` from a checkout: every rule is shown as a planted defect beside its fixed control. Beyond the catalog, the [design card](plugins/loupe/skills/ui-rules/references/design.md) covers what makes a screen well designed and not only free of defects.
 
@@ -82,7 +82,7 @@ The `ui-verify` skill loads when an agent is about to report interface work as d
 
 - It screenshots each named page and state, at 375 and 1280 px by default or the full 320 to 1920 px ladder in light and dark on request. Selected probes start at each captured width and theme.
 - It runs scripted steps (`--step <page>=click:<selector>`, and `hover`, `focus`, `fill`, `press` and `wait`) before a capture, so an open dialog, a menu, a validation error or a focused control is captured and not only listed as unverified. A step that fails blocks the check.
-- It writes a page taller than the viewport as viewport-height slices beside the full-page image. A model reading a tall image sees it scaled down (to 1,568 px on the long edge for most Claude models), which hides small text and few-pixel misalignments; the slices are read at the size they were rendered.
+- It writes a page taller than the viewport as viewport-height slices beside the full-page image. A model reading a tall image sees it scaled down to fit its image-size limit, which hides small text and few-pixel misalignments; the slices are read at the size they were rendered.
 - It records the commit, the environment, and which checkout is serving the page.
 - It searches the diff for checks that were skipped or silenced.
 
@@ -105,11 +105,12 @@ Loupe owns the generic UI Defect Catalog and the browser checks for its rules. [
 The bars are recall of at least 0.90 on planted judgment defects and zero false alarms on fixed controls, scored on 20 judgment rules the prompt was never tuned on.
 
 - **Claude, before tuning:** the shipped Sonnet agent with a Haiku judge scored recall 0.60 with zero false alarms on those 20 (`calibration/ui-reviewer.json`). Read by hand, the misses were one the judge undercounted, two that a still can't show, and the rest real: unlabelled icon buttons, a spinner with no context, a cropped face, mixed icon sets and a scroller with no scroll cue.
-- **After tuning, scored with Codex:** the tuned prompt, with Codex as reviewer and judge, scored recall 0.90 (18 of 20) with zero false alarms (`calibration/ui-reviewer.codex.json`). It missed UI-122 (the on-screen keyboard covers the field, which a still can't show) and UI-230 (a scroller with no sign it scrolls). Twelve of the 20 fixed controls drew some other HIGH or MEDIUM finding, so expect findings beyond the planted defect.
+- **After tuning, scored with Codex (before the 0.8.0 prompt, not rerun since):** the tuned prompt, with Codex as reviewer and judge, scored recall 0.90 (18 of 20) with zero false alarms (`calibration/ui-reviewer.codex.json`). It missed UI-122 (the on-screen keyboard covers the field, which a still can't show) and UI-230 (a scroller with no sign it scrolls). Twelve of the 20 fixed controls drew some other HIGH or MEDIUM finding, so expect findings beyond the planted defect.
 
-- **After tuning, scored on Claude through the API:** the tuned prompt with a Sonnet reviewer and a Haiku judge scored recall 0.90 (18 of 20) with 1 false alarm (`calibration/ui-reviewer.json`, 2.03 million tokens). It missed UI-122 and UI-230, the same two as Codex. The false alarm is UI-209: on the fixed control, which has no shared-scale cue, the reviewer cited UI-209 by name as "the same trap", a judgment call that is arguably correct. Ten of the 20 controls drew some other HIGH or MEDIUM finding, so expect findings beyond the planted defect. An earlier run of this prompt scored 0.40 only because the scorer could not read `## 4. Findings` headings; that is fixed and tested.
+- **Before the 0.8.0 prompt, scored on Claude through the API:** a Sonnet reviewer and a Haiku judge scored recall 0.90 (18 of 20) with 1 false alarm. It missed UI-122 and UI-230, the same two as Codex, and ten of the 20 controls drew some other HIGH or MEDIUM finding.
+- **The 0.8.0 prompt, scored on Claude through the API:** the prompt that reads slices and stepped states and judges design scored recall 0.85 (17 of 20) with 1 false alarm, on two runs (`calibration/ui-reviewer.json` holds the second, 2.08 million tokens). Both runs missed UI-122 and UI-230 again. The third miss differed: UI-138 in one run and UI-066 in the other, so it is run-to-run variation on one rule and not a rule the new prompt stopped seeing. The false alarm was UI-203 in one run and UI-230 in the other. Eight of the 20 fixed controls drew some other HIGH or MEDIUM finding, down from ten.
 
-`ui-reviewer` meets the recall bar on Claude and misses the zero-false-alarm bar by one. Treat its findings as a second opinion, not a gate. To rerun, use `LOUPE_CALIBRATION_SPLIT=held-out with-anthropic-credentials bun run calibrate:reviewer`; it calls the Anthropic API directly, not `claude -p`.
+`ui-reviewer` on the 0.8.0 prompt misses the recall bar by one planted defect and the zero-false-alarm bar by one. Treat its findings as a second opinion, not a gate. The calibration scores cropped single components against the judgment rules. It does not measure the design questions, which apply to whole screens, or the reading of slices and stepped states. To rerun, use `LOUPE_CALIBRATION_SPLIT=held-out with-anthropic-credentials bun run calibrate:reviewer`; it calls the Anthropic API directly, not `claude -p`.
 
 ### How far the probes are proven
 
