@@ -2896,11 +2896,11 @@
     "id": "UI-264",
     "defect": {
       "style": "",
-      "html": "<div class=\"ux-col\" style=\"width:210px\"><label class=\"ux-lbl\" for=\"u264a\">Email</label><input id=\"u264a\" class=\"ux-in\" style=\"background:var(--st-canvas)\"><span class=\"ux-row\" style=\"gap:6px\"><span role=\"checkbox\" aria-checked=\"true\" tabindex=\"0\" aria-label=\"Remember me\" style=\"width:16px;height:16px;border:1px solid var(--st-line);border-radius:4px;display:grid;place-items:center;font-size:12px;color:var(--st-line)\"><svg class=\"ux-i\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M20 6 9 17l-5-5\"></path></svg></span>Remember me</span></div>"
+      "html": "<div class=\"ux-col\" style=\"width:210px\"><label class=\"ux-lbl\" for=\"u264a\">Email</label><input id=\"u264a\" class=\"ux-in\" style=\"background:var(--st-canvas);border-color:var(--st-line)\"><span class=\"ux-row\" style=\"gap:6px\"><span role=\"checkbox\" aria-checked=\"true\" tabindex=\"0\" aria-label=\"Remember me\" style=\"width:16px;height:16px;border:1px solid var(--st-line);border-radius:4px;display:grid;place-items:center;font-size:12px;color:var(--st-line)\"><svg class=\"ux-i\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M20 6 9 17l-5-5\"></path></svg></span>Remember me</span></div>"
     },
     "fixed": {
       "style": "",
-      "html": "<div class=\"ux-col\" style=\"width:210px\"><label class=\"ux-lbl\" for=\"u264b\">Email</label><input id=\"u264b\" class=\"ux-in\" style=\"border-color:var(--st-muted)\"><span class=\"ux-row\" style=\"gap:6px\"><span role=\"checkbox\" aria-checked=\"true\" tabindex=\"0\" aria-label=\"Remember me\" style=\"width:16px;height:16px;border:1px solid var(--st-primary);border-radius:4px;display:grid;place-items:center;font-size:12px;background:var(--st-primary);color:var(--st-primary-fg)\"><svg class=\"ux-i\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M20 6 9 17l-5-5\"></path></svg></span>Remember me</span></div>"
+      "html": "<div class=\"ux-col\" style=\"width:210px\"><label class=\"ux-lbl\" for=\"u264b\">Email</label><input id=\"u264b\" class=\"ux-in\"><span class=\"ux-row\" style=\"gap:6px\"><span role=\"checkbox\" aria-checked=\"true\" tabindex=\"0\" aria-label=\"Remember me\" style=\"width:16px;height:16px;border:1px solid var(--st-primary);border-radius:4px;display:grid;place-items:center;font-size:12px;background:var(--st-primary);color:var(--st-primary-fg)\"><svg class=\"ux-i\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M20 6 9 17l-5-5\"></path></svg></span>Remember me</span></div>"
     }
   },
   {
@@ -2988,7 +2988,7 @@
     },
     "fixed": {
       "style": "",
-      "html": "<div class=\"ux-col\" style=\"width:210px;gap:5px\"><label class=\"ux-lbl\" for=\"u272c\">Email (required)</label><input id=\"u272c\" class=\"ux-in\" style=\"border-color:var(--st-muted)\" type=\"email\" required=\"\" aria-invalid=\"false\"><span class=\"ux-sm\">The page has only just loaded</span></div>"
+      "html": "<div class=\"ux-col\" style=\"width:210px;gap:5px\"><label class=\"ux-lbl\" for=\"u272c\">Email (required)</label><input id=\"u272c\" class=\"ux-in\" type=\"email\" required=\"\" aria-invalid=\"false\"><span class=\"ux-sm\">The page has only just loaded</span></div>"
     }
   },
   {
