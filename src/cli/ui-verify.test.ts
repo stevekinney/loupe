@@ -230,6 +230,11 @@ test("steps capture a state the URL cannot reach, a failed step blocks, and a ta
     // The first failed step stops the rest, which would act on the wrong state.
     expect(byPage.broken.steps.map((step: { ok: boolean }) => step.ok)).toEqual([false]);
     expect(byPage.closed.slices.map((slice: { top: number }) => slice.top)).toEqual([0, 800, 1500]);
+    // An open modal is captured as the viewport a person sees, not a full page with its backdrop cut short.
+    expect({ viewportOnly: byPage.open.viewportOnly, slices: byPage.open.slices }).toEqual({ viewportOnly: true, slices: undefined });
+    expect(byPage.closed.viewportOnly).toBeUndefined();
+    const pngHeight = (file: string) => readFileSync(join(output, file)).readUInt32BE(20);
+    expect({ open: pngHeight(byPage.open.capture), closed: pngHeight(byPage.closed.capture) }).toEqual({ open: 900, closed: 2400 });
     expect(capture.out).toContain("slice at 800 px");
 
     for (const name of ["closed", "open", "broken"])
@@ -244,6 +249,7 @@ test("steps capture a state the URL cannot reach, a failed step blocks, and a ta
     expect(blocked.out).toContain("broken@375-light: required probe UI-178 did not pass (not-verified)");
     expect(blocked.out).toContain("- open@375-light: `fill:#name=Ada Lovelace`, then `click:#open`, then `wait:#confirm[open]`");
     expect(blocked.out).toContain("only for the pages with steps: open, broken");
+    expect(blocked.out).toContain("open@375-light: a modal was open, so only the viewport was captured");
 
     const slice = join(output, byPage.closed.slices[1].capture);
     writeFileSync(slice, "replacement");

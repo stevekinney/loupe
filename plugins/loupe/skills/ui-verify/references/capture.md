@@ -18,16 +18,20 @@ Each page at each width and theme is one cell, named `<page>@<width>-<theme>`, s
 | :-- | :-- |
 | `click:<selector>` | Clicks the first element the selector matches |
 | `hover:<selector>` | Moves the pointer over it |
-| `focus:<selector>` | Focuses it without the keyboard |
+| `focus:<selector>` | Focuses it, with its keyboard focus ring |
 | `press:<key>` | Presses a key, such as `Tab`, `Enter`, `Escape` or `ArrowDown` |
 | `fill:<selector>=<value>` | Types a value into a field; the value follows the last equals sign |
 | `wait:<selector>` | Waits until the element is visible |
 
 Selectors are Playwright selectors, so `text=Delete account` and `[role="dialog"]` both work. Each action waits up to five seconds. The first failed step stops that page's remaining steps, is recorded with the browser's error, and blocks the check, because the capture is not the state it is named for.
 
-To show keyboard focus, use `press:Tab` after focusing the control before it; `focus:` alone does not draw a focus ring in most browsers.
+`focus:` shows the control's keyboard focus ring, and `press:Tab` moves focus on from there. A `click:` focuses the control without the ring and leaves the pointer over it, so the capture shows its hover style too.
 
 Probes run the same steps before they measure. A probe that reloads or navigates the page itself measures it before the steps, and the report says so.
+
+## An open modal
+
+When a dialog or an element with `aria-modal="true"` is open, the capture is the viewport a person sees and not the full page, and it has no slices. A full-page image would show the backdrop ending partway down a page it really covers. The report lists what that leaves out under Not verified.
 
 ## Waiting for a state
 

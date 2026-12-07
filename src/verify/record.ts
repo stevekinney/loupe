@@ -24,7 +24,7 @@ export type Cell = {
   url: string;
   width: number;
   theme: Theme;
-  /** Path of the full-page PNG, relative to the record folder. */
+  /** Path of the PNG, relative to the record folder: the full page, or the viewport when a modal was open. */
   capture: string;
   sha256: string;
   /** HTTP status of the main document, or null for file URLs. */
@@ -39,6 +39,8 @@ export type Cell = {
   readiness?: { selector: string; visible: boolean };
   /** The scripted steps that put the page into this state, each with whether it ran. */
   steps?: StepOutcome[];
+  /** A modal was open, so the capture is the viewport and not the full page. */
+  viewportOnly?: boolean;
   /** Viewport-height pieces of the capture, present when the page is taller than the viewport. */
   slices?: Slice[];
   /** The page ran past the last slice written. */
@@ -256,6 +258,10 @@ export function assessReadiness(
     if (cell.unsettled)
       notVerified.push(
         `${cell.id}: the DOM was still changing when it was captured.`,
+      );
+    if (cell.viewportOnly)
+      notVerified.push(
+        `${cell.id}: a modal was open, so only the viewport was captured; the page behind it and any part of the modal below the fold were not.`,
       );
     if (cell.slicesTruncated)
       notVerified.push(

@@ -193,6 +193,8 @@ function assessReadiness(record, ledger) {
   for (const cell of record.cells) {
     if (cell.unsettled)
       notVerified.push(`${cell.id}: the DOM was still changing when it was captured.`);
+    if (cell.viewportOnly)
+      notVerified.push(`${cell.id}: a modal was open, so only the viewport was captured; the page behind it and any part of the modal below the fold were not.`);
     if (cell.slicesTruncated)
       notVerified.push(`${cell.id}: the page runs past the last slice; the rest is only in the scaled-down full-page capture.`);
   }
@@ -380,15 +382,19 @@ async function captureCell(browser, folder, page, width, theme) {
         characterData: true
       });
     }), undefined, { timeout: 5000 }).then(() => true).catch(() => false);
+    const modalOpen = await tab.evaluate(() => [...document.querySelectorAll('dialog[open], [aria-modal="true"]')].some((element) => {
+      const rect = element.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0 && getComputedStyle(element).visibility !== "hidden";
+    }));
     const image = await tab.screenshot({
-      fullPage: true,
+      fullPage: !modalOpen,
       animations: "disabled",
       caret: "hide"
     });
     const capture = join("captures", `${id}.png`);
     writeFileSync(join(folder, capture), image);
     const pageHeight = await tab.evaluate(() => document.documentElement.scrollHeight);
-    const tops = sliceTops(pageHeight);
+    const tops = modalOpen ? [] : sliceTops(pageHeight);
     const slices = [];
     for (const [index, top] of tops.slice(0, maximumSlices).entries()) {
       const slice = await tab.screenshot({
@@ -429,6 +435,7 @@ async function captureCell(browser, folder, page, width, theme) {
       unsettled: !settled,
       ...readiness === undefined ? {} : { readiness },
       ...steps === undefined ? {} : { steps },
+      ...modalOpen ? { viewportOnly: true } : {},
       ...slices.length ? { slices } : {},
       ...tops.length > maximumSlices ? { slicesTruncated: true } : {}
     };

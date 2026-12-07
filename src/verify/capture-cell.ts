@@ -83,15 +83,23 @@ export async function captureCell(
       )
       .then(() => true)
       .catch(() => false);
+    // An open modal belongs to the viewport: a full-page image shows its backdrop ending partway down a page it
+    // really covers, and a reviewer reports that as a defect. Capture what a person sees instead.
+    const modalOpen = await tab.evaluate(() =>
+      [...document.querySelectorAll('dialog[open], [aria-modal="true"]')].some((element) => {
+        const rect = element.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0 && getComputedStyle(element).visibility !== "hidden";
+      }),
+    );
     const image = await tab.screenshot({
-      fullPage: true,
+      fullPage: !modalOpen,
       animations: "disabled",
       caret: "hide",
     });
     const capture = join("captures", `${id}.png`);
     writeFileSync(join(folder, capture), image);
     const pageHeight = await tab.evaluate(() => document.documentElement.scrollHeight);
-    const tops = sliceTops(pageHeight);
+    const tops = modalOpen ? [] : sliceTops(pageHeight);
     const slices: Slice[] = [];
     for (const [index, top] of tops.slice(0, maximumSlices).entries()) {
       const slice = await tab.screenshot({
@@ -136,6 +144,7 @@ export async function captureCell(
       unsettled: !settled,
       ...(readiness === undefined ? {} : { readiness }),
       ...(steps === undefined ? {} : { steps }),
+      ...(modalOpen ? { viewportOnly: true } : {}),
       ...(slices.length ? { slices } : {}),
       ...(tops.length > maximumSlices ? { slicesTruncated: true } : {}),
     };
