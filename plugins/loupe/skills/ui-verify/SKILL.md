@@ -60,6 +60,7 @@ node "<Loupe plugin root>/scripts/ui-verify.mjs" capture \
 - **Pages**: `--page <name>=<url>`, once for each state.
 - **Steps**: `--step <page>=<action>` runs before that page is captured, in the order given. The actions are `click:<selector>`, `hover:<selector>`, `focus:<selector>`, `wait:<selector>`, `fill:<selector>=<value>` and `press:<key>`. `focus:` shows the keyboard focus ring. Pair steps with `--ready <page>=<selector>`, naming an element that proves the state arrived. A failed step or a state that never appears blocks the check.
 - **Probes**: `--category` takes the areas the change touched, the same keys as the `ui-rules` cards. The script runs every browser check in those areas at each width and theme, after the page's steps.
+- **Time**: every probe area runs at every page, width and theme, so eight pages with ten areas can take five minutes. Name only the areas the change touched, and run a capture that large in the background or with a longer command time limit, so it isn't cut off part-way.
 - **Base**: `--base <ref>` searches the diff for added `.skip`, `.only`, `.todo`, `@ts-ignore`, `@ts-expect-error` and lint-disable comments. Each is a blocker until you remove it or say in your report why it has to stay.
 - **Slices**: a page taller than the viewport is also written as viewport-height slices, listed under its cell. A tall full-page image is scaled down when you read it, and small text, thin borders and few-pixel misalignments disappear. The slices are read at the size they were rendered.
 
