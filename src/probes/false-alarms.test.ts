@@ -50,6 +50,7 @@ async function runProbe(html: string, submitFirst: boolean, id = "UI-050") {
       page,
       scope: page.locator("body"),
       mode: "fixture",
+      stepped: submitFirst,
     });
   } finally {
     await page.close();
@@ -58,6 +59,23 @@ async function runProbe(html: string, submitFirst: boolean, id = "UI-050") {
 
 test("UI-050 passes a form whose error was already showing from a submit", async () => {
   expect(await runProbe(form("touched"), true)).toEqual({ status: "pass" });
+});
+
+test("UI-050 fails the same submitted form when no step put it in that state", async () => {
+  const probe = allProbes.find((candidate) => candidate.id === "UI-050");
+  const page = await browser.newPage();
+  try {
+    await page.setContent(form("touched"));
+    await page.click("button");
+    const result = await probe?.run({
+      page,
+      scope: page.locator("body"),
+      mode: "fixture",
+    });
+    expect(result?.status).toBe("fail");
+  } finally {
+    await page.close();
+  }
 });
 
 test("UI-050 still fails a field that shows an error on the first keystroke", async () => {

@@ -116,7 +116,7 @@ async function runProbe(
         reason: `scope ${options.scope} matched ${count} elements; expected one`,
       };
     const scope = matches.first();
-    return await probe.run({ page, scope, mode: "page" });
+    return await probe.run({ page, scope, mode: "page", stepped: Boolean(options.steps?.length) });
   } catch (error) {
     return {
       status: "not-verified",

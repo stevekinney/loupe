@@ -12913,7 +12913,7 @@ var probes12 = [
     id: "UI-050",
     tier: "behavior",
     calibration: { representable: true },
-    async run({ page, scope }) {
+    async run({ page, scope, stepped }) {
       const inputs = scope.locator("input");
       const emailIndices = await inputs.evaluateAll((elements) => elements.flatMap((element, position) => {
         const input = element;
@@ -12956,8 +12956,8 @@ var probes12 = [
           };
         });
         const name = `email#${index}`;
-        const before = await readError();
-        const alreadyFlagged = Boolean(before.text) || before.invalid;
+        const before = stepped ? await readError() : null;
+        const alreadyFlagged = Boolean(before?.text) || Boolean(before?.invalid);
         await field.focus();
         await page.keyboard.press("ControlOrMeta+A");
         await page.keyboard.press("Delete");
@@ -23636,7 +23636,7 @@ async function runProbe(browser, shared, probe, url, options) {
         reason: `scope ${options.scope} matched ${count} elements; expected one`
       };
     const scope = matches.first();
-    return await probe.run({ page, scope, mode: "page" });
+    return await probe.run({ page, scope, mode: "page", stepped: Boolean(options.steps?.length) });
   } catch (error) {
     return {
       status: "not-verified",
