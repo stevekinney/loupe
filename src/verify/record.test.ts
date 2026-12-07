@@ -195,6 +195,37 @@ describe("assessReadiness", () => {
   });
 });
 
+test("a failed step blocks, because the capture is not the state it is named for", () => {
+  const stepped = record({
+    cells: [
+      cell("dialog@375-light", {
+        steps: [
+          { action: "click:#open", ok: true },
+          { action: "click:#confirm", ok: false, error: "Timeout 5000ms exceeded." },
+        ],
+      }),
+    ],
+  });
+  const ledger: Ledger = {
+    verdicts: { "dialog@375-light": { result: "ok", note: "x", at: "2026-12-02T00:00:01.000Z" } },
+    references: [],
+  };
+  const readiness = assessReadiness(stepped, ledger);
+  expect(readiness.ready).toBe(false);
+  expect(readiness.blockers).toEqual([
+    'dialog@375-light: step "click:#confirm" failed, so the capture is not the named state: Timeout 5000ms exceeded.',
+  ]);
+});
+
+test("a page that runs past its last slice is listed as not verified", () => {
+  const long = record({ cells: [cell("feed@375-light", { slicesTruncated: true })] });
+  expect(
+    assessReadiness(long, { verdicts: {}, references: [] }).notVerified.some((item) =>
+      item.includes("runs past the last slice"),
+    ),
+  ).toBe(true);
+});
+
 test("findWeakenedChecks returns only added lines that skip, focus or silence a check", () => {
   const diff = [
     "+++ b/src/form.test.ts",
@@ -227,6 +258,19 @@ test("coverageGaps names what the quick tier leaves out", () => {
     true,
   );
   expect(gaps.some((gap) => gap.includes("no --base"))).toBe(true);
+  expect(gaps.some((gap) => gap.includes("no page was given a --step"))).toBe(true);
+});
+
+test("coverageGaps says which pages had steps and that probes measured them before the steps", () => {
+  const gaps = coverageGaps({
+    widths: [375, 1280],
+    themes: ["light"],
+    probesSelected: true,
+    base: "origin/main",
+    steppedPages: ["dialog"],
+  });
+  expect(gaps.some((gap) => gap.includes("only for the pages with steps: dialog"))).toBe(true);
+  expect(gaps.some((gap) => gap.includes("measured the page before its steps"))).toBe(true);
 });
 
 test("diffBoxes separates moved, resized, added and removed boxes and ignores sub-pixel jitter", () => {

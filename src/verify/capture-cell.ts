@@ -4,14 +4,39 @@ import { join } from "node:path";
 import type { Browser } from "playwright";
 import { collectBoxes } from "./boxes";
 import { waitForExpectedState } from "./page-ready";
-import { cellId, type Cell, type Theme } from "./record";
+import { cellId, type Cell, type Slice, type Theme } from "./record";
+import { type Step, runSteps } from "./steps";
 
 export const captureHeight = 900;
+/** Neighbouring slices share this many pixels, so nothing is judged only at a cut. */
+export const sliceOverlap = 100;
+/** Slices past this many are not written; the cell records that the page ran longer. */
+export const maximumSlices = 12;
+
+/**
+ * Where to cut a page into viewport-height slices. A model reading a tall full-page image sees it scaled down
+ * until small text and thin borders vanish; each slice is read at the size it was rendered.
+ */
+export function sliceTops(pageHeight: number): number[] {
+  if (pageHeight <= captureHeight) return [];
+  const tops: number[] = [];
+  for (let top = 0; top < pageHeight; top += captureHeight - sliceOverlap) {
+    // The last slice ends at the bottom of the page instead of running past it.
+    tops.push(Math.max(0, Math.min(top, pageHeight - captureHeight)));
+    if (top + captureHeight >= pageHeight) break;
+  }
+  return tops;
+}
 
 export async function captureCell(
   browser: Browser,
   folder: string,
-  page: { name: string; url: string; readySelector?: string },
+  page: {
+    name: string;
+    url: string;
+    readySelector?: string;
+    steps?: { action: string; step: Step }[];
+  },
   width: number,
   theme: Theme,
 ): Promise<Cell> {
@@ -31,6 +56,7 @@ export async function captureCell(
   });
   try {
     const response = await tab.goto(page.url, { waitUntil: "load" });
+    const steps = page.steps?.length ? await runSteps(tab, page.steps) : undefined;
     const readiness = page.readySelector === undefined ? undefined : {
       selector: page.readySelector,
       visible: await waitForExpectedState(tab, page.readySelector),
@@ -64,6 +90,20 @@ export async function captureCell(
     });
     const capture = join("captures", `${id}.png`);
     writeFileSync(join(folder, capture), image);
+    const pageHeight = await tab.evaluate(() => document.documentElement.scrollHeight);
+    const tops = sliceTops(pageHeight);
+    const slices: Slice[] = [];
+    for (const [index, top] of tops.slice(0, maximumSlices).entries()) {
+      const slice = await tab.screenshot({
+        fullPage: true,
+        clip: { x: 0, y: top, width, height: captureHeight },
+        animations: "disabled",
+        caret: "hide",
+      });
+      const path = join("captures", `${id}.slice-${String(index + 1).padStart(2, "0")}.png`);
+      writeFileSync(join(folder, path), slice);
+      slices.push({ capture: path, top, sha256: createHash("sha256").update(slice).digest("hex") });
+    }
     const blank = await tab.evaluate(() => {
       const visible = (element: Element) => {
         const rect = element.getBoundingClientRect();
@@ -95,6 +135,9 @@ export async function captureCell(
       pageErrors,
       unsettled: !settled,
       ...(readiness === undefined ? {} : { readiness }),
+      ...(steps === undefined ? {} : { steps }),
+      ...(slices.length ? { slices } : {}),
+      ...(tops.length > maximumSlices ? { slicesTruncated: true } : {}),
     };
   } finally {
     await context.close();

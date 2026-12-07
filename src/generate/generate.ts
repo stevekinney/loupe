@@ -1,6 +1,6 @@
 /**
  * Generates everything derived from the catalog: the ui-rules skill (SKILL.md, one reference card per
- * category, rules.index.json) and the specimen fixtures. Run with `bun run generate`.
+ * category, the hand-written design card, rules.index.json) and the specimen fixtures. Run with `bun run generate`.
  * `bun test` fails when the committed output is stale.
  */
 import { mkdir, rm } from "node:fs/promises";
@@ -36,6 +36,11 @@ export async function renderGeneratedFiles(): Promise<Map<string, string>> {
   );
   for (const card of cards)
     files.set(join(skillPath, "references", card.fileName), card.markdown);
+  // The design card is written by hand: it is guidance for composing a screen, not a list of catalog defects.
+  files.set(
+    join(skillPath, "references", "design.md"),
+    await Bun.file(join(import.meta.dir, "..", "templates", "design-card.md")).text(),
+  );
   files.set(
     join(skillPath, "rules.index.json"),
     `${JSON.stringify(renderRulesIndex(cards, defects), null, 2)}\n`,

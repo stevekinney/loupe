@@ -117,7 +117,10 @@ function coverageGaps(options) {
     gaps.push("The dark theme was not captured.");
   if (!options.themes.includes("light"))
     gaps.push("The light theme was not captured.");
-  gaps.push("Hover, pressed, focus-visible and drag states are not in still captures; only probes that script them cover them.");
+  const stepped = options.steppedPages ?? [];
+  gaps.push(stepped.length ? `Interactive states (hover, pressed, focus-visible, open menus and dialogs, drag) were captured only for the pages with steps: ${stepped.join(", ")}.` : "Hover, pressed, focus-visible, open-menu, open-dialog and drag states were not captured: no page was given a --step. Only probes that script them cover them.");
+  if (stepped.length && options.probesSelected)
+    gaps.push(`Probes load each page fresh, so on ${stepped.join(", ")} they measured the page before its steps, not the captured state.`);
   gaps.push("States other than the pages listed (empty, loading, error, very long content) were not captured unless listed as their own page.");
   if (!options.probesSelected)
     gaps.push("Rendered-measurement and interaction rules: no probes were selected (pass --category or --rules).");
@@ -134,6 +137,9 @@ function assessReadiness(record, ledger) {
       blockers.push(`${cell.id}: the capture is blank.`);
     if (cell.readiness && !cell.readiness.visible)
       blockers.push(`${cell.id}: expected state never became visible (${cell.readiness.selector}).`);
+    for (const step of cell.steps ?? [])
+      if (!step.ok)
+        blockers.push(`${cell.id}: step "${step.action}" failed, so the capture is not the named state: ${step.error ?? "no detail"}`);
     if (cell.status !== null && (cell.status < 200 || cell.status >= 400))
       blockers.push(`${cell.id}: the page answered HTTP ${cell.status}.`);
     for (const error of cell.pageErrors)
@@ -184,9 +190,12 @@ function assessReadiness(record, ledger) {
   for (const [origin, listener] of Object.entries(record.environment.listeners))
     if (!listener.checked)
       notVerified.push(`Which checkout serves ${origin}: ${listener.reason}`);
-  for (const cell of record.cells)
+  for (const cell of record.cells) {
     if (cell.unsettled)
       notVerified.push(`${cell.id}: the DOM was still changing when it was captured.`);
+    if (cell.slicesTruncated)
+      notVerified.push(`${cell.id}: the page runs past the last slice; the rest is only in the scaled-down full-page capture.`);
+  }
   return {
     ready: blockers.length === 0,
     blockers,
@@ -212,10 +221,18 @@ function renderReport(record, readiness, ledger, comparisons = []) {
     "| --- | --- | --- | --- |",
     ...record.cells.map((cell) => {
       const verdict = ledger.verdicts[cell.id];
-      return `| ${cell.id} | ${verdict?.result ?? "unjudged"} | ${(verdict?.note ?? "").replaceAll("|", "\\|")} | ${cell.capture} (sha256 ${cell.sha256.slice(0, 12)}) |`;
+      const slices = cell.slices?.length ? `, ${cell.slices.length} slices` : "";
+      return `| ${cell.id} | ${verdict?.result ?? "unjudged"} | ${(verdict?.note ?? "").replaceAll("|", "\\|")} | ${cell.capture} (sha256 ${cell.sha256.slice(0, 12)}${slices}) |`;
     }),
     ""
   ];
+  const stepped = record.cells.filter((cell) => cell.steps?.length);
+  if (stepped.length) {
+    lines.push("## Steps", "");
+    for (const cell of stepped)
+      lines.push(`- ${cell.id}: ${(cell.steps ?? []).map((step) => `\`${step.action}\`${step.ok ? "" : " (failed)"}`).join(", then ")}`);
+    lines.push("");
+  }
   if (Object.keys(record.requiredProbes ?? {}).length) {
     lines.push("## Required probes", "");
     for (const [page, ids] of Object.entries(record.requiredProbes ?? {}))
@@ -244,8 +261,88 @@ function renderReport(record, readiness, ledger, comparisons = []) {
 `);
 }
 
+// src/verify/steps.ts
+var stepKinds = ["click", "hover", "focus", "fill", "press", "wait"];
+var stepTimeout = 5000;
+function parseStep(action) {
+  const split = action.indexOf(":");
+  const kind = action.slice(0, split);
+  const rest = action.slice(split + 1).trim();
+  if (split < 1 || !stepKinds.includes(kind) || !rest)
+    throw new Error(`A step is one of ${stepKinds.join(", ")} followed by a colon and its target, got "${action}"`);
+  if (kind === "press")
+    return { kind, key: rest };
+  if (kind === "fill") {
+    const equals = rest.lastIndexOf("=");
+    if (equals < 1)
+      throw new Error(`fill needs <selector>=<value>, got "${action}"`);
+    return {
+      kind,
+      selector: rest.slice(0, equals).trim(),
+      value: rest.slice(equals + 1)
+    };
+  }
+  return { kind, selector: rest };
+}
+function parseSteps(entries, pageNames) {
+  const steps = new Map;
+  for (const entry of entries) {
+    const split = entry.indexOf("=");
+    const name = entry.slice(0, split);
+    const action = entry.slice(split + 1).trim();
+    if (split < 1 || !pageNames.includes(name))
+      throw new Error(`--step needs <page>=<action> for a named page, got "${entry}"`);
+    steps.set(name, [
+      ...steps.get(name) ?? [],
+      { action, step: parseStep(action) }
+    ]);
+  }
+  return steps;
+}
+async function runStep(page, step) {
+  if (step.kind === "press")
+    return page.keyboard.press(step.key);
+  const target = page.locator(step.selector).first();
+  switch (step.kind) {
+    case "click":
+      return target.click({ timeout: stepTimeout });
+    case "hover":
+      return target.hover({ timeout: stepTimeout });
+    case "focus":
+      return target.focus({ timeout: stepTimeout });
+    case "fill":
+      return target.fill(step.value, { timeout: stepTimeout });
+    case "wait":
+      return target.waitFor({ state: "visible", timeout: stepTimeout });
+  }
+}
+async function runSteps(page, steps) {
+  const outcomes = [];
+  for (const { action, step } of steps) {
+    const error = await runStep(page, step).then(() => null, (failure) => failure.message.split(`
+`)[0] ?? "failed");
+    outcomes.push(error === null ? { action, ok: true } : { action, ok: false, error });
+    if (error !== null)
+      break;
+  }
+  return outcomes;
+}
+
 // src/verify/capture-cell.ts
 var captureHeight = 900;
+var sliceOverlap = 100;
+var maximumSlices = 12;
+function sliceTops(pageHeight) {
+  if (pageHeight <= captureHeight)
+    return [];
+  const tops = [];
+  for (let top = 0;top < pageHeight; top += captureHeight - sliceOverlap) {
+    tops.push(Math.max(0, Math.min(top, pageHeight - captureHeight)));
+    if (top + captureHeight >= pageHeight)
+      break;
+  }
+  return tops;
+}
 async function captureCell(browser, folder, page, width, theme) {
   const id = cellId(page.name, width, theme);
   const context = await browser.newContext({
@@ -263,6 +360,7 @@ async function captureCell(browser, folder, page, width, theme) {
   });
   try {
     const response = await tab.goto(page.url, { waitUntil: "load" });
+    const steps = page.steps?.length ? await runSteps(tab, page.steps) : undefined;
     const readiness = page.readySelector === undefined ? undefined : {
       selector: page.readySelector,
       visible: await waitForExpectedState(tab, page.readySelector)
@@ -289,6 +387,20 @@ async function captureCell(browser, folder, page, width, theme) {
     });
     const capture = join("captures", `${id}.png`);
     writeFileSync(join(folder, capture), image);
+    const pageHeight = await tab.evaluate(() => document.documentElement.scrollHeight);
+    const tops = sliceTops(pageHeight);
+    const slices = [];
+    for (const [index, top] of tops.slice(0, maximumSlices).entries()) {
+      const slice = await tab.screenshot({
+        fullPage: true,
+        clip: { x: 0, y: top, width, height: captureHeight },
+        animations: "disabled",
+        caret: "hide"
+      });
+      const path = join("captures", `${id}.slice-${String(index + 1).padStart(2, "0")}.png`);
+      writeFileSync(join(folder, path), slice);
+      slices.push({ capture: path, top, sha256: createHash("sha256").update(slice).digest("hex") });
+    }
     const blank = await tab.evaluate(() => {
       const visible = (element) => {
         const rect = element.getBoundingClientRect();
@@ -315,7 +427,10 @@ async function captureCell(browser, folder, page, width, theme) {
       blank,
       pageErrors,
       unsettled: !settled,
-      ...readiness === undefined ? {} : { readiness }
+      ...readiness === undefined ? {} : { readiness },
+      ...steps === undefined ? {} : { steps },
+      ...slices.length ? { slices } : {},
+      ...tops.length > maximumSlices ? { slicesTruncated: true } : {}
     };
   } finally {
     await context.close();
@@ -326,7 +441,7 @@ var plugin_default = {
   name: "loupe",
   displayName: "Loupe",
   icon: "./assets/icon.png",
-  version: "0.7.4",
+  version: "0.8.0",
   description: "Interface quality rules and checks for coding agents: 263 known UI defects, each with its fix and one check with an exact pass condition.",
   author: { name: "Lost Gradient", url: "https://github.com/stevekinney" },
   homepage: "https://github.com/stevekinney/loupe",
@@ -23557,6 +23672,7 @@ var usage = `Usage: ui-verify <command> [options]
 Commands:
   capture    --page <name>=<url> (repeat for each page and state) [--tier quick|full]
              [--widths 375,1280] [--themes light,dark] [--category <keys>] [--rules <ids>]
+             [--step <page>=<action>] (repeat; a page's steps run in order before its capture)
              [--ready <page>=<selector>] [--probe-scope <page>=<selector>]
              [--require-probe <page>=<ids>] (repeat per page)
              [--base <git ref>] [--out <folder>]
@@ -23565,6 +23681,14 @@ Commands:
   compare    --base <record folder> --candidate <record folder>
   check      --record <folder> [--revision <full commit SHA>] [--require-probe <page>=<ids>]
              [--probe-scope <page>=<selector>]
+
+Steps put a page into a state its URL can't reach. Each is one action:
+  click:<selector>  hover:<selector>  focus:<selector>  wait:<selector>
+  fill:<selector>=<value>  press:<key>
+Give the same URL a second --page name for each state, and its own steps.
+
+A page taller than the viewport is also written as viewport-height slices. Read the slices, not only the
+full-page image: a tall image is scaled down when a model reads it.
 
 The record folder defaults to .loupe/verify/<time> and is printed by capture.`;
 var run = (command, args) => {
@@ -23652,6 +23776,7 @@ async function capture(values) {
   if (new Set(names).size !== names.length)
     throw new Error("Each --page needs a distinct name.");
   const ready = pageOptions(values.ready ?? [], "ready", names);
+  const steps = parseSteps(values.step ?? [], names);
   const probeScopes = pageOptions(values["probe-scope"] ?? [], "probe-scope", names);
   const requiredProbes = parseRequiredProbes(values["require-probe"] ?? [], names);
   const tier = values.tier === "full" ? "full" : "quick";
@@ -23702,7 +23827,7 @@ async function capture(values) {
     for (const page of pages)
       for (const theme of themes)
         for (const width of widths) {
-          const cell = await captureCell(browser, folder, { ...page, readySelector: ready.get(page.name) }, width, theme);
+          const cell = await captureCell(browser, folder, { ...page, readySelector: ready.get(page.name), steps: steps.get(page.name) }, width, theme);
           cells.push(cell);
           console.error(`captured ${cell.id}`);
         }
@@ -23763,7 +23888,8 @@ async function capture(values) {
         widths,
         themes,
         probesSelected: probeRuns.length > 0,
-        base
+        base,
+        steppedPages: [...steps.keys()]
       })
     };
     writeJson(join3(folder, "record.json"), record);
@@ -23774,8 +23900,17 @@ async function capture(values) {
   console.log(folder);
   console.log(`
 Cells to judge cold, one verdict each, before opening any reference:`);
-  for (const cell of cells)
+  for (const cell of cells) {
     console.log(`  ${cell.id}  ${join3(folder, cell.capture)}`);
+    for (const slice of cell.slices ?? [])
+      console.log(`    slice at ${slice.top} px  ${join3(folder, slice.capture)}`);
+    for (const step of cell.steps ?? [])
+      if (!step.ok)
+        console.log(`    step failed: ${step.action}: ${step.error}`);
+  }
+  if (cells.some((cell) => cell.slices?.length))
+    console.log(`
+Read every slice of a cell before its verdict. The full-page image shows the layout; the slices show the detail.`);
   return 0;
 }
 function loadRecord(folder) {
@@ -23895,6 +24030,14 @@ function check(values) {
     } else if (createHash2("sha256").update(readFileSync(path)).digest("hex") !== cell.sha256) {
       readiness.blockers.push(`${cell.id}: capture changed after it was recorded.`);
     }
+    for (const [index, slice] of (cell.slices ?? []).entries()) {
+      const slicePath = join3("captures", `${cell.id}.slice-${String(index + 1).padStart(2, "0")}.png`);
+      const file = join3(folder, slicePath);
+      if (slice.capture !== slicePath || !statSync(file, { throwIfNoEntry: false })?.isFile())
+        readiness.blockers.push(`${cell.id}: slice ${index + 1} is missing.`);
+      else if (createHash2("sha256").update(readFileSync(file)).digest("hex") !== slice.sha256)
+        readiness.blockers.push(`${cell.id}: slice ${index + 1} changed after it was recorded.`);
+    }
   }
   readiness.ready = readiness.blockers.length === 0;
   const comparisonPath = join3(folder, "comparison.md");
@@ -23917,6 +24060,7 @@ async function main() {
       category: { type: "string" },
       rules: { type: "string" },
       ready: { type: "string", multiple: true },
+      step: { type: "string", multiple: true },
       "probe-scope": { type: "string", multiple: true },
       "require-probe": { type: "string", multiple: true },
       base: { type: "string" },

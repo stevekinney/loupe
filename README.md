@@ -26,7 +26,13 @@ Start a fresh session. Both hosts load the same skills and browser tools. Claude
 
 ## What's in it
 
-The `ui-rules` skill loads while an agent writes or edits interface code, styles, or copy. It reads the project's overrides, then only the reference cards for the areas the change touches, so a form change reads the cards for forms, form mechanics, and microcopy instead of all 25.
+The `ui-rules` skill loads while an agent designs, writes or edits interface code, styles, or copy. For a new screen, a changed layout or a restyle it starts with the design card, which has the agent do three things before and during the build:
+
+- read the project's tokens, components and the two closest existing screens;
+- write a five-line brief: the job, the one primary action, the content at its extremes, every state, and the widths;
+- capture the first rough version and fix hierarchy, grouping and width before adding detail.
+
+It then reads the project's overrides and only the reference cards for the areas the change touches, so a form change reads the cards for forms, form mechanics, and microcopy instead of all 25.
 
 Every rule's check is labeled by how it runs:
 
@@ -47,15 +53,18 @@ node "<Loupe plugin root>/scripts/ui-probe.mjs" --url http://localhost:3000 --ca
 The `ui-verify` skill loads when an agent is about to report interface work as done, ready for review, or fixed, and when a person says a screen looks wrong. Its script, `ui-verify.mjs`, does the following:
 
 - It screenshots each named page and state, at 375 and 1280 px by default or the full 320 to 1920 px ladder in light and dark on request. Selected probes start at each captured width and theme.
+- It runs scripted steps (`--step <page>=click:<selector>`, and `hover`, `focus`, `fill`, `press` and `wait`) before a capture, so an open dialog, a menu, a validation error or a focused control is captured and not only listed as unverified. A step that fails blocks the check.
+- It writes a page taller than the viewport as viewport-height slices beside the full-page image. A model reading a tall image sees it scaled down (to 1,568 px on the long edge for most Claude models), which hides small text and few-pixel misalignments; the slices are read at the size they were rendered.
 - It records the commit, the environment, and which checkout is serving the page.
 - It searches the diff for checks that were skipped or silenced.
 
-The agent then writes a cold verdict for each capture before opening any design or reference. `ui-verify check` exits 0 only when every capture loaded, rendered something, and was judged `ok`, and nothing failed. Its report always ends with what was not verified. Records go to `.loupe/verify/` in the project, so add `.loupe/` to your `.gitignore`.
+The agent then writes a cold verdict for each capture before opening any design or reference, looking in a fixed order: the whole page, every slice, where the eye lands, the edges, like against like, and an untouched neighbouring screen. For every change a person can see, it then sends the record to a reviewer that has not seen the work. `ui-verify check` exits 0 only when every capture loaded, rendered something, and was judged `ok`, and nothing failed. Its report always ends with what was not verified. Records go to `.loupe/verify/` in the project, so add `.loupe/` to your `.gitignore`.
 
 In Claude Code, the `ui-reviewer` agent (`loupe:ui-reviewer`) reviews captured work in a fresh context and can only read files. It does the following:
 
 - It confirms the captures are usable.
-- It judges each one cold before looking at references.
+- It judges each one cold before looking at references, reading every slice of a tall page.
+- It judges the design against the design card and any neighbouring screens: hierarchy, grouping, width, and consistency. A design finding has to be a fact visible in a named capture; an impression goes to the person as a question.
 - It gives each design row a status.
 - It returns one ranked findings table, with an evidence class per finding (measured, rendered, source-only, or judgment), and a disposition derived from the findings: recapture, rebuild, fix, or ship.
 
@@ -89,7 +98,7 @@ Add `ui.rules.md` at the repository root to change taste values (type scale, rad
 ## Repository layout
 
 - `.claude-plugin/marketplace.json`: the marketplace this repository publishes.
-- `plugins/loupe/`: the installable plugin. The `ui-rules` skill and the eval cases are generated; don't edit them by hand. The `ui-probe` and `ui-verify` skills and the `ui-reviewer` agent are hand-written, and `scripts/` is compiled from `src/cli/`.
+- `plugins/loupe/`: the installable plugin. The `ui-rules` skill and the eval cases are generated; don't edit them by hand. The design card is copied from `src/templates/design-card.md`. The `ui-probe` and `ui-verify` skills and the `ui-reviewer` agent are hand-written, and `scripts/` is compiled from `src/cli/`.
 - `src/catalog/`: the defect catalog, the single source for every rule.
 - `src/generate/`: the generator that writes the skill, fixtures, and evals from the catalog.
 - `src/probes/`: one browser probe per rendered-measurement or scripted-interaction rule, grouped by category, with the calibration test.
@@ -98,7 +107,7 @@ Add `ui.rules.md` at the repository root to change taste values (type scale, rad
 - `src/calibrate/`: the `ui-reviewer` calibration run; its latest result is `calibration/ui-reviewer.json`.
 - `src/templates/`: the hand-written parts of the generated files.
 - `fixtures/specimens.html`: every catalog defect as a planted defect beside its fixed control, generated from the catalog. Each stage carries `data-defect-id` and `data-variant`, so a check scoped to one specimen can be shown to flag the defect and pass the fix.
-- `plugins/loupe/evals/`: routing cases for `claude plugin eval`. The `ui-rules` and `ui-verify` skills must each load for five prompts in their scope and stay out of five others.
+- `plugins/loupe/evals/`: routing cases for `claude plugin eval`. The `ui-rules` and `ui-verify` skills must each load for the prompts in their scope (six for `ui-rules`, five for `ui-verify`) and stay out of five others.
 
 ## Development
 

@@ -43,6 +43,12 @@ const uiRulesCases: Omit<RoutingCase, "skill">[] = [
       "Add a hover effect and a fade-in entrance animation to the product cards on a shop's grid page. Write the CSS.",
   },
   {
+    name: "loads-design-new-screen",
+    shouldLoad: true,
+    prompt:
+      "Design and build a team members page for our admin app: a list of people with their roles, and a way to invite someone new.",
+  },
+  {
     name: "skips-sql-migration",
     shouldLoad: false,
     prompt:

@@ -1,6 +1,6 @@
 {
   "name": "loupe",
-  "version": "0.7.4",
+  "version": "0.8.0",
   "description": "Interface quality rules and checks for coding agents: 263 known UI defects, each with its fix and one check with an exact pass condition.",
   "author": { "name": "Lost Gradient" },
   "homepage": "https://github.com/stevekinney/loupe",
