@@ -46,6 +46,8 @@ Each state in the brief is something you will build and later capture. A state y
 
 - Content sets the width. Running text is 45 to 75 characters a line. A form is as wide as its longest field needs, not as wide as the window. Tables and canvases may fill the space.
 - The phone layout is its own design. Decide what stacks, what collapses and what moves, instead of letting the desktop layout squeeze.
+- Design for the input as well as the width. A touch screen has no hover, so anything shown on hover needs another way to reach it, and targets grow for a finger.
+- Decide what happens to text that doesn't fit: wrap it, shorten it, or truncate it with a way to read the rest. A tooltip is not a way on a touch screen.
 - Match density to the job. A tool someone uses all day is compact and shows a lot. A flow someone uses once a year has room and explains itself.
 
 ### Type and color
@@ -65,6 +67,8 @@ Each state in the brief is something you will build and later capture. A state y
 - An empty state says what will appear here and offers the first action.
 - A loading state has the shape of what is loading, so the layout doesn't jump when it arrives.
 - An error says what happened and what to do next, beside the thing that failed.
+- Interrupt in proportion to the stakes. A blocking dialog is for an action with consequences, such as deleting or paying. Everything else is a message that doesn't block, and nothing opens over the page on arrival.
+- Motion starts from the finished state. Add the animation for people who haven't asked for less motion, so that turning it off never leaves content hidden.
 - Every interactive element has a hover, a keyboard focus, a pressed and a disabled appearance, and something visibly responds within a tenth of a second.
 
 ## Marks of an unconsidered screen

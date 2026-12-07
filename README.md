@@ -80,6 +80,10 @@ Add `ui.rules.md` at the repository root to change taste values (type scale, rad
 
 Loupe owns the generic UI Defect Catalog and the browser checks for its rules. [Peanut Gallery](https://github.com/stevekinney/peanut-gallery) owns the project's agreed design rows, required evidence and delivery review. Capture once with Loupe, then give Peanut Gallery the original record and screenshots. Use `ui-verify check --record <folder> --revision <full-candidate-sha>` to check capture hashes and the recorded revision. Peanut Gallery maps the applicable observations to its design rows and leads the independent review when both plugins are in use.
 
+## Use Loupe with Chrome's Modern Web Guidance
+
+Loupe says what must be true of a finished screen and checks it. It doesn't teach how to build a dialog, a combobox or a scroll effect with current browser features. Chrome's Modern Web Guidance does: its `modern-web-guidance` skill looks up a guide for a pattern, with browser support and a fallback. The two fit together, so install it beside Loupe if you want both. When that skill is in the session, `ui-rules` tells the agent to use it for how to build a pattern, and Loupe's rules still decide whether the result is right.
+
 ## License
 
 MIT

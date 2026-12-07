@@ -831,13 +831,16 @@ export const probes: Probe[] = [
             };
           });
         const name = `email#${index}`;
+        // A field already marked wrong (a submitted form reached with --step) may keep its error while it is corrected.
+        const before = await readError();
+        const alreadyFlagged = Boolean(before.text) || before.invalid;
         await field.focus();
         await page.keyboard.press("ControlOrMeta+A");
         await page.keyboard.press("Delete");
         await page.keyboard.type("a@");
         await settleFrames(page);
         const typing = await readError();
-        if (typing.text || typing.invalid) {
+        if (!alreadyFlagged && (typing.text || typing.invalid)) {
           findings.push({
             message: `error shown while still typing (value "a@", no blur): text "${typing.text.slice(0, 60)}", aria-invalid=${typing.invalid}`,
             element: name,

@@ -45,6 +45,10 @@ An area's key for `--category` is its card's file name without `.md`, such as `f
 
 Report each touched rule by its ID with one of three results: passed, failed, or not verified. A check that could not run is not verified, never passed. Judge from the rendered screen, not from reading the code.
 
+## How to build a pattern
+
+These cards say what must be true of the result. They don't teach how to build a dialog, a combobox or a scroll effect with current browser features. When the session has the `modern-web-guidance` skill from Chrome's Modern Web Guidance, use it for that: the element or API to reach for, its browser support, and its fallback. Where one of its guides and a rule here disagree about the result, the rule here applies, and the project override file can change it.
+
 ## Cards
 
 {{CARD_TABLE}}
