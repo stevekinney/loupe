@@ -4042,6 +4042,48 @@ var defects_default = [
       question: null,
       alternatives: []
     }
+  },
+  {
+    id: "UI-274",
+    category: "type",
+    title: "A label that breaks in the middle of a word",
+    why: "The label column is narrower than its longest word, so “Organization” is cut partway and finishes on the next line.",
+    fix: "Size the label column to its longest word (max-content, or a wider minimum), or stack the label above the value. Keep overflow-wrap: anywhere off labels.",
+    detection: {
+      tier: "dom",
+      check: "For each label in a label-and-value row (dt, th, label, legend, or the left cell of a two-cell row), take every ordinary word, read its Range client rects, and count the rendered lines they fall on. Skip text in code, kbd, samp and pre, and any word that is not all letters or has a lowercase-to-uppercase step.",
+      threshold: "Every ordinary word in a label sits on one rendered line. Text hyphenated on purpose (`hyphens: auto`, or a soft hyphen in the word) is exempt.",
+      question: null,
+      alternatives: []
+    }
+  },
+  {
+    id: "UI-275",
+    category: "type",
+    title: "A column so narrow it fits one word a line",
+    why: "A wide button takes most of the row, so the sentence beside it is squeezed into a strip that fits one word on each line.",
+    fix: "Give the text the width: stack the row, let the neighbour drop below, or set a min-width on the text so it wraps before it is squeezed.",
+    detection: {
+      tier: "dom",
+      check: "For each block of running text, group its ordinary words by rendered line using Range client rects, and count the lines that hold exactly one word. Skip text in code, kbd, samp and pre, words that are not all letters or have a lowercase-to-uppercase step, and blocks whose lines are set by `<br>` or preformatted white space.",
+      threshold: "No block of text with 4 or more rendered lines has 75% or more of them holding exactly one ordinary word.",
+      question: null,
+      alternatives: []
+    }
+  },
+  {
+    id: "UI-276",
+    category: "overflow",
+    title: "A file path cut in the middle of a name",
+    why: "word-break: break-all wraps the path wherever the line runs out, so “navigation” is split in two and the path is hard to read back.",
+    fix: "Offer breaks only after separators: put a <wbr> after each slash, dot, hyphen and underscore. Keep overflow-wrap: anywhere as the last resort for one name longer than the line, and drop break-all.",
+    detection: {
+      tier: "judgment",
+      check: "Narrow where to look with a static grep for `word-break: break-all` and `overflow-wrap: anywhere` on code, kbd, samp and any element that holds a path, URL, command or identifier. View each one at 320px and inside its narrowest container.",
+      threshold: null,
+      question: "Where a path, URL, command or identifier wraps, does every line end right after a slash, dot, hyphen or underscore, and never in the middle of a name that would have fit on one line?",
+      alternatives: []
+    }
   }
 ];
 
@@ -22221,6 +22263,119 @@ async function atWidths(page, mode, widths, measure) {
   }
   return all;
 }
+async function measureWords(scope, kind) {
+  return scope.evaluate(async (root, which) => {
+    await document.fonts.ready;
+    const findings = [];
+    let seen = 0;
+    const describe = (element) => `${element.tagName.toLowerCase()}${element.id ? `#${element.id}` : ""} "${(element.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 30)}"`;
+    const shown = (element) => {
+      const rect = element.getBoundingClientRect();
+      return element.checkVisibility({
+        visibilityProperty: true
+      }) && rect.width > 0 && rect.height > 0;
+    };
+    const lineOf = (lines, rect) => {
+      for (const line of lines) {
+        const overlap = Math.min(line.bottom, rect.bottom) - Math.max(line.top, rect.top);
+        if (overlap > Math.min(line.bottom - line.top, rect.height) / 2)
+          return line;
+      }
+      const line = { top: rect.top, bottom: rect.bottom, words: 0 };
+      lines.push(line);
+      return line;
+    };
+    const words = (element, lines) => {
+      const found = [];
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode();node; node = walker.nextNode()) {
+        const parent = node.parentElement;
+        if (!parent || parent.closest("code, kbd, samp, pre, script, style"))
+          continue;
+        if (getComputedStyle(parent).hyphens === "auto")
+          continue;
+        for (const match of (node.textContent ?? "").matchAll(/\S+/gu)) {
+          const whole = match[0];
+          const word = whole.replace(/^[“‘("'«]+|[.,!?:;”’)"'»]+$/gu, "");
+          if (!/^\p{L}+$/u.test(word) || /\p{Ll}\p{Lu}/u.test(word))
+            continue;
+          const start = (match.index ?? 0) + whole.indexOf(word);
+          const range = document.createRange();
+          range.setStart(node, start);
+          range.setEnd(node, start + word.length);
+          const touched = new Set;
+          for (const rect of range.getClientRects())
+            if (rect.width > 0)
+              touched.add(lineOf(lines, rect));
+          if (touched.size === 0)
+            continue;
+          for (const line of touched)
+            line.words++;
+          found.push({ word, spans: touched.size });
+        }
+      }
+      return found;
+    };
+    if (which === "label") {
+      const labels = new Set(root.querySelectorAll("dt, th, label, legend, [role=rowheader], [role=columnheader], [role=term]"));
+      for (const row of root.querySelectorAll("*")) {
+        if (row.children.length !== 2)
+          continue;
+        const [left, right] = row.children;
+        if (!shown(left) || !shown(right))
+          continue;
+        if (left.matches("a, button, input, select, textarea, [role=button]") || left.querySelector("a, button, input, select, textarea, img, svg"))
+          continue;
+        const text = (left.textContent ?? "").trim();
+        if (text === "" || text.length > 40)
+          continue;
+        if (left.getBoundingClientRect().right <= right.getBoundingClientRect().left + 1)
+          labels.add(left);
+      }
+      for (const label of labels) {
+        if (!shown(label) || label.closest("code, kbd, samp, pre"))
+          continue;
+        const found = words(label, []);
+        if (found.length === 0)
+          continue;
+        seen++;
+        for (const { word, spans } of found)
+          if (spans > 1)
+            findings.push({
+              message: `the word "${word}" breaks across ${spans} lines in a label ${Math.round(label.getBoundingClientRect().width)}px wide; limit: every ordinary word on one line`,
+              element: describe(label)
+            });
+      }
+      return { findings, seen };
+    }
+    for (const block of root.querySelectorAll("*")) {
+      if (block.closest("code, kbd, samp, pre, script, style"))
+        continue;
+      const style = getComputedStyle(block);
+      if (style.display.startsWith("inline") || style.display === "contents")
+        continue;
+      if (style.whiteSpace.startsWith("pre") || block.querySelector("br"))
+        continue;
+      const ownText = [...block.childNodes].some((child) => child.nodeType === Node.TEXT_NODE && (child.textContent ?? "").trim() !== "");
+      if (!ownText || !shown(block))
+        continue;
+      if ([...block.children].some((child) => !getComputedStyle(child).display.startsWith("inline")))
+        continue;
+      const lines = [];
+      const found = words(block, lines);
+      if (found.length < 4)
+        continue;
+      seen++;
+      const single = lines.filter((line) => line.words === 1).length;
+      if (lines.length >= 4 && single >= lines.length * 0.75)
+        findings.push({
+          message: `${single} of ${lines.length} lines hold one word in a block ${Math.round(block.getBoundingClientRect().width)}px wide; limit: under 75% of lines once there are 4 or more`,
+          element: describe(block)
+        });
+    }
+    return { findings, seen };
+  }, kind);
+}
 var probes24 = [
   {
     id: "UI-021",
@@ -22694,6 +22849,34 @@ var probes24 = [
         return {
           status: "not-applicable",
           reason: "No visible prose text in scope."
+        };
+      return result4(out.findings);
+    }
+  },
+  {
+    id: "UI-274",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const out = await measureWords(scope, "label");
+      if (out.seen === 0)
+        return {
+          status: "not-applicable",
+          reason: "No label in a label-and-value row in scope."
+        };
+      return result4(out.findings);
+    }
+  },
+  {
+    id: "UI-275",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const out = await measureWords(scope, "prose");
+      if (out.seen === 0)
+        return {
+          status: "not-applicable",
+          reason: "No block of running text in scope."
         };
       return result4(out.findings);
     }

@@ -34,6 +34,154 @@ async function atWidths<T>(
   return all;
 }
 
+/**
+ * Finds the rendered line of every ordinary word, from its Range client rects. An ordinary word is all letters with
+ * no lowercase-to-uppercase step, outside code, kbd, samp and pre, so URLs, paths and identifiers are left alone.
+ * `label` reports a label in a label-and-value row whose word is split across lines; `prose` reports a block of
+ * running text where most lines hold a single word. Both find their elements themselves.
+ */
+async function measureWords(
+  scope: import("playwright").Locator,
+  kind: "label" | "prose",
+): Promise<{ findings: Finding[]; seen: number }> {
+  return scope.evaluate(async (root, which) => {
+    await document.fonts.ready;
+    const findings: { message: string; element: string }[] = [];
+    let seen = 0;
+    const describe = (element: Element) =>
+      `${element.tagName.toLowerCase()}${element.id ? `#${element.id}` : ""} "${(element.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 30)}"`;
+    const shown = (element: Element) => {
+      const rect = element.getBoundingClientRect();
+      return (
+        (element as HTMLElement).checkVisibility({
+          visibilityProperty: true,
+        }) &&
+        rect.width > 0 &&
+        rect.height > 0
+      );
+    };
+    type Line = { top: number; bottom: number; words: number };
+    /** The line a rect belongs to: one it overlaps by more than half the shorter height, so mixed font sizes share a line. */
+    const lineOf = (lines: Line[], rect: DOMRect) => {
+      for (const line of lines) {
+        const overlap =
+          Math.min(line.bottom, rect.bottom) - Math.max(line.top, rect.top);
+        if (
+          overlap >
+          Math.min(line.bottom - line.top, rect.height) / 2
+        )
+          return line;
+      }
+      const line = { top: rect.top, bottom: rect.bottom, words: 0 };
+      lines.push(line);
+      return line;
+    };
+    /** Each ordinary word under `element` with the lines its rects fall on, recorded into `lines`. */
+    const words = (element: Element, lines: Line[]) => {
+      const found: { word: string; spans: number }[] = [];
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const parent = node.parentElement;
+        if (!parent || parent.closest("code, kbd, samp, pre, script, style"))
+          continue;
+        // Hyphenation is a word broken on purpose.
+        if (getComputedStyle(parent).hyphens === "auto") continue;
+        for (const match of (node.textContent ?? "").matchAll(/\S+/gu)) {
+          const whole = match[0];
+          const word = whole.replace(
+            /^[“‘("'«]+|[.,!?:;”’)"'»]+$/gu,
+            "",
+          );
+          if (!/^\p{L}+$/u.test(word) || /\p{Ll}\p{Lu}/u.test(word)) continue;
+          const start = (match.index ?? 0) + whole.indexOf(word);
+          const range = document.createRange();
+          range.setStart(node, start);
+          range.setEnd(node, start + word.length);
+          const touched = new Set<Line>();
+          for (const rect of range.getClientRects())
+            if (rect.width > 0) touched.add(lineOf(lines, rect));
+          if (touched.size === 0) continue;
+          for (const line of touched) line.words++;
+          found.push({ word, spans: touched.size });
+        }
+      }
+      return found;
+    };
+
+    if (which === "label") {
+      const labels = new Set<Element>(
+        root.querySelectorAll(
+          "dt, th, label, legend, [role=rowheader], [role=columnheader], [role=term]",
+        ),
+      );
+      // A row of exactly two cells, side by side, with a short piece of text on the left: a label and its value.
+      for (const row of root.querySelectorAll("*")) {
+        if (row.children.length !== 2) continue;
+        const [left, right] = row.children as unknown as [Element, Element];
+        if (!shown(left) || !shown(right)) continue;
+        if (
+          left.matches("a, button, input, select, textarea, [role=button]") ||
+          left.querySelector("a, button, input, select, textarea, img, svg")
+        )
+          continue;
+        const text = (left.textContent ?? "").trim();
+        if (text === "" || text.length > 40) continue;
+        if (
+          left.getBoundingClientRect().right <=
+          right.getBoundingClientRect().left + 1
+        )
+          labels.add(left);
+      }
+      for (const label of labels) {
+        if (!shown(label) || label.closest("code, kbd, samp, pre")) continue;
+        const found = words(label, []);
+        if (found.length === 0) continue;
+        seen++;
+        for (const { word, spans } of found)
+          if (spans > 1)
+            findings.push({
+              message: `the word "${word}" breaks across ${spans} lines in a label ${Math.round(label.getBoundingClientRect().width)}px wide; limit: every ordinary word on one line`,
+              element: describe(label),
+            });
+      }
+      return { findings, seen };
+    }
+
+    for (const block of root.querySelectorAll<HTMLElement>("*")) {
+      if (block.closest("code, kbd, samp, pre, script, style")) continue;
+      const style = getComputedStyle(block);
+      if (style.display.startsWith("inline") || style.display === "contents")
+        continue;
+      if (style.whiteSpace.startsWith("pre") || block.querySelector("br"))
+        continue;
+      // Running text sits directly in the block, with only inline elements (links, emphasis) inside it.
+      const ownText = [...block.childNodes].some(
+        (child) =>
+          child.nodeType === Node.TEXT_NODE &&
+          (child.textContent ?? "").trim() !== "",
+      );
+      if (!ownText || !shown(block)) continue;
+      if (
+        [...block.children].some(
+          (child) => !getComputedStyle(child).display.startsWith("inline"),
+        )
+      )
+        continue;
+      const lines: Line[] = [];
+      const found = words(block, lines);
+      if (found.length < 4) continue;
+      seen++;
+      const single = lines.filter((line) => line.words === 1).length;
+      if (lines.length >= 4 && single >= lines.length * 0.75)
+        findings.push({
+          message: `${single} of ${lines.length} lines hold one word in a block ${Math.round(block.getBoundingClientRect().width)}px wide; limit: under 75% of lines once there are 4 or more`,
+          element: describe(block),
+        });
+    }
+    return { findings, seen };
+  }, kind);
+}
+
 export const probes: Probe[] = [
   {
     id: "UI-021",
@@ -621,6 +769,34 @@ export const probes: Probe[] = [
         return {
           status: "not-applicable",
           reason: "No visible prose text in scope.",
+        };
+      return result(out.findings);
+    },
+  },
+  {
+    id: "UI-274",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const out = await measureWords(scope, "label");
+      if (out.seen === 0)
+        return {
+          status: "not-applicable",
+          reason: "No label in a label-and-value row in scope.",
+        };
+      return result(out.findings);
+    },
+  },
+  {
+    id: "UI-275",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const out = await measureWords(scope, "prose");
+      if (out.seen === 0)
+        return {
+          status: "not-applicable",
+          reason: "No block of running text in scope.",
         };
       return result(out.findings);
     },

@@ -1,7 +1,7 @@
 {
   "name": "loupe",
   "version": "0.8.0",
-  "description": "Design guidance, interface rules and visual verification for coding agents: a design step before building, 273 known UI defects each with its fix and check, and screenshots of every state reviewed before the work is called done.",
+  "description": "Design guidance, interface rules and visual verification for coding agents: a design step before building, 276 known UI defects each with its fix and check, and screenshots of every state reviewed before the work is called done.",
   "author": { "name": "Lost Gradient" },
   "homepage": "https://github.com/stevekinney/loupe",
   "repository": "https://github.com/stevekinney/loupe",

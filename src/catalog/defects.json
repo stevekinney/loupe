@@ -4035,5 +4035,47 @@
       "question": null,
       "alternatives": []
     }
+  },
+  {
+    "id": "UI-274",
+    "category": "type",
+    "title": "A label that breaks in the middle of a word",
+    "why": "The label column is narrower than its longest word, so “Organization” is cut partway and finishes on the next line.",
+    "fix": "Size the label column to its longest word (max-content, or a wider minimum), or stack the label above the value. Keep overflow-wrap: anywhere off labels.",
+    "detection": {
+      "tier": "dom",
+      "check": "For each label in a label-and-value row (dt, th, label, legend, or the left cell of a two-cell row), take every ordinary word, read its Range client rects, and count the rendered lines they fall on. Skip text in code, kbd, samp and pre, and any word that is not all letters or has a lowercase-to-uppercase step.",
+      "threshold": "Every ordinary word in a label sits on one rendered line. Text hyphenated on purpose (`hyphens: auto`, or a soft hyphen in the word) is exempt.",
+      "question": null,
+      "alternatives": []
+    }
+  },
+  {
+    "id": "UI-275",
+    "category": "type",
+    "title": "A column so narrow it fits one word a line",
+    "why": "A wide button takes most of the row, so the sentence beside it is squeezed into a strip that fits one word on each line.",
+    "fix": "Give the text the width: stack the row, let the neighbour drop below, or set a min-width on the text so it wraps before it is squeezed.",
+    "detection": {
+      "tier": "dom",
+      "check": "For each block of running text, group its ordinary words by rendered line using Range client rects, and count the lines that hold exactly one word. Skip text in code, kbd, samp and pre, words that are not all letters or have a lowercase-to-uppercase step, and blocks whose lines are set by `<br>` or preformatted white space.",
+      "threshold": "No block of text with 4 or more rendered lines has 75% or more of them holding exactly one ordinary word.",
+      "question": null,
+      "alternatives": []
+    }
+  },
+  {
+    "id": "UI-276",
+    "category": "overflow",
+    "title": "A file path cut in the middle of a name",
+    "why": "word-break: break-all wraps the path wherever the line runs out, so “navigation” is split in two and the path is hard to read back.",
+    "fix": "Offer breaks only after separators: put a <wbr> after each slash, dot, hyphen and underscore. Keep overflow-wrap: anywhere as the last resort for one name longer than the line, and drop break-all.",
+    "detection": {
+      "tier": "judgment",
+      "check": "Narrow where to look with a static grep for `word-break: break-all` and `overflow-wrap: anywhere` on code, kbd, samp and any element that holds a path, URL, command or identifier. View each one at 320px and inside its narrowest container.",
+      "threshold": null,
+      "question": "Where a path, URL, command or identifier wraps, does every line end right after a slash, dot, hyphen or underscore, and never in the middle of a name that would have fit on one line?",
+      "alternatives": []
+    }
   }
 ]

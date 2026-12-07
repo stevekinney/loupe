@@ -171,3 +171,54 @@ test("UI-273 still fails a form that rejects the submit and leaves focus on the 
   );
   expect(result.status).toBe("fail");
 });
+
+// UI-274 and UI-275 count ordinary words only. A word hyphenated on purpose, an identifier that wraps, and lines set
+// by <br> are not the squeezed-column defect and must not be reported as one.
+const labelRow = (labelStyle: string, label: string) => `<!doctype html><title>Details</title>
+<dl style="display:grid;grid-template-columns:60px 1fr;font:14px sans-serif">
+<dt lang="en" style="${labelStyle}">${label}</dt><dd>Northwind</dd></dl>`;
+
+test("UI-274 passes a label word the page hyphenates on purpose", async () => {
+  const result = await runProbe(
+    labelRow("hyphens:auto", "Organization"),
+    false,
+    "UI-274",
+  );
+  expect(result.status).not.toBe("fail");
+});
+
+test("UI-274 passes an identifier that wraps inside a label", async () => {
+  const result = await runProbe(
+    labelRow("overflow-wrap:anywhere", "organizationId <code>organization</code>"),
+    false,
+    "UI-274",
+  );
+  expect(result.status).not.toBe("fail");
+});
+
+test("UI-274 still fails an ordinary label word split across lines", async () => {
+  const result = await runProbe(
+    labelRow("overflow-wrap:anywhere", "Organization"),
+    false,
+    "UI-274",
+  );
+  expect(result.status).toBe("fail");
+});
+
+test("UI-275 passes an address whose one-word lines are set by line breaks", async () => {
+  const result = await runProbe(
+    `<!doctype html><title>Address</title><p>Northwind<br>Hauptstrasse<br>Frankfurt<br>Germany<br>Europe</p>`,
+    false,
+    "UI-275",
+  );
+  expect(result.status).not.toBe("fail");
+});
+
+test("UI-275 still fails a sentence squeezed to one word a line", async () => {
+  const result = await runProbe(
+    `<!doctype html><title>Trial</title><p style="width:40px;font:14px sans-serif">Your trial ends Friday unless you add a card</p>`,
+    false,
+    "UI-275",
+  );
+  expect(result.status).toBe("fail");
+});

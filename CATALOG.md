@@ -1,6 +1,6 @@
 # The Loupe catalog
 
-Every defect Loupe looks for: 273 rules in 25 areas. Each rule names the defect, why it fails the person using the screen, and the fix, with a picture of the defect on the left and the fixed version on the right. This page is generated from `src/catalog/defects.json`; don't edit it by hand.
+Every defect Loupe looks for: 276 rules in 25 areas. Each rule names the defect, why it fails the person using the screen, and the fix, with a picture of the defect on the left and the fixed version on the right. This page is generated from `src/catalog/defects.json`; don't edit it by hand.
 
 The pictures are screenshots of `fixtures/specimens.html`, which holds every rule as a planted defect beside its fixed control. Open it from a checkout to try the ones that respond to hover, focus or typing. A still can't show a defect that only appears on interaction, at another width, or over time, so some pairs look alike.
 
@@ -9,10 +9,10 @@ The pictures are screenshots of `fixtures/specimens.html`, which holds every rul
 | Check | Rules |
 | :-- | --: |
 | Source pattern | 15 |
-| Rendered measurement | 101 |
+| Rendered measurement | 103 |
 | Accessibility engine | 11 |
 | Scripted interaction | 115 |
-| Human judgment | 31 |
+| Human judgment | 32 |
 
 A source pattern is a search over the changed files. A rendered measurement reads values from the page in a real browser. An accessibility engine check is a named axe-core rule. A scripted interaction drives the page with keyboard, pointer, network or clock, then asserts. A human judgment is a yes-or-no question a reviewer answers from the rendered screen.
 
@@ -20,9 +20,9 @@ A source pattern is a search over the changed files. A rendered measurement read
 
 | Area | Rules | Covers |
 | :-- | --: | :-- |
-| [Overflow and clipping](#overflow-and-clipping) | 11 | Content that escapes, gets cut off, or pushes its neighbors around. |
+| [Overflow and clipping](#overflow-and-clipping) | 12 | Content that escapes, gets cut off, or pushes its neighbors around. |
 | [Alignment and spacing](#alignment-and-spacing) | 12 | Edges, gaps, and rhythm that drift because nothing shared a system. |
-| [Typography](#typography) | 10 | Text that is harder to read than it needs to be. |
+| [Typography](#typography) | 12 | Text that is harder to read than it needs to be. |
 | [Color and contrast](#color-and-contrast) | 11 | Color that hides information or carries it alone. |
 | [Forms](#forms) | 10 | Inputs that make people guess, retype, or fail. |
 | [Buttons and controls](#buttons-and-controls) | 10 | Actions that are hard to find, hit, or trust. |
@@ -115,6 +115,12 @@ Flex items default to min-width: auto, so a long filename shoves the button out 
 The “New” badge is absolutely positioned at a fixed offset, so a longer title runs underneath it. The fix: Put the badge in the flow beside the title and let the row wrap, so neither covers the other. Checked by: rendered measurement.
 
 ![A badge parked on top of the title: the defect on the left, the fix on the right](fixtures/catalog/UI-161.png)
+
+### UI-276 A file path cut in the middle of a name
+
+word-break: break-all wraps the path wherever the line runs out, so “navigation” is split in two and the path is hard to read back. The fix: Offer breaks only after separators: put a <wbr> after each slash, dot, hyphen and underscore. Keep overflow-wrap: anywhere as the last resort for one name longer than the line, and drop break-all. Checked by: human judgment.
+
+![A file path cut in the middle of a name: the defect on the left, the fix on the right](fixtures/catalog/UI-276.png)
 
 ## Alignment and spacing
 
@@ -255,6 +261,18 @@ The brand font failed to load and the stack had no sans-serif fallback, so the i
 Typewriter quotes, -- and ... look unfinished in display text. The fix: Use curly quotes, real dashes, and the ellipsis character. Checked by: rendered measurement.
 
 ![Straight quotes and double hyphens: the defect on the left, the fix on the right](fixtures/catalog/UI-030.png)
+
+### UI-274 A label that breaks in the middle of a word
+
+The label column is narrower than its longest word, so “Organization” is cut partway and finishes on the next line. The fix: Size the label column to its longest word (max-content, or a wider minimum), or stack the label above the value. Keep overflow-wrap: anywhere off labels. Checked by: rendered measurement.
+
+![A label that breaks in the middle of a word: the defect on the left, the fix on the right](fixtures/catalog/UI-274.png)
+
+### UI-275 A column so narrow it fits one word a line
+
+A wide button takes most of the row, so the sentence beside it is squeezed into a strip that fits one word on each line. The fix: Give the text the width: stack the row, let the neighbour drop below, or set a min-width on the text so it wraps before it is squeezed. Checked by: rendered measurement.
+
+![A column so narrow it fits one word a line: the defect on the left, the fix on the right](fixtures/catalog/UI-275.png)
 
 ## Color and contrast
 

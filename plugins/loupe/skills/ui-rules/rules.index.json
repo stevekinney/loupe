@@ -1909,5 +1909,26 @@
     "category": "formmech",
     "tier": "behavior",
     "card": "references/formmech.md"
+  },
+  {
+    "id": "UI-274",
+    "title": "A label that breaks in the middle of a word",
+    "category": "type",
+    "tier": "dom",
+    "card": "references/type.md"
+  },
+  {
+    "id": "UI-275",
+    "title": "A column so narrow it fits one word a line",
+    "category": "type",
+    "tier": "dom",
+    "card": "references/type.md"
+  },
+  {
+    "id": "UI-276",
+    "title": "A file path cut in the middle of a name",
+    "category": "overflow",
+    "tier": "judgment",
+    "card": "references/overflow.md"
   }
 ]
