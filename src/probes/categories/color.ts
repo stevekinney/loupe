@@ -743,6 +743,14 @@ export const probes: Probe[] = [
         /** Every contrast ratio a box's own border, outline, shadow and fill reach against `surface`. */
         const edges = (box: Element, surface: number[]) => {
           const style = getComputedStyle(box);
+          // Opacity fades the whole box, edge included: the box's own, and that of each ancestor up to the one that
+          // paints the surface (past there, the edge and the surface fade together).
+          let opacity = parseFloat(style.opacity);
+          for (let node = box.parentElement; node; node = node.parentElement) {
+            const fill = parse(getComputedStyle(node).backgroundColor);
+            if (fill && fill.alpha > 0) break;
+            opacity *= parseFloat(getComputedStyle(node).opacity);
+          }
           const colors: string[] = [];
           for (const side of ["Top", "Right", "Bottom", "Left"] as const) {
             if (
@@ -761,7 +769,7 @@ export const probes: Probe[] = [
               (color): color is { rgb: number[]; alpha: number } =>
                 !!color && color.alpha > 0,
             )
-            .map((color) => contrast(blend(color, surface), surface));
+            .map((color) => contrast(blend({ rgb: color.rgb, alpha: color.alpha * opacity }, surface), surface));
         };
 
         const fieldSelector =
@@ -829,11 +837,19 @@ export const probes: Probe[] = [
             for (const attribute of use.attributes)
               if (!["href", "xlink:href", "id", "x", "y", "width", "height"].includes(attribute.name))
                 copy.setAttribute(attribute.name, attribute.value);
-            const parts = target.matches("symbol, svg") ? [...target.children] : [target];
-            for (const part of parts) {
+            // A <symbol> or nested <svg> is not drawn as itself, but its children inherit the paint it carries.
+            const container = target.matches("symbol, svg");
+            const inner = container ? document.createElementNS("http://www.w3.org/2000/svg", "g") : copy;
+            if (container) {
+              for (const attribute of target.attributes)
+                if (!["id", "viewBox", "preserveAspectRatio", "x", "y", "width", "height", "xmlns"].includes(attribute.name))
+                  inner.setAttribute(attribute.name, attribute.value);
+              copy.append(inner);
+            }
+            for (const part of container ? [...target.children] : [target]) {
               const clone = part.cloneNode(true) as Element;
               clone.removeAttribute("id");
-              copy.append(clone);
+              inner.append(clone);
             }
             use.after(copy);
             copies.push(copy);

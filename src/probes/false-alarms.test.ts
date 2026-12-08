@@ -487,3 +487,27 @@ test("UI-273 passes focus on a summary box or on a link to the invalid field", a
     ),
   ).toEqual({ status: "pass" });
 });
+
+// Review findings on UI-264: a <symbol> that carries its own fill passed it on to nothing in the measured copy, so a
+// faint sprite icon read as black; and a field faded with opacity had its border read at full strength.
+test("UI-264 reads the paint a sprite's symbol carries", async () => {
+  const page = iconButton('<use href="#find"/>');
+  const symbol = (fill: string) =>
+    `<svg width="0" height="0" style="position:absolute"><symbol id="find" viewBox="0 0 24 24" fill="${fill}"><path d="M4 4h16v16H4z"/></symbol></svg>`;
+  expect((await runProbe(page + symbol("#ddd"), false, "UI-264")).status).toBe("fail");
+  expect(await runProbe(page + symbol("#222"), false, "UI-264")).toEqual({ status: "pass" });
+});
+
+const fadedField = (fieldStyle: string, wrapperStyle = "") => `<!doctype html><title>Search</title>
+<body style="background:#fff"><div style="${wrapperStyle}"><label for="q">Search</label>
+<input id="q" style="border:1px solid #000;background:#fff;${fieldStyle}"></div></body>`;
+
+test("UI-264 fails a field whose opacity, or a wrapper's, fades its border", async () => {
+  expect((await runProbe(fadedField("opacity:0.1"), false, "UI-264")).status).toBe("fail");
+  expect((await runProbe(fadedField("", "opacity:0.1"), false, "UI-264")).status).toBe("fail");
+});
+
+test("UI-264 passes a field at full or near-full opacity", async () => {
+  expect(await runProbe(fadedField(""), false, "UI-264")).toEqual({ status: "pass" });
+  expect(await runProbe(fadedField("opacity:0.9"), false, "UI-264")).toEqual({ status: "pass" });
+});

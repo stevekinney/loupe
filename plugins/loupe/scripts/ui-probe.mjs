@@ -7410,6 +7410,13 @@ var probes4 = [
         };
         const edges = (box, surface) => {
           const style = getComputedStyle(box);
+          let opacity = parseFloat(style.opacity);
+          for (let node = box.parentElement;node; node = node.parentElement) {
+            const fill = parse(getComputedStyle(node).backgroundColor);
+            if (fill && fill.alpha > 0)
+              break;
+            opacity *= parseFloat(getComputedStyle(node).opacity);
+          }
           const colors = [];
           for (const side of ["Top", "Right", "Bottom", "Left"]) {
             if (parseFloat(style[`border${side}Width`]) > 0 && !["none", "hidden"].includes(style[`border${side}Style`]))
@@ -7419,7 +7426,7 @@ var probes4 = [
             colors.push(style.outlineColor);
           colors.push(...shadowColors(style.boxShadow));
           colors.push(style.backgroundColor);
-          return colors.map(parse).filter((color) => !!color && color.alpha > 0).map((color) => contrast(blend(color, surface), surface));
+          return colors.map(parse).filter((color) => !!color && color.alpha > 0).map((color) => contrast(blend({ rgb: color.rgb, alpha: color.alpha * opacity }, surface), surface));
         };
         const fieldSelector = "input:not([type=hidden], [type=checkbox], [type=radio], [type=range], [type=file], [type=color], [type=submit], [type=button], [type=reset], [type=image]), select, textarea, [role=textbox], [role=combobox], [role=checkbox], [role=radio], [role=switch]";
         const fields = [
@@ -7464,11 +7471,18 @@ var probes4 = [
             for (const attribute of use.attributes)
               if (!["href", "xlink:href", "id", "x", "y", "width", "height"].includes(attribute.name))
                 copy.setAttribute(attribute.name, attribute.value);
-            const parts = target.matches("symbol, svg") ? [...target.children] : [target];
-            for (const part of parts) {
+            const container = target.matches("symbol, svg");
+            const inner = container ? document.createElementNS("http://www.w3.org/2000/svg", "g") : copy;
+            if (container) {
+              for (const attribute of target.attributes)
+                if (!["id", "viewBox", "preserveAspectRatio", "x", "y", "width", "height", "xmlns"].includes(attribute.name))
+                  inner.setAttribute(attribute.name, attribute.value);
+              copy.append(inner);
+            }
+            for (const part of container ? [...target.children] : [target]) {
               const clone = part.cloneNode(true);
               clone.removeAttribute("id");
-              copy.append(clone);
+              inner.append(clone);
             }
             use.after(copy);
             copies.push(copy);
