@@ -511,3 +511,16 @@ test("UI-264 passes a field at full or near-full opacity", async () => {
   expect(await runProbe(fadedField(""), false, "UI-264")).toEqual({ status: "pass" });
   expect(await runProbe(fadedField("opacity:0.9"), false, "UI-264")).toEqual({ status: "pass" });
 });
+
+// Review finding on UI-264: paint that reaches a sprite icon through a selector, on the <use> or inside the symbol,
+// was lost when the shapes were copied for measurement. Nothing is copied now; each shape is read where it is.
+const styledSprite = (css: string, shape = '<path d="M4 4h16v16H4z"/>') =>
+  `${iconButton('<use id="instance" href="#glyph"/>')}<style>${css}</style>
+<svg width="0" height="0" style="position:absolute"><symbol id="glyph" viewBox="0 0 24 24">${shape}</symbol></svg>`;
+
+test("UI-264 reads paint a selector gives a sprite icon", async () => {
+  for (const css of ["use { fill: #ddd }", "#instance { fill: #ddd }", "#glyph path { fill: #ddd }", "button { color: #ddd } #glyph { fill: currentColor }"])
+    expect((await runProbe(styledSprite(css), false, "UI-264")).status).toBe("fail");
+  for (const css of ["use { fill: #222 }", "use { fill: #ddd } #glyph path { fill: #222 }", "button { color: #222 } #glyph path { fill: currentColor }"])
+    expect(await runProbe(styledSprite(css), false, "UI-264")).toEqual({ status: "pass" });
+});

@@ -825,78 +825,122 @@ export const probes: Probe[] = [
           }))
           .filter(({ holder, mark }) => mark || renderedText(holder) === "");
         for (const { holder, mark } of holders) {
-          // An icon drawn through <use> has its shapes elsewhere in the document, and they take their paint from the
-          // place they are used. Copy them in beside the <use> for the length of the measurement, so they are read
-          // with the styles of the instance. A sprite in another file can't be read and is left out.
-          const copies: Element[] = [];
-          for (const use of holder.querySelectorAll("svg use")) {
-            const reference = use.getAttribute("href") ?? use.getAttribute("xlink:href") ?? "";
-            const target = reference.startsWith("#") ? document.getElementById(reference.slice(1)) : null;
-            if (!target || target.contains(use)) continue;
-            const copy = document.createElementNS("http://www.w3.org/2000/svg", "g");
-            for (const attribute of use.attributes)
-              if (!["href", "xlink:href", "id", "x", "y", "width", "height"].includes(attribute.name))
-                copy.setAttribute(attribute.name, attribute.value);
-            // A <symbol> or nested <svg> is not drawn as itself, but its children inherit the paint it carries.
-            const container = target.matches("symbol, svg");
-            const inner = container ? document.createElementNS("http://www.w3.org/2000/svg", "g") : copy;
-            if (container) {
-              for (const attribute of target.attributes)
-                if (!["id", "viewBox", "preserveAspectRatio", "x", "y", "width", "height", "xmlns"].includes(attribute.name))
-                  inner.setAttribute(attribute.name, attribute.value);
-              copy.append(inner);
-            }
-            for (const part of container ? [...target.children] : [target]) {
-              const clone = part.cloneNode(true) as Element;
-              clone.removeAttribute("id");
-              inner.append(clone);
-            }
-            use.after(copy);
-            copies.push(copy);
-          }
-          const shapes = [
+          type Drawn = {
+            line: boolean;
+            fill: string;
+            fillOpacity: string;
+            stroke: string;
+            strokeOpacity: string;
+            strokeWidth: string;
+            opacity: number;
+          };
+          const shapeSelector = "path, circle, rect, line, polyline, polygon, ellipse";
+          const read = (shape: Element) => {
+            const style = getComputedStyle(shape);
+            return {
+              fill: style.fill,
+              fillOpacity: style.fillOpacity,
+              stroke: style.stroke,
+              strokeOpacity: style.strokeOpacity,
+              strokeWidth: style.strokeWidth,
+              color: style.color,
+            };
+          };
+          /** The opacity of `from` and each element above it, stopping before `stop`. */
+          const fade = (from: Element | null, stop: Element | null) => {
+            let opacity = 1;
+            for (let node = from; node && node !== stop; node = node.parentElement)
+              opacity *= parseFloat(getComputedStyle(node).opacity);
+            return opacity;
+          };
+          const drawn: Drawn[] = [
             ...holder.querySelectorAll<SVGElement>(
               "svg path, svg circle, svg rect, svg line, svg polyline, svg polygon, svg ellipse",
             ),
+          ]
             // A shape that is not rendered (display: none or visibility: hidden, its own or an ancestor's) paints nothing.
-          ].filter((shape) => shape.checkVisibility({ visibilityProperty: true }));
+            .filter((shape) => shape.checkVisibility({ visibilityProperty: true }))
+            .map((shape) => ({ ...read(shape), line: shape.matches("line"), opacity: fade(shape, holder) }));
+          // An icon drawn through <use> has its shapes elsewhere in the document. Each shape keeps the paint set on it
+          // or inside the referenced element, by attribute or by any selector, and takes whatever it would inherit
+          // from outside that element from the <use> instead. To tell the two apart without copying anything into the
+          // page, a marker value is set for a moment on the referenced element's parent: a property that follows the
+          // marker is inherited from outside. A sprite in another file can't be read and is left out.
+          for (const use of holder.querySelectorAll<SVGElement>("svg use")) {
+            if (!use.checkVisibility({ visibilityProperty: true })) continue;
+            const reference = use.getAttribute("href") ?? use.getAttribute("xlink:href") ?? "";
+            const target = reference.startsWith("#") ? document.getElementById(reference.slice(1)) : null;
+            const outside = target?.parentElement;
+            if (!target || !outside || target.contains(use)) continue;
+            const shapes = (
+              target.matches(shapeSelector) ? [target] : [...target.querySelectorAll(shapeSelector)]
+            ).filter((shape) => {
+              for (let node: Element | null = shape; node && node !== target; node = node.parentElement)
+                if (getComputedStyle(node).display === "none") return false;
+              return true;
+            });
+            const before = outside.getAttribute("style");
+            const marked = (declarations: string) => {
+              outside.setAttribute("style", `${before ?? ""};${declarations}`);
+              const values = shapes.map(read);
+              if (before === null) outside.removeAttribute("style");
+              else outside.setAttribute("style", before);
+              return values;
+            };
+            const own = shapes.map(read);
+            const withPaint = marked(
+              "fill:rgb(1,2,3);stroke:rgb(1,2,3);stroke-width:7.25px;fill-opacity:0.123;stroke-opacity:0.123",
+            );
+            const withColor = marked("color:rgb(3,2,1)");
+            const instance = read(use);
+            const above = fade(use, holder);
+            shapes.forEach((shape, index) => {
+              const base = own[index];
+              const paint = withPaint[index];
+              const color = withColor[index];
+              if (!base || !paint || !color) return;
+              const currentColor = color.color !== base.color ? instance.color : base.color;
+              const resolve = (key: "fill" | "stroke" | "strokeWidth" | "fillOpacity" | "strokeOpacity") => {
+                if (paint[key] !== base[key]) return instance[key];
+                if (color[key] !== base[key]) return currentColor;
+                return base[key];
+              };
+              drawn.push({
+                line: shape.matches("line"),
+                fill: resolve("fill"),
+                fillOpacity: resolve("fillOpacity"),
+                stroke: resolve("stroke"),
+                strokeOpacity: resolve("strokeOpacity"),
+                strokeWidth: resolve("strokeWidth"),
+                opacity: fade(shape, outside) * above,
+              });
+            });
+          }
           // Beside a label the mark usually sits on a box of its own inside the control, so it is read against what
           // is painted directly behind it.
-          const surface = mark && shapes[0] ? backdrop(shapes[0].closest("svg")?.parentElement ?? holder) : backdrop(holder);
+          const surface = mark
+            ? backdrop(holder.querySelector("svg")?.parentElement ?? holder)
+            : backdrop(holder);
           // Only paint that draws counts: a stroke with width, a fill on a shape that has an inside, each at the
           // opacity it is painted with (its own, and that of the shape and the elements between it and the control).
-          let ratios: number[];
-          try {
-            ratios = shapes
-              .flatMap((shape) => {
-                const style = getComputedStyle(shape);
-                let opacity = 1;
-                for (
-                  let node: Element | null = shape;
-                  node && node !== holder;
-                  node = node.parentElement
-                )
-                  opacity *= parseFloat(getComputedStyle(node).opacity);
-                const paints: { rgb: number[]; alpha: number }[] = [];
-                const add = (paint: string, paintOpacity: string) => {
-                  if (!paint || paint === "none") return;
-                  const color = parse(paint);
-                  if (!color) return;
-                  paints.push({
-                    rgb: color.rgb,
-                    alpha: color.alpha * parseFloat(paintOpacity) * opacity,
-                  });
-                };
-                if (parseFloat(style.strokeWidth) > 0)
-                  add(style.stroke, style.strokeOpacity);
-                if (!shape.matches("line")) add(style.fill, style.fillOpacity);
-                return paints;
-              })
-              .filter((color) => color.alpha > 0)
-              .map((color) => contrast(blend(color, surface), surface));
-          } finally {
-            for (const copy of copies) copy.remove();
-          }
+          const ratios = drawn
+            .flatMap((shape) => {
+              const paints: { rgb: number[]; alpha: number }[] = [];
+              const add = (paint: string, paintOpacity: string) => {
+                if (!paint || paint === "none") return;
+                const color = parse(paint);
+                if (!color) return;
+                paints.push({
+                  rgb: color.rgb,
+                  alpha: color.alpha * parseFloat(paintOpacity) * shape.opacity,
+                });
+              };
+              if (parseFloat(shape.strokeWidth) > 0) add(shape.stroke, shape.strokeOpacity);
+              if (!shape.line) add(shape.fill, shape.fillOpacity);
+              return paints;
+            })
+            .filter((color) => color.alpha > 0)
+            .map((color) => contrast(blend(color, surface), surface));
           if (ratios.length === 0) continue;
           seen++;
           const best = Math.max(...ratios);

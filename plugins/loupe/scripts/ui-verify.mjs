@@ -7942,65 +7942,101 @@ var probes4 = [
           mark: renderedText(element) !== "" && element.matches("[role=checkbox], [role=radio], [role=switch]") && ["true", "mixed"].includes(element.getAttribute("aria-checked") ?? "")
         })).filter(({ holder, mark }) => mark || renderedText(holder) === "");
         for (const { holder, mark } of holders) {
-          const copies = [];
+          const shapeSelector = "path, circle, rect, line, polyline, polygon, ellipse";
+          const read = (shape) => {
+            const style = getComputedStyle(shape);
+            return {
+              fill: style.fill,
+              fillOpacity: style.fillOpacity,
+              stroke: style.stroke,
+              strokeOpacity: style.strokeOpacity,
+              strokeWidth: style.strokeWidth,
+              color: style.color
+            };
+          };
+          const fade = (from, stop) => {
+            let opacity = 1;
+            for (let node = from;node && node !== stop; node = node.parentElement)
+              opacity *= parseFloat(getComputedStyle(node).opacity);
+            return opacity;
+          };
+          const drawn = [
+            ...holder.querySelectorAll("svg path, svg circle, svg rect, svg line, svg polyline, svg polygon, svg ellipse")
+          ].filter((shape) => shape.checkVisibility({ visibilityProperty: true })).map((shape) => ({ ...read(shape), line: shape.matches("line"), opacity: fade(shape, holder) }));
           for (const use of holder.querySelectorAll("svg use")) {
+            if (!use.checkVisibility({ visibilityProperty: true }))
+              continue;
             const reference = use.getAttribute("href") ?? use.getAttribute("xlink:href") ?? "";
             const target = reference.startsWith("#") ? document.getElementById(reference.slice(1)) : null;
-            if (!target || target.contains(use))
+            const outside = target?.parentElement;
+            if (!target || !outside || target.contains(use))
               continue;
-            const copy = document.createElementNS("http://www.w3.org/2000/svg", "g");
-            for (const attribute of use.attributes)
-              if (!["href", "xlink:href", "id", "x", "y", "width", "height"].includes(attribute.name))
-                copy.setAttribute(attribute.name, attribute.value);
-            const container = target.matches("symbol, svg");
-            const inner = container ? document.createElementNS("http://www.w3.org/2000/svg", "g") : copy;
-            if (container) {
-              for (const attribute of target.attributes)
-                if (!["id", "viewBox", "preserveAspectRatio", "x", "y", "width", "height", "xmlns"].includes(attribute.name))
-                  inner.setAttribute(attribute.name, attribute.value);
-              copy.append(inner);
-            }
-            for (const part of container ? [...target.children] : [target]) {
-              const clone = part.cloneNode(true);
-              clone.removeAttribute("id");
-              inner.append(clone);
-            }
-            use.after(copy);
-            copies.push(copy);
-          }
-          const shapes = [
-            ...holder.querySelectorAll("svg path, svg circle, svg rect, svg line, svg polyline, svg polygon, svg ellipse")
-          ].filter((shape) => shape.checkVisibility({ visibilityProperty: true }));
-          const surface = mark && shapes[0] ? backdrop(shapes[0].closest("svg")?.parentElement ?? holder) : backdrop(holder);
-          let ratios;
-          try {
-            ratios = shapes.flatMap((shape) => {
-              const style = getComputedStyle(shape);
-              let opacity = 1;
-              for (let node = shape;node && node !== holder; node = node.parentElement)
-                opacity *= parseFloat(getComputedStyle(node).opacity);
-              const paints = [];
-              const add = (paint, paintOpacity) => {
-                if (!paint || paint === "none")
-                  return;
-                const color = parse(paint);
-                if (!color)
-                  return;
-                paints.push({
-                  rgb: color.rgb,
-                  alpha: color.alpha * parseFloat(paintOpacity) * opacity
-                });
+            const shapes = (target.matches(shapeSelector) ? [target] : [...target.querySelectorAll(shapeSelector)]).filter((shape) => {
+              for (let node = shape;node && node !== target; node = node.parentElement)
+                if (getComputedStyle(node).display === "none")
+                  return false;
+              return true;
+            });
+            const before = outside.getAttribute("style");
+            const marked = (declarations) => {
+              outside.setAttribute("style", `${before ?? ""};${declarations}`);
+              const values = shapes.map(read);
+              if (before === null)
+                outside.removeAttribute("style");
+              else
+                outside.setAttribute("style", before);
+              return values;
+            };
+            const own = shapes.map(read);
+            const withPaint = marked("fill:rgb(1,2,3);stroke:rgb(1,2,3);stroke-width:7.25px;fill-opacity:0.123;stroke-opacity:0.123");
+            const withColor = marked("color:rgb(3,2,1)");
+            const instance = read(use);
+            const above = fade(use, holder);
+            shapes.forEach((shape, index) => {
+              const base = own[index];
+              const paint = withPaint[index];
+              const color = withColor[index];
+              if (!base || !paint || !color)
+                return;
+              const currentColor = color.color !== base.color ? instance.color : base.color;
+              const resolve = (key) => {
+                if (paint[key] !== base[key])
+                  return instance[key];
+                if (color[key] !== base[key])
+                  return currentColor;
+                return base[key];
               };
-              if (parseFloat(style.strokeWidth) > 0)
-                add(style.stroke, style.strokeOpacity);
-              if (!shape.matches("line"))
-                add(style.fill, style.fillOpacity);
-              return paints;
-            }).filter((color) => color.alpha > 0).map((color) => contrast(blend(color, surface), surface));
-          } finally {
-            for (const copy of copies)
-              copy.remove();
+              drawn.push({
+                line: shape.matches("line"),
+                fill: resolve("fill"),
+                fillOpacity: resolve("fillOpacity"),
+                stroke: resolve("stroke"),
+                strokeOpacity: resolve("strokeOpacity"),
+                strokeWidth: resolve("strokeWidth"),
+                opacity: fade(shape, outside) * above
+              });
+            });
           }
+          const surface = mark ? backdrop(holder.querySelector("svg")?.parentElement ?? holder) : backdrop(holder);
+          const ratios = drawn.flatMap((shape) => {
+            const paints = [];
+            const add = (paint, paintOpacity) => {
+              if (!paint || paint === "none")
+                return;
+              const color = parse(paint);
+              if (!color)
+                return;
+              paints.push({
+                rgb: color.rgb,
+                alpha: color.alpha * parseFloat(paintOpacity) * shape.opacity
+              });
+            };
+            if (parseFloat(shape.strokeWidth) > 0)
+              add(shape.stroke, shape.strokeOpacity);
+            if (!shape.line)
+              add(shape.fill, shape.fillOpacity);
+            return paints;
+          }).filter((color) => color.alpha > 0).map((color) => contrast(blend(color, surface), surface));
           if (ratios.length === 0)
             continue;
           seen++;
