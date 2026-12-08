@@ -194,6 +194,77 @@ test("declared evidence blocks approval when the named state or required target 
   }
 }, 20_000);
 
+test("steps capture a state the URL cannot reach, a failed step blocks, and a tall page is sliced", () => {
+  const fixture = mkdtempSync(join(tmpdir(), "loupe-steps-"));
+  try {
+    const pagePath = join(fixture, "account.html");
+    writeFileSync(pagePath, `<!doctype html><body style="margin: 0"><main style="height: 2400px">
+      <button id="open">Delete account</button>
+      <label for="name">Name</label><input id="name">
+      <dialog id="confirm"><p id="typed"></p><label for="reason">Reason</label><input id="reason"><button>Delete forever</button></dialog>
+      <script>
+        document.querySelector("#open").addEventListener("click", () => {
+          document.querySelector("#typed").textContent = document.querySelector("#name").value;
+          document.querySelector("#confirm").showModal();
+        });
+      </script></main>`);
+    const url = new URL(`file://${pagePath}`).href;
+    const output = join(fixture, "record");
+    const capture = verify(
+      "capture", "--page", `closed=${url}`, "--page", `open=${url}`, "--page", `broken=${url}`,
+      "--step", "open=fill:#name=Ada Lovelace", "--step", "open=click:#open", "--step", "open=wait:#confirm[open]",
+      "--step", "broken=click:#missing", "--step", "broken=click:#open",
+      "--ready", "open=#confirm[open]",
+      "--require-probe", "open=UI-178", "--probe-scope", "open=#confirm",
+      "--require-probe", "broken=UI-178",
+      "--widths", "375", "--out", output,
+    );
+    expect({ code: capture.code, error: capture.code === 0 ? "" : capture.error }).toEqual({ code: 0, error: "" });
+    const record = JSON.parse(readFileSync(join(output, "record.json"), "utf8"));
+    const byPage = Object.fromEntries(record.cells.map((cell: { page: string }) => [cell.page, cell]));
+    expect(byPage.closed.steps).toBeUndefined();
+    expect(byPage.open.steps.map((step: { ok: boolean }) => step.ok)).toEqual([true, true, true]);
+    expect(byPage.open.readiness).toEqual({ selector: "#confirm[open]", visible: true });
+    // The open dialog is a different picture from the closed page: the steps reached the state.
+    expect(byPage.open.sha256).not.toBe(byPage.closed.sha256);
+    // The first failed step stops the rest, which would act on the wrong state.
+    expect(byPage.broken.steps.map((step: { ok: boolean }) => step.ok)).toEqual([false]);
+    expect(byPage.closed.slices.map((slice: { top: number }) => slice.top)).toEqual([0, 800, 1500]);
+    // An open modal is captured as the viewport a person sees, not a full page with its backdrop cut short.
+    expect({ viewportOnly: byPage.open.viewportOnly, slices: byPage.open.slices }).toEqual({ viewportOnly: true, slices: undefined });
+    expect(byPage.closed.viewportOnly).toBeUndefined();
+    const pngHeight = (file: string) => readFileSync(join(output, file)).readUInt32BE(20);
+    expect({ open: pngHeight(byPage.open.capture), closed: pngHeight(byPage.closed.capture) }).toEqual({ open: 900, closed: 2400 });
+    expect(capture.out).toContain("slice at 800 px");
+
+    for (const name of ["closed", "open", "broken"])
+      expect(verify("verdict", "--record", output, "--cell", `${name}@375-light`,
+        "--result", "ok", "--note", "Rendered.").code).toBe(0);
+    const blocked = verify("check", "--record", output);
+    expect(blocked.code).toBe(1);
+    expect(blocked.out).toContain('broken@375-light: step "click:#missing" failed');
+    expect(blocked.out).not.toContain("open@375-light: step");
+    // The probe ran the same steps: it measured the open dialog, and could not measure the state that never arrived.
+    expect(blocked.out).not.toContain("open@375-light: required probe");
+    expect(blocked.out).toContain("broken@375-light: required probe UI-178 did not pass (not-verified)");
+    expect(blocked.out).toContain("- open@375-light: `fill:#name=Ada Lovelace`, then `click:#open`, then `wait:#confirm[open]`");
+    expect(blocked.out).toContain("only for the pages with steps: open, broken");
+    expect(blocked.out).toContain("open@375-light: a modal was open, so only the viewport was captured");
+
+    const slice = join(output, byPage.closed.slices[1].capture);
+    writeFileSync(slice, "replacement");
+    expect(verify("check", "--record", output).out).toContain("closed@375-light: slice 2 changed after it was recorded.");
+  } finally {
+    rmSync(fixture, { recursive: true, force: true });
+  }
+}, 30_000);
+
+test("an unknown step action is a usage error before anything is captured", () => {
+  const result = verify("capture", "--page", `shop=${page}`, "--step", "shop=tap:#save", "--out", join(folder, "never"));
+  expect(result.code).toBe(2);
+  expect(result.error).toContain("A step is one of");
+});
+
 test("a verdict needs a known cell, ok or problem, and a one-line note", () => {
   expect(
     verify(

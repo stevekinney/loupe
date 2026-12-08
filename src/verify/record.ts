@@ -4,8 +4,18 @@
  * Nothing here touches the file system, so every rule about readiness is testable on plain objects.
  */
 import type { ProbeRow } from "../cli/run-probes";
+import type { StepOutcome } from "./steps";
 
 export type Theme = "light" | "dark";
+
+/** One viewport-height piece of a page taller than the viewport, read at the size it was rendered. */
+export type Slice = {
+  /** Path of the slice PNG, relative to the record folder. */
+  capture: string;
+  /** Distance of the slice's top edge from the top of the page, in CSS pixels. */
+  top: number;
+  sha256: string;
+};
 
 export type Cell = {
   /** `<page>@<width>-<theme>`, e.g. `settings@375-light`. */
@@ -14,7 +24,7 @@ export type Cell = {
   url: string;
   width: number;
   theme: Theme;
-  /** Path of the full-page PNG, relative to the record folder. */
+  /** Path of the PNG, relative to the record folder: the full page, or the viewport when a modal was open. */
   capture: string;
   sha256: string;
   /** HTTP status of the main document, or null for file URLs. */
@@ -27,6 +37,14 @@ export type Cell = {
   unsettled: boolean;
   /** The named page state had to appear before this capture. */
   readiness?: { selector: string; visible: boolean };
+  /** The scripted steps that put the page into this state, each with whether it ran. */
+  steps?: StepOutcome[];
+  /** A modal was open, so the capture is the viewport and not the full page. */
+  viewportOnly?: boolean;
+  /** Viewport-height pieces of the capture, present when the page is taller than the viewport. */
+  slices?: Slice[];
+  /** The page ran past the last slice written. */
+  slicesTruncated?: boolean;
 };
 
 export type Listener =
@@ -116,6 +134,8 @@ export function coverageGaps(options: {
   themes: Theme[];
   probesSelected: boolean;
   base: string | null;
+  /** Pages captured after scripted steps. */
+  steppedPages?: string[];
 }): string[] {
   const gaps: string[] = [];
   const missingWidths = fullWidths.filter(
@@ -129,9 +149,16 @@ export function coverageGaps(options: {
     gaps.push("The dark theme was not captured.");
   if (!options.themes.includes("light"))
     gaps.push("The light theme was not captured.");
+  const stepped = options.steppedPages ?? [];
   gaps.push(
-    "Hover, pressed, focus-visible and drag states are not in still captures; only probes that script them cover them.",
+    stepped.length
+      ? `Interactive states (hover, pressed, focus-visible, open menus and dialogs, drag) were captured only for the pages with steps: ${stepped.join(", ")}.`
+      : "Hover, pressed, focus-visible, open-menu, open-dialog and drag states were not captured: no page was given a --step. Only probes that script them cover them.",
   );
+  if (stepped.length && options.probesSelected)
+    gaps.push(
+      `On ${stepped.join(", ")}, probes ran after the page's steps. A probe that reloads or navigates the page itself measured it before them.`,
+    );
   gaps.push(
     "States other than the pages listed (empty, loading, error, very long content) were not captured unless listed as their own page.",
   );
@@ -165,6 +192,9 @@ export function assessReadiness(
     if (cell.blank) blockers.push(`${cell.id}: the capture is blank.`);
     if (cell.readiness && !cell.readiness.visible)
       blockers.push(`${cell.id}: expected state never became visible (${cell.readiness.selector}).`);
+    for (const step of cell.steps ?? [])
+      if (!step.ok)
+        blockers.push(`${cell.id}: step "${step.action}" failed, so the capture is not the named state: ${step.error ?? "no detail"}`);
     if (cell.status !== null && (cell.status < 200 || cell.status >= 400))
       blockers.push(`${cell.id}: the page answered HTTP ${cell.status}.`);
     for (const error of cell.pageErrors)
@@ -224,11 +254,20 @@ export function assessReadiness(
   for (const [origin, listener] of Object.entries(record.environment.listeners))
     if (!listener.checked)
       notVerified.push(`Which checkout serves ${origin}: ${listener.reason}`);
-  for (const cell of record.cells)
+  for (const cell of record.cells) {
     if (cell.unsettled)
       notVerified.push(
         `${cell.id}: the DOM was still changing when it was captured.`,
       );
+    if (cell.viewportOnly)
+      notVerified.push(
+        `${cell.id}: a modal was open, so only the viewport was captured; the page behind it and any part of the modal below the fold were not.`,
+      );
+    if (cell.slicesTruncated)
+      notVerified.push(
+        `${cell.id}: the page runs past the last slice; the rest is only in the scaled-down full-page capture.`,
+      );
+  }
   return {
     ready: blockers.length === 0,
     blockers,
@@ -270,10 +309,20 @@ export function renderReport(
     "| --- | --- | --- | --- |",
     ...record.cells.map((cell) => {
       const verdict = ledger.verdicts[cell.id];
-      return `| ${cell.id} | ${verdict?.result ?? "unjudged"} | ${(verdict?.note ?? "").replaceAll("|", "\\|")} | ${cell.capture} (sha256 ${cell.sha256.slice(0, 12)}) |`;
+      const slices = cell.slices?.length ? `, ${cell.slices.length} slices` : "";
+      return `| ${cell.id} | ${verdict?.result ?? "unjudged"} | ${(verdict?.note ?? "").replaceAll("|", "\\|")} | ${cell.capture} (sha256 ${cell.sha256.slice(0, 12)}${slices}) |`;
     }),
     "",
   ];
+  const stepped = record.cells.filter((cell) => cell.steps?.length);
+  if (stepped.length) {
+    lines.push("## Steps", "");
+    for (const cell of stepped)
+      lines.push(
+        `- ${cell.id}: ${(cell.steps ?? []).map((step) => `\`${step.action}\`${step.ok ? "" : " (failed)"}`).join(", then ")}`,
+      );
+    lines.push("");
+  }
   if (Object.keys(record.requiredProbes ?? {}).length) {
     lines.push("## Required probes", "");
     for (const [page, ids] of Object.entries(record.requiredProbes ?? {}))

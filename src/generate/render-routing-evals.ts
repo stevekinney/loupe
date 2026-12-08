@@ -43,6 +43,12 @@ const uiRulesCases: Omit<RoutingCase, "skill">[] = [
       "Add a hover effect and a fade-in entrance animation to the product cards on a shop's grid page. Write the CSS.",
   },
   {
+    name: "loads-design-new-screen",
+    shouldLoad: true,
+    prompt:
+      "Design and build a team members page for our admin app: a list of people with their roles, and a way to invite someone new.",
+  },
+  {
     name: "skips-sql-migration",
     shouldLoad: false,
     prompt:
@@ -104,6 +110,18 @@ const uiVerifyCases: Omit<RoutingCase, "skill">[] = [
     shouldLoad: true,
     prompt:
       "The redesigned onboarding flow is done on this branch. Is it ready to hand to the design reviewer? Show me the evidence.",
+  },
+  {
+    name: "verify-loads-review-existing-page",
+    shouldLoad: true,
+    prompt:
+      "I didn't change anything, but the team page at http://localhost:3000/team has always looked off to me. Review it and tell me what's wrong with it.",
+  },
+  {
+    name: "verify-loads-probe-page",
+    shouldLoad: true,
+    prompt:
+      "Probe http://localhost:3000/settings against the forms and focus rules and give me the pass and fail list. I don't need screenshots.",
   },
   {
     name: "verify-skips-write-css",

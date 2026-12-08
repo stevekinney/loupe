@@ -9,6 +9,8 @@ export type ProbeContext = {
   page: Page;
   scope: Locator;
   mode: "fixture" | "page";
+  /** True when the page was put into this state by --step actions, so it is not a page nobody has touched. */
+  stepped?: boolean;
 };
 
 export type Finding = {

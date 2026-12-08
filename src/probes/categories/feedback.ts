@@ -151,7 +151,9 @@ export const probes: Probe[] = [
           for (const table of root.querySelectorAll("table")) {
             const rows = [...table.querySelectorAll("tbody tr")];
             const blank = rows.every((row) => !row.textContent?.trim());
-            if (table.querySelector("th") && blank) containers.add(table);
+            // A table hidden while a separate empty-state block stands in for it is judged through that block.
+            if (table.querySelector("th") && blank && table.checkVisibility())
+              containers.add(table);
           }
           const findings: { message: string; element: string }[] = [];
           for (const container of containers) {

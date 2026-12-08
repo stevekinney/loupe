@@ -36,6 +36,7 @@ import {
   quickWidths,
   renderReport,
 } from "../verify/record";
+import { parseSteps } from "../verify/steps";
 import {
   loadPlaywright,
   probeExitCode,
@@ -48,6 +49,7 @@ const usage = `Usage: ui-verify <command> [options]
 Commands:
   capture    --page <name>=<url> (repeat for each page and state) [--tier quick|full]
              [--widths 375,1280] [--themes light,dark] [--category <keys>] [--rules <ids>]
+             [--step <page>=<action>] (repeat; a page's steps run in order before its capture)
              [--ready <page>=<selector>] [--probe-scope <page>=<selector>]
              [--require-probe <page>=<ids>] (repeat per page)
              [--base <git ref>] [--out <folder>]
@@ -56,6 +58,14 @@ Commands:
   compare    --base <record folder> --candidate <record folder>
   check      --record <folder> [--revision <full commit SHA>] [--require-probe <page>=<ids>]
              [--probe-scope <page>=<selector>]
+
+Steps put a page into a state its URL can't reach. Each is one action:
+  click:<selector>  hover:<selector>  focus:<selector>  wait:<selector>
+  fill:<selector>=<value>  press:<key>
+Give the same URL a second --page name for each state, and its own steps.
+
+A page taller than the viewport is also written as viewport-height slices. Read the slices, not only the
+full-page image: a tall image is scaled down when a model reads it.
 
 The record folder defaults to .loupe/verify/<time> and is printed by capture.`;
 
@@ -158,6 +168,7 @@ async function capture(
   if (new Set(names).size !== names.length)
     throw new Error("Each --page needs a distinct name.");
   const ready = pageOptions((values.ready as string[] | undefined) ?? [], "ready", names);
+  const steps = parseSteps((values.step as string[] | undefined) ?? [], names);
   const probeScopes = pageOptions(
     (values["probe-scope"] as string[] | undefined) ?? [], "probe-scope", names,
   );
@@ -250,7 +261,11 @@ async function capture(
       for (const theme of themes)
         for (const width of widths) {
           const cell = await captureCell(
-            browser, folder, { ...page, readySelector: ready.get(page.name) }, width, theme,
+            browser,
+            folder,
+            { ...page, readySelector: ready.get(page.name), steps: steps.get(page.name) },
+            width,
+            theme,
           );
           cells.push(cell);
           console.error(`captured ${cell.id}`);
@@ -270,6 +285,7 @@ async function capture(
           height: captureHeight,
           colorScheme: cell.theme,
           readySelector: ready.get(cell.page),
+          steps: steps.get(cell.page),
         });
         const exitCode = probeExitCode(rows);
         probeRuns.push({
@@ -318,6 +334,7 @@ async function capture(
         themes,
         probesSelected: probeRuns.length > 0,
         base,
+        steppedPages: [...steps.keys()],
       }),
     };
     writeJson(join(folder, "record.json"), record);
@@ -329,8 +346,17 @@ async function capture(
   console.log(
     `\nCells to judge cold, one verdict each, before opening any reference:`,
   );
-  for (const cell of cells)
+  for (const cell of cells) {
     console.log(`  ${cell.id}  ${join(folder, cell.capture)}`);
+    for (const slice of cell.slices ?? [])
+      console.log(`    slice at ${slice.top} px  ${join(folder, slice.capture)}`);
+    for (const step of cell.steps ?? [])
+      if (!step.ok) console.log(`    step failed: ${step.action}: ${step.error}`);
+  }
+  if (cells.some((cell) => cell.slices?.length))
+    console.log(
+      `\nRead every slice of a cell before its verdict. The full-page image shows the layout; the slices show the detail.`,
+    );
   return 0;
 }
 
@@ -496,6 +522,14 @@ function check(
     } else if (createHash("sha256").update(readFileSync(path)).digest("hex") !== cell.sha256) {
       readiness.blockers.push(`${cell.id}: capture changed after it was recorded.`);
     }
+    for (const [index, slice] of (cell.slices ?? []).entries()) {
+      const slicePath = join("captures", `${cell.id}.slice-${String(index + 1).padStart(2, "0")}.png`);
+      const file = join(folder, slicePath);
+      if (slice.capture !== slicePath || !statSync(file, { throwIfNoEntry: false })?.isFile())
+        readiness.blockers.push(`${cell.id}: slice ${index + 1} is missing.`);
+      else if (createHash("sha256").update(readFileSync(file)).digest("hex") !== slice.sha256)
+        readiness.blockers.push(`${cell.id}: slice ${index + 1} changed after it was recorded.`);
+    }
   }
   readiness.ready = readiness.blockers.length === 0;
   const comparisonPath = join(folder, "comparison.md");
@@ -520,6 +554,7 @@ async function main(): Promise<number> {
       category: { type: "string" },
       rules: { type: "string" },
       ready: { type: "string", multiple: true },
+      step: { type: "string", multiple: true },
       "probe-scope": { type: "string", multiple: true },
       "require-probe": { type: "string", multiple: true },
       base: { type: "string" },

@@ -752,7 +752,7 @@ export const probes: Probe[] = [
     id: "UI-050",
     tier: "behavior",
     calibration: { representable: true },
-    async run({ page, scope }) {
+    async run({ page, scope, stepped }) {
       const inputs = scope.locator("input");
       const emailIndices = await inputs.evaluateAll((elements) =>
         elements.flatMap((element, position) => {
@@ -831,13 +831,18 @@ export const probes: Probe[] = [
             };
           });
         const name = `email#${index}`;
+        // On a page reached with --step, a field the steps already left marked wrong (a submitted form) may keep
+        // its error while it is corrected: "before first blur" can no longer be observed there.
+        const before = stepped ? await readError() : null;
+        const alreadyFlagged =
+          Boolean(before?.text) || Boolean(before?.invalid);
         await field.focus();
         await page.keyboard.press("ControlOrMeta+A");
         await page.keyboard.press("Delete");
         await page.keyboard.type("a@");
         await settleFrames(page);
         const typing = await readError();
-        if (typing.text || typing.invalid) {
+        if (!alreadyFlagged && (typing.text || typing.invalid)) {
           findings.push({
             message: `error shown while still typing (value "a@", no blur): text "${typing.text.slice(0, 60)}", aria-invalid=${typing.invalid}`,
             element: name,
