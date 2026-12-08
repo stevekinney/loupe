@@ -22,6 +22,26 @@ export const stepKinds = ["click", "hover", "focus", "fill", "press", "wait"];
 
 const stepTimeout = 5_000;
 
+/**
+ * Where a fill's CSS selector ends: the first equals sign outside square brackets and quotes. An attribute selector
+ * such as [name="email"] stays whole, and so does a value with its own equals signs, such as a URL with a query.
+ */
+function selectorEnd(rest: string): number {
+  let depth = 0;
+  let quote = "";
+  for (let index = 0; index < rest.length; index += 1) {
+    const character = rest[index];
+    if (quote) {
+      if (character === "\\") index += 1;
+      else if (character === quote) quote = "";
+    } else if (character === '"' || character === "'") quote = character;
+    else if (character === "[") depth += 1;
+    else if (character === "]") depth = Math.max(0, depth - 1);
+    else if (character === "=" && depth === 0) return index;
+  }
+  return -1;
+}
+
 /** Parses `click:<selector>`, `hover:<selector>`, `focus:<selector>`, `fill:<selector>=<value>`, `press:<key>`, `wait:<selector>`. */
 export function parseStep(action: string): Step {
   const split = action.indexOf(":");
@@ -33,8 +53,7 @@ export function parseStep(action: string): Step {
     );
   if (kind === "press") return { kind, key: rest };
   if (kind === "fill") {
-    // The value follows the last equals sign, so an attribute selector such as [name="email"] stays whole.
-    const equals = rest.lastIndexOf("=");
+    const equals = selectorEnd(rest);
     if (equals < 1)
       throw new Error(`fill needs <selector>=<value>, got "${action}"`);
     return {
@@ -77,6 +96,9 @@ async function runStep(page: Page, step: Step): Promise<void> {
     case "hover":
       return target.hover({ timeout: stepTimeout });
     case "focus":
+      // After a click the browser is in pointer mode, where a scripted focus draws no :focus-visible ring. A bare
+      // Shift press puts it back in keyboard mode without typing or moving anything.
+      await page.keyboard.press("Shift");
       return target.focus({ timeout: stepTimeout });
     case "fill":
       return target.fill(step.value, { timeout: stepTimeout });

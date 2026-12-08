@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Browser } from "playwright";
+import type { Browser, Page } from "playwright";
 import { collectBoxes } from "./boxes";
 import { waitForExpectedState } from "./page-ready";
 import { cellId, type Cell, type Slice, type Theme } from "./record";
@@ -12,6 +12,19 @@ export const captureHeight = 900;
 export const sliceOverlap = 100;
 /** Slices past this many are not written; the cell records that the page ran longer. */
 export const maximumSlices = 12;
+
+/**
+ * True when a modal covers the viewport: a native dialog opened with showModal(), or a visible aria-modal element.
+ * A dialog opened with show() or the open attribute is not modal, and the page around it is still in use.
+ */
+export async function isModalOpen(tab: Page): Promise<boolean> {
+  return tab.evaluate(() =>
+    [...document.querySelectorAll('dialog:modal, [aria-modal="true"]')].some((element) => {
+      const rect = element.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0 && getComputedStyle(element).visibility !== "hidden";
+    }),
+  );
+}
 
 /**
  * Where to cut a page into viewport-height slices. A model reading a tall full-page image sees it scaled down
@@ -85,12 +98,7 @@ export async function captureCell(
       .catch(() => false);
     // An open modal belongs to the viewport: a full-page image shows its backdrop ending partway down a page it
     // really covers, and a reviewer reports that as a defect. Capture what a person sees instead.
-    const modalOpen = await tab.evaluate(() =>
-      [...document.querySelectorAll('dialog[open], [aria-modal="true"]')].some((element) => {
-        const rect = element.getBoundingClientRect();
-        return rect.width > 0 && rect.height > 0 && getComputedStyle(element).visibility !== "hidden";
-      }),
-    );
+    const modalOpen = await isModalOpen(tab);
     const image = await tab.screenshot({
       fullPage: !modalOpen,
       animations: "disabled",

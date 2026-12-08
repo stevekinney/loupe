@@ -20,18 +20,18 @@ Each page at each width and theme is one cell, named `<page>@<width>-<theme>`, s
 | `hover:<selector>` | Moves the pointer over it |
 | `focus:<selector>` | Focuses it, with its keyboard focus ring |
 | `press:<key>` | Presses a key, such as `Tab`, `Enter`, `Escape` or `ArrowDown` |
-| `fill:<selector>=<value>` | Types a value into a field; the value follows the last equals sign |
+| `fill:<selector>=<value>` | Types a value into a field. The selector is CSS, and the value is everything after the first equals sign outside its brackets and quotes, so the value may hold equals signs of its own |
 | `wait:<selector>` | Waits until the element is visible |
 
 Selectors are Playwright selectors, so `text=Delete account` and `[role="dialog"]` both work. Each action waits up to five seconds. The first failed step stops that page's remaining steps, is recorded with the browser's error, and blocks the check, because the capture is not the state it is named for.
 
-`focus:` shows the control's keyboard focus ring, and `press:Tab` moves focus on from there. A `click:` focuses the control without the ring and leaves the pointer over it, so the capture shows its hover style too.
+`focus:` shows the control's keyboard focus ring, also after a `click:`, and `press:Tab` moves focus on from there. A `click:` focuses the control without the ring and leaves the pointer over it, so the capture shows its hover style too.
 
 Probes run the same steps before they measure. A probe that reloads or navigates the page itself measures it before the steps, and the report says so.
 
 ## An open modal
 
-When a dialog or an element with `aria-modal="true"` is open, the capture is the viewport a person sees and not the full page, and it has no slices. A full-page image would show the backdrop ending partway down a page it really covers. The report lists what that leaves out under Not verified.
+When a modal dialog (one opened with `showModal()`) or a visible element with `aria-modal="true"` is open, the capture is the viewport a person sees and not the full page, and it has no slices. A full-page image would show the backdrop ending partway down a page it really covers. A dialog that is open but not modal leaves the page in use, so that page is captured whole. The report lists what that leaves out under Not verified.
 
 ## Waiting for a state
 

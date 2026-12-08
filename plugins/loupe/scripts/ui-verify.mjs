@@ -266,6 +266,27 @@ function renderReport(record, readiness, ledger, comparisons = []) {
 // src/verify/steps.ts
 var stepKinds = ["click", "hover", "focus", "fill", "press", "wait"];
 var stepTimeout = 5000;
+function selectorEnd(rest) {
+  let depth = 0;
+  let quote = "";
+  for (let index = 0;index < rest.length; index += 1) {
+    const character = rest[index];
+    if (quote) {
+      if (character === "\\")
+        index += 1;
+      else if (character === quote)
+        quote = "";
+    } else if (character === '"' || character === "'")
+      quote = character;
+    else if (character === "[")
+      depth += 1;
+    else if (character === "]")
+      depth = Math.max(0, depth - 1);
+    else if (character === "=" && depth === 0)
+      return index;
+  }
+  return -1;
+}
 function parseStep(action) {
   const split = action.indexOf(":");
   const kind = action.slice(0, split);
@@ -275,7 +296,7 @@ function parseStep(action) {
   if (kind === "press")
     return { kind, key: rest };
   if (kind === "fill") {
-    const equals = rest.lastIndexOf("=");
+    const equals = selectorEnd(rest);
     if (equals < 1)
       throw new Error(`fill needs <selector>=<value>, got "${action}"`);
     return {
@@ -311,6 +332,7 @@ async function runStep(page, step) {
     case "hover":
       return target.hover({ timeout: stepTimeout });
     case "focus":
+      await page.keyboard.press("Shift");
       return target.focus({ timeout: stepTimeout });
     case "fill":
       return target.fill(step.value, { timeout: stepTimeout });
@@ -334,6 +356,12 @@ async function runSteps(page, steps) {
 var captureHeight = 900;
 var sliceOverlap = 100;
 var maximumSlices = 12;
+async function isModalOpen(tab) {
+  return tab.evaluate(() => [...document.querySelectorAll('dialog:modal, [aria-modal="true"]')].some((element) => {
+    const rect = element.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0 && getComputedStyle(element).visibility !== "hidden";
+  }));
+}
 function sliceTops(pageHeight) {
   if (pageHeight <= captureHeight)
     return [];
@@ -382,10 +410,7 @@ async function captureCell(browser, folder, page, width, theme) {
         characterData: true
       });
     }), undefined, { timeout: 5000 }).then(() => true).catch(() => false);
-    const modalOpen = await tab.evaluate(() => [...document.querySelectorAll('dialog[open], [aria-modal="true"]')].some((element) => {
-      const rect = element.getBoundingClientRect();
-      return rect.width > 0 && rect.height > 0 && getComputedStyle(element).visibility !== "hidden";
-    }));
+    const modalOpen = await isModalOpen(tab);
     const image = await tab.screenshot({
       fullPage: !modalOpen,
       animations: "disabled",

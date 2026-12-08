@@ -23719,6 +23719,7 @@ async function runStep(page, step) {
     case "hover":
       return target.hover({ timeout: stepTimeout });
     case "focus":
+      await page.keyboard.press("Shift");
       return target.focus({ timeout: stepTimeout });
     case "fill":
       return target.fill(step.value, { timeout: stepTimeout });
