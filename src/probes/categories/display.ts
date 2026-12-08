@@ -988,7 +988,7 @@ export const probes: Probe[] = [
                     child.nodeType === Node.TEXT_NODE &&
                     (child.textContent ?? "").trim() !== "",
                 );
-              if (!holdsContent || !element.checkVisibility()) continue;
+              if (!holdsContent || !element.checkVisibility({ visibilityProperty: true })) continue;
               if (effective(element) <= 0.01) continue;
               element.setAttribute("data-loupe-shown", "");
               marked++;

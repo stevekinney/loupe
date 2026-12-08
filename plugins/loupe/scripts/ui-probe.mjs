@@ -10085,7 +10085,7 @@ var probes8 = [
             if (element.closest("script, style, template"))
               continue;
             const holdsContent = element.matches("img, svg, canvas, video, picture") || [...element.childNodes].some((child) => child.nodeType === Node.TEXT_NODE && (child.textContent ?? "").trim() !== "");
-            if (!holdsContent || !element.checkVisibility())
+            if (!holdsContent || !element.checkVisibility({ visibilityProperty: true }))
               continue;
             if (effective(element) <= 0.01)
               continue;

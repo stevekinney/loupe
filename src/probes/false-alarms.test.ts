@@ -455,3 +455,17 @@ test("UI-275 measures a squeezed paragraph that also holds a hidden child", asyn
   );
   expect(result.status).toBe("fail");
 });
+
+// Review finding on UI-265: content kept at visibility: hidden was never shown, so it can't go missing when reduced
+// motion drops its opacity.
+test("UI-265 does not report content that was never visible", async () => {
+  const result = await runProbe(
+    `<!doctype html><title>Order</title><style>
+.tip { visibility: hidden }
+@media (prefers-reduced-motion: reduce) { .tip { opacity: 0 } }</style>
+<body><p>Order placed</p><p class="tip">Shown on hover</p></body>`,
+    false,
+    "UI-265",
+  );
+  expect(result).toEqual({ status: "pass" });
+});
