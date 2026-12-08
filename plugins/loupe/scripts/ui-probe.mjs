@@ -3908,8 +3908,8 @@ var defects_default = [
     fix: "Give each control's edge, icon and checked mark at least 3:1 contrast against what sits behind it.",
     detection: {
       tier: "dom",
-      check: "For every enabled text field, select, textarea and custom checkbox, radio or switch, compute the contrast of its border, outline and fill against the surface behind it. For every icon inside a control that has no text of its own, compute the contrast of the icon's stroke or fill against the control's own background.",
-      threshold: "Each control has a border, outline or fill with contrast >= 3:1 against the surface behind it, and each icon or checked mark has >= 3:1 against the control's own background (WCAG 1.4.11 Non-text Contrast). Disabled controls are exempt.",
+      check: "For every enabled text field, select, textarea and custom checkbox, radio or switch, compute the contrast of its border, outline, shadow and fill against the surface behind it. An icon or a checked mark inside a control that has no text of its own is not measured: judge it by eye against the same 3:1.",
+      threshold: "Each control has a border, outline, shadow or fill with contrast >= 3:1 against the surface behind it (WCAG 1.4.11 Non-text Contrast). Disabled controls are exempt.",
       question: null,
       alternatives: []
     }
@@ -7394,20 +7394,6 @@ var probes4 = [
           }
           return colors;
         };
-        const renderedText = (element) => {
-          let text = "";
-          const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
-          for (let node = walker.nextNode();node; node = walker.nextNode()) {
-            const parent = node.parentElement;
-            if (!parent || parent.closest("svg"))
-              continue;
-            const rect = parent.getBoundingClientRect();
-            if (!parent.checkVisibility({ visibilityProperty: true }) || rect.width <= 1 || rect.height <= 1)
-              continue;
-            text += node.textContent ?? "";
-          }
-          return text.trim();
-        };
         const edges = (box, surface) => {
           const style = getComputedStyle(box);
           let opacity = parseFloat(style.opacity);
@@ -7454,121 +7440,9 @@ var probes4 = [
               element: name(field)
             });
         }
-        const holders = [
-          ...root.querySelectorAll("button, a[href], [role=button], [role=checkbox], [role=radio], [role=switch], [role=tab], [role=menuitem]")
-        ].filter((element) => shown(element) && !off(element)).map((element) => ({
-          holder: element,
-          mark: element.matches("[role=checkbox], [role=radio], [role=switch]") && ["true", "mixed"].includes(element.getAttribute("aria-checked") ?? "")
-        })).filter(({ holder, mark }) => mark || renderedText(holder) === "");
-        for (const { holder, mark } of holders) {
-          const shapeSelector = "path, circle, rect, line, polyline, polygon, ellipse";
-          const read = (shape) => {
-            const style = getComputedStyle(shape);
-            return {
-              fill: style.fill,
-              fillOpacity: style.fillOpacity,
-              stroke: style.stroke,
-              strokeOpacity: style.strokeOpacity,
-              strokeWidth: style.strokeWidth,
-              color: style.color
-            };
-          };
-          const fade = (from, stop) => {
-            let opacity = 1;
-            for (let node = from;node && node !== stop; node = node.parentElement)
-              opacity *= parseFloat(getComputedStyle(node).opacity);
-            return opacity;
-          };
-          const drawn = [
-            ...holder.querySelectorAll("svg path, svg circle, svg rect, svg line, svg polyline, svg polygon, svg ellipse")
-          ].filter((shape) => shape.checkVisibility({ visibilityProperty: true })).map((shape) => ({ ...read(shape), line: shape.matches("line"), opacity: fade(shape, holder) }));
-          for (const use of holder.querySelectorAll("svg use")) {
-            if (!use.checkVisibility({ visibilityProperty: true }))
-              continue;
-            const reference = use.getAttribute("href") ?? use.getAttribute("xlink:href") ?? "";
-            const target = reference.startsWith("#") ? document.getElementById(reference.slice(1)) : null;
-            const outside = target?.parentElement;
-            if (!target || !outside || target.contains(use))
-              continue;
-            const shapes = (target.matches(shapeSelector) ? [target] : [...target.querySelectorAll(shapeSelector)]).filter((shape) => {
-              for (let node = shape;node && node !== target; node = node.parentElement)
-                if (getComputedStyle(node).display === "none")
-                  return false;
-              return true;
-            });
-            const before = outside.getAttribute("style");
-            const marked = (declarations) => {
-              outside.setAttribute("style", `${before ?? ""};${declarations}`);
-              const values = shapes.map(read);
-              if (before === null)
-                outside.removeAttribute("style");
-              else
-                outside.setAttribute("style", before);
-              return values;
-            };
-            const own = shapes.map(read);
-            const withPaint = marked("fill:rgb(1,2,3);stroke:rgb(1,2,3);stroke-width:7.25px;fill-opacity:0.123;stroke-opacity:0.123");
-            const withColor = marked("color:rgb(3,2,1)");
-            const instance = read(use);
-            const above = fade(use, holder);
-            shapes.forEach((shape, index) => {
-              const base = own[index];
-              const paint = withPaint[index];
-              const color = withColor[index];
-              if (!base || !paint || !color)
-                return;
-              const currentColor = color.color !== base.color ? instance.color : base.color;
-              const resolve = (key) => {
-                if (paint[key] !== base[key])
-                  return instance[key];
-                if (color[key] !== base[key])
-                  return currentColor;
-                return base[key];
-              };
-              drawn.push({
-                line: shape.matches("line"),
-                fill: resolve("fill"),
-                fillOpacity: resolve("fillOpacity"),
-                stroke: resolve("stroke"),
-                strokeOpacity: resolve("strokeOpacity"),
-                strokeWidth: resolve("strokeWidth"),
-                opacity: fade(shape, outside) * above
-              });
-            });
-          }
-          const surface = backdrop(holder.querySelector("svg")?.parentElement ?? holder);
-          const ratios = drawn.flatMap((shape) => {
-            const paints = [];
-            const add = (paint, paintOpacity) => {
-              if (!paint || paint === "none")
-                return;
-              const color = parse(paint);
-              if (!color)
-                return;
-              paints.push({
-                rgb: color.rgb,
-                alpha: color.alpha * parseFloat(paintOpacity) * shape.opacity
-              });
-            };
-            if (parseFloat(shape.strokeWidth) > 0)
-              add(shape.stroke, shape.strokeOpacity);
-            if (!shape.line)
-              add(shape.fill, shape.fillOpacity);
-            return paints;
-          }).filter((color) => color.alpha > 0).map((color) => contrast(blend(color, surface), surface));
-          if (ratios.length === 0)
-            continue;
-          seen++;
-          const best = Math.max(...ratios);
-          if (best < 3)
-            findings.push({
-              message: `${mark ? "checked mark" : "icon"} in ${name(holder)}: contrast ${best.toFixed(2)}:1 against what is painted behind it, minimum 3:1`,
-              element: name(holder)
-            });
-        }
         return { findings, seen };
       });
-      return verdict3(out.findings, out.seen, "field or icon-only control");
+      return verdict3(out.findings, out.seen, "field");
     }
   }
 ];

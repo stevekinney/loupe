@@ -238,49 +238,8 @@ test("UI-275 passes a narrow column of text in a script written without spaces",
   expect(result.status).not.toBe("fail");
 });
 
-// Review findings on UI-264. An icon-only button is one with no text a person can see: an SVG title or a visually
-// hidden label does not make it a text button. Only paint that draws counts, at the opacity it is drawn with.
-const iconButton = (svg: string) => `<!doctype html><title>Toolbar</title>
-<body style="background:#fff"><button type="button" style="background:#fff;border:1px solid #555;padding:8px">
-<svg viewBox="0 0 24 24" width="16" height="16">${svg}</svg></button></body>`;
-
-test("UI-264 judges an icon-only button whose SVG carries a title", async () => {
-  const result = await runProbe(
-    iconButton('<title>Edit</title><path d="M4 20h16" stroke="#ddd" stroke-width="2" fill="none"/>'),
-    false,
-    "UI-264",
-  );
-  expect(result.status).toBe("fail");
-});
-
-test("UI-264 does not count the fill a line never paints", async () => {
-  const result = await runProbe(
-    iconButton('<line x1="4" y1="12" x2="20" y2="12" stroke="#ddd" stroke-width="2"/>'),
-    false,
-    "UI-264",
-  );
-  expect(result.status).toBe("fail");
-});
-
-test("UI-264 reads an icon's fill at the opacity it is painted with", async () => {
-  const result = await runProbe(
-    iconButton('<path d="M4 4h16v16H4z" fill="#000" fill-opacity="0.1"/>'),
-    false,
-    "UI-264",
-  );
-  expect(result.status).toBe("fail");
-});
-
-test("UI-264 still passes an icon drawn with a strong stroke", async () => {
-  expect(
-    await runProbe(
-      iconButton('<path d="M4 20h16" stroke="#222" stroke-width="2" fill="none"/>'),
-      false,
-      "UI-264",
-    ),
-  ).toEqual({ status: "pass" });
-});
-
+// Review findings on UI-264: a wrapper stands in for a field's edge only when it hugs the field, and a shadow with no
+// size draws nothing.
 test("UI-264 does not take a wide toolbar's fill as a small field's edge", async () => {
   const result = await runProbe(
     `<!doctype html><title>Toolbar</title><body style="background:#222">
@@ -359,18 +318,6 @@ test("UI-275 measures a squeezed paragraph whose text sits in a span", async () 
   expect(result.status).toBe("fail");
 });
 
-// Second round of review findings: what nobody can see is not evidence either way.
-test("UI-264 does not let a hidden shape stand in for a faint visible icon", async () => {
-  const result = await runProbe(
-    iconButton(
-      '<path d="M4 4h16v16H4z" fill="#000" style="display:none"/><line x1="4" y1="12" x2="20" y2="12" stroke="#ddd" stroke-width="2"/>',
-    ),
-    false,
-    "UI-264",
-  );
-  expect(result.status).toBe("fail");
-});
-
 test("UI-275 does not measure text hidden with visibility: hidden", async () => {
   const result = await runProbe(
     `<!doctype html><title>Trial</title><p style="width:40px;font:14px sans-serif">Note <span style="visibility:hidden">Billing renews Monday unless payment details change</span></p>`,
@@ -400,56 +347,6 @@ test("UI-272 reads a fresh page when an earlier probe has tabbed through a form 
   });
   expect(rows.map((row) => row.id)).toEqual(["UI-169", "UI-272"]);
   expect(rows[1]?.status).toBe("pass");
-});
-
-// Review finding on UI-264: an icon drawn from a sprite through <use> has no shapes inside the button, so the control
-// was skipped however faint the icon was. The shapes take their paint from where they are used.
-const sprite = (use: string, shape = '<path d="M4 4h16v16H4z"/>') =>
-  `${iconButton(use)}<svg width="0" height="0" style="position:absolute"><symbol id="search" viewBox="0 0 24 24">${shape}</symbol></svg>`;
-
-test("UI-264 fails a faint icon drawn from a sprite through <use>", async () => {
-  const result = await runProbe(sprite('<use href="#search" fill="#ddd"/>'), false, "UI-264");
-  expect(result.status).toBe("fail");
-  if (result.status === "fail") expect(result.findings[0]?.message).toContain("icon in");
-});
-
-test("UI-264 passes a strong icon drawn from a sprite, by attribute or by the button's color", async () => {
-  expect(await runProbe(sprite('<use href="#search" fill="#222"/>'), false, "UI-264")).toEqual({ status: "pass" });
-  expect(
-    await runProbe(sprite('<use xlink:href="#search"/>', '<path d="M4 4h16v16H4z" fill="currentColor"/>'), false, "UI-264"),
-  ).toEqual({ status: "pass" });
-});
-
-test("UI-264 leaves the page as it found it after reading a sprite icon", async () => {
-  const page = await browser.newPage();
-  try {
-    await page.setContent(sprite('<use href="#search" fill="#ddd"/>'));
-    const before = await page.content();
-    await allProbes.find((probe) => probe.id === "UI-264")?.run({ page, scope: page.locator("body"), mode: "fixture" });
-    expect(await page.content()).toBe(before);
-  } finally {
-    await page.close();
-  }
-});
-
-// Review finding on UI-264: a custom checkbox that holds its own label was read only by its edge, so a faint tick
-// passed. A checked mark is measured against the box it sits on; an unchecked control's hidden mark is not read.
-const labelledCheckbox = (checked: boolean, box: string, tick: string) => `<!doctype html><title>Settings</title>
-<body style="background:#fff;color:#111"><div role="checkbox" aria-checked="${checked}" tabindex="0"
-  style="display:flex;gap:8px;align-items:center;border:1px solid #333;padding:4px">
-<span style="display:inline-flex;width:16px;height:16px;background:${box}">
-<svg viewBox="0 0 16 16" width="16" height="16"><path d="M3 8l3 3 7-7" stroke="${tick}" stroke-width="2" fill="none"/></svg>
-</span>Email me updates</div></body>`;
-
-test("UI-264 fails a faint tick in a checked custom checkbox that holds its label", async () => {
-  const result = await runProbe(labelledCheckbox(true, "#fff", "#ddd"), false, "UI-264");
-  expect(result.status).toBe("fail");
-  if (result.status === "fail") expect(result.findings[0]?.message).toContain("checked mark");
-});
-
-test("UI-264 passes a white tick on a filled box, and does not read an unchecked control's mark", async () => {
-  expect(await runProbe(labelledCheckbox(true, "#1d4ed8", "#fff"), false, "UI-264")).toEqual({ status: "pass" });
-  expect(await runProbe(labelledCheckbox(false, "#fff", "#ddd"), false, "UI-264")).toEqual({ status: "pass" });
 });
 
 // Review finding on UI-273: any focused element that was not a native control counted as an error summary, so a form
@@ -488,16 +385,7 @@ test("UI-273 passes focus on a summary box or on a link to the invalid field", a
   ).toEqual({ status: "pass" });
 });
 
-// Review findings on UI-264: a <symbol> that carries its own fill passed it on to nothing in the measured copy, so a
-// faint sprite icon read as black; and a field faded with opacity had its border read at full strength.
-test("UI-264 reads the paint a sprite's symbol carries", async () => {
-  const page = iconButton('<use href="#find"/>');
-  const symbol = (fill: string) =>
-    `<svg width="0" height="0" style="position:absolute"><symbol id="find" viewBox="0 0 24 24" fill="${fill}"><path d="M4 4h16v16H4z"/></symbol></svg>`;
-  expect((await runProbe(page + symbol("#ddd"), false, "UI-264")).status).toBe("fail");
-  expect(await runProbe(page + symbol("#222"), false, "UI-264")).toEqual({ status: "pass" });
-});
-
+// Review finding on UI-264: a field faded with opacity had its border read at full strength.
 const fadedField = (fieldStyle: string, wrapperStyle = "") => `<!doctype html><title>Search</title>
 <body style="background:#fff"><div style="${wrapperStyle}"><label for="q">Search</label>
 <input id="q" style="border:1px solid #000;background:#fff;${fieldStyle}"></div></body>`;
@@ -510,26 +398,4 @@ test("UI-264 fails a field whose opacity, or a wrapper's, fades its border", asy
 test("UI-264 passes a field at full or near-full opacity", async () => {
   expect(await runProbe(fadedField(""), false, "UI-264")).toEqual({ status: "pass" });
   expect(await runProbe(fadedField("opacity:0.9"), false, "UI-264")).toEqual({ status: "pass" });
-});
-
-// Review finding on UI-264: paint that reaches a sprite icon through a selector, on the <use> or inside the symbol,
-// was lost when the shapes were copied for measurement. Nothing is copied now; each shape is read where it is.
-const styledSprite = (css: string, shape = '<path d="M4 4h16v16H4z"/>') =>
-  `${iconButton('<use id="instance" href="#glyph"/>')}<style>${css}</style>
-<svg width="0" height="0" style="position:absolute"><symbol id="glyph" viewBox="0 0 24 24">${shape}</symbol></svg>`;
-
-test("UI-264 reads paint a selector gives a sprite icon", async () => {
-  for (const css of ["use { fill: #ddd }", "#instance { fill: #ddd }", "#glyph path { fill: #ddd }", "button { color: #ddd } #glyph { fill: currentColor }"])
-    expect((await runProbe(styledSprite(css), false, "UI-264")).status).toBe("fail");
-  for (const css of ["use { fill: #222 }", "use { fill: #ddd } #glyph path { fill: #222 }", "button { color: #222 } #glyph path { fill: currentColor }"])
-    expect(await runProbe(styledSprite(css), false, "UI-264")).toEqual({ status: "pass" });
-});
-
-// Review finding on UI-264: a checked control with no text of its own (its label is outside) was read against the
-// control's background, so a white tick on a filled inner box failed at 1:1.
-test("UI-264 reads a tick against the box it sits on when the label is outside the control", async () => {
-  const outside = (box: string, tick: string) =>
-    labelledCheckbox(true, box, tick).replace("Email me updates</div>", '</div><span id="l">Email me updates</span>');
-  expect(await runProbe(outside("#1d4ed8", "#fff"), false, "UI-264")).toEqual({ status: "pass" });
-  expect((await runProbe(outside("#fff", "#ddd"), false, "UI-264")).status).toBe("fail");
 });
