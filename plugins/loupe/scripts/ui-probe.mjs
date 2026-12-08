@@ -7403,16 +7403,25 @@ var probes4 = [
               break;
             opacity *= parseFloat(getComputedStyle(node).opacity);
           }
-          const colors = [];
+          const fill = parse(style.backgroundColor);
+          const filled = fill && fill.alpha > 0 ? blend(fill, surface) : surface;
+          const underBorder = style.backgroundClip.startsWith("border-box") ? filled : surface;
+          const paints = [];
           for (const side of ["Top", "Right", "Bottom", "Left"]) {
             if (parseFloat(style[`border${side}Width`]) > 0 && !["none", "hidden"].includes(style[`border${side}Style`]))
-              colors.push(style[`border${side}Color`]);
+              paints.push({ color: style[`border${side}Color`], over: underBorder });
           }
           if (parseFloat(style.outlineWidth) > 0 && style.outlineStyle !== "none")
-            colors.push(style.outlineColor);
-          colors.push(...shadowColors(style.boxShadow));
-          colors.push(style.backgroundColor);
-          return colors.map(parse).filter((color) => !!color && color.alpha > 0).map((color) => contrast(blend({ rgb: color.rgb, alpha: color.alpha * opacity }, surface), surface));
+            paints.push({ color: style.outlineColor, over: surface });
+          for (const color of shadowColors(style.boxShadow))
+            paints.push({ color, over: surface });
+          paints.push({ color: style.backgroundColor, over: surface });
+          return paints.flatMap(({ color, over }) => {
+            const parsed = parse(color);
+            if (!parsed || parsed.alpha === 0)
+              return [];
+            return [contrast(blend({ rgb: blend(parsed, over), alpha: opacity }, surface), surface)];
+          });
         };
         const fieldSelector = "input:not([type=hidden], [type=checkbox], [type=radio], [type=range], [type=file], [type=color], [type=submit], [type=button], [type=reset], [type=image]), select, textarea, [role=textbox], [role=combobox], [role=checkbox], [role=radio], [role=switch]";
         const fields = [

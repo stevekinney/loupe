@@ -733,25 +733,28 @@ export const probes: Probe[] = [
             if (fill && fill.alpha > 0) break;
             opacity *= parseFloat(getComputedStyle(node).opacity);
           }
-          const colors: string[] = [];
+          // The box's fill runs under its border unless background-clip keeps it inside, so a see-through border is
+          // painted over the fill; an outline and a shadow lie outside the box, over the surface.
+          const fill = parse(style.backgroundColor);
+          const filled = fill && fill.alpha > 0 ? blend(fill, surface) : surface;
+          const underBorder = style.backgroundClip.startsWith("border-box") ? filled : surface;
+          const paints: { color: string; over: number[] }[] = [];
           for (const side of ["Top", "Right", "Bottom", "Left"] as const) {
             if (
               parseFloat(style[`border${side}Width`]) > 0 &&
               !["none", "hidden"].includes(style[`border${side}Style`])
             )
-              colors.push(style[`border${side}Color`]);
+              paints.push({ color: style[`border${side}Color`], over: underBorder });
           }
           if (parseFloat(style.outlineWidth) > 0 && style.outlineStyle !== "none")
-            colors.push(style.outlineColor);
-          colors.push(...shadowColors(style.boxShadow));
-          colors.push(style.backgroundColor);
-          return colors
-            .map(parse)
-            .filter(
-              (color): color is { rgb: number[]; alpha: number } =>
-                !!color && color.alpha > 0,
-            )
-            .map((color) => contrast(blend({ rgb: color.rgb, alpha: color.alpha * opacity }, surface), surface));
+            paints.push({ color: style.outlineColor, over: surface });
+          for (const color of shadowColors(style.boxShadow)) paints.push({ color, over: surface });
+          paints.push({ color: style.backgroundColor, over: surface });
+          return paints.flatMap(({ color, over }) => {
+            const parsed = parse(color);
+            if (!parsed || parsed.alpha === 0) return [];
+            return [contrast(blend({ rgb: blend(parsed, over), alpha: opacity }, surface), surface)];
+          });
         };
 
         const fieldSelector =

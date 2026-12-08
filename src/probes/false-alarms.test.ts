@@ -399,3 +399,18 @@ test("UI-264 passes a field at full or near-full opacity", async () => {
   expect(await runProbe(fadedField(""), false, "UI-264")).toEqual({ status: "pass" });
   expect(await runProbe(fadedField("opacity:0.9"), false, "UI-264")).toEqual({ status: "pass" });
 });
+
+// Review finding on UI-264: a see-through border is painted over the field's own fill, not over the page, so a
+// 30% black border on a mid-gray field reads far darker than the same border on white.
+const tintedField = (style: string) => `<!doctype html><title>Search</title>
+<body style="background:#fff"><label for="q">Search</label><input id="q" style="${style}"></body>`;
+
+test("UI-264 reads a see-through border over the field's own fill", async () => {
+  expect(await runProbe(tintedField("background:#aaa;border:1px solid rgba(0,0,0,.3)"), false, "UI-264")).toEqual({
+    status: "pass",
+  });
+  expect(
+    (await runProbe(tintedField("background:#aaa;background-clip:padding-box;border:1px solid rgba(0,0,0,.3)"), false, "UI-264")).status,
+  ).toBe("fail");
+  expect((await runProbe(tintedField("background:#fff;border:1px solid rgba(0,0,0,.3)"), false, "UI-264")).status).toBe("fail");
+});
