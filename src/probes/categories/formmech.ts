@@ -18,7 +18,7 @@ type FormTask =
  * Fills each form with plausible valid values, makes exactly one field invalid (a malformed email, or a value that
  * breaks a pattern), submits it with a guard that stops navigation, then reports what the form did. All four
  * form behaviors share this experiment so they exercise the page the same way. The focus task submits from the form's
- * own submit button, with focus on it, and reads where focus is afterwards.
+ * own submit button, by focusing and clicking it, and reads where focus is once it has had time to move.
  */
 async function formExperiment(
   scope: import("playwright").Locator,
@@ -150,9 +150,22 @@ async function formExperiment(
               ),
             ].find((candidate) => visible(candidate) && !candidate.disabled)
           : undefined;
-        button?.focus();
-        form.requestSubmit(button);
-        await settle();
+        if (button) {
+          // Activate the button as a person does, so validation attached to its click handler runs too.
+          button.focus();
+          button.click();
+          await settle();
+          // Validation may be asynchronous: while focus is still on the button, give it up to 1.5 s to move.
+          for (
+            let wait = 0;
+            wait < 12 && document.activeElement === button;
+            wait++
+          )
+            await settle();
+        } else {
+          form.requestSubmit();
+          await settle();
+        }
       } finally {
         window.removeEventListener("submit", guard);
       }
@@ -958,19 +971,17 @@ export const probes: Probe[] = [
           ...root.querySelectorAll<
             HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
           >(
-            "input:not([type=hidden], [type=submit], [type=button], [type=reset], [type=image]), select, textarea",
+            "input:not([type=hidden], [type=submit], [type=button], [type=reset], [type=image], [type=checkbox], [type=radio]), select, textarea",
           ),
         ].filter(
           (control) => control.checkVisibility() && !control.matches(":disabled"),
         );
         for (const control of controls) {
           seen++;
-          const empty =
-            control instanceof HTMLInputElement &&
-            (control.type === "checkbox" || control.type === "radio")
-              ? !control.checked
-              : control.value === "";
-          if (empty && control.getAttribute("aria-invalid") === "true")
+          if (
+            control.value === "" &&
+            control.getAttribute("aria-invalid") === "true"
+          )
             findings.push({
               message:
                 'an empty field nobody has touched has aria-invalid="true" on a fresh load, expected "false" or no attribute',

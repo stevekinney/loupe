@@ -162,19 +162,25 @@ async function measureWords(
         continue;
       if (style.whiteSpace.startsWith("pre") || block.querySelector("br"))
         continue;
-      // Running text sits directly in the block, with only inline elements (links, emphasis) inside it.
+      // Running text sits directly in the block, with only inline elements (links, emphasis) inside it. A block
+      // whose text is all inside plain inline elements (a paragraph holding one span) is running text too, but a row
+      // of inline-block or inline-flex boxes with no text of its own is a toolbar, not a sentence.
       const ownText = [...block.childNodes].some(
         (child) =>
           child.nodeType === Node.TEXT_NODE &&
           (child.textContent ?? "").trim() !== "",
       );
-      if (!ownText || !shown(block)) continue;
+      const displays = [...block.children].map(
+        (child) => getComputedStyle(child).display,
+      );
+      if (displays.some((display) => !display.startsWith("inline"))) continue;
       if (
-        [...block.children].some(
-          (child) => !getComputedStyle(child).display.startsWith("inline"),
-        )
+        !ownText &&
+        (displays.length === 0 ||
+          displays.some((display) => display !== "inline"))
       )
         continue;
+      if (!shown(block)) continue;
       const lines: Line[] = [];
       const found = words(block, lines);
       if (found.length < 4) continue;

@@ -236,3 +236,124 @@ test("UI-275 passes a narrow column of text in a script written without spaces",
   );
   expect(result.status).not.toBe("fail");
 });
+
+// Review findings on UI-264. An icon-only button is one with no text a person can see: an SVG title or a visually
+// hidden label does not make it a text button. Only paint that draws counts, at the opacity it is drawn with.
+const iconButton = (svg: string) => `<!doctype html><title>Toolbar</title>
+<body style="background:#fff"><button type="button" style="background:#fff;border:1px solid #555;padding:8px">
+<svg viewBox="0 0 24 24" width="16" height="16">${svg}</svg></button></body>`;
+
+test("UI-264 judges an icon-only button whose SVG carries a title", async () => {
+  const result = await runProbe(
+    iconButton('<title>Edit</title><path d="M4 20h16" stroke="#ddd" stroke-width="2" fill="none"/>'),
+    false,
+    "UI-264",
+  );
+  expect(result.status).toBe("fail");
+});
+
+test("UI-264 does not count the fill a line never paints", async () => {
+  const result = await runProbe(
+    iconButton('<line x1="4" y1="12" x2="20" y2="12" stroke="#ddd" stroke-width="2"/>'),
+    false,
+    "UI-264",
+  );
+  expect(result.status).toBe("fail");
+});
+
+test("UI-264 reads an icon's fill at the opacity it is painted with", async () => {
+  const result = await runProbe(
+    iconButton('<path d="M4 4h16v16H4z" fill="#000" fill-opacity="0.1"/>'),
+    false,
+    "UI-264",
+  );
+  expect(result.status).toBe("fail");
+});
+
+test("UI-264 still passes an icon drawn with a strong stroke", async () => {
+  expect(
+    await runProbe(
+      iconButton('<path d="M4 20h16" stroke="#222" stroke-width="2" fill="none"/>'),
+      false,
+      "UI-264",
+    ),
+  ).toEqual({ status: "pass" });
+});
+
+test("UI-264 does not take a wide toolbar's fill as a small field's edge", async () => {
+  const result = await runProbe(
+    `<!doctype html><title>Toolbar</title><body style="background:#222">
+<div style="background:#fff;width:1000px;padding:4px"><input aria-label="Search" style="border:0;outline:0;background:#fff;width:150px"></div></body>`,
+    false,
+    "UI-264",
+  );
+  expect(result.status).toBe("fail");
+});
+
+test("UI-264 does not count a shadow with no offset, blur or spread", async () => {
+  const result = await runProbe(
+    `<!doctype html><title>Search</title><body style="background:#fff">
+<input aria-label="Search" style="border:0;outline:0;background:#fff;box-shadow:0 0 0 0 #000"></body>`,
+    false,
+    "UI-264",
+  );
+  expect(result.status).toBe("fail");
+});
+
+// Review finding on UI-272: the rule is about fields with an empty value, so an unchecked box marked invalid on load
+// (a required consent box, say) is outside it.
+test("UI-272 leaves an unchecked checkbox marked invalid alone", async () => {
+  const result = await runProbe(
+    `<!doctype html><title>Terms</title><label><input type="checkbox" required aria-invalid="true"> I agree</label>`,
+    false,
+    "UI-272",
+  );
+  expect(result.status).not.toBe("fail");
+});
+
+// Review findings on UI-273: validation may live on the button's click handler, and may finish after a delay.
+const lateSignup = (script: string) => `<!doctype html><title>Sign up</title>
+<form novalidate><label for="email">Email</label>
+<input id="email" name="email" type="email" required><button type="submit">Sign up</button></form>
+<script>${script}</script>`;
+
+test("UI-273 waits for validation that moves focus after a delay", async () => {
+  const result = await runProbe(
+    lateSignup(`document.querySelector("form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      setTimeout(() => {
+        const email = document.getElementById("email");
+        email.setAttribute("aria-invalid", "true");
+        email.focus();
+      }, 500);
+    });`),
+    false,
+    "UI-273",
+  );
+  expect(result).toEqual({ status: "pass" });
+});
+
+test("UI-273 fails validation on the button's click handler that leaves focus there", async () => {
+  const result = await runProbe(
+    `<!doctype html><title>Sign up</title>
+<form><label for="email">Email</label>
+<input id="email" name="email" type="email" required><button type="submit">Sign up</button></form>
+<script>document.querySelector("button").addEventListener("click", (event) => {
+  event.preventDefault();
+  document.getElementById("email").setAttribute("aria-invalid", "true");
+});</script>`,
+    false,
+    "UI-273",
+  );
+  expect(result.status).toBe("fail");
+});
+
+// Review finding on UI-275: a paragraph whose text is all inside one span is still a paragraph.
+test("UI-275 measures a squeezed paragraph whose text sits in a span", async () => {
+  const result = await runProbe(
+    `<!doctype html><title>Trial</title><p style="width:40px;font:14px sans-serif"><span>Billing renews Monday unless payment details change</span></p>`,
+    false,
+    "UI-275",
+  );
+  expect(result.status).toBe("fail");
+});

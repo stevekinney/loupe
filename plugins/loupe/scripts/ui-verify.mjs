@@ -7860,7 +7860,35 @@ var probes4 = [
           return element.checkVisibility({ visibilityProperty: true }) && rect.width > 1 && rect.height > 1;
         };
         const off = (element) => element.matches(":disabled") || element.getAttribute("aria-disabled") === "true";
-        const shadowColors = (value) => value === "none" ? [] : value.match(/(?:rgba?|hsla?|color|oklch|oklab|lab|lch|hwb)\([^)]*\)|#[0-9a-f]{3,8}\b/gi) ?? [];
+        const shadowColors = (value) => {
+          if (value === "none")
+            return [];
+          const colorPattern = /(?:rgba?|hsla?|color|oklch|oklab|lab|lch|hwb)\([^)]*\)|#[0-9a-f]{3,8}\b/i;
+          const colors = [];
+          for (const shadow of value.split(/,(?![^(]*\))/)) {
+            const color = shadow.match(colorPattern)?.[0];
+            if (!color)
+              continue;
+            const lengths = (shadow.replace(colorPattern, "").match(/-?[\d.]+px/g) ?? []).map(parseFloat);
+            if (lengths.some((length) => length !== 0))
+              colors.push(color);
+          }
+          return colors;
+        };
+        const renderedText = (element) => {
+          let text = "";
+          const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode();node; node = walker.nextNode()) {
+            const parent = node.parentElement;
+            if (!parent || parent.closest("svg"))
+              continue;
+            const rect = parent.getBoundingClientRect();
+            if (!parent.checkVisibility({ visibilityProperty: true }) || rect.width <= 1 || rect.height <= 1)
+              continue;
+            text += node.textContent ?? "";
+          }
+          return text.trim();
+        };
         const edges = (box, surface) => {
           const style = getComputedStyle(box);
           const colors = [];
@@ -7888,7 +7916,7 @@ var probes4 = [
             if (!wrapper || wrapper === root)
               break;
             const rect = wrapper.getBoundingClientRect();
-            if (wrapper.querySelectorAll(fieldSelector).length !== 1 || rect.height > fieldRect.height + 24)
+            if (wrapper.querySelectorAll(fieldSelector).length !== 1 || rect.height > fieldRect.height + 24 || rect.width > fieldRect.width * 2)
               break;
             box = wrapper;
             ratios = [...ratios, ...edges(box, backdrop(box.parentElement))];
@@ -7902,7 +7930,7 @@ var probes4 = [
         }
         const holders = [
           ...root.querySelectorAll("button, a[href], [role=button], [role=checkbox], [role=radio], [role=switch], [role=tab], [role=menuitem]")
-        ].filter((element) => shown(element) && !off(element) && (element.textContent ?? "").trim() === "");
+        ].filter((element) => shown(element) && !off(element) && renderedText(element) === "");
         for (const holder of holders) {
           const shapes = [
             ...holder.querySelectorAll("svg path, svg circle, svg rect, svg line, svg polyline, svg polygon, svg ellipse")
@@ -7912,8 +7940,27 @@ var probes4 = [
           const surface = backdrop(holder);
           const ratios = shapes.flatMap((shape) => {
             const style = getComputedStyle(shape);
-            return [style.stroke, style.fill].filter((paint) => paint && paint !== "none");
-          }).map(parse).filter((color) => !!color && color.alpha > 0).map((color) => contrast(blend(color, surface), surface));
+            let opacity = 1;
+            for (let node = shape;node && node !== holder; node = node.parentElement)
+              opacity *= parseFloat(getComputedStyle(node).opacity);
+            const paints = [];
+            const add = (paint, paintOpacity) => {
+              if (!paint || paint === "none")
+                return;
+              const color = parse(paint);
+              if (!color)
+                return;
+              paints.push({
+                rgb: color.rgb,
+                alpha: color.alpha * parseFloat(paintOpacity) * opacity
+              });
+            };
+            if (parseFloat(style.strokeWidth) > 0)
+              add(style.stroke, style.strokeOpacity);
+            if (!shape.matches("line"))
+              add(style.fill, style.fillOpacity);
+            return paints;
+          }).filter((color) => color.alpha > 0).map((color) => contrast(blend(color, surface), surface));
           if (ratios.length === 0)
             continue;
           seen++;
@@ -12272,9 +12319,16 @@ async function formExperiment(scope, task) {
         const button = fromButton ? [
           ...form.querySelectorAll("button:not([type]), button[type=submit], input[type=submit]")
         ].find((candidate) => visible(candidate) && !candidate.disabled) : undefined;
-        button?.focus();
-        form.requestSubmit(button);
-        await settle();
+        if (button) {
+          button.focus();
+          button.click();
+          await settle();
+          for (let wait = 0;wait < 12 && document.activeElement === button; wait++)
+            await settle();
+        } else {
+          form.requestSubmit();
+          await settle();
+        }
       } finally {
         window.removeEventListener("submit", guard);
       }
@@ -12839,12 +12893,11 @@ var probes11 = [
         const findings = [];
         let seen = 0;
         const controls = [
-          ...root.querySelectorAll("input:not([type=hidden], [type=submit], [type=button], [type=reset], [type=image]), select, textarea")
+          ...root.querySelectorAll("input:not([type=hidden], [type=submit], [type=button], [type=reset], [type=image], [type=checkbox], [type=radio]), select, textarea")
         ].filter((control) => control.checkVisibility() && !control.matches(":disabled"));
         for (const control of controls) {
           seen++;
-          const empty = control instanceof HTMLInputElement && (control.type === "checkbox" || control.type === "radio") ? !control.checked : control.value === "";
-          if (empty && control.getAttribute("aria-invalid") === "true")
+          if (control.value === "" && control.getAttribute("aria-invalid") === "true")
             findings.push({
               message: 'an empty field nobody has touched has aria-invalid="true" on a fresh load, expected "false" or no attribute',
               element: `${control.tagName.toLowerCase()}${control.id ? `#${control.id}` : ""}${control.getAttribute("name") ? `[name=${control.getAttribute("name")}]` : ""}`
@@ -22840,9 +22893,12 @@ async function measureWords(scope, kind) {
       if (style.whiteSpace.startsWith("pre") || block.querySelector("br"))
         continue;
       const ownText = [...block.childNodes].some((child) => child.nodeType === Node.TEXT_NODE && (child.textContent ?? "").trim() !== "");
-      if (!ownText || !shown(block))
+      const displays = [...block.children].map((child) => getComputedStyle(child).display);
+      if (displays.some((display) => !display.startsWith("inline")))
         continue;
-      if ([...block.children].some((child) => !getComputedStyle(child).display.startsWith("inline")))
+      if (!ownText && (displays.length === 0 || displays.some((display) => display !== "inline")))
+        continue;
+      if (!shown(block))
         continue;
       const lines = [];
       const found = words(block, lines);

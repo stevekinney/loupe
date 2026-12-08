@@ -706,12 +706,40 @@ export const probes: Probe[] = [
         const off = (element: Element) =>
           element.matches(":disabled") ||
           element.getAttribute("aria-disabled") === "true";
-        const shadowColors = (value: string) =>
-          value === "none"
-            ? []
-            : (value.match(
-                /(?:rgba?|hsla?|color|oklch|oklab|lab|lch|hwb)\([^)]*\)|#[0-9a-f]{3,8}\b/gi,
-              ) ?? []);
+        /** The color of each shadow that paints something: one with no offset, blur or spread draws nothing. */
+        const shadowColors = (value: string) => {
+          if (value === "none") return [];
+          const colorPattern =
+            /(?:rgba?|hsla?|color|oklch|oklab|lab|lch|hwb)\([^)]*\)|#[0-9a-f]{3,8}\b/i;
+          const colors: string[] = [];
+          for (const shadow of value.split(/,(?![^(]*\))/)) {
+            const color = shadow.match(colorPattern)?.[0];
+            if (!color) continue;
+            const lengths = (
+              shadow.replace(colorPattern, "").match(/-?[\d.]+px/g) ?? []
+            ).map(parseFloat);
+            if (lengths.some((length) => length !== 0)) colors.push(color);
+          }
+          return colors;
+        };
+        /** Text a sighted person sees in `element`: not an SVG's title or description, and not visually hidden text. */
+        const renderedText = (element: Element) => {
+          let text = "";
+          const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            const parent = node.parentElement;
+            if (!parent || parent.closest("svg")) continue;
+            const rect = parent.getBoundingClientRect();
+            if (
+              !parent.checkVisibility({ visibilityProperty: true }) ||
+              rect.width <= 1 ||
+              rect.height <= 1
+            )
+              continue;
+            text += node.textContent ?? "";
+          }
+          return text.trim();
+        };
         /** Every contrast ratio a box's own border, outline, shadow and fill reach against `surface`. */
         const edges = (box: Element, surface: number[]) => {
           const style = getComputedStyle(box);
@@ -754,7 +782,8 @@ export const probes: Probe[] = [
             const rect = wrapper.getBoundingClientRect();
             if (
               wrapper.querySelectorAll(fieldSelector).length !== 1 ||
-              rect.height > fieldRect.height + 24
+              rect.height > fieldRect.height + 24 ||
+              rect.width > fieldRect.width * 2
             )
               break;
             box = wrapper;
@@ -779,7 +808,7 @@ export const probes: Probe[] = [
           (element) =>
             shown(element) &&
             !off(element) &&
-            (element.textContent ?? "").trim() === "",
+            renderedText(element) === "",
         );
         for (const holder of holders) {
           const shapes = [
@@ -789,18 +818,34 @@ export const probes: Probe[] = [
           ];
           if (shapes.length === 0) continue;
           const surface = backdrop(holder);
+          // Only paint that draws counts: a stroke with width, a fill on a shape that has an inside, each at the
+          // opacity it is painted with (its own, and that of the shape and the elements between it and the control).
           const ratios = shapes
             .flatMap((shape) => {
               const style = getComputedStyle(shape);
-              return [style.stroke, style.fill].filter(
-                (paint) => paint && paint !== "none",
-              );
+              let opacity = 1;
+              for (
+                let node: Element | null = shape;
+                node && node !== holder;
+                node = node.parentElement
+              )
+                opacity *= parseFloat(getComputedStyle(node).opacity);
+              const paints: { rgb: number[]; alpha: number }[] = [];
+              const add = (paint: string, paintOpacity: string) => {
+                if (!paint || paint === "none") return;
+                const color = parse(paint);
+                if (!color) return;
+                paints.push({
+                  rgb: color.rgb,
+                  alpha: color.alpha * parseFloat(paintOpacity) * opacity,
+                });
+              };
+              if (parseFloat(style.strokeWidth) > 0)
+                add(style.stroke, style.strokeOpacity);
+              if (!shape.matches("line")) add(style.fill, style.fillOpacity);
+              return paints;
             })
-            .map(parse)
-            .filter(
-              (color): color is { rgb: number[]; alpha: number } =>
-                !!color && color.alpha > 0,
-            )
+            .filter((color) => color.alpha > 0)
             .map((color) => contrast(blend(color, surface), surface));
           if (ratios.length === 0) continue;
           seen++;
