@@ -414,3 +414,29 @@ test("UI-264 reads a see-through border over the field's own fill", async () => 
   ).toBe("fail");
   expect((await runProbe(tintedField("background:#fff;border:1px solid rgba(0,0,0,.3)"), false, "UI-264")).status).toBe("fail");
 });
+
+// Review finding on UI-274 and UI-275: inline markup inside a word made two words of it, so a label could split
+// between the halves and pass, and a squeezed paragraph counted two words on a line that holds one.
+test("UI-274 fails a label word that splits where inline markup cuts it", async () => {
+  const result = await runProbe(
+    labelRow("width:5ch;overflow-wrap:anywhere", "Organi<span>zation</span>"),
+    false,
+    "UI-274",
+  );
+  expect(result.status).toBe("fail");
+  if (result.status === "fail") expect(result.findings[0]?.message).toContain('"Organization"');
+});
+
+test("UI-274 passes a marked-up label word that stays on one line", async () => {
+  expect(await runProbe(labelRow("", "Organi<b>zation</b>"), false, "UI-274")).toEqual({ status: "pass" });
+});
+
+test("UI-275 counts a word with inline markup inside it as one word", async () => {
+  const result = await runProbe(
+    `<!doctype html><title>Plan</title><body><div style="display:flex"><p style="margin:0;width:min-content">
+Bill<b>ing</b> renews Mon<i>day</i> unless pay<b>ment</b> details change</p></div></body>`,
+    false,
+    "UI-275",
+  );
+  expect(result.status).toBe("fail");
+});

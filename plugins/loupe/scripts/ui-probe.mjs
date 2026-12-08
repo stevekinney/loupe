@@ -22301,39 +22301,68 @@ async function measureWords(scope, kind) {
     };
     const words = (element, lines) => {
       const found = [];
+      const pieces = [];
+      let text = "";
+      let previous = null;
+      const inlineUpTo = (node, ancestor) => {
+        for (let element = node.parentElement;element && element !== ancestor; element = element.parentElement)
+          if (getComputedStyle(element).display !== "inline")
+            return false;
+        return true;
+      };
       const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
       for (let node = walker.nextNode();node; node = walker.nextNode()) {
         const parent = node.parentElement;
-        if (!parent || parent.closest("code, kbd, samp, pre, script, style"))
-          continue;
-        if (!parent.checkVisibility({
+        const skipped = !parent || !!parent.closest("code, kbd, samp, pre, script, style") || !parent.checkVisibility({
           visibilityProperty: true,
           opacityProperty: true
-        }))
+        }) || getComputedStyle(parent).hyphens === "auto";
+        if (skipped) {
+          text += " ";
+          previous = null;
           continue;
-        if (getComputedStyle(parent).hyphens === "auto")
-          continue;
-        for (const match of (node.textContent ?? "").matchAll(/\S+/gu)) {
-          const whole = match[0];
-          const word = whole.replace(/^[“‘("'«]+|[.,!?:;”’)"'»]+$/gu, "");
-          if (!/^\p{L}+$/u.test(word) || /\p{Ll}\p{Lu}/u.test(word))
-            continue;
-          if (/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u.test(word))
-            continue;
-          const start = (match.index ?? 0) + whole.indexOf(word);
-          const range = document.createRange();
-          range.setStart(node, start);
-          range.setEnd(node, start + word.length);
-          const touched = new Set;
-          for (const rect of range.getClientRects())
-            if (rect.width > 0)
-              touched.add(lineOf(lines, rect));
-          if (touched.size === 0)
-            continue;
-          for (const line of touched)
-            line.words++;
-          found.push({ word, spans: touched.size });
         }
+        if (previous) {
+          const range = document.createRange();
+          range.setStart(previous, 0);
+          range.setEnd(node, 0);
+          const shared = range.commonAncestorContainer;
+          if (!inlineUpTo(previous, shared) || !inlineUpTo(node, shared))
+            text += " ";
+        }
+        const content = node.textContent ?? "";
+        pieces.push({ node, at: text.length, length: content.length });
+        text += content;
+        previous = node;
+      }
+      const locate = (index) => {
+        const piece = pieces.find((candidate) => index >= candidate.at && index < candidate.at + candidate.length);
+        return piece ? { node: piece.node, offset: index - piece.at } : undefined;
+      };
+      for (const match of text.matchAll(/\S+/gu)) {
+        const whole = match[0];
+        const word = whole.replace(/^[“‘("'«]+|[.,!?:;”’)"'»]+$/gu, "");
+        if (!/^\p{L}+$/u.test(word) || /\p{Ll}\p{Lu}/u.test(word))
+          continue;
+        if (/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u.test(word))
+          continue;
+        const first = (match.index ?? 0) + whole.indexOf(word);
+        const from = locate(first);
+        const to = locate(first + word.length - 1);
+        if (!from || !to)
+          continue;
+        const range = document.createRange();
+        range.setStart(from.node, from.offset);
+        range.setEnd(to.node, to.offset + 1);
+        const touched = new Set;
+        for (const rect of range.getClientRects())
+          if (rect.width > 0)
+            touched.add(lineOf(lines, rect));
+        if (touched.size === 0)
+          continue;
+        for (const line of touched)
+          line.words++;
+        found.push({ word, spans: touched.size });
       }
       return found;
     };
