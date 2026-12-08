@@ -22310,8 +22310,14 @@ async function measureWords(scope, kind) {
             return false;
         return true;
       };
-      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      let broken = false;
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
       for (let node = walker.nextNode();node; node = walker.nextNode()) {
+        if (node instanceof Element) {
+          if (node.matches("br, wbr") || getComputedStyle(node).display !== "inline")
+            broken = true;
+          continue;
+        }
         const parent = node.parentElement;
         const skipped = !parent || !!parent.closest("code, kbd, samp, pre, script, style") || !parent.checkVisibility({
           visibilityProperty: true,
@@ -22327,9 +22333,10 @@ async function measureWords(scope, kind) {
           range.setStart(previous, 0);
           range.setEnd(node, 0);
           const shared = range.commonAncestorContainer;
-          if (!inlineUpTo(previous, shared) || !inlineUpTo(node, shared))
+          if (broken || !inlineUpTo(previous, shared) || !inlineUpTo(node, shared))
             text += " ";
         }
+        broken = false;
         const content = node.textContent ?? "";
         pieces.push({ node, at: text.length, length: content.length });
         text += content;
@@ -22407,7 +22414,7 @@ async function measureWords(scope, kind) {
       if (style.whiteSpace.startsWith("pre") || block.querySelector("br"))
         continue;
       const ownText = [...block.childNodes].some((child) => child.nodeType === Node.TEXT_NODE && (child.textContent ?? "").trim() !== "");
-      const displays = [...block.children].map((child) => getComputedStyle(child).display);
+      const displays = [...block.children].map((child) => getComputedStyle(child).display).filter((display) => display !== "none");
       if (displays.some((display) => !display.startsWith("inline")))
         continue;
       if (!ownText && (displays.length === 0 || displays.some((display) => display !== "inline")))

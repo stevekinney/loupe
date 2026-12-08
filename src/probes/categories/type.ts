@@ -91,8 +91,15 @@ async function measureWords(
           if (getComputedStyle(element).display !== "inline") return false;
         return true;
       };
-      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      // A line break, or anything that is not plain inline markup (an image, an inline-block chip), between two text
+      // nodes separates them even when they share a parent.
+      let broken = false;
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
       for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (node instanceof Element) {
+          if (node.matches("br, wbr") || getComputedStyle(node).display !== "inline") broken = true;
+          continue;
+        }
         const parent = node.parentElement;
         const skipped =
           !parent ||
@@ -114,8 +121,9 @@ async function measureWords(
           range.setStart(previous, 0);
           range.setEnd(node, 0);
           const shared = range.commonAncestorContainer;
-          if (!inlineUpTo(previous, shared) || !inlineUpTo(node, shared)) text += " ";
+          if (broken || !inlineUpTo(previous, shared) || !inlineUpTo(node, shared)) text += " ";
         }
+        broken = false;
         const content = node.textContent ?? "";
         pieces.push({ node, at: text.length, length: content.length });
         text += content;
@@ -210,9 +218,10 @@ async function measureWords(
           child.nodeType === Node.TEXT_NODE &&
           (child.textContent ?? "").trim() !== "",
       );
-      const displays = [...block.children].map(
-        (child) => getComputedStyle(child).display,
-      );
+      // A child that is not rendered (hidden, display: none) takes no part in the block's layout.
+      const displays = [...block.children]
+        .map((child) => getComputedStyle(child).display)
+        .filter((display) => display !== "none");
       if (displays.some((display) => !display.startsWith("inline"))) continue;
       if (
         !ownText &&

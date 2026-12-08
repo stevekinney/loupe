@@ -440,3 +440,18 @@ Bill<b>ing</b> renews Mon<i>day</i> unless pay<b>ment</b> details change</p></di
   );
   expect(result.status).toBe("fail");
 });
+
+// Review findings on the joined text: a line break between two words is the author's, not a split word; and a
+// hidden child does not stop a paragraph from being running text.
+test("UI-274 passes two label words the author put on two lines", async () => {
+  expect(await runProbe(labelRow("", "first<br>name"), false, "UI-274")).toEqual({ status: "pass" });
+});
+
+test("UI-275 measures a squeezed paragraph that also holds a hidden child", async () => {
+  const result = await runProbe(
+    `<!doctype html><title>Plan</title><body><p style="width:40px;font:14px sans-serif">Billing renews Monday unless payment details change<span hidden>Extra detail</span></p></body>`,
+    false,
+    "UI-275",
+  );
+  expect(result.status).toBe("fail");
+});
