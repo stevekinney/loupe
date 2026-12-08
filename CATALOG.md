@@ -9,9 +9,9 @@ The pictures are screenshots of `fixtures/specimens.html`, which holds every rul
 | Check | Rules |
 | :-- | --: |
 | Source pattern | 15 |
-| Rendered measurement | 103 |
+| Rendered measurement | 102 |
 | Accessibility engine | 11 |
-| Scripted interaction | 115 |
+| Scripted interaction | 116 |
 | Human judgment | 32 |
 
 A source pattern is a search over the changed files. A rendered measurement reads values from the page in a real browser. An accessibility engine check is a named axe-core rule. A scripted interaction drives the page with keyboard, pointer, network or clock, then asserts. A human judgment is a yes-or-no question a reviewer answers from the rendered screen.
@@ -1338,7 +1338,7 @@ The label says required, but the input has no required attribute and nothing che
 
 ### UI-272 A required field marked wrong before you touch it
 
-The form loads with the empty Email field already set to aria-invalid, so a screen reader says “invalid entry” before the person has typed anything. The fix: Keep aria-invalid="false" until the person has left the field or tried to submit, then set it to match the error shown. Checked by: rendered measurement.
+The form loads with the empty Email field already set to aria-invalid, so a screen reader says “invalid entry” before the person has typed anything. The fix: Keep aria-invalid="false" until the person has left the field or tried to submit, then set it to match the error shown. Checked by: scripted interaction.
 
 ![A required field marked wrong before you touch it: the defect on the left, the fix on the right](fixtures/catalog/UI-272.png)
 

@@ -38,9 +38,9 @@ A check has one of five tiers, which says how it runs:
 | Tier | How it runs | Rules |
 | :-- | :-- | --: |
 | Source pattern | A search over the changed files | 15 |
-| Rendered measurement | Values read from the page in a real browser, such as `scrollWidth` or computed styles | 103 |
+| Rendered measurement | Values read from the page in a real browser, such as `scrollWidth` or computed styles | 102 |
 | Accessibility engine | A named axe-core rule | 11 |
-| Scripted interaction | Keyboard, pointer, network or clock driven through Playwright, then asserted | 115 |
+| Scripted interaction | Keyboard, pointer, network or clock driven through Playwright, then asserted | 116 |
 | Human judgment | A yes-or-no question a reviewer answers from the rendered screen | 32 |
 
 A measured check has an exact pass condition. A judgment check has a question in place of one.

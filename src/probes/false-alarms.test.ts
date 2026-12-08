@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { type Browser, chromium } from "playwright";
+import { runProbes, selectProbes } from "../cli/run-probes";
 import { allProbes } from "./all";
 
 // Regression: with --step, a probe can start on a form that was already submitted. UI-050 then read the error the
@@ -386,4 +387,17 @@ test("UI-274 does not report a split word in hidden label text", async () => {
     "UI-274",
   );
   expect(result.status).not.toBe("fail");
+});
+
+// Review finding on UI-272: on the page the measurement probes share, UI-169 tabs through the form first, so a form
+// that validates on blur reached UI-272 already marked invalid. The runner gives UI-272 a page of its own instead.
+test("UI-272 reads a fresh page when an earlier probe has tabbed through a form that validates on blur", async () => {
+  const url = `data:text/html;charset=utf-8,${encodeURIComponent(form("touched"))}`;
+  const rows = await runProbes(browser, url, selectProbes("UI-169,UI-272"), {
+    scope: "body",
+    width: 1280,
+    height: 800,
+  });
+  expect(rows.map((row) => row.id)).toEqual(["UI-169", "UI-272"]);
+  expect(rows[1]?.status).toBe("pass");
 });

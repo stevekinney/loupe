@@ -79,7 +79,7 @@ Form wiring that looks right and behaves wrong: the wrong button submits, the wr
 
 - **Why it fails**: The form loads with the empty Email field already set to aria-invalid, so a screen reader says “invalid entry” before the person has typed anything.
 - **Fix**: Keep aria-invalid="false" until the person has left the field or tried to submit, then set it to match the error shown.
-- **Check** (Rendered measurement): Load the form fresh with a GET, without typing, focusing or submitting anything, and read `aria-invalid` on every enabled input, select and textarea whose value is empty.
+- **Check** (Scripted interaction): Open the form in a fresh page with a GET, without typing, focusing or submitting anything, and read `aria-invalid` on every enabled input, select and textarea whose value is empty.
 - **Passes when**: Zero empty, untouched controls with `aria-invalid="true"` on a fresh load. A value the server rejected and sent back filled in and marked invalid is fine.
 
 ### UI-273 A failed submit leaves focus on the button

@@ -1900,7 +1900,7 @@
     "id": "UI-272",
     "title": "A required field marked wrong before you touch it",
     "category": "formmech",
-    "tier": "dom",
+    "tier": "behavior",
     "card": "references/formmech.md"
   },
   {

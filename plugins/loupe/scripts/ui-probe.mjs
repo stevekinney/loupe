@@ -4022,8 +4022,8 @@ var defects_default = [
     why: "The form loads with the empty Email field already set to aria-invalid, so a screen reader says “invalid entry” before the person has typed anything.",
     fix: 'Keep aria-invalid="false" until the person has left the field or tried to submit, then set it to match the error shown.',
     detection: {
-      tier: "dom",
-      check: "Load the form fresh with a GET, without typing, focusing or submitting anything, and read `aria-invalid` on every enabled input, select and textarea whose value is empty.",
+      tier: "behavior",
+      check: "Open the form in a fresh page with a GET, without typing, focusing or submitting anything, and read `aria-invalid` on every enabled input, select and textarea whose value is empty.",
       threshold: 'Zero empty, untouched controls with `aria-invalid="true"` on a fresh load. A value the server rejected and sent back filled in and marked invalid is fine.',
       question: null,
       alternatives: []
@@ -12405,7 +12405,7 @@ var probes11 = [
   },
   {
     id: "UI-272",
-    tier: "dom",
+    tier: "behavior",
     calibration: { representable: true },
     async run({ scope, stepped }) {
       const out = await scope.evaluate((root) => {

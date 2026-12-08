@@ -961,7 +961,9 @@ export const probes: Probe[] = [
   },
   {
     id: "UI-272",
-    tier: "dom",
+    // Scripted-interaction tier although it only reads: the runner gives that tier a page of its own. On the page the
+    // measurement probes share, an earlier probe that tabs through the form would trip validate-on-blur first.
+    tier: "behavior",
     calibration: { representable: true },
     async run({ scope, stepped }) {
       const out = await scope.evaluate((root) => {
