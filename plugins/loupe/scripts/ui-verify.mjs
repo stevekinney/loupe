@@ -311,6 +311,7 @@ async function runStep(page, step) {
     case "hover":
       return target.hover({ timeout: stepTimeout });
     case "focus":
+      await page.keyboard.press("Shift");
       return target.focus({ timeout: stepTimeout });
     case "fill":
       return target.fill(step.value, { timeout: stepTimeout });
@@ -334,6 +335,12 @@ async function runSteps(page, steps) {
 var captureHeight = 900;
 var sliceOverlap = 100;
 var maximumSlices = 12;
+async function isModalOpen(tab) {
+  return tab.evaluate(() => [...document.querySelectorAll('dialog:modal, [aria-modal="true"]')].some((element) => {
+    const rect = element.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0 && getComputedStyle(element).visibility !== "hidden";
+  }));
+}
 function sliceTops(pageHeight) {
   if (pageHeight <= captureHeight)
     return [];
@@ -382,10 +389,7 @@ async function captureCell(browser, folder, page, width, theme) {
         characterData: true
       });
     }), undefined, { timeout: 5000 }).then(() => true).catch(() => false);
-    const modalOpen = await tab.evaluate(() => [...document.querySelectorAll('dialog[open], [aria-modal="true"]')].some((element) => {
-      const rect = element.getBoundingClientRect();
-      return rect.width > 0 && rect.height > 0 && getComputedStyle(element).visibility !== "hidden";
-    }));
+    const modalOpen = await isModalOpen(tab);
     const image = await tab.screenshot({
       fullPage: !modalOpen,
       animations: "disabled",

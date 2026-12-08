@@ -77,6 +77,9 @@ async function runStep(page: Page, step: Step): Promise<void> {
     case "hover":
       return target.hover({ timeout: stepTimeout });
     case "focus":
+      // After a click the browser is in pointer mode, where a scripted focus draws no :focus-visible ring. A bare
+      // Shift press puts it back in keyboard mode without typing or moving anything.
+      await page.keyboard.press("Shift");
       return target.focus({ timeout: stepTimeout });
     case "fill":
       return target.fill(step.value, { timeout: stepTimeout });
