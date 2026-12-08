@@ -357,3 +357,33 @@ test("UI-275 measures a squeezed paragraph whose text sits in a span", async () 
   );
   expect(result.status).toBe("fail");
 });
+
+// Second round of review findings: what nobody can see is not evidence either way.
+test("UI-264 does not let a hidden shape stand in for a faint visible icon", async () => {
+  const result = await runProbe(
+    iconButton(
+      '<path d="M4 4h16v16H4z" fill="#000" style="display:none"/><line x1="4" y1="12" x2="20" y2="12" stroke="#ddd" stroke-width="2"/>',
+    ),
+    false,
+    "UI-264",
+  );
+  expect(result.status).toBe("fail");
+});
+
+test("UI-275 does not measure text hidden with visibility: hidden", async () => {
+  const result = await runProbe(
+    `<!doctype html><title>Trial</title><p style="width:40px;font:14px sans-serif">Note <span style="visibility:hidden">Billing renews Monday unless payment details change</span></p>`,
+    false,
+    "UI-275",
+  );
+  expect(result.status).not.toBe("fail");
+});
+
+test("UI-274 does not report a split word in hidden label text", async () => {
+  const result = await runProbe(
+    labelRow("overflow-wrap:anywhere", 'Name <span style="visibility:hidden">Organization</span>'),
+    false,
+    "UI-274",
+  );
+  expect(result.status).not.toBe("fail");
+});

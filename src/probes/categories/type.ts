@@ -86,6 +86,14 @@ async function measureWords(
         const parent = node.parentElement;
         if (!parent || parent.closest("code, kbd, samp, pre, script, style"))
           continue;
+        // Text nobody can see still has layout rects; it is not a rendered word.
+        if (
+          !parent.checkVisibility({
+            visibilityProperty: true,
+            opacityProperty: true,
+          })
+        )
+          continue;
         // Hyphenation is a word broken on purpose.
         if (getComputedStyle(parent).hyphens === "auto") continue;
         for (const match of (node.textContent ?? "").matchAll(/\S+/gu)) {

@@ -815,7 +815,8 @@ export const probes: Probe[] = [
             ...holder.querySelectorAll<SVGElement>(
               "svg path, svg circle, svg rect, svg line, svg polyline, svg polygon, svg ellipse",
             ),
-          ];
+            // A shape that is not rendered (display: none or visibility: hidden, its own or an ancestor's) paints nothing.
+          ].filter((shape) => shape.checkVisibility({ visibilityProperty: true }));
           if (shapes.length === 0) continue;
           const surface = backdrop(holder);
           // Only paint that draws counts: a stroke with width, a fill on a shape that has an inside, each at the

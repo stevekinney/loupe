@@ -7934,7 +7934,7 @@ var probes4 = [
         for (const holder of holders) {
           const shapes = [
             ...holder.querySelectorAll("svg path, svg circle, svg rect, svg line, svg polyline, svg polygon, svg ellipse")
-          ];
+          ].filter((shape) => shape.checkVisibility({ visibilityProperty: true }));
           if (shapes.length === 0)
             continue;
           const surface = backdrop(holder);
@@ -22825,6 +22825,11 @@ async function measureWords(scope, kind) {
       for (let node = walker.nextNode();node; node = walker.nextNode()) {
         const parent = node.parentElement;
         if (!parent || parent.closest("code, kbd, samp, pre, script, style"))
+          continue;
+        if (!parent.checkVisibility({
+          visibilityProperty: true,
+          opacityProperty: true
+        }))
           continue;
         if (getComputedStyle(parent).hyphens === "auto")
           continue;
