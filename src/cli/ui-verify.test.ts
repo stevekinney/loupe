@@ -88,7 +88,9 @@ test("the committed ui-verify.mjs captures, refuses a reference before every cel
   const required = verify("check", "--record", folder, "--require-probe", "shop=UI-178");
   expect(required.code).toBe(1);
   expect(required.out).toContain("shop@375-light: required probe UI-178 did not pass (missing)");
-});
+  // Two headless captures and a check take about 3.5 s on a CI-sized machine; the default 5 s limit failed once under
+  // a full-suite run. The neighbouring capture tests already allow 20 to 30 s.
+}, 20_000);
 
 test("a record cannot be recaptured, reused for another revision, or checked after its PNG changed", () => {
   const recordPath = join(folder, "record.json");
