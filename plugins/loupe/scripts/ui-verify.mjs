@@ -266,6 +266,27 @@ function renderReport(record, readiness, ledger, comparisons = []) {
 // src/verify/steps.ts
 var stepKinds = ["click", "hover", "focus", "fill", "press", "wait"];
 var stepTimeout = 5000;
+function selectorEnd(rest) {
+  let depth = 0;
+  let quote = "";
+  for (let index = 0;index < rest.length; index += 1) {
+    const character = rest[index];
+    if (quote) {
+      if (character === "\\")
+        index += 1;
+      else if (character === quote)
+        quote = "";
+    } else if (character === '"' || character === "'")
+      quote = character;
+    else if (character === "[")
+      depth += 1;
+    else if (character === "]")
+      depth = Math.max(0, depth - 1);
+    else if (character === "=" && depth === 0)
+      return index;
+  }
+  return -1;
+}
 function parseStep(action) {
   const split = action.indexOf(":");
   const kind = action.slice(0, split);
@@ -275,7 +296,7 @@ function parseStep(action) {
   if (kind === "press")
     return { kind, key: rest };
   if (kind === "fill") {
-    const equals = rest.lastIndexOf("=");
+    const equals = selectorEnd(rest);
     if (equals < 1)
       throw new Error(`fill needs <selector>=<value>, got "${action}"`);
     return {

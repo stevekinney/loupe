@@ -14,6 +14,17 @@ test("parseStep reads each kind of action and keeps an attribute selector whole"
     value: "not an address",
   });
   expect(parseStep("fill:#name=")).toEqual({ kind: "fill", selector: "#name", value: "" });
+  // Regression: the value used to follow the last equals sign, which cut a URL with a query string in two.
+  expect(parseStep("fill:#url=https://example.com/?q=hello&page=2")).toEqual({
+    kind: "fill",
+    selector: "#url",
+    value: "https://example.com/?q=hello&page=2",
+  });
+  expect(parseStep(`fill:form [data-test="a=b"] input[name='x']=1+1=2`)).toEqual({
+    kind: "fill",
+    selector: `form [data-test="a=b"] input[name='x']`,
+    value: "1+1=2",
+  });
 });
 
 test("parseStep refuses an unknown action, a missing target, and a fill with no value part", () => {

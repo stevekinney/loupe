@@ -20,7 +20,7 @@ Each page at each width and theme is one cell, named `<page>@<width>-<theme>`, s
 | `hover:<selector>` | Moves the pointer over it |
 | `focus:<selector>` | Focuses it, with its keyboard focus ring |
 | `press:<key>` | Presses a key, such as `Tab`, `Enter`, `Escape` or `ArrowDown` |
-| `fill:<selector>=<value>` | Types a value into a field; the value follows the last equals sign |
+| `fill:<selector>=<value>` | Types a value into a field. The selector is CSS, and the value is everything after the first equals sign outside its brackets and quotes, so the value may hold equals signs of its own |
 | `wait:<selector>` | Waits until the element is visible |
 
 Selectors are Playwright selectors, so `text=Delete account` and `[role="dialog"]` both work. Each action waits up to five seconds. The first failed step stops that page's remaining steps, is recorded with the browser's error, and blocks the check, because the capture is not the state it is named for.
