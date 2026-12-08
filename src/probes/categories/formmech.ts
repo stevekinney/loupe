@@ -368,10 +368,18 @@ async function formExperiment(
           onPage instanceof HTMLSelectElement ||
           onPage instanceof HTMLTextAreaElement ||
           onPage instanceof HTMLButtonElement;
-        // An error summary takes focus itself (a heading or box with tabindex="-1") or through one of its links.
+        // An error summary takes focus itself (a heading or box with tabindex="-1") or through one of its links. A
+        // link or button counts only inside an alert or when it points at an invalid field; Cancel is not a summary.
+        const interactive =
+          isControl || !!onPage?.matches("a[href], [role=link], [role=button], summary");
+        const target = onPage?.getAttribute("href")?.startsWith("#")
+          ? document.getElementById((onPage.getAttribute("href") ?? "").slice(1))
+          : null;
         const onSummary =
           !!onPage &&
-          (!isControl || !!onPage.closest("[role=alert], [role=alertdialog]"));
+          (!interactive ||
+            !!onPage.closest("[role=alert], [role=alertdialog]") ||
+            (!!target && invalid.some((control) => control === target)));
         if (onPage !== first && !onSummary) {
           findings.push({
             message: `after the failed submit focus is on ${onPage ? describe(onPage) : "body"}, expected the first invalid field (${describe(first)}) or an error summary`,

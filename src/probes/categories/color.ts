@@ -804,13 +804,19 @@ export const probes: Probe[] = [
           ...root.querySelectorAll<HTMLElement>(
             "button, a[href], [role=button], [role=checkbox], [role=radio], [role=switch], [role=tab], [role=menuitem]",
           ),
-        ].filter(
-          (element) =>
-            shown(element) &&
-            !off(element) &&
-            renderedText(element) === "",
-        );
-        for (const holder of holders) {
+        ]
+          .filter((element) => shown(element) && !off(element))
+          .map((element) => ({
+            holder: element,
+            // A custom checkbox, radio or switch that is on draws a mark the person has to see, whether or not the
+            // control also holds its label. Any other control with text is read by its text.
+            mark:
+              renderedText(element) !== "" &&
+              element.matches("[role=checkbox], [role=radio], [role=switch]") &&
+              ["true", "mixed"].includes(element.getAttribute("aria-checked") ?? ""),
+          }))
+          .filter(({ holder, mark }) => mark || renderedText(holder) === "");
+        for (const { holder, mark } of holders) {
           // An icon drawn through <use> has its shapes elsewhere in the document, and they take their paint from the
           // place they are used. Copy them in beside the <use> for the length of the measurement, so they are read
           // with the styles of the instance. A sprite in another file can't be read and is left out.
@@ -838,43 +844,49 @@ export const probes: Probe[] = [
             ),
             // A shape that is not rendered (display: none or visibility: hidden, its own or an ancestor's) paints nothing.
           ].filter((shape) => shape.checkVisibility({ visibilityProperty: true }));
-          const surface = backdrop(holder);
+          // Beside a label the mark usually sits on a box of its own inside the control, so it is read against what
+          // is painted directly behind it.
+          const surface = mark && shapes[0] ? backdrop(shapes[0].closest("svg")?.parentElement ?? holder) : backdrop(holder);
           // Only paint that draws counts: a stroke with width, a fill on a shape that has an inside, each at the
           // opacity it is painted with (its own, and that of the shape and the elements between it and the control).
-          const ratios = shapes
-            .flatMap((shape) => {
-              const style = getComputedStyle(shape);
-              let opacity = 1;
-              for (
-                let node: Element | null = shape;
-                node && node !== holder;
-                node = node.parentElement
-              )
-                opacity *= parseFloat(getComputedStyle(node).opacity);
-              const paints: { rgb: number[]; alpha: number }[] = [];
-              const add = (paint: string, paintOpacity: string) => {
-                if (!paint || paint === "none") return;
-                const color = parse(paint);
-                if (!color) return;
-                paints.push({
-                  rgb: color.rgb,
-                  alpha: color.alpha * parseFloat(paintOpacity) * opacity,
-                });
-              };
-              if (parseFloat(style.strokeWidth) > 0)
-                add(style.stroke, style.strokeOpacity);
-              if (!shape.matches("line")) add(style.fill, style.fillOpacity);
-              return paints;
-            })
-            .filter((color) => color.alpha > 0)
-            .map((color) => contrast(blend(color, surface), surface));
-          for (const copy of copies) copy.remove();
+          let ratios: number[];
+          try {
+            ratios = shapes
+              .flatMap((shape) => {
+                const style = getComputedStyle(shape);
+                let opacity = 1;
+                for (
+                  let node: Element | null = shape;
+                  node && node !== holder;
+                  node = node.parentElement
+                )
+                  opacity *= parseFloat(getComputedStyle(node).opacity);
+                const paints: { rgb: number[]; alpha: number }[] = [];
+                const add = (paint: string, paintOpacity: string) => {
+                  if (!paint || paint === "none") return;
+                  const color = parse(paint);
+                  if (!color) return;
+                  paints.push({
+                    rgb: color.rgb,
+                    alpha: color.alpha * parseFloat(paintOpacity) * opacity,
+                  });
+                };
+                if (parseFloat(style.strokeWidth) > 0)
+                  add(style.stroke, style.strokeOpacity);
+                if (!shape.matches("line")) add(style.fill, style.fillOpacity);
+                return paints;
+              })
+              .filter((color) => color.alpha > 0)
+              .map((color) => contrast(blend(color, surface), surface));
+          } finally {
+            for (const copy of copies) copy.remove();
+          }
           if (ratios.length === 0) continue;
           seen++;
           const best = Math.max(...ratios);
           if (best < 3)
             findings.push({
-              message: `icon in ${name(holder)}: contrast ${best.toFixed(2)}:1 against the control's background, minimum 3:1`,
+              message: `${mark ? "checked mark" : "icon"} in ${name(holder)}: contrast ${best.toFixed(2)}:1 against ${mark ? "what is behind it" : "the control's background"}, minimum 3:1`,
               element: name(holder),
             });
         }

@@ -7449,8 +7449,11 @@ var probes4 = [
         }
         const holders = [
           ...root.querySelectorAll("button, a[href], [role=button], [role=checkbox], [role=radio], [role=switch], [role=tab], [role=menuitem]")
-        ].filter((element) => shown(element) && !off(element) && renderedText(element) === "");
-        for (const holder of holders) {
+        ].filter((element) => shown(element) && !off(element)).map((element) => ({
+          holder: element,
+          mark: renderedText(element) !== "" && element.matches("[role=checkbox], [role=radio], [role=switch]") && ["true", "mixed"].includes(element.getAttribute("aria-checked") ?? "")
+        })).filter(({ holder, mark }) => mark || renderedText(holder) === "");
+        for (const { holder, mark } of holders) {
           const copies = [];
           for (const use of holder.querySelectorAll("svg use")) {
             const reference = use.getAttribute("href") ?? use.getAttribute("xlink:href") ?? "";
@@ -7473,39 +7476,43 @@ var probes4 = [
           const shapes = [
             ...holder.querySelectorAll("svg path, svg circle, svg rect, svg line, svg polyline, svg polygon, svg ellipse")
           ].filter((shape) => shape.checkVisibility({ visibilityProperty: true }));
-          const surface = backdrop(holder);
-          const ratios = shapes.flatMap((shape) => {
-            const style = getComputedStyle(shape);
-            let opacity = 1;
-            for (let node = shape;node && node !== holder; node = node.parentElement)
-              opacity *= parseFloat(getComputedStyle(node).opacity);
-            const paints = [];
-            const add = (paint, paintOpacity) => {
-              if (!paint || paint === "none")
-                return;
-              const color = parse(paint);
-              if (!color)
-                return;
-              paints.push({
-                rgb: color.rgb,
-                alpha: color.alpha * parseFloat(paintOpacity) * opacity
-              });
-            };
-            if (parseFloat(style.strokeWidth) > 0)
-              add(style.stroke, style.strokeOpacity);
-            if (!shape.matches("line"))
-              add(style.fill, style.fillOpacity);
-            return paints;
-          }).filter((color) => color.alpha > 0).map((color) => contrast(blend(color, surface), surface));
-          for (const copy of copies)
-            copy.remove();
+          const surface = mark && shapes[0] ? backdrop(shapes[0].closest("svg")?.parentElement ?? holder) : backdrop(holder);
+          let ratios;
+          try {
+            ratios = shapes.flatMap((shape) => {
+              const style = getComputedStyle(shape);
+              let opacity = 1;
+              for (let node = shape;node && node !== holder; node = node.parentElement)
+                opacity *= parseFloat(getComputedStyle(node).opacity);
+              const paints = [];
+              const add = (paint, paintOpacity) => {
+                if (!paint || paint === "none")
+                  return;
+                const color = parse(paint);
+                if (!color)
+                  return;
+                paints.push({
+                  rgb: color.rgb,
+                  alpha: color.alpha * parseFloat(paintOpacity) * opacity
+                });
+              };
+              if (parseFloat(style.strokeWidth) > 0)
+                add(style.stroke, style.strokeOpacity);
+              if (!shape.matches("line"))
+                add(style.fill, style.fillOpacity);
+              return paints;
+            }).filter((color) => color.alpha > 0).map((color) => contrast(blend(color, surface), surface));
+          } finally {
+            for (const copy of copies)
+              copy.remove();
+          }
           if (ratios.length === 0)
             continue;
           seen++;
           const best = Math.max(...ratios);
           if (best < 3)
             findings.push({
-              message: `icon in ${name(holder)}: contrast ${best.toFixed(2)}:1 against the control's background, minimum 3:1`,
+              message: `${mark ? "checked mark" : "icon"} in ${name(holder)}: contrast ${best.toFixed(2)}:1 against ${mark ? "what is behind it" : "the control's background"}, minimum 3:1`,
               element: name(holder)
             });
         }
@@ -12001,7 +12008,9 @@ async function formExperiment(scope, task) {
         const active = document.activeElement;
         const onPage = active && active !== document.body ? active : null;
         const isControl = onPage instanceof HTMLInputElement || onPage instanceof HTMLSelectElement || onPage instanceof HTMLTextAreaElement || onPage instanceof HTMLButtonElement;
-        const onSummary = !!onPage && (!isControl || !!onPage.closest("[role=alert], [role=alertdialog]"));
+        const interactive = isControl || !!onPage?.matches("a[href], [role=link], [role=button], summary");
+        const target = onPage?.getAttribute("href")?.startsWith("#") ? document.getElementById((onPage.getAttribute("href") ?? "").slice(1)) : null;
+        const onSummary = !!onPage && (!interactive || !!onPage.closest("[role=alert], [role=alertdialog]") || !!target && invalid.some((control) => control === target));
         if (onPage !== first && !onSummary) {
           findings.push({
             message: `after the failed submit focus is on ${onPage ? describe(onPage) : "body"}, expected the first invalid field (${describe(first)}) or an error summary`,

@@ -431,3 +431,59 @@ test("UI-264 leaves the page as it found it after reading a sprite icon", async 
     await page.close();
   }
 });
+
+// Review finding on UI-264: a custom checkbox that holds its own label was read only by its edge, so a faint tick
+// passed. A checked mark is measured against the box it sits on; an unchecked control's hidden mark is not read.
+const labelledCheckbox = (checked: boolean, box: string, tick: string) => `<!doctype html><title>Settings</title>
+<body style="background:#fff;color:#111"><div role="checkbox" aria-checked="${checked}" tabindex="0"
+  style="display:flex;gap:8px;align-items:center;border:1px solid #333;padding:4px">
+<span style="display:inline-flex;width:16px;height:16px;background:${box}">
+<svg viewBox="0 0 16 16" width="16" height="16"><path d="M3 8l3 3 7-7" stroke="${tick}" stroke-width="2" fill="none"/></svg>
+</span>Email me updates</div></body>`;
+
+test("UI-264 fails a faint tick in a checked custom checkbox that holds its label", async () => {
+  const result = await runProbe(labelledCheckbox(true, "#fff", "#ddd"), false, "UI-264");
+  expect(result.status).toBe("fail");
+  if (result.status === "fail") expect(result.findings[0]?.message).toContain("checked mark");
+});
+
+test("UI-264 passes a white tick on a filled box, and does not read an unchecked control's mark", async () => {
+  expect(await runProbe(labelledCheckbox(true, "#1d4ed8", "#fff"), false, "UI-264")).toEqual({ status: "pass" });
+  expect(await runProbe(labelledCheckbox(false, "#fff", "#ddd"), false, "UI-264")).toEqual({ status: "pass" });
+});
+
+// Review finding on UI-273: any focused element that was not a native control counted as an error summary, so a form
+// that moved focus to its Cancel link passed.
+const rejecting = (focus: string, extra = "") => signup(
+  `document.querySelector("form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    document.getElementById("email").setAttribute("aria-invalid", "true");
+    ${focus}
+  });`,
+).replace("<button", `${extra}<button`);
+
+test("UI-273 fails a rejected submit that moves focus to an unrelated link", async () => {
+  const result = await runProbe(
+    rejecting('document.getElementById("cancel").focus();', '<a id="cancel" href="/home">Cancel</a>'),
+    false,
+    "UI-273",
+  );
+  expect(result.status).toBe("fail");
+});
+
+test("UI-273 passes focus on a summary box or on a link to the invalid field", async () => {
+  expect(
+    await runProbe(
+      rejecting('document.getElementById("summary").focus();', '<div id="summary" tabindex="-1">There is a problem</div>'),
+      false,
+      "UI-273",
+    ),
+  ).toEqual({ status: "pass" });
+  expect(
+    await runProbe(
+      rejecting('document.getElementById("fix").focus();', '<a id="fix" href="#email">Enter an email address</a>'),
+      false,
+      "UI-273",
+    ),
+  ).toEqual({ status: "pass" });
+});
