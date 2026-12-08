@@ -639,4 +639,162 @@ export const probes: Probe[] = [
       return verdict(out.findings, out.seen, "control");
     },
   },
+  {
+    id: "UI-264",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const out = await scope.evaluate((root) => {
+        const findings: { message: string; element: string }[] = [];
+        let seen = 0;
+        const swatch = document
+          .createElement("canvas")
+          .getContext("2d", { willReadFrequently: true });
+        // The canvas resolves any CSS color (named, hsl, color-mix) to the sRGB bytes the browser paints.
+        const parse = (css: string): { rgb: number[]; alpha: number } | null => {
+          if (!swatch) return null;
+          swatch.clearRect(0, 0, 1, 1);
+          swatch.fillStyle = "rgba(0, 0, 0, 0)";
+          swatch.fillStyle = css;
+          swatch.fillRect(0, 0, 1, 1);
+          const [r = 0, g = 0, b = 0, a = 0] = swatch.getImageData(
+            0,
+            0,
+            1,
+            1,
+          ).data;
+          return { rgb: [r, g, b], alpha: a / 255 };
+        };
+        const luminance = (rgb: number[]) => {
+          const [r = 0, g = 0, b = 0] = rgb.map((value) => {
+            const channel = value / 255;
+            return channel <= 0.04045
+              ? channel / 12.92
+              : ((channel + 0.055) / 1.055) ** 2.4;
+          });
+          return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        };
+        const contrast = (a: number[], b: number[]) => {
+          const [high = 0, low = 0] = [luminance(a), luminance(b)].sort(
+            (x, y) => y - x,
+          );
+          return (high + 0.05) / (low + 0.05);
+        };
+        const blend = (top: { rgb: number[]; alpha: number }, under: number[]) =>
+          top.rgb.map(
+            (value, index) =>
+              value * top.alpha + (under[index] ?? 255) * (1 - top.alpha),
+          );
+        /** The color painted behind `element`'s content: its own background over whatever its ancestors paint. */
+        const backdrop = (element: Element | null): number[] => {
+          if (!element) return [255, 255, 255];
+          const fill = parse(getComputedStyle(element).backgroundColor);
+          if (!fill || fill.alpha === 0) return backdrop(element.parentElement);
+          if (fill.alpha > 0.99) return fill.rgb;
+          return blend(fill, backdrop(element.parentElement));
+        };
+        const name = (element: Element) =>
+          `${element.tagName.toLowerCase()}${element.id ? `#${element.id}` : ""}${element.getAttribute("role") ? `[role=${element.getAttribute("role")}]` : ""}`;
+        const shown = (element: HTMLElement) => {
+          const rect = element.getBoundingClientRect();
+          return (
+            element.checkVisibility({ visibilityProperty: true }) &&
+            rect.width > 1 &&
+            rect.height > 1
+          );
+        };
+        const off = (element: Element) =>
+          element.matches(":disabled") ||
+          element.getAttribute("aria-disabled") === "true";
+        /** The color of each shadow that paints something: one with no offset, blur or spread draws nothing. */
+        const shadowColors = (value: string) => {
+          if (value === "none") return [];
+          const colorPattern =
+            /(?:rgba?|hsla?|color|oklch|oklab|lab|lch|hwb)\([^)]*\)|#[0-9a-f]{3,8}\b/i;
+          const colors: string[] = [];
+          for (const shadow of value.split(/,(?![^(]*\))/)) {
+            const color = shadow.match(colorPattern)?.[0];
+            if (!color) continue;
+            const lengths = (
+              shadow.replace(colorPattern, "").match(/-?[\d.]+px/g) ?? []
+            ).map(parseFloat);
+            if (lengths.some((length) => length !== 0)) colors.push(color);
+          }
+          return colors;
+        };
+        /** Every contrast ratio a box's own border, outline, shadow and fill reach against `surface`. */
+        const edges = (box: Element, surface: number[]) => {
+          const style = getComputedStyle(box);
+          // Opacity fades the whole box, edge included: the box's own, and that of each ancestor up to the one that
+          // paints the surface (past there, the edge and the surface fade together).
+          let opacity = parseFloat(style.opacity);
+          for (let node = box.parentElement; node; node = node.parentElement) {
+            const fill = parse(getComputedStyle(node).backgroundColor);
+            if (fill && fill.alpha > 0) break;
+            opacity *= parseFloat(getComputedStyle(node).opacity);
+          }
+          // The box's fill runs under its border unless background-clip keeps it inside, so a see-through border is
+          // painted over the fill; an outline and a shadow lie outside the box, over the surface.
+          const fill = parse(style.backgroundColor);
+          const filled = fill && fill.alpha > 0 ? blend(fill, surface) : surface;
+          const underBorder = style.backgroundClip.startsWith("border-box") ? filled : surface;
+          const paints: { color: string; over: number[] }[] = [];
+          for (const side of ["Top", "Right", "Bottom", "Left"] as const) {
+            if (
+              parseFloat(style[`border${side}Width`]) > 0 &&
+              !["none", "hidden"].includes(style[`border${side}Style`])
+            )
+              paints.push({ color: style[`border${side}Color`], over: underBorder });
+          }
+          if (parseFloat(style.outlineWidth) > 0 && style.outlineStyle !== "none")
+            paints.push({ color: style.outlineColor, over: surface });
+          for (const color of shadowColors(style.boxShadow)) paints.push({ color, over: surface });
+          paints.push({ color: style.backgroundColor, over: surface });
+          return paints.flatMap(({ color, over }) => {
+            const parsed = parse(color);
+            if (!parsed || parsed.alpha === 0) return [];
+            return [contrast(blend({ rgb: blend(parsed, over), alpha: opacity }, surface), surface)];
+          });
+        };
+
+        const fieldSelector =
+          "input:not([type=hidden], [type=checkbox], [type=radio], [type=range], [type=file], [type=color], [type=submit], [type=button], [type=reset], [type=image]), select, textarea, [role=textbox], [role=combobox], [role=checkbox], [role=radio], [role=switch]";
+        const fields = [
+          ...root.querySelectorAll<HTMLElement>(fieldSelector),
+        ].filter((element) => shown(element) && !off(element));
+        for (const field of fields) {
+          seen++;
+          // A field with no strong edge of its own often sits in a wrapper that draws the box (a search field beside
+          // its icon), so look a few levels up, but only at a wrapper that holds this one field and hugs it.
+          let box: Element = field;
+          let ratios = edges(box, backdrop(box.parentElement));
+          const fieldRect = field.getBoundingClientRect();
+          for (let depth = 0; Math.max(0, ...ratios) < 3 && depth < 3; depth++) {
+            const wrapper: Element | null = box.parentElement;
+            if (!wrapper || wrapper === root) break;
+            const rect = wrapper.getBoundingClientRect();
+            if (
+              wrapper.querySelectorAll(fieldSelector).length !== 1 ||
+              rect.height > fieldRect.height + 24 ||
+              rect.width > fieldRect.width * 2
+            )
+              break;
+            box = wrapper;
+            ratios = [...ratios, ...edges(box, backdrop(box.parentElement))];
+          }
+          const best = Math.max(0, ...ratios);
+          if (best < 3)
+            findings.push({
+              message:
+                ratios.length === 0
+                  ? `${name(field)} has no border, outline or fill to mark its edge; minimum 3:1 against the surface behind it`
+                  : `${name(field)}: strongest edge contrast ${best.toFixed(2)}:1 against the surface behind it, minimum 3:1`,
+              element: name(field),
+            });
+        }
+        return { findings, seen };
+      });
+      return verdict(out.findings, out.seen, "field");
+    },
+  },
 ];

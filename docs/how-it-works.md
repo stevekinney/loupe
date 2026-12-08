@@ -12,7 +12,7 @@ An agent that builds an interface fails in three ways. It writes a known defect,
 
 ```mermaid
 flowchart TD
-  catalog[Catalog: 263 defects] --> generator[Generator]
+  catalog[Catalog: 276 defects] --> generator[Generator]
   generator --> cards[Rule cards]
   generator --> specimens[Specimen page]
   generator --> catalogPage[CATALOG.md]
@@ -21,7 +21,7 @@ flowchart TD
   rules --> build[Agent designs and builds]
   build --> verify[ui-verify skill]
   verify --> script[ui-verify.mjs: capture, steps, slices]
-  probes[Probes: 212 browser checks] --> script
+  probes[Probes: 218 browser checks] --> script
   script --> record[Record: screenshots, results, gaps]
   record --> verdicts[Agent's cold verdicts]
   verdicts --> reviewer[ui-reviewer agent]
@@ -31,17 +31,17 @@ flowchart TD
 
 ## The catalog
 
-`src/catalog/defects.json` is the single source for every rule. Each of the 263 entries has a stable ID such as `UI-034`, an area, a title, why it fails, the fix, and one check. [CATALOG.md](../CATALOG.md) shows them all with a picture of each.
+`src/catalog/defects.json` is the single source for every rule. Each of the 276 entries has a stable ID such as `UI-034`, an area, a title, why it fails, the fix, and one check. [CATALOG.md](../CATALOG.md) shows them all with a picture of each.
 
 A check has one of five tiers, which says how it runs:
 
 | Tier | How it runs | Rules |
 | :-- | :-- | --: |
-| Source pattern | A search over the changed files | 14 |
-| Rendered measurement | Values read from the page in a real browser, such as `scrollWidth` or computed styles | 98 |
-| Accessibility engine | A named axe-core rule | 7 |
-| Scripted interaction | Keyboard, pointer, network or clock driven through Playwright, then asserted | 114 |
-| Human judgment | A yes-or-no question a reviewer answers from the rendered screen | 30 |
+| Source pattern | A search over the changed files | 15 |
+| Rendered measurement | Values read from the page in a real browser, such as `scrollWidth` or computed styles | 102 |
+| Accessibility engine | A named axe-core rule | 11 |
+| Scripted interaction | Keyboard, pointer, network or clock driven through Playwright, then asserted | 116 |
+| Human judgment | A yes-or-no question a reviewer answers from the rendered screen | 32 |
 
 A measured check has an exact pass condition. A judgment check has a question in place of one.
 
@@ -102,7 +102,7 @@ Four things in `capture` exist because of a specific way mistakes get through:
 
 ## The probes
 
-A probe is one rule's check as code, for the 212 rules whose tier is rendered measurement or scripted interaction. `src/probes/categories/` holds them by area. `ui-verify.mjs capture` runs the selected probes on every cell, and `ui-probe.mjs` runs them on one page without a record. Both use the Playwright installed in your project.
+A probe is one rule's check as code, for the 218 rules whose tier is rendered measurement or scripted interaction. `src/probes/categories/` holds them by area. `ui-verify.mjs capture` runs the selected probes on every cell, and `ui-probe.mjs` runs them on one page without a record. Both use the Playwright installed in your project.
 
 A probe reports fail, pass, not applicable, or not verified. Not verified is never folded into a pass.
 
@@ -110,8 +110,8 @@ A probe reports fail, pass, not applicable, or not verified. Not verified is nev
 
 Every probe has to fail a page with its defect and pass the same page with the fix:
 
-- **84 probes** are proven against the catalog's own specimens in `fixtures/specimens.html`.
-- **126 probes** measure something a specimen can't hold, such as a phone-sized viewport, a route change, a network response, or a real dialog. Each is proven against a purpose-built page pair in `fixtures/pages/<rule>/`, served from a local server.
+- **88 probes** are proven against the catalog's own specimens in `fixtures/specimens.html`.
+- **128 probes** measure something a specimen can't hold, such as a phone-sized viewport, a route change, a network response, or a real dialog. Each is proven against a purpose-built page pair in `fixtures/pages/<rule>/`, served from a local server.
 - **2 probes** can't be proven in a headless browser against a local server. `fixtures/pages/unprovable.json` records why, and the tests fail if any other probe lacks a proof.
 
 ## The ui-reviewer agent

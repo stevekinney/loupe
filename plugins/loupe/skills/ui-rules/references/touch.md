@@ -78,3 +78,10 @@ Desktop assumptions that fall apart on a phone. Each rule names the defect, the 
 - **Fix**: Use a slim, dismissible banner and show the page they asked for.
 - **Check** (Rendered measurement): Open the site in a fresh Playwright context (no cookies or storage) at 375x812 with `isMobile: true`, with the page clock installed. After load, advance the clock 3 seconds so timer-driven first-visit prompts fire, then locate the page's primary heading in the main content and check that nothing covers it. Do not click any prompt first.
 - **Passes when**: `document.elementFromPoint` at the center of the main-content `h1` returns the heading or one of its descendants, its bounding box is inside the viewport, and `document.body` computed `overflow` is not `hidden`.
+
+### UI-271 Information you need, shown only on hover
+
+- **Why it fails**: The order cutoff appears only in a tooltip on the delivery date. A phone has no hover, so there it can't be read at all.
+- **Fix**: Put what people need on the page. For detail most people can skip, add a small info button that opens on tap, click and Enter.
+- **Check** (Human judgment): Narrow where to look with a static grep for `title=` attributes, `role="tooltip"`, `popover="hint"` and `:hover` rules that reveal text. For each one, read what the hover shows and where else that text appears.
+- **Reviewer asks**: Leaving aside tooltips that only name an icon button or give the full text of a truncated value, can a person with no hover (a phone, or a keyboard) still read everything they need to finish the task?

@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>UI-273 defect: create an account</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px;
+        max-width: 480px;
+      }
+      label {
+        display: block;
+        font-weight: 600;
+        margin-bottom: 4px;
+      }
+      input {
+        font: inherit;
+        padding: 8px;
+        width: 100%;
+        box-sizing: border-box;
+        border: 1px solid #767676;
+        border-radius: 4px;
+      }
+      input[aria-invalid="true"] {
+        border: 2px solid #b00020;
+      }
+      .field {
+        margin-bottom: 20px;
+      }
+      .error {
+        color: #b00020;
+        margin: 4px 0 0;
+      }
+      button {
+        font: inherit;
+        padding: 10px 18px;
+        background: #2f5bd3;
+        color: #fff;
+        border: 0;
+        border-radius: 4px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Create an account</h1>
+    <form id="signup" novalidate>
+      <div class="field">
+        <label for="name">Full name</label>
+        <input id="name" name="name" required autocomplete="name" />
+        <p class="error" id="name-error" hidden>Enter your full name.</p>
+      </div>
+      <div class="field">
+        <label for="email">Email address</label>
+        <input
+          id="email"
+          name="email"
+          type="email"
+          required
+          autocomplete="email"
+        />
+        <p class="error" id="email-error" hidden>
+          Enter an email address like name@example.com.
+        </p>
+      </div>
+      <button type="submit">Create account</button>
+    </form>
+    <script>
+      const form = document.getElementById("signup");
+      const valid = {
+        name: (value) => value.trim().length > 0,
+        email: (value) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value),
+      };
+      form.addEventListener("submit", (event) => {
+        event.preventDefault();
+        const bad = [];
+        for (const id of Object.keys(valid)) {
+          const input = document.getElementById(id);
+          const error = document.getElementById(id + "-error");
+          const ok = valid[id](input.value);
+          input.setAttribute("aria-invalid", String(!ok));
+          error.hidden = ok;
+          if (ok) input.removeAttribute("aria-describedby");
+          else input.setAttribute("aria-describedby", error.id);
+          if (!ok) bad.push(input);
+        }
+        // Focus is left where it was: on the submit button.
+      });
+    </script>
+  </body>
+</html>

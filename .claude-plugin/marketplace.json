@@ -6,7 +6,7 @@
     {
       "name": "loupe",
       "source": "./plugins/loupe",
-      "description": "Design guidance, interface rules and visual verification for coding agents: a design step before building, 263 known UI defects each with its fix and check, and screenshots of every state reviewed before the work is called done.",
+      "description": "Design guidance, interface rules and visual verification for coding agents: a design step before building, 276 known UI defects each with its fix and check, and screenshots of every state reviewed before the work is called done.",
       "category": "development"
     }
   ]

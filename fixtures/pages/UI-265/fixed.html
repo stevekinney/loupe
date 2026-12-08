@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>UI-265 fixed: an order confirmation that fades in</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 24px;
+        max-width: 480px;
+      }
+      .card {
+        border: 1px solid #767676;
+        border-radius: 8px;
+        padding: 16px;
+      }
+      @keyframes rise {
+        from {
+          opacity: 0;
+          transform: translateY(12px);
+        }
+        to {
+          opacity: 1;
+          transform: none;
+        }
+      }
+      /* The card is visible by default; motion is added only for people who have not asked for less of it. */
+      @media (prefers-reduced-motion: no-preference) {
+        .card {
+          animation: rise 0.4s ease-out both;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Checkout</h1>
+    <div class="card">
+      <h2>Order confirmed</h2>
+      <p>Your order arrives on Thursday. We sent a receipt to your email.</p>
+    </div>
+  </body>
+</html>

@@ -78,3 +78,10 @@ Color that hides information or carries it alone. Each rule names the defect, th
 - **Check** (Rendered measurement): For every `[disabled]` or `[aria-disabled=true]` control, compare its computed `opacity`, `color` and `background-color` with an enabled control of the same class. Assert the enabled controls render at full strength.
 - **Passes when**: Each disabled control differs from its enabled counterpart in at least one of opacity (< 1), color or background-color, and every enabled control has computed opacity of 1.
 - **Also**: stylelint: declaration-property-value-allowed-list (limit `opacity` on enabled-state selectors)
+
+### UI-264 A field outline too faint to see
+
+- **Why it fails**: The text field's border is a pale gray on a near-white page, so nothing shows where to click. The checkbox's tick is just as faint.
+- **Fix**: Give each control's edge, icon and checked mark at least 3:1 contrast against what sits behind it.
+- **Check** (Rendered measurement): For every enabled text field, select, textarea and custom checkbox, radio or switch, compute the contrast of its border, outline, shadow and fill against the surface behind it. An icon or a checked mark inside a control that has no text of its own is not measured: judge it by eye against the same 3:1.
+- **Passes when**: Each control has a border, outline, shadow or fill with contrast >= 3:1 against the surface behind it (WCAG 1.4.11 Non-text Contrast). Disabled controls are exempt.

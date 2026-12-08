@@ -34,6 +34,217 @@ async function atWidths<T>(
   return all;
 }
 
+/**
+ * Finds the rendered line of every ordinary word, from its Range client rects. An ordinary word is all letters with
+ * no lowercase-to-uppercase step, outside code, kbd, samp and pre, so URLs, paths and identifiers are left alone.
+ * Scripts written without spaces between words (Chinese, Japanese, Korean, Thai and the like) are left alone too:
+ * there a line may break between any two characters, so a run of them on two lines is not a split word.
+ * `label` reports a label in a label-and-value row whose word is split across lines; `prose` reports a block of
+ * running text where most lines hold a single word. Both find their elements themselves.
+ */
+async function measureWords(
+  scope: import("playwright").Locator,
+  kind: "label" | "prose",
+): Promise<{ findings: Finding[]; seen: number }> {
+  return scope.evaluate(async (root, which) => {
+    await document.fonts.ready;
+    const findings: { message: string; element: string }[] = [];
+    let seen = 0;
+    const describe = (element: Element) =>
+      `${element.tagName.toLowerCase()}${element.id ? `#${element.id}` : ""} "${(element.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 30)}"`;
+    const shown = (element: Element) => {
+      const rect = element.getBoundingClientRect();
+      return (
+        (element as HTMLElement).checkVisibility({
+          visibilityProperty: true,
+        }) &&
+        rect.width > 0 &&
+        rect.height > 0
+      );
+    };
+    type Line = { top: number; bottom: number; words: number };
+    /** The line a rect belongs to: one it overlaps by more than half the shorter height, so mixed font sizes share a line. */
+    const lineOf = (lines: Line[], rect: DOMRect) => {
+      for (const line of lines) {
+        const overlap =
+          Math.min(line.bottom, rect.bottom) - Math.max(line.top, rect.top);
+        if (
+          overlap >
+          Math.min(line.bottom - line.top, rect.height) / 2
+        )
+          return line;
+      }
+      const line = { top: rect.top, bottom: rect.bottom, words: 0 };
+      lines.push(line);
+      return line;
+    };
+    /** Each ordinary word under `element` with the lines its rects fall on, recorded into `lines`. */
+    const words = (element: Element, lines: Line[]) => {
+      const found: { word: string; spans: number }[] = [];
+      // Inline markup can cut a word in two ("Organi<span>zation</span>"), so the text is read as one string in
+      // which text nodes joined only by inline elements run on, and anything else between two nodes is a gap.
+      const pieces: { node: Node; at: number; length: number }[] = [];
+      let text = "";
+      let previous: Node | null = null;
+      const inlineUpTo = (node: Node, ancestor: Node) => {
+        for (let element = node.parentElement; element && element !== ancestor; element = element.parentElement)
+          if (getComputedStyle(element).display !== "inline") return false;
+        return true;
+      };
+      // A line break, or anything that is not plain inline markup (an image, an inline-block chip), between two text
+      // nodes separates them even when they share a parent.
+      let broken = false;
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (node instanceof Element) {
+          if (node.matches("br, wbr") || getComputedStyle(node).display !== "inline") broken = true;
+          continue;
+        }
+        const parent = node.parentElement;
+        const skipped =
+          !parent ||
+          !!parent.closest("code, kbd, samp, pre, script, style") ||
+          // Text nobody can see still has layout rects; it is not a rendered word.
+          !parent.checkVisibility({
+            visibilityProperty: true,
+            opacityProperty: true,
+          }) ||
+          // Hyphenation is a word broken on purpose.
+          getComputedStyle(parent).hyphens === "auto";
+        if (skipped) {
+          text += " ";
+          previous = null;
+          continue;
+        }
+        if (previous) {
+          const range = document.createRange();
+          range.setStart(previous, 0);
+          range.setEnd(node, 0);
+          const shared = range.commonAncestorContainer;
+          if (broken || !inlineUpTo(previous, shared) || !inlineUpTo(node, shared)) text += " ";
+        }
+        broken = false;
+        const content = node.textContent ?? "";
+        pieces.push({ node, at: text.length, length: content.length });
+        text += content;
+        previous = node;
+      }
+      /** The text node and offset that hold position `index` of the joined text. */
+      const locate = (index: number) => {
+        const piece = pieces.find((candidate) => index >= candidate.at && index < candidate.at + candidate.length);
+        return piece ? { node: piece.node, offset: index - piece.at } : undefined;
+      };
+      for (const match of text.matchAll(/\S+/gu)) {
+        const whole = match[0];
+        const word = whole.replace(
+          /^[“‘("'«]+|[.,!?:;”’)"'»]+$/gu,
+          "",
+        );
+        if (!/^\p{L}+$/u.test(word) || /\p{Ll}\p{Lu}/u.test(word)) continue;
+        if (
+          /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u.test(
+            word,
+          )
+        )
+          continue;
+        const first = (match.index ?? 0) + whole.indexOf(word);
+        const from = locate(first);
+        const to = locate(first + word.length - 1);
+        if (!from || !to) continue;
+        const range = document.createRange();
+        range.setStart(from.node, from.offset);
+        range.setEnd(to.node, to.offset + 1);
+        const touched = new Set<Line>();
+        for (const rect of range.getClientRects())
+          if (rect.width > 0) touched.add(lineOf(lines, rect));
+        if (touched.size === 0) continue;
+        for (const line of touched) line.words++;
+        found.push({ word, spans: touched.size });
+      }
+      return found;
+    };
+
+    if (which === "label") {
+      const labels = new Set<Element>(
+        root.querySelectorAll(
+          "dt, th, label, legend, [role=rowheader], [role=columnheader], [role=term]",
+        ),
+      );
+      // A row of exactly two cells, side by side, with a short piece of text on the left: a label and its value.
+      for (const row of root.querySelectorAll("*")) {
+        if (row.children.length !== 2) continue;
+        const [left, right] = row.children as unknown as [Element, Element];
+        if (!shown(left) || !shown(right)) continue;
+        if (
+          left.matches("a, button, input, select, textarea, [role=button]") ||
+          left.querySelector("a, button, input, select, textarea, img, svg")
+        )
+          continue;
+        const text = (left.textContent ?? "").trim();
+        if (text === "" || text.length > 40) continue;
+        if (
+          left.getBoundingClientRect().right <=
+          right.getBoundingClientRect().left + 1
+        )
+          labels.add(left);
+      }
+      for (const label of labels) {
+        if (!shown(label) || label.closest("code, kbd, samp, pre")) continue;
+        const found = words(label, []);
+        if (found.length === 0) continue;
+        seen++;
+        for (const { word, spans } of found)
+          if (spans > 1)
+            findings.push({
+              message: `the word "${word}" breaks across ${spans} lines in a label ${Math.round(label.getBoundingClientRect().width)}px wide; limit: every ordinary word on one line`,
+              element: describe(label),
+            });
+      }
+      return { findings, seen };
+    }
+
+    for (const block of root.querySelectorAll<HTMLElement>("*")) {
+      if (block.closest("code, kbd, samp, pre, script, style")) continue;
+      const style = getComputedStyle(block);
+      if (style.display.startsWith("inline") || style.display === "contents")
+        continue;
+      if (style.whiteSpace.startsWith("pre") || block.querySelector("br"))
+        continue;
+      // Running text sits directly in the block, with only inline elements (links, emphasis) inside it. A block
+      // whose text is all inside plain inline elements (a paragraph holding one span) is running text too, but a row
+      // of inline-block or inline-flex boxes with no text of its own is a toolbar, not a sentence.
+      const ownText = [...block.childNodes].some(
+        (child) =>
+          child.nodeType === Node.TEXT_NODE &&
+          (child.textContent ?? "").trim() !== "",
+      );
+      // A child that is not rendered (hidden, display: none) takes no part in the block's layout.
+      const displays = [...block.children]
+        .map((child) => getComputedStyle(child).display)
+        .filter((display) => display !== "none");
+      if (displays.some((display) => !display.startsWith("inline"))) continue;
+      if (
+        !ownText &&
+        (displays.length === 0 ||
+          displays.some((display) => display !== "inline"))
+      )
+        continue;
+      if (!shown(block)) continue;
+      const lines: Line[] = [];
+      const found = words(block, lines);
+      if (found.length < 4) continue;
+      seen++;
+      const single = lines.filter((line) => line.words === 1).length;
+      if (lines.length >= 4 && single >= lines.length * 0.75)
+        findings.push({
+          message: `${single} of ${lines.length} lines hold one word in a block ${Math.round(block.getBoundingClientRect().width)}px wide; limit: under 75% of lines once there are 4 or more`,
+          element: describe(block),
+        });
+    }
+    return { findings, seen };
+  }, kind);
+}
+
 export const probes: Probe[] = [
   {
     id: "UI-021",
@@ -621,6 +832,34 @@ export const probes: Probe[] = [
         return {
           status: "not-applicable",
           reason: "No visible prose text in scope.",
+        };
+      return result(out.findings);
+    },
+  },
+  {
+    id: "UI-274",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const out = await measureWords(scope, "label");
+      if (out.seen === 0)
+        return {
+          status: "not-applicable",
+          reason: "No label in a label-and-value row in scope.",
+        };
+      return result(out.findings);
+    },
+  },
+  {
+    id: "UI-275",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const out = await measureWords(scope, "prose");
+      if (out.seen === 0)
+        return {
+          status: "not-applicable",
+          reason: "No block of running text in scope.",
         };
       return result(out.findings);
     },

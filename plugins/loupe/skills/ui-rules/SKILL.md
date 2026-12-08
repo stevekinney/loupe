@@ -6,7 +6,7 @@ description: Use while designing, writing, or editing user-interface code, style
 
 # Interface rules
 
-This skill holds 263 rules for interface work, one per known defect, grouped into reference cards by area. Each rule says why the defect fails, what the fix does, and how to check for it, with a pass condition you can measure or a question a reviewer can answer.
+This skill holds 276 rules for interface work, one per known defect, grouped into reference cards by area. Each rule says why the defect fails, what the fix does, and how to check for it, with a pass condition you can measure or a question a reviewer can answer.
 
 ## Precedence
 
@@ -53,10 +53,10 @@ These cards say what must be true of the result. They don't teach how to build a
 
 | Card | Rules | Covers |
 | :-- | --: | :-- |
-| [Overflow and clipping](references/overflow.md) | 11 | Content that escapes, gets cut off, or pushes its neighbors around. |
+| [Overflow and clipping](references/overflow.md) | 12 | Content that escapes, gets cut off, or pushes its neighbors around. |
 | [Alignment and spacing](references/alignment.md) | 12 | Edges, gaps, and rhythm that drift because nothing shared a system. |
-| [Typography](references/type.md) | 10 | Text that is harder to read than it needs to be. |
-| [Color and contrast](references/color.md) | 10 | Color that hides information or carries it alone. |
+| [Typography](references/type.md) | 12 | Text that is harder to read than it needs to be. |
+| [Color and contrast](references/color.md) | 11 | Color that hides information or carries it alone. |
 | [Forms](references/forms.md) | 10 | Inputs that make people guess, retype, or fail. |
 | [Buttons and controls](references/controls.md) | 10 | Actions that are hard to find, hit, or trust. |
 | [Feedback and states](references/feedback.md) | 10 | Empty, loading, saving, and error moments left unhandled. |
@@ -64,16 +64,16 @@ These cards say what must be true of the result. They don't teach how to build a
 | [Tables and data](references/data.md) | 15 | Numbers, dates, and charts that mislead or slow reading. |
 | [Anti-patterns](references/patterns.md) | 10 | Designs that work against the person using them. |
 | [Modals and overlays](references/modals.md) | 10 | Layers that trap people, cover things, or throw away their work. |
-| [Accessibility](references/a11y.md) | 10 | Interfaces that only work for people who see, point, and move like the designer. |
-| [Touch and mobile](references/touch.md) | 10 | Desktop assumptions that fall apart on a phone. |
-| [Internationalization](references/i18n.md) | 10 | Text, names, and numbers that only work in one language or country. |
+| [Accessibility](references/a11y.md) | 12 | Interfaces that only work for people who see, point, and move like the designer. |
+| [Touch and mobile](references/touch.md) | 11 | Desktop assumptions that fall apart on a phone. |
+| [Internationalization](references/i18n.md) | 11 | Text, names, and numbers that only work in one language or country. |
 | [Images and media](references/media.md) | 10 | Pictures, video, and icons that crop, blur, blare, or clash. |
 | [Microcopy](references/copy.md) | 10 | Words in the interface that confuse, blame, or say nothing. |
-| [Keyboard and focus](references/focus.md) | 10 | Focus that gets clipped, hidden, lost, or sent somewhere the person can't see. |
-| [Form mechanics](references/formmech.md) | 10 | Form wiring that looks right and behaves wrong: the wrong button submits, the wrong field turns red. |
+| [Keyboard and focus](references/focus.md) | 12 | Focus that gets clipped, hidden, lost, or sent somewhere the person can't see. |
+| [Form mechanics](references/formmech.md) | 12 | Form wiring that looks right and behaves wrong: the wrong button submits, the wrong field turns red. |
 | [State and timing](references/async.md) | 10 | Interfaces that tell the wrong story once requests are slow, fail, or arrive out of order. |
 | [Data integrity](references/values.md) | 10 | Numbers that are formatted, sorted, or masked into something untrue. |
-| [Zoom and display settings](references/display.md) | 10 | Layouts that break when people zoom, enlarge text, or turn on high contrast. |
+| [Zoom and display settings](references/display.md) | 11 | Layouts that break when people zoom, enlarge text, or turn on high contrast. |
 | [Layers and scrolling](references/layers.md) | 10 | Stacking, sticking, and scrolling that behave differently from what anyone intended. |
 | [Rich inputs](references/rich.md) | 10 | Uploads, pickers, and specialty fields that make simple input slow or impossible. |
 | [Search and lists](references/search.md) | 10 | Finding, filtering, and acting on many items at once. |

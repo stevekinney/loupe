@@ -876,7 +876,7 @@
     },
     "fixed": {
       "style": "",
-      "html": "<div class=\"ux-mock\" style=\"display:flex;padding:6px 6px 0;gap:2px;border-bottom:1px solid var(--st-line)\"><span style=\"padding:6px 12px 8px;color:var(--st-muted)\">Activity</span><span style=\"padding:6px 12px 8px;font-weight:600;color:var(--st-primary);box-shadow:inset 0 -2px 0 var(--st-primary)\">Comments</span><span style=\"padding:6px 12px 8px;color:var(--st-muted)\">Files</span></div>"
+      "html": "<div class=\"ux-mock\" style=\"display:flex;padding:6px 6px 0;gap:2px;border-bottom:1px solid var(--st-line)\"><span style=\"padding:6px 12px 8px;color:var(--st-muted)\">Activity</span><span style=\"padding:6px 12px;color:var(--st-primary);border-bottom:2px solid var(--st-primary)\">Comments</span><span style=\"padding:6px 12px 8px;color:var(--st-muted)\">Files</span></div>"
     }
   },
   {
@@ -2890,6 +2890,149 @@
     "fixed": {
       "style": "",
       "html": "<div class=\"ux-box ux-col\" style=\"width:220px;gap:8px;font-size:12px\"><span>We use cookies for analytics. Choose what to allow.</span><div class=\"ux-row\" style=\"flex-wrap:nowrap\"><span class=\"ux-btn ux-s\" style=\"flex:1;justify-content:center\">Reject all</span><span class=\"ux-btn ux-s\" style=\"flex:1;justify-content:center\">Accept all</span></div><span class=\"ux-a\" style=\"font-size:11px\">Choose cookies</span></div>"
+    }
+  },
+  {
+    "id": "UI-264",
+    "defect": {
+      "style": "",
+      "html": "<div class=\"ux-col\" style=\"width:210px\"><label class=\"ux-lbl\" for=\"u264a\">Email</label><input id=\"u264a\" class=\"ux-in\" style=\"background:var(--st-canvas);border-color:var(--st-line)\"><span class=\"ux-row\" style=\"gap:6px\"><span role=\"checkbox\" aria-checked=\"true\" tabindex=\"0\" aria-label=\"Remember me\" style=\"width:16px;height:16px;border:1px solid var(--st-line);border-radius:4px;display:grid;place-items:center;font-size:12px;color:var(--st-line)\"><svg class=\"ux-i\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M20 6 9 17l-5-5\"></path></svg></span>Remember me</span></div>"
+    },
+    "fixed": {
+      "style": "",
+      "html": "<div class=\"ux-col\" style=\"width:210px\"><label class=\"ux-lbl\" for=\"u264b\">Email</label><input id=\"u264b\" class=\"ux-in\"><span class=\"ux-row\" style=\"gap:6px\"><span role=\"checkbox\" aria-checked=\"true\" tabindex=\"0\" aria-label=\"Remember me\" style=\"width:16px;height:16px;border:1px solid var(--st-primary);border-radius:4px;display:grid;place-items:center;font-size:12px;background:var(--st-primary);color:var(--st-primary-fg)\"><svg class=\"ux-i\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M20 6 9 17l-5-5\"></path></svg></span>Remember me</span></div>"
+    }
+  },
+  {
+    "id": "UI-265",
+    "defect": {
+      "style": "",
+      "html": "<div class=\"ux-col\" style=\"width:210px\"><span class=\"ux-sm\">Reduce motion: on</span><div class=\"ux-box\" style=\"border-style:dashed;background:none;min-height:54px\"></div><code class=\"ux-pre\" style=\"white-space:pre-wrap\">opacity: 0;\nanimation: none;</code></div>"
+    },
+    "fixed": {
+      "style": "",
+      "html": "<div class=\"ux-col\" style=\"width:210px\"><span class=\"ux-sm\">Reduce motion: on</span><div class=\"ux-box ux-col\" style=\"gap:2px;min-height:54px\"><span style=\"font-weight:600\">Order confirmed</span><span class=\"ux-sm\">Arrives Thursday</span></div><code class=\"ux-pre\" style=\"white-space:pre-wrap\">opacity: 1;\nno animation needed</code></div>"
+    }
+  },
+  {
+    "id": "UI-266",
+    "defect": {
+      "style": "",
+      "html": "<div class=\"ux-col\" style=\"width:210px;align-items:center\"><button type=\"button\" class=\"ux-btn ux-p\" aria-label=\"Submit form\">Send</button><div class=\"ux-sr\"><span class=\"ux-sr-h\">Voice control</span><div>\"Click Send\"</div><div>No button called Send</div></div></div>"
+    },
+    "fixed": {
+      "style": "",
+      "html": "<div class=\"ux-col\" style=\"width:210px;align-items:center\"><button type=\"button\" class=\"ux-btn ux-p\" aria-label=\"Send message\">Send</button><div class=\"ux-sr\"><span class=\"ux-sr-h\">Voice control</span><div>\"Click Send\"</div><div>Send message, pressed</div></div></div>"
+    }
+  },
+  {
+    "id": "UI-267",
+    "defect": {
+      "style": "",
+      "html": "<div class=\"ux-col\" style=\"width:220px\"><code class=\"ux-pre\" style=\"white-space:pre-wrap\">&lt;html&gt;\n&lt;head&gt;&lt;/head&gt;</code><span class=\"ux-sm\">Tab: localhost:3000/orders</span></div>"
+    },
+    "fixed": {
+      "style": "",
+      "html": "<div class=\"ux-col\" style=\"width:220px\"><code class=\"ux-pre\" style=\"white-space:pre-wrap\">&lt;html lang=\"en\"&gt;\n&lt;head&gt;\n  &lt;title&gt;Orders | Shop&lt;/title&gt;\n&lt;/head&gt;</code><span class=\"ux-sm\">Tab: Orders | Shop</span></div>"
+    }
+  },
+  {
+    "id": "UI-268",
+    "defect": {
+      "style": "",
+      "html": "<div class=\"ux-col\" style=\"width:210px;align-items:center\"><div class=\"ux-row\" aria-hidden=\"true\"><button type=\"button\" class=\"ux-btn ux-s\">Bold</button><button type=\"button\" class=\"ux-btn ux-s\">Italic</button></div><div class=\"ux-sr\"><span class=\"ux-sr-h\">Screen reader</span><div>(nothing)</div><div>(nothing)</div></div></div>"
+    },
+    "fixed": {
+      "style": "",
+      "html": "<div class=\"ux-col\" style=\"width:210px;align-items:center\"><div class=\"ux-row\"><button type=\"button\" class=\"ux-btn ux-s\">Bold</button><button type=\"button\" class=\"ux-btn ux-s\">Italic</button></div><div class=\"ux-sr\"><span class=\"ux-sr-h\">Screen reader</span><div>\"Bold, button\"</div><div>\"Italic, button\"</div></div></div>"
+    }
+  },
+  {
+    "id": "UI-269",
+    "defect": {
+      "style": "",
+      "html": "<div class=\"ux-col\" style=\"width:220px\"><div class=\"ux-in\">こんに<span style=\"text-decoration:underline\">ちは</span></div><code class=\"ux-pre\" style=\"white-space:pre-wrap\">if (e.key === \"Enter\") send();</code><span class=\"ux-sm\" style=\"color:var(--st-danger)\">Enter to pick the word: message sent</span></div>"
+    },
+    "fixed": {
+      "style": "",
+      "html": "<div class=\"ux-col\" style=\"width:220px\"><div class=\"ux-in\">こんに<span style=\"text-decoration:underline\">ちは</span></div><code class=\"ux-pre\" style=\"white-space:pre-wrap\">if (e.isComposing) return;\nif (e.key === \"Enter\") send();</code><span class=\"ux-sm\">Enter picks the word; the next Enter sends</span></div>"
+    }
+  },
+  {
+    "id": "UI-270",
+    "defect": {
+      "style": "",
+      "html": "<div class=\"ux-col\" style=\"width:210px\"><pre class=\"ux-pre\" style=\"overflow-x:auto;max-width:100%\">curl https://example.com/install/northwind-cli/latest.sh</pre><span class=\"ux-sm ux-fr\" data-focus=\"\">Tab skips the box</span></div>"
+    },
+    "fixed": {
+      "style": "",
+      "html": "<div class=\"ux-col\" style=\"width:210px\"><pre class=\"ux-pre\" style=\"overflow-x:auto;max-width:100%\" tabindex=\"0\" role=\"region\" aria-label=\"Install command\">curl https://example.com/install/northwind-cli/latest.sh</pre><span class=\"ux-sm ux-fr\" data-focus=\"\">Tab lands on the box</span></div>"
+    }
+  },
+  {
+    "id": "UI-271",
+    "defect": {
+      "style": "",
+      "html": "<div class=\"ux-col\" style=\"width:210px\"><span>Delivery: <span style=\"text-decoration:underline dotted\" title=\"Order by 2 pm for delivery on Thursday\">Thursday</span></span><span class=\"ux-sm\" style=\"color:var(--st-danger)\">On a phone: no hover, no cutoff time</span></div>"
+    },
+    "fixed": {
+      "style": "",
+      "html": "<div class=\"ux-col\" style=\"width:210px\"><span>Delivery: Thursday</span><span class=\"ux-sm\">Order by 2 pm for delivery on Thursday</span></div>"
+    }
+  },
+  {
+    "id": "UI-272",
+    "defect": {
+      "style": "",
+      "html": "<div class=\"ux-col\" style=\"width:210px;gap:5px\"><label class=\"ux-lbl\" for=\"u272a\">Email (required)</label><input id=\"u272a\" class=\"ux-in ux-bad-in\" type=\"email\" required=\"\" aria-invalid=\"true\" aria-describedby=\"u272b\"><span id=\"u272b\" class=\"ux-err\"><svg class=\"ux-i\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M12 3 2 21h20L12 3zM12 10v4M12 18h.01\"></path></svg> Enter your email.</span><span class=\"ux-sm\">The page has only just loaded</span></div>"
+    },
+    "fixed": {
+      "style": "",
+      "html": "<div class=\"ux-col\" style=\"width:210px;gap:5px\"><label class=\"ux-lbl\" for=\"u272c\">Email (required)</label><input id=\"u272c\" class=\"ux-in\" type=\"email\" required=\"\" aria-invalid=\"false\"><span class=\"ux-sm\">The page has only just loaded</span></div>"
+    }
+  },
+  {
+    "id": "UI-273",
+    "defect": {
+      "style": "",
+      "html": "<div class=\"ux-col\" style=\"width:210px;gap:5px\"><span class=\"ux-lbl\">Email</span><div class=\"ux-in ux-bad-in\">jordan@</div><span class=\"ux-err\"><svg class=\"ux-i\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M12 3 2 21h20L12 3zM12 10v4M12 18h.01\"></path></svg> Email is incomplete.</span><span class=\"ux-btn ux-p\" style=\"align-self:flex-start;margin-top:4px;outline:2px solid var(--st-primary);outline-offset:2px\">Create account</span><span class=\"ux-sm ux-fr\" style=\"color:var(--st-danger)\">Focus: Create account button</span></div>"
+    },
+    "fixed": {
+      "style": "",
+      "html": "<div class=\"ux-col\" style=\"width:210px;gap:5px\"><span class=\"ux-lbl\">Email</span><div class=\"ux-in ux-bad-in\" style=\"outline:2px solid var(--st-primary);outline-offset:2px\">jordan@</div><span class=\"ux-err\"><svg class=\"ux-i\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M12 3 2 21h20L12 3zM12 10v4M12 18h.01\"></path></svg> Email is incomplete.</span><span class=\"ux-btn ux-p\" style=\"align-self:flex-start;margin-top:4px\">Create account</span><span class=\"ux-sm ux-fr\">Focus: Email field</span></div>"
+    }
+  },
+  {
+    "id": "UI-274",
+    "defect": {
+      "style": "",
+      "html": "<dl class=\"ux-box\" style=\"width:200px;margin:0;display:grid;grid-template-columns:4em 1fr;gap:6px 10px;font-size:12.5px\"><dt style=\"color:var(--st-muted);overflow-wrap:anywhere\">Organization</dt><dd style=\"margin:0\">Northwind Traders</dd><dt style=\"color:var(--st-muted);overflow-wrap:anywhere\">Environment</dt><dd style=\"margin:0\">Production</dd><dt style=\"color:var(--st-muted);overflow-wrap:anywhere\">Region</dt><dd style=\"margin:0\">Frankfurt</dd></dl>"
+    },
+    "fixed": {
+      "style": "",
+      "html": "<dl class=\"ux-box\" style=\"width:200px;margin:0;display:grid;grid-template-columns:max-content 1fr;gap:6px 10px;font-size:12.5px\"><dt style=\"color:var(--st-muted);\">Organization</dt><dd style=\"margin:0\">Northwind Traders</dd><dt style=\"color:var(--st-muted);\">Environment</dt><dd style=\"margin:0\">Production</dd><dt style=\"color:var(--st-muted);\">Region</dt><dd style=\"margin:0\">Frankfurt</dd></dl>"
+    }
+  },
+  {
+    "id": "UI-275",
+    "defect": {
+      "style": "",
+      "html": "<div class=\"ux-box ux-row\" style=\"width:210px;flex-wrap:nowrap;align-items:flex-start\"><p style=\"margin:0;flex:none;width:min-content\">Billing renews Monday unless payment details change</p><span class=\"ux-btn ux-p\" style=\"flex:1;white-space:nowrap\">Add payment card</span></div>"
+    },
+    "fixed": {
+      "style": "",
+      "html": "<div class=\"ux-box ux-col\" style=\"width:210px;align-items:flex-start\"><p style=\"margin:0\">Billing renews Monday unless payment details change</p><span class=\"ux-btn ux-p\" style=\"white-space:nowrap\">Add payment card</span></div>"
+    }
+  },
+  {
+    "id": "UI-276",
+    "defect": {
+      "style": "",
+      "html": "<div class=\"ux-col\" style=\"width:170px\"><span class=\"ux-sm\">Changed file</span><code class=\"ux-pre\" style=\"white-space:normal;word-break:break-all\">src/components/navigation/sidebar-item.test.tsx</code></div>"
+    },
+    "fixed": {
+      "style": "",
+      "html": "<div class=\"ux-col\" style=\"width:170px\"><span class=\"ux-sm\">Changed file</span><code class=\"ux-pre\" style=\"white-space:normal;overflow-wrap:anywhere\">src/<wbr>components/<wbr>navigation/<wbr>sidebar-<wbr>item.<wbr>test.<wbr>tsx</code></div>"
     }
   }
 ]

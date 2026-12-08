@@ -84,3 +84,10 @@ Content that escapes, gets cut off, or pushes its neighbors around. Each rule na
 - **Fix**: Put the badge in the flow beside the title and let the row wrap, so neither covers the other.
 - **Check** (Rendered measurement): At 320px, render each card with a very long title and the badge, then compute the intersection of the badge rect and each title line Range rect.
 - **Passes when**: Intersection area is 0 px squared for every title line.
+
+### UI-276 A file path cut in the middle of a name
+
+- **Why it fails**: word-break: break-all wraps the path wherever the line runs out, so “navigation” is split in two and the path is hard to read back.
+- **Fix**: Offer breaks only after separators: put a <wbr> after each slash, dot, hyphen and underscore. Keep overflow-wrap: anywhere as the last resort for one name longer than the line, and drop break-all.
+- **Check** (Human judgment): Narrow where to look with a static grep for `word-break: break-all` and `overflow-wrap: anywhere` on code, kbd, samp and any element that holds a path, URL, command or identifier. View each one at 320px and inside its narrowest container.
+- **Reviewer asks**: Where a path, URL, command or identifier wraps, does every line end right after a slash, dot, hyphen or underscore, and never in the middle of a name that would have fit on one line?

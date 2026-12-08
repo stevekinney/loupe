@@ -11,12 +11,14 @@ function verdict(findings: Raw[], seen: number, noun: string): ProbeResult {
     : { status: "pass" };
 }
 
-type FormTask = "invalid-marking" | "description" | "preserve" | "required";
+type FormTask =
+  "invalid-marking" | "description" | "preserve" | "required" | "focus";
 
 /**
  * Fills each form with plausible valid values, makes exactly one field invalid (a malformed email, or a value that
  * breaks a pattern), submits it with a guard that stops navigation, then reports what the form did. All four
- * form behaviors share this experiment so they exercise the page the same way.
+ * form behaviors share this experiment so they exercise the page the same way. The focus task submits from the form's
+ * own submit button, by focusing and clicking it, and reads where focus is once it has had time to move.
  */
 async function formExperiment(
   scope: import("playwright").Locator,
@@ -133,7 +135,7 @@ async function formExperiment(
       );
       return required ? { control: required, blank: true } : undefined;
     };
-    const submit = async (form: HTMLFormElement) => {
+    const submit = async (form: HTMLFormElement, fromButton = false) => {
       let reached: { prevented: boolean } | null = null;
       const guard = (event: Event) => {
         reached = { prevented: event.defaultPrevented };
@@ -141,8 +143,29 @@ async function formExperiment(
       };
       window.addEventListener("submit", guard);
       try {
-        form.requestSubmit();
-        await settle();
+        const button = fromButton
+          ? [
+              ...form.querySelectorAll<HTMLButtonElement | HTMLInputElement>(
+                "button:not([type]), button[type=submit], input[type=submit]",
+              ),
+            ].find((candidate) => visible(candidate) && !candidate.disabled)
+          : undefined;
+        if (button) {
+          // Activate the button as a person does, so validation attached to its click handler runs too.
+          button.focus();
+          button.click();
+          await settle();
+          // Validation may be asynchronous: while focus is still on the button, give it up to 1.5 s to move.
+          for (
+            let wait = 0;
+            wait < 12 && document.activeElement === button;
+            wait++
+          )
+            await settle();
+        } else {
+          form.requestSubmit();
+          await settle();
+        }
       } finally {
         window.removeEventListener("submit", guard);
       }
@@ -288,7 +311,7 @@ async function formExperiment(
         value: control.value,
         checked: (control as HTMLInputElement).checked,
       }));
-      const reached = await submit(form);
+      const reached = await submit(form, which === "focus");
       const name = describe(target);
       if (which === "invalid-marking") {
         const marked = controlsOf(form).filter(
@@ -322,6 +345,45 @@ async function formExperiment(
             message:
               "invalid field's aria-describedby points at no non-empty message element",
             element: name,
+          });
+        }
+      } else if (which === "focus") {
+        const invalid = controlsOf(form).filter(
+          (control) =>
+            visible(control) &&
+            (control.getAttribute("aria-invalid") === "true" ||
+              !control.validity.valid),
+        );
+        // The submit went through to the server (a novalidate form validated there), or nothing is marked or
+        // invalid: either way no failed submit happened on this page, so there is nothing to judge.
+        if ((reached && !reached.prevented) || invalid.length === 0) {
+          seen--;
+          continue;
+        }
+        const first = invalid[0] as HTMLElement;
+        const active = document.activeElement;
+        const onPage = active && active !== document.body ? active : null;
+        const isControl =
+          onPage instanceof HTMLInputElement ||
+          onPage instanceof HTMLSelectElement ||
+          onPage instanceof HTMLTextAreaElement ||
+          onPage instanceof HTMLButtonElement;
+        // An error summary takes focus itself (a heading or box with tabindex="-1") or through one of its links. A
+        // link or button counts only inside an alert or when it points at an invalid field; Cancel is not a summary.
+        const interactive =
+          isControl || !!onPage?.matches("a[href], [role=link], [role=button], summary");
+        const target = onPage?.getAttribute("href")?.startsWith("#")
+          ? document.getElementById((onPage.getAttribute("href") ?? "").slice(1))
+          : null;
+        const onSummary =
+          !!onPage &&
+          (!interactive ||
+            !!onPage.closest("[role=alert], [role=alertdialog]") ||
+            (!!target && invalid.some((control) => control === target)));
+        if (onPage !== first && !onSummary) {
+          findings.push({
+            message: `after the failed submit focus is on ${onPage ? describe(onPage) : "body"}, expected the first invalid field (${describe(first)}) or an error summary`,
+            element: onPage ? describe(onPage) : "body",
           });
         }
       } else if (which === "description") {
@@ -903,6 +965,66 @@ export const probes: Probe[] = [
     async run({ scope }) {
       const out = await formExperiment(scope, "required");
       return verdict(out.findings, out.seen, "control labelled as required");
+    },
+  },
+  {
+    id: "UI-272",
+    // Scripted-interaction tier although it only reads: the runner gives that tier a page of its own. On the page the
+    // measurement probes share, an earlier probe that tabs through the form would trip validate-on-blur first.
+    tier: "behavior",
+    calibration: { representable: true },
+    async run({ scope, stepped }) {
+      const out = await scope.evaluate((root) => {
+        const findings: { message: string; element: string }[] = [];
+        let seen = 0;
+        const controls = [
+          ...root.querySelectorAll<
+            HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
+          >(
+            "input:not([type=hidden], [type=submit], [type=button], [type=reset], [type=image], [type=checkbox], [type=radio]), select, textarea",
+          ),
+        ].filter(
+          (control) => control.checkVisibility() && !control.matches(":disabled"),
+        );
+        for (const control of controls) {
+          seen++;
+          if (
+            control.value === "" &&
+            control.getAttribute("aria-invalid") === "true"
+          )
+            findings.push({
+              message:
+                'an empty field nobody has touched has aria-invalid="true" on a fresh load, expected "false" or no attribute',
+              element: `${control.tagName.toLowerCase()}${control.id ? `#${control.id}` : ""}${control.getAttribute("name") ? `[name=${control.getAttribute("name")}]` : ""}`,
+            });
+        }
+        return { findings, seen };
+      });
+      // After --step actions a marked empty field may be one the steps submitted or left, which is correct marking.
+      if (stepped && out.findings.length > 0)
+        return {
+          status: "not-verified",
+          reason:
+            "An empty field is marked invalid, but the page was put into this state by --step actions, so the field may no longer be untouched. Run this rule on a fresh load.",
+        };
+      return verdict(out.findings, out.seen, "form control");
+    },
+  },
+  {
+    id: "UI-273",
+    tier: "behavior",
+    calibration: {
+      representable: false,
+      reason:
+        "The specimen is a static mock of the moment after the failed submit, with the focus ring drawn on a span; there is no real form to submit or focus to read.",
+    },
+    async run({ scope }) {
+      const out = await formExperiment(scope, "focus");
+      return verdict(
+        out.findings,
+        out.seen,
+        "form that rejects an invalid field on submit",
+      );
     },
   },
 ];
