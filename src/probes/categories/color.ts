@@ -811,13 +811,33 @@ export const probes: Probe[] = [
             renderedText(element) === "",
         );
         for (const holder of holders) {
+          // An icon drawn through <use> has its shapes elsewhere in the document, and they take their paint from the
+          // place they are used. Copy them in beside the <use> for the length of the measurement, so they are read
+          // with the styles of the instance. A sprite in another file can't be read and is left out.
+          const copies: Element[] = [];
+          for (const use of holder.querySelectorAll("svg use")) {
+            const reference = use.getAttribute("href") ?? use.getAttribute("xlink:href") ?? "";
+            const target = reference.startsWith("#") ? document.getElementById(reference.slice(1)) : null;
+            if (!target || target.contains(use)) continue;
+            const copy = document.createElementNS("http://www.w3.org/2000/svg", "g");
+            for (const attribute of use.attributes)
+              if (!["href", "xlink:href", "id", "x", "y", "width", "height"].includes(attribute.name))
+                copy.setAttribute(attribute.name, attribute.value);
+            const parts = target.matches("symbol, svg") ? [...target.children] : [target];
+            for (const part of parts) {
+              const clone = part.cloneNode(true) as Element;
+              clone.removeAttribute("id");
+              copy.append(clone);
+            }
+            use.after(copy);
+            copies.push(copy);
+          }
           const shapes = [
             ...holder.querySelectorAll<SVGElement>(
               "svg path, svg circle, svg rect, svg line, svg polyline, svg polygon, svg ellipse",
             ),
             // A shape that is not rendered (display: none or visibility: hidden, its own or an ancestor's) paints nothing.
           ].filter((shape) => shape.checkVisibility({ visibilityProperty: true }));
-          if (shapes.length === 0) continue;
           const surface = backdrop(holder);
           // Only paint that draws counts: a stroke with width, a fill on a shape that has an inside, each at the
           // opacity it is painted with (its own, and that of the shape and the elements between it and the control).
@@ -848,6 +868,7 @@ export const probes: Probe[] = [
             })
             .filter((color) => color.alpha > 0)
             .map((color) => contrast(blend(color, surface), surface));
+          for (const copy of copies) copy.remove();
           if (ratios.length === 0) continue;
           seen++;
           const best = Math.max(...ratios);

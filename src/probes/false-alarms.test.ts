@@ -401,3 +401,33 @@ test("UI-272 reads a fresh page when an earlier probe has tabbed through a form 
   expect(rows.map((row) => row.id)).toEqual(["UI-169", "UI-272"]);
   expect(rows[1]?.status).toBe("pass");
 });
+
+// Review finding on UI-264: an icon drawn from a sprite through <use> has no shapes inside the button, so the control
+// was skipped however faint the icon was. The shapes take their paint from where they are used.
+const sprite = (use: string, shape = '<path d="M4 4h16v16H4z"/>') =>
+  `${iconButton(use)}<svg width="0" height="0" style="position:absolute"><symbol id="search" viewBox="0 0 24 24">${shape}</symbol></svg>`;
+
+test("UI-264 fails a faint icon drawn from a sprite through <use>", async () => {
+  const result = await runProbe(sprite('<use href="#search" fill="#ddd"/>'), false, "UI-264");
+  expect(result.status).toBe("fail");
+  if (result.status === "fail") expect(result.findings[0]?.message).toContain("icon in");
+});
+
+test("UI-264 passes a strong icon drawn from a sprite, by attribute or by the button's color", async () => {
+  expect(await runProbe(sprite('<use href="#search" fill="#222"/>'), false, "UI-264")).toEqual({ status: "pass" });
+  expect(
+    await runProbe(sprite('<use xlink:href="#search"/>', '<path d="M4 4h16v16H4z" fill="currentColor"/>'), false, "UI-264"),
+  ).toEqual({ status: "pass" });
+});
+
+test("UI-264 leaves the page as it found it after reading a sprite icon", async () => {
+  const page = await browser.newPage();
+  try {
+    await page.setContent(sprite('<use href="#search" fill="#ddd"/>'));
+    const before = await page.content();
+    await allProbes.find((probe) => probe.id === "UI-264")?.run({ page, scope: page.locator("body"), mode: "fixture" });
+    expect(await page.content()).toBe(before);
+  } finally {
+    await page.close();
+  }
+});

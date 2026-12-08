@@ -7932,11 +7932,28 @@ var probes4 = [
           ...root.querySelectorAll("button, a[href], [role=button], [role=checkbox], [role=radio], [role=switch], [role=tab], [role=menuitem]")
         ].filter((element) => shown(element) && !off(element) && renderedText(element) === "");
         for (const holder of holders) {
+          const copies = [];
+          for (const use of holder.querySelectorAll("svg use")) {
+            const reference = use.getAttribute("href") ?? use.getAttribute("xlink:href") ?? "";
+            const target = reference.startsWith("#") ? document.getElementById(reference.slice(1)) : null;
+            if (!target || target.contains(use))
+              continue;
+            const copy = document.createElementNS("http://www.w3.org/2000/svg", "g");
+            for (const attribute of use.attributes)
+              if (!["href", "xlink:href", "id", "x", "y", "width", "height"].includes(attribute.name))
+                copy.setAttribute(attribute.name, attribute.value);
+            const parts = target.matches("symbol, svg") ? [...target.children] : [target];
+            for (const part of parts) {
+              const clone = part.cloneNode(true);
+              clone.removeAttribute("id");
+              copy.append(clone);
+            }
+            use.after(copy);
+            copies.push(copy);
+          }
           const shapes = [
             ...holder.querySelectorAll("svg path, svg circle, svg rect, svg line, svg polyline, svg polygon, svg ellipse")
           ].filter((shape) => shape.checkVisibility({ visibilityProperty: true }));
-          if (shapes.length === 0)
-            continue;
           const surface = backdrop(holder);
           const ratios = shapes.flatMap((shape) => {
             const style = getComputedStyle(shape);
@@ -7961,6 +7978,8 @@ var probes4 = [
               add(style.fill, style.fillOpacity);
             return paints;
           }).filter((color) => color.alpha > 0).map((color) => contrast(blend(color, surface), surface));
+          for (const copy of copies)
+            copy.remove();
           if (ratios.length === 0)
             continue;
           seen++;
