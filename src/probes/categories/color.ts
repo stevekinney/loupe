@@ -819,7 +819,6 @@ export const probes: Probe[] = [
             // A custom checkbox, radio or switch that is on draws a mark the person has to see, whether or not the
             // control also holds its label. Any other control with text is read by its text.
             mark:
-              renderedText(element) !== "" &&
               element.matches("[role=checkbox], [role=radio], [role=switch]") &&
               ["true", "mixed"].includes(element.getAttribute("aria-checked") ?? ""),
           }))
@@ -916,11 +915,9 @@ export const probes: Probe[] = [
               });
             });
           }
-          // Beside a label the mark usually sits on a box of its own inside the control, so it is read against what
-          // is painted directly behind it.
-          const surface = mark
-            ? backdrop(holder.querySelector("svg")?.parentElement ?? holder)
-            : backdrop(holder);
+          // An icon or mark often sits on a box of its own inside the control (a tick on a filled square), so it is
+          // read against what is painted directly behind it. With nothing painted in between, that is the control.
+          const surface = backdrop(holder.querySelector("svg")?.parentElement ?? holder);
           // Only paint that draws counts: a stroke with width, a fill on a shape that has an inside, each at the
           // opacity it is painted with (its own, and that of the shape and the elements between it and the control).
           const ratios = drawn
@@ -946,7 +943,7 @@ export const probes: Probe[] = [
           const best = Math.max(...ratios);
           if (best < 3)
             findings.push({
-              message: `${mark ? "checked mark" : "icon"} in ${name(holder)}: contrast ${best.toFixed(2)}:1 against ${mark ? "what is behind it" : "the control's background"}, minimum 3:1`,
+              message: `${mark ? "checked mark" : "icon"} in ${name(holder)}: contrast ${best.toFixed(2)}:1 against what is painted behind it, minimum 3:1`,
               element: name(holder),
             });
         }

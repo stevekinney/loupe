@@ -7458,7 +7458,7 @@ var probes4 = [
           ...root.querySelectorAll("button, a[href], [role=button], [role=checkbox], [role=radio], [role=switch], [role=tab], [role=menuitem]")
         ].filter((element) => shown(element) && !off(element)).map((element) => ({
           holder: element,
-          mark: renderedText(element) !== "" && element.matches("[role=checkbox], [role=radio], [role=switch]") && ["true", "mixed"].includes(element.getAttribute("aria-checked") ?? "")
+          mark: element.matches("[role=checkbox], [role=radio], [role=switch]") && ["true", "mixed"].includes(element.getAttribute("aria-checked") ?? "")
         })).filter(({ holder, mark }) => mark || renderedText(holder) === "");
         for (const { holder, mark } of holders) {
           const shapeSelector = "path, circle, rect, line, polyline, polygon, ellipse";
@@ -7536,7 +7536,7 @@ var probes4 = [
               });
             });
           }
-          const surface = mark ? backdrop(holder.querySelector("svg")?.parentElement ?? holder) : backdrop(holder);
+          const surface = backdrop(holder.querySelector("svg")?.parentElement ?? holder);
           const ratios = drawn.flatMap((shape) => {
             const paints = [];
             const add = (paint, paintOpacity) => {
@@ -7562,7 +7562,7 @@ var probes4 = [
           const best = Math.max(...ratios);
           if (best < 3)
             findings.push({
-              message: `${mark ? "checked mark" : "icon"} in ${name(holder)}: contrast ${best.toFixed(2)}:1 against ${mark ? "what is behind it" : "the control's background"}, minimum 3:1`,
+              message: `${mark ? "checked mark" : "icon"} in ${name(holder)}: contrast ${best.toFixed(2)}:1 against what is painted behind it, minimum 3:1`,
               element: name(holder)
             });
         }

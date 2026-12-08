@@ -524,3 +524,12 @@ test("UI-264 reads paint a selector gives a sprite icon", async () => {
   for (const css of ["use { fill: #222 }", "use { fill: #ddd } #glyph path { fill: #222 }", "button { color: #222 } #glyph path { fill: currentColor }"])
     expect(await runProbe(styledSprite(css), false, "UI-264")).toEqual({ status: "pass" });
 });
+
+// Review finding on UI-264: a checked control with no text of its own (its label is outside) was read against the
+// control's background, so a white tick on a filled inner box failed at 1:1.
+test("UI-264 reads a tick against the box it sits on when the label is outside the control", async () => {
+  const outside = (box: string, tick: string) =>
+    labelledCheckbox(true, box, tick).replace("Email me updates</div>", '</div><span id="l">Email me updates</span>');
+  expect(await runProbe(outside("#1d4ed8", "#fff"), false, "UI-264")).toEqual({ status: "pass" });
+  expect((await runProbe(outside("#fff", "#ddd"), false, "UI-264")).status).toBe("fail");
+});
