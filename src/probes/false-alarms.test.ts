@@ -832,6 +832,14 @@ test("UI-283 measures the text, so bottom padding on the last element that reser
   expect(await runProbe(last("64px"), false, "UI-283")).toEqual({ status: "pass" });
 });
 
+test("UI-283 scrolls a content region that ends where the bar begins, and ignores clipped overflow", async () => {
+  const region = (padding: string) =>
+    page(
+      `<style>html,body{height:100%;margin:0;padding:0;overflow:hidden}</style><main style="height:calc(100vh - 56px);overflow:auto"><ul style="list-style:none;margin:0;padding:0 0 ${padding}">${Array.from({ length: 40 }, (_, index) => `<li style="padding:10px 0">Item ${index + 1}</li>`).join("")}</ul></main><div style="position:fixed;left:0;right:0;bottom:0;height:56px;background:#eef;display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:0 16px"><button>Cancel</button><button>Save</button></div>`,
+    );
+  expect(await runProbe(region("0"), false, "UI-283")).toEqual({ status: "pass" });
+});
+
 test("UI-283 passes a bar that sits in the flow, and a floating button", async () => {
   const inFlow = page(
     `<main><ul style="list-style:none;margin:0;padding:0">${Array.from({ length: 30 }, (_, index) => `<li>Item ${index + 1}</li>`).join("")}</ul></main><div style="position:sticky;bottom:0;height:56px;background:#eef;display:flex;justify-content:flex-end"><button>Save</button></div>`,

@@ -18336,7 +18336,7 @@ var probes17 = [
             if (element.scrollHeight <= element.clientHeight + 1 || element.clientHeight < window.innerHeight * 0.5)
               continue;
             const rect = element.getBoundingClientRect();
-            const touches = Math.min(rect.right, barRect.right) > Math.max(rect.left, barRect.left) && Math.min(rect.bottom, barRect.bottom) > Math.max(rect.top, barRect.top);
+            const touches = Math.min(rect.right, barRect.right) > Math.max(rect.left, barRect.left) && rect.bottom >= barRect.top - 1 && rect.top < barRect.bottom;
             if (touches && (!container || element.clientHeight > container.clientHeight))
               container = element;
           }
@@ -18389,6 +18389,22 @@ var probes17 = [
                     } : { left: part.left, right: part.right, top: part.top, bottom: part.bottom };
                   }
                 }
+              if (!rect)
+                continue;
+              for (let ancestor = element.parentElement;rect && ancestor && ancestor !== root.parentElement; ancestor = ancestor.parentElement) {
+                const style = getComputedStyle(ancestor);
+                if (style.overflowX === "visible" && style.overflowY === "visible")
+                  continue;
+                const box = ancestor.getBoundingClientRect();
+                rect = {
+                  left: Math.max(rect.left, box.left),
+                  right: Math.min(rect.right, box.right),
+                  top: Math.max(rect.top, box.top),
+                  bottom: Math.min(rect.bottom, box.bottom)
+                };
+                if (rect.right <= rect.left || rect.bottom <= rect.top)
+                  rect = null;
+              }
               if (!rect)
                 continue;
               const sideways = Math.min(rect.right, dock.right) - Math.max(rect.left, dock.left);
