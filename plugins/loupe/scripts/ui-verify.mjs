@@ -171,6 +171,7 @@ function assessReadiness(record, ledger) {
       }
     }
   }
+  blockers.push(...frameMismatches(record));
   for (const run of record.probes)
     for (const row of run.rows)
       if (row.status === "fail")
@@ -198,12 +199,56 @@ function assessReadiness(record, ledger) {
     if (cell.slicesTruncated)
       notVerified.push(`${cell.id}: the page runs past the last slice; the rest is only in the scaled-down full-page capture.`);
   }
+  notVerified.push(...frameDifferences(record));
   return {
     ready: blockers.length === 0,
     blockers,
     warmVerdicts,
     notVerified
   };
+}
+var frameTolerance = 1;
+var viewOf = (cell) => `${cell.width}-${cell.theme}`;
+var edgesOf = (column) => `${column.left}–${column.right}`;
+var sameEdges = (a, b) => Math.abs(a.left - b.left) <= frameTolerance && Math.abs(a.right - b.right) <= frameTolerance;
+function cellsByView(cells) {
+  const views = new Map;
+  for (const cell of cells)
+    views.set(viewOf(cell), [...views.get(viewOf(cell)) ?? [], cell]);
+  return views;
+}
+function frameMismatches(record) {
+  const blockers = [];
+  for (const group of record.sameFrame ?? []) {
+    for (const [view, cells] of cellsByView(record.cells.filter((cell) => group.includes(cell.page)))) {
+      const missing = cells.filter((cell) => !cell.column).map((cell) => cell.page);
+      if (missing.length)
+        blockers.push(`At ${view}, ${missing.join(", ")} has no main heading, so its column could not be compared with ${group.join(", ")}.`);
+      const measured = cells.filter((cell) => cell.column);
+      const first = measured[0]?.column;
+      if (first && measured.some((cell) => cell.column && !sameEdges(cell.column, first)))
+        blockers.push(`At ${view}, pages declared as one frame place their main column at different edges: ${measured.map((cell) => `${cell.page} ${edgesOf(cell.column)}`).join(", ")}.`);
+    }
+  }
+  return blockers;
+}
+function frameDifferences(record) {
+  const grouped = new Set((record.sameFrame ?? []).flat());
+  const lines = [];
+  for (const [view, cells] of cellsByView(record.cells.filter((cell) => cell.column && !grouped.has(cell.page)))) {
+    const edges = new Map;
+    for (const cell of cells) {
+      const column = cell.column;
+      const key = [...edges.keys()].find((other) => {
+        const [left, right] = other.split("–").map(Number);
+        return sameEdges(column, { left: left ?? 0, right: right ?? 0, heading: "" });
+      }) ?? edgesOf(column);
+      edges.set(key, [...edges.get(key) ?? [], cell.page]);
+    }
+    if (edges.size > 1)
+      lines.push(`At ${view}, the pages place their main column at ${edges.size} different edges (${[...edges].map(([edge, pages]) => `${edge}: ${pages.join(", ")}`).join("; ")}). If they should share one frame, capture them with --same-frame.`);
+  }
+  return lines;
 }
 function environmentLine(record) {
   const { environment, commit } = record;
@@ -373,6 +418,33 @@ function sliceTops(pageHeight) {
   }
   return tops;
 }
+function measureColumn() {
+  const root = document.querySelector("main") ?? document.body;
+  const heading = [...root.querySelectorAll("h1")].find((element) => {
+    const rect = element.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0 && getComputedStyle(element).visibility !== "hidden";
+  });
+  if (!heading)
+    return null;
+  const start = heading.getBoundingClientRect().left;
+  let column = heading;
+  for (let parent = heading.parentElement;parent && parent !== document.body && parent !== document.documentElement; parent = parent.parentElement) {
+    const rect = parent.getBoundingClientRect();
+    if (rect.width === 0 && rect.height === 0)
+      continue;
+    if (Math.abs(rect.left - start) > 1)
+      break;
+    column = parent;
+    if (parent === root)
+      break;
+  }
+  const rect = column.getBoundingClientRect();
+  return {
+    left: Math.round(rect.left + scrollX),
+    right: Math.round(rect.right + scrollX),
+    heading: (heading.textContent ?? "").trim().replace(/\s+/g, " ").slice(0, 60)
+  };
+}
 async function captureCell(browser, folder, page, width, theme) {
   const id = cellId(page.name, width, theme);
   const context = await browser.newContext({
@@ -443,6 +515,7 @@ async function captureCell(browser, folder, page, width, theme) {
       ].some(visible);
       return !hasText && !hasMedia;
     });
+    const column = await tab.evaluate(measureColumn);
     const { boxes, truncated } = await tab.evaluate(collectBoxes, 5000);
     writeFileSync(join(folder, "boxes", `${id}.json`), `${JSON.stringify({ truncated, boxes }, null, 2)}
 `);
@@ -462,7 +535,8 @@ async function captureCell(browser, folder, page, width, theme) {
       ...steps === undefined ? {} : { steps },
       ...modalOpen ? { viewportOnly: true } : {},
       ...slices.length ? { slices } : {},
-      ...tops.length > maximumSlices ? { slicesTruncated: true } : {}
+      ...tops.length > maximumSlices ? { slicesTruncated: true } : {},
+      ...column ? { column } : {}
     };
   } finally {
     await context.close();
@@ -24358,6 +24432,7 @@ Commands:
              [--step <page>=<action>] (repeat; a page's steps run in order before its capture)
              [--ready <page>=<selector>] [--probe-scope <page>=<selector>]
              [--require-probe <page>=<ids>] (repeat per page)
+             [--same-frame <page>,<page>,...] (repeat per group of pages that must share a main column)
              [--base <git ref>] [--out <folder>]
   verdict    --record <folder> --cell <id> --result ok|problem --note "<one line>"
   reference  --record <folder> --path <what you are about to open>
@@ -24462,6 +24537,14 @@ async function capture(values) {
   const steps = parseSteps(values.step ?? [], names);
   const probeScopes = pageOptions(values["probe-scope"] ?? [], "probe-scope", names);
   const requiredProbes = parseRequiredProbes(values["require-probe"] ?? [], names);
+  const sameFrame = (values["same-frame"] ?? []).map((entry) => entry.split(",").map((name) => name.trim()).filter(Boolean));
+  for (const group of sameFrame) {
+    const unknown = group.filter((name) => !names.includes(name));
+    if (group.length < 2 || unknown.length) {
+      console.error(unknown.length ? `--same-frame names pages that were not captured: ${unknown.join(", ")}.` : "--same-frame needs at least two page names, separated by commas.");
+      return 2;
+    }
+  }
   const tier = values.tier === "full" ? "full" : "quick";
   const widths = values.widths ? String(values.widths).split(",").map(Number) : tier === "full" ? fullWidths : quickWidths;
   const themes = (values.themes ? String(values.themes) : tier === "full" ? "light,dark" : "light").split(",").map((theme) => theme.trim());
@@ -24567,6 +24650,7 @@ async function capture(values) {
       probes: probeRuns,
       requiredProbes: Object.fromEntries(requiredProbes),
       probeScopes: Object.fromEntries(probeScopes),
+      ...sameFrame.length ? { sameFrame } : {},
       weakenedChecks,
       notVerified: coverageGaps({
         widths,
@@ -24747,6 +24831,7 @@ async function main() {
       step: { type: "string", multiple: true },
       "probe-scope": { type: "string", multiple: true },
       "require-probe": { type: "string", multiple: true },
+      "same-frame": { type: "string", multiple: true },
       base: { type: "string" },
       out: { type: "string" },
       record: { type: "string" },

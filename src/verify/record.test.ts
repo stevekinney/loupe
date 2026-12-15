@@ -217,6 +217,77 @@ test("a failed step blocks, because the capture is not the state it is named for
   ]);
 });
 
+describe("pages that should share one frame", () => {
+  const wide = { left: 214, right: 1366, heading: "Runs" };
+  const narrow = { left: 214, right: 1174, heading: "Goals" };
+  const pages = (goals = narrow) => [
+    cell("runs@1600-light", { width: 1600, column: wide }),
+    cell("goals@1600-light", { width: 1600, column: goals }),
+    cell("runs@375-light", {
+      width: 375,
+      column: { left: 16, right: 359, heading: "Runs" },
+    }),
+    cell("goals@375-light", {
+      width: 375,
+      column: { left: 16, right: 359, heading: "Goals" },
+    }),
+  ];
+  const allJudged = (cells: Cell[]): Ledger => ({
+    verdicts: Object.fromEntries(
+      cells.map((each) => [
+        each.id,
+        { result: "ok" as const, note: "seen", at: "2026-12-02T00:01:00.000Z" },
+      ]),
+    ),
+    references: [],
+  });
+
+  test("declared with --same-frame, a column that ends somewhere else blocks at that width only", () => {
+    const cells = pages();
+    const readiness = assessReadiness(
+      record({ cells, sameFrame: [["runs", "goals"]] }),
+      allJudged(cells),
+    );
+    expect(readiness.blockers).toEqual([
+      "At 1600-light, pages declared as one frame place their main column at different edges: runs 214–1366, goals 214–1174.",
+    ]);
+  });
+
+  test("a subpixel difference is the same edge", () => {
+    const cells = pages({ left: 215, right: 1365, heading: "Goals" });
+    expect(
+      assessReadiness(
+        record({ cells, sameFrame: [["runs", "goals"]] }),
+        allJudged(cells),
+      ).ready,
+    ).toBe(true);
+  });
+
+  test("a declared page with no heading to measure blocks, because it was never compared", () => {
+    const cells = pages().map((each) =>
+      each.id === "goals@1600-light" ? { ...each, column: undefined } : each,
+    );
+    expect(
+      assessReadiness(
+        record({ cells, sameFrame: [["runs", "goals"]] }),
+        allJudged(cells),
+      ).blockers,
+    ).toEqual([
+      "At 1600-light, goals has no main heading, so its column could not be compared with runs, goals.",
+    ]);
+  });
+
+  test("undeclared, different columns are listed for a look, not blocked", () => {
+    const cells = pages();
+    const readiness = assessReadiness(record({ cells }), allJudged(cells));
+    expect(readiness.ready).toBe(true);
+    expect(readiness.notVerified).toContain(
+      "At 1600-light, the pages place their main column at 2 different edges (214–1366: runs; 214–1174: goals). If they should share one frame, capture them with --same-frame.",
+    );
+    expect(readiness.notVerified.join("\n")).not.toContain("At 375-light");
+  });
+});
+
 test("a page that runs past its last slice is listed as not verified", () => {
   const long = record({ cells: [cell("feed@375-light", { slicesTruncated: true })] });
   expect(

@@ -66,7 +66,7 @@ These are HIGH on sight and always reported, whatever the cap: an interactive co
 Rules for findings:
 
 - Report at most 15, not counting the HIGH-on-sight list above. Never pad toward the cap; a short review is a valid review.
-- Report at most three pre-existing problems the change didn't cause, and label them pre-existing.
+- Report at most three pre-existing problems the change didn't cause, and label them pre-existing. A problem in a page or state the change touched is a finding of the change, whatever caused it first: rank it with the rest, and never label it pre-existing.
 - No finding above MEDIUM may rest on `source-only` evidence for a visual claim, or on an environment you couldn't see.
 - Give supported `judgment` findings the severity their impact warrants and include them in Findings. Repeat them under Show the person with their capture and one question. A `judgment` finding is never marked for automatic repair.
 - Before reporting a candidate, ask: would a person using this screen notice or be harmed? Is it a deliberate project choice (a documented convention or override in `ui.rules.md`)? Is it already counted under another root cause? Drop it if any answer kills it, and list it under rejected candidates with the question that did.

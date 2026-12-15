@@ -45,7 +45,12 @@ export type Cell = {
   slices?: Slice[];
   /** The page ran past the last slice written. */
   slicesTruncated?: boolean;
+  /** The page's main column: the widest block that starts where its main heading starts. Absent without a heading. */
+  column?: Column;
 };
+
+/** Left and right edges of a page's main column in CSS pixels, and the heading it was found from. */
+export type Column = { left: number; right: number; heading: string };
 
 export type Listener =
   | { checked: true; pid: number; directory: string; inCheckout: boolean }
@@ -85,6 +90,8 @@ export type VerificationRecord = {
   requiredProbes?: Record<string, string[]>;
   /** Each named page's declared CSS selector for the region to probe. */
   probeScopes?: Record<string, string>;
+  /** Groups of pages that must place their main column at the same edges at each width and theme. */
+  sameFrame?: string[][];
   /** Added lines that skip, focus, or silence a check, from `git diff <base>`. Null when no base was given. */
   weakenedChecks: WeakenedCheck[] | null;
   notVerified: string[];
@@ -225,6 +232,7 @@ export function assessReadiness(
       }
     }
   }
+  blockers.push(...frameMismatches(record));
   for (const run of record.probes)
     for (const row of run.rows)
       if (row.status === "fail")
@@ -268,12 +276,65 @@ export function assessReadiness(
         `${cell.id}: the page runs past the last slice; the rest is only in the scaled-down full-page capture.`,
       );
   }
+  notVerified.push(...frameDifferences(record));
   return {
     ready: blockers.length === 0,
     blockers,
     warmVerdicts,
     notVerified,
   };
+}
+
+/** Edges closer than this are the same edge: rounding and subpixel layout differ by less. */
+const frameTolerance = 1;
+
+const viewOf = (cell: Cell) => `${cell.width}-${cell.theme}`;
+const edgesOf = (column: Column) => `${column.left}–${column.right}`;
+const sameEdges = (a: Column, b: Column) =>
+  Math.abs(a.left - b.left) <= frameTolerance && Math.abs(a.right - b.right) <= frameTolerance;
+
+/** Cells grouped by width and theme, in capture order. */
+function cellsByView(cells: Cell[]): Map<string, Cell[]> {
+  const views = new Map<string, Cell[]>();
+  for (const cell of cells) views.set(viewOf(cell), [...(views.get(viewOf(cell)) ?? []), cell]);
+  return views;
+}
+
+/** Pages declared with --same-frame whose main columns disagree at some width and theme, one line each. */
+export function frameMismatches(record: VerificationRecord): string[] {
+  const blockers: string[] = [];
+  for (const group of record.sameFrame ?? []) {
+    for (const [view, cells] of cellsByView(record.cells.filter((cell) => group.includes(cell.page)))) {
+      const missing = cells.filter((cell) => !cell.column).map((cell) => cell.page);
+      if (missing.length)
+        blockers.push(`At ${view}, ${missing.join(", ")} has no main heading, so its column could not be compared with ${group.join(", ")}.`);
+      const measured = cells.filter((cell) => cell.column);
+      const first = measured[0]?.column;
+      if (first && measured.some((cell) => cell.column && !sameEdges(cell.column, first)))
+        blockers.push(`At ${view}, pages declared as one frame place their main column at different edges: ${measured.map((cell) => `${cell.page} ${edgesOf(cell.column as Column)}`).join(", ")}.`);
+    }
+  }
+  return blockers;
+}
+
+/** Pages outside any --same-frame group whose main columns differ at one width and theme: worth a look, not a blocker. */
+export function frameDifferences(record: VerificationRecord): string[] {
+  const grouped = new Set((record.sameFrame ?? []).flat());
+  const lines: string[] = [];
+  for (const [view, cells] of cellsByView(record.cells.filter((cell) => cell.column && !grouped.has(cell.page)))) {
+    const edges = new Map<string, string[]>();
+    for (const cell of cells) {
+      const column = cell.column as Column;
+      const key = [...edges.keys()].find((other) => {
+        const [left, right] = other.split("–").map(Number);
+        return sameEdges(column, { left: left ?? 0, right: right ?? 0, heading: "" });
+      }) ?? edgesOf(column);
+      edges.set(key, [...(edges.get(key) ?? []), cell.page]);
+    }
+    if (edges.size > 1)
+      lines.push(`At ${view}, the pages place their main column at ${edges.size} different edges (${[...edges].map(([edge, pages]) => `${edge}: ${pages.join(", ")}`).join("; ")}). If they should share one frame, capture them with --same-frame.`);
+  }
+  return lines;
 }
 
 export function environmentLine(record: VerificationRecord): string {

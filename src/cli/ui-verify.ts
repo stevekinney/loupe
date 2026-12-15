@@ -52,6 +52,7 @@ Commands:
              [--step <page>=<action>] (repeat; a page's steps run in order before its capture)
              [--ready <page>=<selector>] [--probe-scope <page>=<selector>]
              [--require-probe <page>=<ids>] (repeat per page)
+             [--same-frame <page>,<page>,...] (repeat per group of pages that must share a main column)
              [--base <git ref>] [--out <folder>]
   verdict    --record <folder> --cell <id> --result ok|problem --note "<one line>"
   reference  --record <folder> --path <what you are about to open>
@@ -175,6 +176,20 @@ async function capture(
   const requiredProbes = parseRequiredProbes(
     (values["require-probe"] as string[] | undefined) ?? [], names,
   );
+  const sameFrame = ((values["same-frame"] as string[] | undefined) ?? []).map((entry) =>
+    entry.split(",").map((name) => name.trim()).filter(Boolean),
+  );
+  for (const group of sameFrame) {
+    const unknown = group.filter((name) => !names.includes(name));
+    if (group.length < 2 || unknown.length) {
+      console.error(
+        unknown.length
+          ? `--same-frame names pages that were not captured: ${unknown.join(", ")}.`
+          : "--same-frame needs at least two page names, separated by commas.",
+      );
+      return 2;
+    }
+  }
   const tier = values.tier === "full" ? "full" : "quick";
   const widths = values.widths
     ? String(values.widths).split(",").map(Number)
@@ -328,6 +343,7 @@ async function capture(
       probes: probeRuns,
       requiredProbes: Object.fromEntries(requiredProbes),
       probeScopes: Object.fromEntries(probeScopes),
+      ...(sameFrame.length ? { sameFrame } : {}),
       weakenedChecks,
       notVerified: coverageGaps({
         widths,
@@ -557,6 +573,7 @@ async function main(): Promise<number> {
       step: { type: "string", multiple: true },
       "probe-scope": { type: "string", multiple: true },
       "require-probe": { type: "string", multiple: true },
+      "same-frame": { type: "string", multiple: true },
       base: { type: "string" },
       out: { type: "string" },
       record: { type: "string" },
