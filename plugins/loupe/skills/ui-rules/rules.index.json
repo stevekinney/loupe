@@ -1930,5 +1930,12 @@
     "category": "overflow",
     "tier": "judgment",
     "card": "references/overflow.md"
+  },
+  {
+    "id": "UI-277",
+    "title": "A card inside a card",
+    "category": "alignment",
+    "tier": "dom",
+    "card": "references/alignment.md"
   }
 ]

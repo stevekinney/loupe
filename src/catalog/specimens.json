@@ -3034,5 +3034,16 @@
       "style": "",
       "html": "<div class=\"ux-col\" style=\"width:170px\"><span class=\"ux-sm\">Changed file</span><code class=\"ux-pre\" style=\"white-space:normal;overflow-wrap:anywhere\">src/<wbr>components/<wbr>navigation/<wbr>sidebar-<wbr>item.<wbr>test.<wbr>tsx</code></div>"
     }
+  },
+  {
+    "id": "UI-277",
+    "defect": {
+      "style": "",
+      "html": "<div class=\"ux-box\" style=\"width:250px;display:grid;gap:10px;border-radius:10px;padding:12px\"><span class=\"ux-sm\" style=\"text-transform:uppercase;letter-spacing:.06em\">Live preview</span><div style=\"background:var(--st-soft);border-radius:6px;padding:14px;display:grid;place-items:center\"><button type=\"button\" class=\"ux-btn ux-p\">Save changes</button></div><div style=\"border:1px solid var(--st-line);border-radius:6px;box-shadow:var(--st-shadow);padding:8px 10px;display:flex;align-items:center;justify-content:space-between;font-weight:600\">Show code<svg class=\"ux-i\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M6 9l6 6 6-6\"></path></svg></div></div>"
+    },
+    "fixed": {
+      "style": "",
+      "html": "<div class=\"ux-box\" style=\"width:250px;display:grid;gap:10px;border-radius:10px;padding:12px\"><span class=\"ux-sm\" style=\"text-transform:uppercase;letter-spacing:.06em\">Live preview</span><div style=\"background:var(--st-soft);border-radius:6px;padding:14px;display:grid;place-items:center\"><button type=\"button\" class=\"ux-btn ux-p\">Save changes</button></div><div style=\"border-top:1px solid var(--st-line);padding:10px 0 0;display:flex;align-items:center;justify-content:space-between;font-weight:600\">Show code<svg class=\"ux-i\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M6 9l6 6 6-6\"></path></svg></div></div>"
+    }
   }
 ]

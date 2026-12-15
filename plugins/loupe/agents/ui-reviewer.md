@@ -39,6 +39,7 @@ A capture can have no defect and still be badly designed. This section is for ca
 - Where does the eye land first, second and third? Is that the page's subject, its main content and its primary action? Count the buttons styled as primary in each region.
 - Is related content closer together than unrelated content? List the distinct gaps between sections and between items; say whether they form a scale or drift.
 - Is anything boxed that a heading and a gap would separate, or boxed twice?
+- Is any container nested in a container of the same kind: a card inside a card, a bordered or shadowed panel set just inside another, a double border? A collapsible or code panel that draws its own frame inside a card is the usual case (UI-277).
 - Does each block's width suit its content: line length of running text, width of forms and fields?
 - Which of the card's marks of an unconsidered screen are present?
 - Against each neighbour capture: do the page frame, heading sizes, section spacing and shared controls match? Name each visible difference.

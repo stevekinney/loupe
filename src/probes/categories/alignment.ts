@@ -1126,4 +1126,164 @@ export const probes: Probe[] = [
       return verdict(outcome.findings);
     },
   },
+  {
+    id: "UI-277",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const outcome = await scope.evaluate((root) => {
+        const name = (element: Element) =>
+          `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
+        const limit = 24;
+        const sides = ["Top", "Right", "Bottom", "Left"] as const;
+        // Controls and table cells draw their own frames by design, and so does anything inside one.
+        const control =
+          "input, select, textarea, button, meter, progress, td, th, [role='button'], [role='textbox'], [role='searchbox'], [role='combobox'], [role='checkbox'], [role='radio'], [role='switch'], [role='slider'], [role='spinbutton'], [role='option'], [role='tab'], [contenteditable=''], [contenteditable='true']";
+        // A dialog, or a list that acts as a field, is a surface of its own; what sits inside it is still measured.
+        const surface =
+          "dialog, [role='dialog'], [role='alertdialog'], [role='listbox'], [role='tree'], [role='grid'], [role='menu']";
+        const field =
+          "input:not([type='hidden']):not([type='checkbox']):not([type='radio']), select, textarea, [contenteditable=''], [contenteditable='true']";
+        // Reads the alpha of a computed color in any notation: rgb(r, g, b, a), or a / a in oklch(), lab(), color().
+        const alpha = (color: string) => {
+          if (color === "transparent") return 0;
+          const slash = color.match(/\/\s*([\d.]+)(%?)\s*\)$/);
+          if (slash)
+            return parseFloat(slash[1]!) / (slash[2] === "%" ? 100 : 1);
+          const parts = color.match(/\(([^)]*)\)/)?.[1]?.split(",") ?? [];
+          return parts.length > 3 ? parseFloat(parts[3]!) : 1;
+        };
+        // Only the focused element's own ring is focus styling; focus inside a panel leaves the panel's ring a frame.
+        // The probe never moves focus to compare, since a blur can run a page's validation.
+        const focused = (element: Element) =>
+          element.matches(":focus, :focus-visible");
+        /** A visible border on three or more sides, or an outer shadow that draws an edge around the box. */
+        const framed = (element: Element) => {
+          const style = getComputedStyle(element);
+          const bordered = sides.filter((side) => {
+            const record = style as unknown as Record<string, string>;
+            return (
+              parseFloat(record[`border${side}Width`]!) > 0 &&
+              !["none", "hidden"].includes(record[`border${side}Style`]!) &&
+              alpha(record[`border${side}Color`]!) > 0
+            );
+          }).length;
+          if (bordered >= 3) return true;
+          if (style.boxShadow === "none") return false;
+          // Split the computed list on the commas between shadows, not those inside rgb().
+          return style.boxShadow
+            .split(/,(?![^(]*\))/)
+            .some((shadow) => {
+              if (/\binset\b/.test(shadow)) return false;
+              const color = shadow.match(/[a-z-]+\([^)]*\)|transparent/)?.[0];
+              if (color !== undefined && alpha(color) <= 0) return false;
+              const [x = 0, y = 0, blur = 0, spread = 0] = (
+                shadow.replace(/[a-z-]+\([^)]*\)/, "").match(/-?[\d.]+px/g) ??
+                []
+              ).map(parseFloat);
+              // A ring with no blur and no offset is a focus ring when the element has focus, and a border when it doesn't.
+              if (blur === 0 && x === 0 && y === 0)
+                return spread > 0 && !focused(element);
+              // A hard offset with no blur or spread is a one-sided line, a divider.
+              return blur > 0 || spread > 0;
+            });
+        };
+        // A box faded to nothing by its own opacity or an ancestor's draws no frame.
+        const transparent = (element: Element) => {
+          let opacity = 1;
+          for (
+            let node: Element | null = element;
+            node;
+            node = node.parentElement
+          )
+            opacity *= parseFloat(getComputedStyle(node).opacity);
+          return opacity <= 0.01;
+        };
+        const candidate = (element: Element) => {
+          if (element.closest(control) || element.matches(surface))
+            return false;
+          const style = getComputedStyle(element);
+          if (style.visibility !== "visible" || style.display === "contents")
+            return false;
+          // An overlay floats on its own layer; it is not part of the card it opens from.
+          if (style.position === "fixed" || style.position === "absolute")
+            return false;
+          const rect = element.getBoundingClientRect();
+          if (rect.width < 1 || rect.height < 1 || transparent(element))
+            return false;
+          // A frame around a single field that fills its height is the field's own edge, however tall the field.
+          const fields = element.querySelectorAll(field);
+          if (fields.length === 1) {
+            const inner =
+              rect.height -
+              parseFloat(style.borderTopWidth) -
+              parseFloat(style.borderBottomWidth) -
+              parseFloat(style.paddingTop) -
+              parseFloat(style.paddingBottom);
+            if (fields[0]!.getBoundingClientRect().height >= inner - 2)
+              return false;
+          }
+          return framed(element);
+        };
+        const findings: { message: string; element: string }[] = [];
+        let frames = 0;
+        for (const element of root.querySelectorAll("*")) {
+          if (!candidate(element)) continue;
+          frames++;
+          let ancestor = element.parentElement;
+          while (ancestor) {
+            if (
+              !ancestor.matches(control) &&
+              !ancestor.matches(surface) &&
+              getComputedStyle(ancestor).display !== "contents" &&
+              getComputedStyle(ancestor).visibility === "visible" &&
+              framed(ancestor) &&
+              !transparent(ancestor)
+            )
+              break;
+            if (ancestor === root) {
+              ancestor = null;
+              break;
+            }
+            ancestor = ancestor.parentElement;
+          }
+          if (!ancestor) continue;
+          const inner = element.getBoundingClientRect();
+          const outer = ancestor.getBoundingClientRect();
+          const outerStyle = getComputedStyle(ancestor);
+          const border = (side: string) =>
+            parseFloat(
+              (outerStyle as unknown as Record<string, string>)[
+                `border${side}Width`
+              ]!,
+            ) || 0;
+          const gaps = {
+            top: inner.top - (outer.top + border("Top")),
+            right: outer.right - border("Right") - inner.right,
+            bottom: outer.bottom - border("Bottom") - inner.bottom,
+            left: inner.left - (outer.left + border("Left")),
+          };
+          // A frame pulled out over the outer card's border merges with it; one sitting just inside draws a second frame.
+          const near = (gap: number) => gap > -0.5 && gap <= limit;
+          if (
+            near(gaps.left) &&
+            near(gaps.right) &&
+            (near(gaps.top) || near(gaps.bottom))
+          ) {
+            findings.push({
+              message: `framed box sits ${gaps.top.toFixed(0)}/${gaps.right.toFixed(0)}/${gaps.bottom.toFixed(0)}/${gaps.left.toFixed(0)}px (top/right/bottom/left) inside the padding box of framed ancestor ${name(ancestor)}; limit: not 0 to ${limit}px on both inline sides and one block side`,
+              element: name(element),
+            });
+          }
+        }
+        return { frames, findings };
+      });
+      if (outcome.frames === 0)
+        return {
+          status: "not-applicable",
+          reason: "No bordered or shadowed box in scope.",
+        };
+      return verdict(outcome.findings);
+    },
+  },
 ];

@@ -86,3 +86,11 @@ Edges, gaps, and rhythm that drift because nothing shared a system. Each rule na
 - **Fix**: Give the icon flex-shrink: 0 and let the text wrap at a separator instead.
 - **Check** (Rendered measurement): Measure each icon's bounding rect with a short label, then replace the label with a 60-character unbroken string and measure again.
 - **Passes when**: Icon width and height each change by <= 1px, and the width stays above 0.
+
+### UI-277 A card inside a card
+
+- **Why it fails**: The inner panel draws its own border, corner and shadow a few pixels inside the outer card's, so the screen shows two frames around one piece of content. The doubled edge reads as a second, separate surface, and the inset gutter wastes width.
+- **Fix**: Let the inner part belong to the outer card: drop its border and shadow, separate it from what sits above with a single divider, or run it to the card's outer edge so the two frames become one. Keep a nested frame only for a control, such as a form field or a button.
+- **Check** (Rendered measurement): For every visible element with a framed box (a visible border on at least three sides, or a visible outer box-shadow other than a one-sided line), find its nearest framed ancestor. Measure the gap from the ancestor's padding box to the element's border box on each side. Skip form controls and a field's own wrapper, buttons, table cells and anything inside them, a dialog or listbox itself (but not what sits inside it), boxes positioned absolute or fixed, and the ring around a focused element.
+- **Passes when**: Zero framed elements that sit 0 to 24px inside their nearest framed ancestor's padding box on both inline sides and on at least one block side.
+- **Also**: Static pre-filter: find components that set both a border (or shadow) and a radius, and check where each is placed inside another such component

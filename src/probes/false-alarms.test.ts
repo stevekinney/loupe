@@ -469,3 +469,168 @@ test("UI-265 does not report content that was never visible", async () => {
   );
   expect(result).toEqual({ status: "pass" });
 });
+
+// UI-277: the Cinder component pages showed each example in a bordered card whose "Show code" accordion drew its own
+// border, radius and shadow just inside the card. These are page-sized versions of that card and of the frames the
+// probe must leave alone.
+const exampleCard = (inner: string, extraStyle = "") => `<!doctype html><title>Button</title><style>
+body { font: 14px sans-serif; padding: 32px; }
+.example { width: 640px; border: 1px solid #d4d9e1; border-radius: 12px; padding: 16px; display: grid; gap: 12px; }
+.preview { background: #f3f4f6; border-radius: 8px; padding: 32px; display: grid; place-items: center; }
+${extraStyle}</style>
+<body><section class="example"><h2 style="margin:0;font-size:12px;letter-spacing:.06em">LIVE PREVIEW</h2>
+<div class="preview"><span>Save changes</span></div>${inner}</section></body>`;
+const accordion = (style: string) =>
+  `<details style="${style}"><summary style="padding:10px 12px">Show code</summary><pre>&lt;Button&gt;Save&lt;/Button&gt;</pre></details>`;
+
+test("UI-277 fails an accordion that draws a second card inside the example card", async () => {
+  const result = await runProbe(
+    exampleCard(accordion("border:1px solid #d4d9e1;border-radius:8px;box-shadow:0 1px 3px rgba(0,0,0,.12)")),
+    false,
+    "UI-277",
+  );
+  expect(result.status).toBe("fail");
+});
+
+test("UI-277 fails an inner panel that has only a shadow, or only a border", async () => {
+  for (const style of ["box-shadow:0 2px 8px rgba(0,0,0,.15);border-radius:8px", "border:1px solid #d4d9e1"]) {
+    expect((await runProbe(exampleCard(accordion(style)), false, "UI-277")).status).toBe("fail");
+  }
+});
+
+test("UI-277 fails a ring used as a border on an inner panel that does not have focus", async () => {
+  const result = await runProbe(exampleCard(accordion("box-shadow:0 0 0 1px rgba(0,0,0,.1);border-radius:8px")), false, "UI-277");
+  expect(result.status).toBe("fail");
+});
+
+test("UI-277 passes the accordion as part of the card, behind a divider", async () => {
+  const result = await runProbe(exampleCard(accordion("border-top:1px solid #d4d9e1;padding-top:4px")), false, "UI-277");
+  expect(result).toEqual({ status: "pass" });
+});
+
+test("UI-277 passes an inner frame pulled out to the card's own edge", async () => {
+  const result = await runProbe(
+    exampleCard(accordion("border:1px solid #d4d9e1;border-radius:0 0 12px 12px;margin:0 -17px -17px")),
+    false,
+    "UI-277",
+  );
+  expect(result).toEqual({ status: "pass" });
+});
+
+test("UI-277 leaves fields, buttons, a field's wrapper and table cells alone", async () => {
+  const inner = `<input aria-label="Name" style="display:block;width:100%;box-sizing:border-box;border:1px solid #7f8795;border-radius:6px;padding:8px">
+<div style="border:1px solid #7f8795;border-radius:6px;display:flex"><span style="padding:8px">https://</span><input aria-label="Site" style="border:0;flex:1"></div>
+<button type="button" style="width:100%;border:1px solid #d4d9e1;border-radius:6px;box-shadow:0 1px 2px rgba(0,0,0,.1);padding:8px">Save changes</button>
+<table style="width:100%;border-collapse:collapse"><tr><td style="border:1px solid #d4d9e1;padding:8px">Plan</td><td style="border:1px solid #d4d9e1;padding:8px">Pro</td></tr></table>`;
+  expect(await runProbe(exampleCard(inner), false, "UI-277")).toEqual({ status: "pass" });
+});
+
+test("UI-277 leaves a small bordered chip inside a card alone", async () => {
+  const inner = `<p style="margin:0">Status <span style="border:1px solid #1f8a52;border-radius:999px;padding:2px 8px">Active</span></p>`;
+  expect(await runProbe(exampleCard(inner), false, "UI-277")).toEqual({ status: "pass" });
+});
+
+test("UI-277 leaves a focus ring alone", async () => {
+  const probe = allProbes.find((candidate) => candidate.id === "UI-277");
+  const page = await browser.newPage();
+  try {
+    await page.setContent(
+      exampleCard(
+        `<div id="code" tabindex="0" style="padding:10px;border-radius:8px">Show code</div>`,
+        "#code:focus { outline: none; box-shadow: 0 0 0 3px #2f5bd3; }",
+      ),
+    );
+    await page.focus("#code");
+    const result = await probe?.run({ page, scope: page.locator("body"), mode: "fixture" });
+    expect(result).toEqual({ status: "pass" });
+  } finally {
+    await page.close();
+  }
+});
+
+test("UI-277 still fails a card inside a card when both sit in a dialog, and passes the card alone in one", async () => {
+  const card = (inner: string) =>
+    `<section style="width:480px;border:1px solid #d4d9e1;border-radius:12px;padding:16px">${inner}</section>`;
+  const dialog = (body: string) =>
+    `<!doctype html><title>Settings</title><body><dialog open style="border:1px solid #d4d9e1;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.2);padding:16px">${body}</dialog></body>`;
+  const nested = await runProbe(
+    dialog(card(accordion("border:1px solid #d4d9e1;border-radius:8px;box-shadow:0 1px 3px rgba(0,0,0,.12)"))),
+    false,
+    "UI-277",
+  );
+  expect(nested.status).toBe("fail");
+  expect(await runProbe(dialog(card("<p style='margin:0'>Notifications</p>")), false, "UI-277")).toEqual({
+    status: "pass",
+  });
+});
+
+// Cinder writes its colors in oklch, so the frame test must read an alpha after a slash as well as in rgba().
+test("UI-277 reads borders and shadows written in oklch", async () => {
+  const framed = accordion(
+    "border:1px solid oklch(0.2 0.02 255 / 0.16);border-radius:8px;box-shadow:0 1px 2px 0 oklch(0 0 0 / 0.1)",
+  );
+  expect((await runProbe(exampleCard(framed), false, "UI-277")).status).toBe("fail");
+  const clear = accordion("border:1px solid oklch(0.2 0.02 255 / 0);box-shadow:0 1px 2px 0 oklch(0 0 0 / 0)");
+  expect(await runProbe(exampleCard(clear), false, "UI-277")).toEqual({ status: "pass" });
+});
+
+// Review finding: a panel faded out with opacity keeps its box and its visible style, but draws no frame.
+test("UI-277 leaves a panel at opacity 0, or inside a faded wrapper, alone", async () => {
+  const frame = "border:1px solid #d4d9e1;border-radius:8px;box-shadow:0 1px 3px rgba(0,0,0,.12)";
+  expect(await runProbe(exampleCard(accordion(`${frame};opacity:0`)), false, "UI-277")).toEqual({ status: "pass" });
+  expect(
+    await runProbe(exampleCard(`<div style="opacity:0">${accordion(frame)}</div>`), false, "UI-277"),
+  ).toEqual({ status: "pass" });
+});
+
+// Review findings: focus adds a ring but does not take away a panel's own border, and a hidden card draws no frame
+// around a child that turns itself visible again.
+test("UI-277 still fails a bordered inner panel while it has focus", async () => {
+  const probe = allProbes.find((candidate) => candidate.id === "UI-277");
+  const page = await browser.newPage();
+  try {
+    await page.setContent(
+      exampleCard(`<div id="code" tabindex="0" style="border:1px solid #d4d9e1;border-radius:8px;padding:10px">Show code</div>`),
+    );
+    await page.focus("#code");
+    const result = await probe?.run({ page, scope: page.locator("body"), mode: "fixture" });
+    expect(result?.status).toBe("fail");
+  } finally {
+    await page.close();
+  }
+});
+
+test("UI-277 does not take a hidden card's border as the frame around a visible child", async () => {
+  const result = await runProbe(
+    exampleCard(accordion("border:1px solid #d4d9e1;border-radius:8px;visibility:visible"), ".example { visibility: hidden; }"),
+    false,
+    "UI-277",
+  );
+  expect(result).toEqual({ status: "pass" });
+});
+
+// Review finding: a field's wrapper is its edge at any height; a framed box with a field and other content is not.
+test("UI-277 leaves a tall textarea's wrapper alone, and measures a framed box that holds a label and a field", async () => {
+  const wrapper = `<div style="border:1px solid #7f8795;border-radius:6px;padding:4px"><textarea aria-label="Notes" rows="8" style="display:block;width:100%;box-sizing:border-box;border:0"></textarea></div>`;
+  expect(await runProbe(exampleCard(wrapper), false, "UI-277")).toEqual({ status: "pass" });
+  const panel = `<div style="border:1px solid #d4d9e1;border-radius:8px;padding:12px"><label for="n" style="display:block">Notes</label><textarea id="n" rows="3" style="display:block;width:100%;box-sizing:border-box"></textarea></div>`;
+  expect((await runProbe(exampleCard(panel), false, "UI-277")).status).toBe("fail");
+});
+
+// Review finding: focus on a control inside a ring-framed panel does not make the panel's permanent ring a focus ring.
+test("UI-277 still fails a ring-framed inner panel while a button inside it has focus", async () => {
+  const probe = allProbes.find((candidate) => candidate.id === "UI-277");
+  const page = await browser.newPage();
+  try {
+    await page.setContent(
+      exampleCard(
+        `<div style="box-shadow:0 0 0 1px #c8cdd5;border-radius:8px;padding:10px">Show code <button id="copy" type="button">Copy</button></div>`,
+      ),
+    );
+    await page.focus("#copy");
+    const result = await probe?.run({ page, scope: page.locator("body"), mode: "fixture" });
+    expect(result?.status).toBe("fail");
+  } finally {
+    await page.close();
+  }
+});
