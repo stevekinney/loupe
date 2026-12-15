@@ -5634,10 +5634,10 @@ var probes2 = [
         const alpha = (color) => {
           if (color === "transparent")
             return 0;
-          const match = color.match(/rgba?\(([^)]*)\)/);
-          if (!match)
-            return 1;
-          const parts = match[1].split(/[\s,/]+/).filter(Boolean);
+          const slash = color.match(/\/\s*([\d.]+)(%?)\s*\)$/);
+          if (slash)
+            return parseFloat(slash[1]) / (slash[2] === "%" ? 100 : 1);
+          const parts = color.match(/\(([^)]*)\)/)?.[1]?.split(",") ?? [];
           return parts.length > 3 ? parseFloat(parts[3]) : 1;
         };
         const focused = (element) => element.matches(":focus, :focus-visible, :focus-within");
@@ -5654,10 +5654,10 @@ var probes2 = [
           return style.boxShadow.split(/,(?![^(]*\))/).some((shadow) => {
             if (/\binset\b/.test(shadow))
               return false;
-            const color = shadow.match(/rgba?\([^)]*\)|transparent/)?.[0];
+            const color = shadow.match(/[a-z-]+\([^)]*\)|transparent/)?.[0];
             if (color !== undefined && alpha(color) <= 0)
               return false;
-            const [x = 0, y = 0, blur = 0, spread = 0] = (shadow.replace(/rgba?\([^)]*\)/, "").match(/-?[\d.]+px/g) ?? []).map(parseFloat);
+            const [x = 0, y = 0, blur = 0, spread = 0] = (shadow.replace(/[a-z-]+\([^)]*\)/, "").match(/-?[\d.]+px/g) ?? []).map(parseFloat);
             if (blur === 0 && x === 0 && y === 0)
               return spread > 0 && !focused(element);
             return blur > 0 || spread > 0;

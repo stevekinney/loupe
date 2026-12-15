@@ -563,3 +563,13 @@ test("UI-277 still fails a card inside a card when both sit in a dialog, and pas
     status: "pass",
   });
 });
+
+// Cinder writes its colors in oklch, so the frame test must read an alpha after a slash as well as in rgba().
+test("UI-277 reads borders and shadows written in oklch", async () => {
+  const framed = accordion(
+    "border:1px solid oklch(0.2 0.02 255 / 0.16);border-radius:8px;box-shadow:0 1px 2px 0 oklch(0 0 0 / 0.1)",
+  );
+  expect((await runProbe(exampleCard(framed), false, "UI-277")).status).toBe("fail");
+  const clear = accordion("border:1px solid oklch(0.2 0.02 255 / 0);box-shadow:0 1px 2px 0 oklch(0 0 0 / 0)");
+  expect(await runProbe(exampleCard(clear), false, "UI-277")).toEqual({ status: "pass" });
+});
