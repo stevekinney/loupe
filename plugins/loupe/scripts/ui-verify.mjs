@@ -24530,7 +24530,7 @@ async function reachState(page, url, options) {
   if (options.fixedWidth)
     page.setViewportSize = async (size) => {
       const current = page.viewportSize();
-      if (!current || size.width > size.height !== current.width > current.height)
+      if (!current || size.height !== current.height && size.width > size.height !== current.width > current.height)
         refusedResizes.set(page, (refusedResizes.get(page) ?? 0) + 1);
     };
   await page.goto(url, { waitUntil: "load" });

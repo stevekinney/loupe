@@ -41,3 +41,23 @@ test("on a page, a context a probe opens keeps the size the probe asked for", as
   const [row] = await runProbes(browser, url, [opensOwnContext(375)], options);
   expect(row!.status).toBe("fail");
 });
+
+const resizes = (width: number, height: number): Probe => ({
+  id: "UI-998",
+  tier: "dom",
+  calibration: { representable: true },
+  async run({ page }) {
+    await page.setViewportSize({ width, height });
+    return { status: "pass" };
+  },
+});
+
+test("on a board, a width sweep passes at the board's width and a rotation is not verified", async () => {
+  const desktop = { ...options, width: 1280, height: 900, fixedWidth: true };
+  const [sweep] = await runProbes(browser, url, [resizes(320, 900)], desktop);
+  expect(sweep!.status).toBe("pass");
+  const [rotation] = await runProbes(browser, url, [resizes(375, 812)], desktop);
+  expect(rotation!.status).toBe("not-verified");
+  const [landscape] = await runProbes(browser, url, [resizes(812, 375)], { ...options, fixedWidth: true });
+  expect(landscape!.status).toBe("not-verified");
+});

@@ -55,10 +55,11 @@ function holdContextWidth(browser: Browser, page: Page): () => void {
 async function reachState(page: Page, url: string, options: ProbeOptions): Promise<string | undefined> {
   if (options.fixedWidth)
     page.setViewportSize = async (size) => {
-      // A width change is measured at the board's own width, which the report says. A rotation is a different
-      // layout the board cannot show, so a probe that asked for one has not tested it.
+      // A width sweep keeps the height and is measured at the board's own width, which the report says. A rotation
+      // changes the height and flips portrait to landscape, a layout the board cannot show, so a probe that asked
+      // for one has not tested it.
       const current = page.viewportSize();
-      if (!current || size.width > size.height !== current.width > current.height)
+      if (!current || (size.height !== current.height && size.width > size.height !== current.width > current.height))
         refusedResizes.set(page, (refusedResizes.get(page) ?? 0) + 1);
     };
   await page.goto(url, { waitUntil: "load" });
