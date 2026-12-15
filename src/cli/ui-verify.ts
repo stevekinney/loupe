@@ -298,11 +298,14 @@ async function capture(
       reason: "the board files are served by this capture itself, from --board-root",
     };
   }
-  const { chromium } = loadPlaywright();
-  const browser = await chromium.launch({ headless: true });
   const cells: Cell[] = [];
   const probeRuns: ProbeRun[] = [];
+  let closeBrowser: (() => Promise<void>) | undefined;
   try {
+    // Loading Playwright and launching the browser are inside the try, so a failure still closes the board server.
+    const { chromium } = loadPlaywright();
+    const browser = await chromium.launch({ headless: true });
+    closeBrowser = () => browser.close();
     for (const page of pages)
       for (const theme of themes)
         for (const width of boardWidths.get(page.name) ?? widths) {
@@ -389,7 +392,7 @@ async function capture(
     writeJson(join(folder, "record.json"), record);
     writeJson(join(folder, "ledger.json"), emptyLedger());
   } finally {
-    await browser.close();
+    await closeBrowser?.();
     await boardServer?.close();
   }
   console.log(folder);

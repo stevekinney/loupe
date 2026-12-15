@@ -42,7 +42,7 @@ const types: Record<string, string> = {
 
 /**
  * Serves `root` on 127.0.0.1. The canvas runtime is `runtime` when given, else `<root>/support.js`; it answers
- * `/support.js` because every board loads it as `./support.js`. Throws when neither exists, because the host's
+ * `support.js` at the root and in any subfolder, because every board loads it as `./support.js`. Throws when neither exists, because the host's
  * runtime is not served locally and a board does not render without it.
  */
 export async function serveBoards(
@@ -59,7 +59,13 @@ export async function serveBoards(
     );
   const server: Server = createServer((request, response) => {
     const path = decodeURIComponent(new URL(request.url ?? "/", "http://127.0.0.1").pathname);
-    const file = path === "/support.js" ? runtimeFile : resolve(join(folder, path));
+    // A board loads `./support.js`, so one in a subfolder asks for `/<subfolder>/support.js`: the supplied runtime
+    // answers every such path, and without `--runtime` the design's own `support.js` does when the subfolder has none.
+    const own = resolve(join(folder, path));
+    const asksForRuntime =
+      path === "/support.js" ||
+      (basename(path) === "support.js" && (runtime !== undefined || !statSync(own, { throwIfNoEntry: false })?.isFile()));
+    const file = asksForRuntime ? runtimeFile : own;
     const inside = file === runtimeFile || file.startsWith(folder + sep);
     if (!inside || !statSync(file, { throwIfNoEntry: false })?.isFile()) {
       response.statusCode = 404;

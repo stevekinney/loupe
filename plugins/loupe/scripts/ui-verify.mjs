@@ -588,7 +588,9 @@ async function serveBoards(root, runtime) {
     throw new Error(`No canvas runtime at ${runtimeFile}. The canvas host serves support.js and it is not in the design's files: pass --runtime <path to a copy of support.js>.`);
   const server = createServer((request, response) => {
     const path = decodeURIComponent(new URL(request.url ?? "/", "http://127.0.0.1").pathname);
-    const file = path === "/support.js" ? runtimeFile : resolve(join2(folder, path));
+    const own = resolve(join2(folder, path));
+    const asksForRuntime = path === "/support.js" || basename(path) === "support.js" && (runtime !== undefined || !statSync(own, { throwIfNoEntry: false })?.isFile());
+    const file = asksForRuntime ? runtimeFile : own;
     const inside = file === runtimeFile || file.startsWith(folder + sep);
     if (!inside || !statSync(file, { throwIfNoEntry: false })?.isFile()) {
       response.statusCode = 404;
@@ -24813,11 +24815,13 @@ async function capture(values) {
       reason: "the board files are served by this capture itself, from --board-root"
     };
   }
-  const { chromium } = loadPlaywright();
-  const browser = await chromium.launch({ headless: true });
   const cells = [];
   const probeRuns = [];
+  let closeBrowser;
   try {
+    const { chromium } = loadPlaywright();
+    const browser = await chromium.launch({ headless: true });
+    closeBrowser = () => browser.close();
     for (const page of pages)
       for (const theme of themes)
         for (const width of boardWidths.get(page.name) ?? widths) {
@@ -24893,7 +24897,7 @@ async function capture(values) {
     writeJson(join4(folder, "record.json"), record);
     writeJson(join4(folder, "ledger.json"), emptyLedger());
   } finally {
-    await browser.close();
+    await closeBrowser?.();
     await boardServer?.close();
   }
   console.log(folder);

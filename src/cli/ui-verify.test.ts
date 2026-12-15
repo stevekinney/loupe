@@ -467,6 +467,25 @@ test("canvas boards are served with their own runtime, captured at their own wid
   }
 }, 30_000);
 
+test("a capture that cannot load Playwright exits instead of leaving the board server listening", () => {
+  const empty = mkdtempSync(join(tmpdir(), "loupe-boards-"));
+  try {
+    writeFileSync(join(empty, "Lonely.dc.html"), "<!doctype html><x-dc></x-dc>");
+    const result = Bun.spawnSync(
+      [
+        "node", script, "capture", "--board", "Lonely.dc.html@390", "--board-root", empty,
+        "--runtime", join(repositoryRoot, "fixtures", "canvas", "support.js"), "--out", join(empty, "out"),
+      ],
+      { cwd: empty, timeout: 15_000 },
+    );
+    expect(result.exitedDueToTimeout).toBeFalsy();
+    expect(result.exitCode).toBeGreaterThan(0);
+    expect(result.stderr.toString()).toContain("needs Playwright");
+  } finally {
+    rmSync(empty, { recursive: true, force: true });
+  }
+}, 30_000);
+
 test("a board without a canvas runtime, a bad width, or a missing file is refused with a reason", () => {
   const empty = mkdtempSync(join(tmpdir(), "loupe-boards-"));
   try {
