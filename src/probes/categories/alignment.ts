@@ -1126,4 +1126,132 @@ export const probes: Probe[] = [
       return verdict(outcome.findings);
     },
   },
+  {
+    id: "UI-277",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const outcome = await scope.evaluate((root) => {
+        const name = (element: Element) =>
+          `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
+        const limit = 24;
+        const sides = ["Top", "Right", "Bottom", "Left"] as const;
+        // Controls, lists that act as fields, dialogs and table cells draw their own frames by design; so does anything inside one.
+        const exempt =
+          "input, select, textarea, button, meter, progress, dialog, td, th, [role='button'], [role='textbox'], [role='searchbox'], [role='combobox'], [role='checkbox'], [role='radio'], [role='switch'], [role='slider'], [role='spinbutton'], [role='option'], [role='tab'], [role='listbox'], [role='tree'], [role='grid'], [role='menu'], [role='dialog'], [role='alertdialog'], [contenteditable=''], [contenteditable='true']";
+        const field =
+          "input:not([type='hidden']):not([type='checkbox']):not([type='radio']), select, textarea, [contenteditable=''], [contenteditable='true']";
+        const alpha = (color: string) => {
+          if (color === "transparent") return 0;
+          const match = color.match(/rgba?\(([^)]*)\)/);
+          if (!match) return 1;
+          const parts = match[1]!.split(/[\s,/]+/).filter(Boolean);
+          return parts.length > 3 ? parseFloat(parts[3]!) : 1;
+        };
+        const focused = (element: Element) =>
+          element.matches(":focus, :focus-visible, :focus-within");
+        /** A visible border on three or more sides, or an outer shadow that draws an edge around the box. */
+        const framed = (element: Element) => {
+          const style = getComputedStyle(element);
+          const bordered = sides.filter((side) => {
+            const record = style as unknown as Record<string, string>;
+            return (
+              parseFloat(record[`border${side}Width`]!) > 0 &&
+              !["none", "hidden"].includes(record[`border${side}Style`]!) &&
+              alpha(record[`border${side}Color`]!) > 0
+            );
+          }).length;
+          if (bordered >= 3) return true;
+          if (style.boxShadow === "none") return false;
+          // Split the computed list on the commas between shadows, not those inside rgb().
+          return style.boxShadow
+            .split(/,(?![^(]*\))/)
+            .some((shadow) => {
+              if (/\binset\b/.test(shadow)) return false;
+              const color = shadow.match(/rgba?\([^)]*\)|transparent/)?.[0];
+              if (color !== undefined && alpha(color) <= 0) return false;
+              const [x = 0, y = 0, blur = 0, spread = 0] = (
+                shadow.replace(/rgba?\([^)]*\)/, "").match(/-?[\d.]+px/g) ??
+                []
+              ).map(parseFloat);
+              // A ring with no blur and no offset is a focus ring when the element has focus, and a border when it doesn't.
+              if (blur === 0 && x === 0 && y === 0)
+                return spread > 0 && !focused(element);
+              // A hard offset with no blur or spread is a one-sided line, a divider.
+              return blur > 0 || spread > 0;
+            });
+        };
+        const candidate = (element: Element) => {
+          if (element.matches(exempt) || element.closest(exempt)) return false;
+          if (element.matches(":focus, :focus-visible")) return false;
+          const style = getComputedStyle(element);
+          if (style.visibility !== "visible" || style.display === "contents")
+            return false;
+          // An overlay floats on its own layer; it is not part of the card it opens from.
+          if (style.position === "fixed" || style.position === "absolute")
+            return false;
+          const rect = element.getBoundingClientRect();
+          if (rect.width < 1 || rect.height < 1) return false;
+          // A frame around a single field is the field's own edge.
+          if (rect.height <= 64 && element.querySelector(field)) return false;
+          return framed(element);
+        };
+        const findings: { message: string; element: string }[] = [];
+        let frames = 0;
+        for (const element of root.querySelectorAll("*")) {
+          if (!candidate(element)) continue;
+          frames++;
+          let ancestor = element.parentElement;
+          while (ancestor) {
+            if (
+              !ancestor.matches(exempt) &&
+              getComputedStyle(ancestor).display !== "contents" &&
+              framed(ancestor)
+            )
+              break;
+            if (ancestor === root) {
+              ancestor = null;
+              break;
+            }
+            ancestor = ancestor.parentElement;
+          }
+          if (!ancestor) continue;
+          const inner = element.getBoundingClientRect();
+          const outer = ancestor.getBoundingClientRect();
+          const outerStyle = getComputedStyle(ancestor);
+          const border = (side: string) =>
+            parseFloat(
+              (outerStyle as unknown as Record<string, string>)[
+                `border${side}Width`
+              ]!,
+            ) || 0;
+          const gaps = {
+            top: inner.top - (outer.top + border("Top")),
+            right: outer.right - border("Right") - inner.right,
+            bottom: outer.bottom - border("Bottom") - inner.bottom,
+            left: inner.left - (outer.left + border("Left")),
+          };
+          // A frame pulled out over the outer card's border merges with it; one sitting just inside draws a second frame.
+          const near = (gap: number) => gap > -0.5 && gap <= limit;
+          if (
+            near(gaps.left) &&
+            near(gaps.right) &&
+            (near(gaps.top) || near(gaps.bottom))
+          ) {
+            findings.push({
+              message: `framed box sits ${gaps.top.toFixed(0)}/${gaps.right.toFixed(0)}/${gaps.bottom.toFixed(0)}/${gaps.left.toFixed(0)}px (top/right/bottom/left) inside the padding box of framed ancestor ${name(ancestor)}; limit: not 0 to ${limit}px on both inline sides and one block side`,
+              element: name(element),
+            });
+          }
+        }
+        return { frames, findings };
+      });
+      if (outcome.frames === 0)
+        return {
+          status: "not-applicable",
+          reason: "No bordered or shadowed box in scope.",
+        };
+      return verdict(outcome.findings);
+    },
+  },
 ];

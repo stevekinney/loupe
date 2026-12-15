@@ -4084,6 +4084,22 @@ var defects_default = [
       question: "Where a path, URL, command or identifier wraps, does every line end right after a slash, dot, hyphen or underscore, and never in the middle of a name that would have fit on one line?",
       alternatives: []
     }
+  },
+  {
+    id: "UI-277",
+    category: "alignment",
+    title: "A card inside a card",
+    why: "The inner panel draws its own border, corner and shadow a few pixels inside the outer card's, so the screen shows two frames around one piece of content. The doubled edge reads as a second, separate surface, and the inset gutter wastes width.",
+    fix: "Let the inner part belong to the outer card: drop its border and shadow, separate it from what sits above with a single divider, or run it to the card's outer edge so the two frames become one. Keep a nested frame only for a control, such as a form field or a button.",
+    detection: {
+      tier: "dom",
+      check: "For every visible element with a framed box (a visible border on at least three sides, or a visible outer box-shadow other than a one-sided line), find its nearest framed ancestor. Measure the gap from the ancestor's padding box to the element's border box on each side. Skip form controls and a field's own wrapper, buttons, listboxes, dialogs, table cells, boxes positioned absolute or fixed, and the ring around a focused element.",
+      threshold: "Zero framed elements that sit 0 to 24px inside their nearest framed ancestor's padding box on both inline sides and on at least one block side.",
+      question: null,
+      alternatives: [
+        "Static pre-filter: find components that set both a border (or shadow) and a radius, and check where each is placed inside another such component"
+      ]
+    }
   }
 ];
 
@@ -5599,6 +5615,112 @@ var probes2 = [
         return {
           status: "not-applicable",
           reason: "No icon beside a text label in a flex row in scope."
+        };
+      return verdict2(outcome.findings);
+    }
+  },
+  {
+    id: "UI-277",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const outcome = await scope.evaluate((root) => {
+        const name = (element) => `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
+        const limit = 24;
+        const sides = ["Top", "Right", "Bottom", "Left"];
+        const exempt = "input, select, textarea, button, meter, progress, dialog, td, th, [role='button'], [role='textbox'], [role='searchbox'], [role='combobox'], [role='checkbox'], [role='radio'], [role='switch'], [role='slider'], [role='spinbutton'], [role='option'], [role='tab'], [role='listbox'], [role='tree'], [role='grid'], [role='menu'], [role='dialog'], [role='alertdialog'], [contenteditable=''], [contenteditable='true']";
+        const field = "input:not([type='hidden']):not([type='checkbox']):not([type='radio']), select, textarea, [contenteditable=''], [contenteditable='true']";
+        const alpha = (color) => {
+          if (color === "transparent")
+            return 0;
+          const match = color.match(/rgba?\(([^)]*)\)/);
+          if (!match)
+            return 1;
+          const parts = match[1].split(/[\s,/]+/).filter(Boolean);
+          return parts.length > 3 ? parseFloat(parts[3]) : 1;
+        };
+        const focused = (element) => element.matches(":focus, :focus-visible, :focus-within");
+        const framed = (element) => {
+          const style = getComputedStyle(element);
+          const bordered = sides.filter((side) => {
+            const record = style;
+            return parseFloat(record[`border${side}Width`]) > 0 && !["none", "hidden"].includes(record[`border${side}Style`]) && alpha(record[`border${side}Color`]) > 0;
+          }).length;
+          if (bordered >= 3)
+            return true;
+          if (style.boxShadow === "none")
+            return false;
+          return style.boxShadow.split(/,(?![^(]*\))/).some((shadow) => {
+            if (/\binset\b/.test(shadow))
+              return false;
+            const color = shadow.match(/rgba?\([^)]*\)|transparent/)?.[0];
+            if (color !== undefined && alpha(color) <= 0)
+              return false;
+            const [x = 0, y = 0, blur = 0, spread = 0] = (shadow.replace(/rgba?\([^)]*\)/, "").match(/-?[\d.]+px/g) ?? []).map(parseFloat);
+            if (blur === 0 && x === 0 && y === 0)
+              return spread > 0 && !focused(element);
+            return blur > 0 || spread > 0;
+          });
+        };
+        const candidate = (element) => {
+          if (element.matches(exempt) || element.closest(exempt))
+            return false;
+          if (element.matches(":focus, :focus-visible"))
+            return false;
+          const style = getComputedStyle(element);
+          if (style.visibility !== "visible" || style.display === "contents")
+            return false;
+          if (style.position === "fixed" || style.position === "absolute")
+            return false;
+          const rect = element.getBoundingClientRect();
+          if (rect.width < 1 || rect.height < 1)
+            return false;
+          if (rect.height <= 64 && element.querySelector(field))
+            return false;
+          return framed(element);
+        };
+        const findings = [];
+        let frames = 0;
+        for (const element of root.querySelectorAll("*")) {
+          if (!candidate(element))
+            continue;
+          frames++;
+          let ancestor = element.parentElement;
+          while (ancestor) {
+            if (!ancestor.matches(exempt) && getComputedStyle(ancestor).display !== "contents" && framed(ancestor))
+              break;
+            if (ancestor === root) {
+              ancestor = null;
+              break;
+            }
+            ancestor = ancestor.parentElement;
+          }
+          if (!ancestor)
+            continue;
+          const inner = element.getBoundingClientRect();
+          const outer = ancestor.getBoundingClientRect();
+          const outerStyle = getComputedStyle(ancestor);
+          const border = (side) => parseFloat(outerStyle[`border${side}Width`]) || 0;
+          const gaps = {
+            top: inner.top - (outer.top + border("Top")),
+            right: outer.right - border("Right") - inner.right,
+            bottom: outer.bottom - border("Bottom") - inner.bottom,
+            left: inner.left - (outer.left + border("Left"))
+          };
+          const near = (gap) => gap > -0.5 && gap <= limit;
+          if (near(gaps.left) && near(gaps.right) && (near(gaps.top) || near(gaps.bottom))) {
+            findings.push({
+              message: `framed box sits ${gaps.top.toFixed(0)}/${gaps.right.toFixed(0)}/${gaps.bottom.toFixed(0)}/${gaps.left.toFixed(0)}px (top/right/bottom/left) inside the padding box of framed ancestor ${name(ancestor)}; limit: not 0 to ${limit}px on both inline sides and one block side`,
+              element: name(element)
+            });
+          }
+        }
+        return { frames, findings };
+      });
+      if (outcome.frames === 0)
+        return {
+          status: "not-applicable",
+          reason: "No bordered or shadowed box in scope."
         };
       return verdict2(outcome.findings);
     }
