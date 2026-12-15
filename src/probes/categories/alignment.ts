@@ -1209,8 +1209,18 @@ export const probes: Probe[] = [
           const rect = element.getBoundingClientRect();
           if (rect.width < 1 || rect.height < 1 || transparent(element))
             return false;
-          // A frame around a single field is the field's own edge.
-          if (rect.height <= 64 && element.querySelector(field)) return false;
+          // A frame around a single field that fills its height is the field's own edge, however tall the field.
+          const fields = element.querySelectorAll(field);
+          if (fields.length === 1) {
+            const inner =
+              rect.height -
+              parseFloat(style.borderTopWidth) -
+              parseFloat(style.borderBottomWidth) -
+              parseFloat(style.paddingTop) -
+              parseFloat(style.paddingBottom);
+            if (fields[0]!.getBoundingClientRect().height >= inner - 2)
+              return false;
+          }
           return framed(element);
         };
         const findings: { message: string; element: string }[] = [];

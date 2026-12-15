@@ -608,3 +608,11 @@ test("UI-277 does not take a hidden card's border as the frame around a visible 
   );
   expect(result).toEqual({ status: "pass" });
 });
+
+// Review finding: a field's wrapper is its edge at any height; a framed box with a field and other content is not.
+test("UI-277 leaves a tall textarea's wrapper alone, and measures a framed box that holds a label and a field", async () => {
+  const wrapper = `<div style="border:1px solid #7f8795;border-radius:6px;padding:4px"><textarea aria-label="Notes" rows="8" style="display:block;width:100%;box-sizing:border-box;border:0"></textarea></div>`;
+  expect(await runProbe(exampleCard(wrapper), false, "UI-277")).toEqual({ status: "pass" });
+  const panel = `<div style="border:1px solid #d4d9e1;border-radius:8px;padding:12px"><label for="n" style="display:block">Notes</label><textarea id="n" rows="3" style="display:block;width:100%;box-sizing:border-box"></textarea></div>`;
+  expect((await runProbe(exampleCard(panel), false, "UI-277")).status).toBe("fail");
+});

@@ -5680,8 +5680,12 @@ var probes2 = [
           const rect = element.getBoundingClientRect();
           if (rect.width < 1 || rect.height < 1 || transparent(element))
             return false;
-          if (rect.height <= 64 && element.querySelector(field))
-            return false;
+          const fields = element.querySelectorAll(field);
+          if (fields.length === 1) {
+            const inner = rect.height - parseFloat(style.borderTopWidth) - parseFloat(style.borderBottomWidth) - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+            if (fields[0].getBoundingClientRect().height >= inner - 2)
+              return false;
+          }
           return framed(element);
         };
         const findings = [];
