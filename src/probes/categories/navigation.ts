@@ -1799,13 +1799,27 @@ export const probes: Probe[] = [
                 const style = getComputedStyle(element);
                 if (["fixed", "absolute", "sticky"].includes(style.position)) continue;
                 if (!shown(element)) continue;
-                const hasInk =
-                  media.has(element.tagName.toUpperCase()) ||
-                  [...element.childNodes].some(
-                    (node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim(),
-                  );
-                if (!hasInk) continue;
-                const rect = element.getBoundingClientRect();
+                // Text is measured by where its glyphs are, so padding that reserves room for the bar is not content.
+                let rect: { left: number; right: number; top: number; bottom: number } | null = null;
+                if (media.has(element.tagName.toUpperCase())) rect = element.getBoundingClientRect();
+                else
+                  for (const node of element.childNodes) {
+                    if (node.nodeType !== Node.TEXT_NODE || !node.textContent?.trim()) continue;
+                    const range = document.createRange();
+                    range.selectNodeContents(node);
+                    for (const part of range.getClientRects()) {
+                      if (part.width <= 0 || part.height <= 0) continue;
+                      rect = rect
+                        ? {
+                            left: Math.min(rect.left, part.left),
+                            right: Math.max(rect.right, part.right),
+                            top: Math.min(rect.top, part.top),
+                            bottom: Math.max(rect.bottom, part.bottom),
+                          }
+                        : { left: part.left, right: part.right, top: part.top, bottom: part.bottom };
+                    }
+                  }
+                if (!rect) continue;
                 const sideways = Math.min(rect.right, dock.right) - Math.max(rect.left, dock.left);
                 const overlap = Math.min(rect.bottom, dock.bottom) - Math.max(rect.top, dock.top);
                 // Only content that runs under the bar, not content that is wholly above it.

@@ -734,6 +734,16 @@ test("UI-280 leaves a toggle that the neighbouring text names, and a row of thre
 const rows = (style: string, items = ["Water the ferns", "Call the landlord", "Book the dentist"]) =>
   page(`<ul style="list-style:none;margin:0;padding:0;width:320px;display:grid;gap:6px">${items.map((item) => `<li style="padding:8px 10px;${style}">${item}</li>`).join("")}</ul>`);
 
+test("UI-281 leaves rows that are themselves custom radios or options alone", async () => {
+  const frame = "border:1px solid #c7ccd4;border-radius:8px";
+  for (const role of ["radio", "option"]) {
+    const rows = page(
+      `<div style="width:320px;display:grid;gap:6px">${["A", "B", "C"].map((item) => `<div role="${role}" aria-checked="false" style="padding:8px;${frame}">${item}</div>`).join("")}</div>`,
+    );
+    expect((await runProbe(rows, false, "UI-281")).status).not.toBe("fail");
+  }
+});
+
 test("UI-281 fails a list whose every row draws its own frame, and passes dividers", async () => {
   expect((await runProbe(rows("border:1px solid #d4d9e1;border-radius:6px"), false, "UI-281")).status).toBe("fail");
   expect((await runProbe(rows("box-shadow:0 1px 4px rgba(0,0,0,.2)"), false, "UI-281")).status).toBe("fail");
@@ -811,6 +821,15 @@ test("UI-283 scrolls the container a fixed bar overlays, not only the document",
     );
   expect((await runProbe(contained("0"), false, "UI-283")).status).toBe("fail");
   expect(await runProbe(contained("64px"), false, "UI-283")).toEqual({ status: "pass" });
+});
+
+test("UI-283 measures the text, so bottom padding on the last element that reserves room for the bar passes", async () => {
+  const last = (padding: string) =>
+    page(
+      `<main><p style="margin:0;padding:0 0 ${padding}">${"A long final paragraph of body text. ".repeat(900)}</p></main><div style="position:fixed;left:0;right:0;bottom:0;height:56px;background:#eef;display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:0 16px"><button>Cancel</button><button>Save</button></div>`,
+    );
+  expect((await runProbe(last("0"), false, "UI-283")).status).toBe("fail");
+  expect(await runProbe(last("64px"), false, "UI-283")).toEqual({ status: "pass" });
 });
 
 test("UI-283 passes a bar that sits in the flow, and a floating button", async () => {

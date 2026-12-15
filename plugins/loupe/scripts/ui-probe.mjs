@@ -5961,7 +5961,8 @@ var probes2 = [
           const position = getComputedStyle(element).position;
           return element.checkVisibility({ visibilityProperty: true }) && rect.width > 0 && rect.height > 0 && position !== "absolute" && position !== "fixed";
         };
-        const isRow = (element) => !element.matches("tr, td, th, label") && element.getBoundingClientRect().height <= 96 && !element.querySelector("input[type='checkbox'], input[type='radio'], [role='checkbox'], [role='radio'], [role='option']") && ![...element.querySelectorAll("img, picture, video, canvas, svg")].some((media) => {
+        const choiceSelector = "input[type='checkbox'], input[type='radio'], [role='checkbox'], [role='radio'], [role='option']";
+        const isRow = (element) => !element.matches("tr, td, th, label") && element.getBoundingClientRect().height <= 96 && !element.matches(choiceSelector) && !element.querySelector(choiceSelector) && ![...element.querySelectorAll("img, picture, video, canvas, svg")].some((media) => {
           const rect = media.getBoundingClientRect();
           return rect.width > 48 || rect.height > 48;
         });
@@ -17810,10 +17811,28 @@ var probes17 = [
                 continue;
               if (!shown(element))
                 continue;
-              const hasInk = media.has(element.tagName.toUpperCase()) || [...element.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim());
-              if (!hasInk)
+              let rect = null;
+              if (media.has(element.tagName.toUpperCase()))
+                rect = element.getBoundingClientRect();
+              else
+                for (const node of element.childNodes) {
+                  if (node.nodeType !== Node.TEXT_NODE || !node.textContent?.trim())
+                    continue;
+                  const range = document.createRange();
+                  range.selectNodeContents(node);
+                  for (const part of range.getClientRects()) {
+                    if (part.width <= 0 || part.height <= 0)
+                      continue;
+                    rect = rect ? {
+                      left: Math.min(rect.left, part.left),
+                      right: Math.max(rect.right, part.right),
+                      top: Math.min(rect.top, part.top),
+                      bottom: Math.max(rect.bottom, part.bottom)
+                    } : { left: part.left, right: part.right, top: part.top, bottom: part.bottom };
+                  }
+                }
+              if (!rect)
                 continue;
-              const rect = element.getBoundingClientRect();
               const sideways = Math.min(rect.right, dock.right) - Math.max(rect.left, dock.left);
               const overlap = Math.min(rect.bottom, dock.bottom) - Math.max(rect.top, dock.top);
               if (sideways > 0 && overlap > 1 && rect.bottom > dock.top + 1) {

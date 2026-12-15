@@ -1442,11 +1442,14 @@ export const probes: Probe[] = [
             position !== "fixed"
           );
         };
-        // A row that holds a choice shows its frame as the selected state, and one that holds a picture is a card.
+        // A row that is a choice, or holds one, shows its frame as the selected state, and one that holds a picture is a card.
+        const choiceSelector =
+          "input[type='checkbox'], input[type='radio'], [role='checkbox'], [role='radio'], [role='option']";
         const isRow = (element: Element) =>
           !element.matches("tr, td, th, label") &&
           element.getBoundingClientRect().height <= 96 &&
-          !element.querySelector("input[type='checkbox'], input[type='radio'], [role='checkbox'], [role='radio'], [role='option']") &&
+          !element.matches(choiceSelector) &&
+          !element.querySelector(choiceSelector) &&
           ![...element.querySelectorAll("img, picture, video, canvas, svg")].some((media) => {
             const rect = media.getBoundingClientRect();
             return rect.width > 48 || rect.height > 48;
