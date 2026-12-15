@@ -23930,6 +23930,8 @@ async function runSteps(page, steps) {
 
 // src/cli/run-probes.ts
 async function reachState(page, url, options) {
+  if (options.fixedWidth)
+    page.setViewportSize = async () => {};
   await page.goto(url, { waitUntil: "load" });
   if (options.steps?.length) {
     const failed = (await runSteps(page, options.steps)).find((outcome) => !outcome.ok);

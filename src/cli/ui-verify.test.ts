@@ -430,3 +430,60 @@ test("a required probe cannot use a passing control outside the declared scope",
     rmSync(fixture, { recursive: true, force: true });
   }
 }, 20_000);
+
+test("canvas boards are served with their own runtime, captured at their own width, and probed at that width", () => {
+  const boards = mkdtempSync(join(tmpdir(), "loupe-boards-"));
+  const root = join(repositoryRoot, "fixtures", "canvas");
+  try {
+    const out = join(boards, "record");
+    const capture = verify(
+      "capture",
+      "--board", "FixtureOverflowing.dc.html@390",
+      "--board", "FixtureFitting.dc.html@390",
+      "--board-root", root,
+      "--rules", "UI-001,UI-010",
+      "--out", out,
+    );
+    expect(capture.code).toBe(0);
+    expect(capture.error).toContain("captured FixtureOverflowing@390-light");
+    const record = JSON.parse(readFileSync(join(out, "record.json"), "utf8"));
+    expect(record.cells.map((cell: { id: string; width: number }) => [cell.id, cell.width])).toEqual([
+      ["FixtureOverflowing@390-light", 390],
+      ["FixtureFitting@390-light", 390],
+    ]);
+    const status = (cell: string, id: string) =>
+      record.probes.find((run: { cell: string }) => run.cell === cell).rows.find(
+        (row: { id: string }) => row.id === id,
+      ).status;
+    expect(status("FixtureOverflowing@390-light", "UI-001")).toBe("fail");
+    expect(status("FixtureOverflowing@390-light", "UI-010")).toBe("fail");
+    expect(status("FixtureFitting@390-light", "UI-001")).toBe("pass");
+    expect(status("FixtureFitting@390-light", "UI-010")).toBe("pass");
+    expect(record.notVerified.join("\n")).toContain("own width only");
+    expect(record.environment.browser).toContain("headless");
+    expect(verify("check", "--record", out).out).toContain("FixtureOverflowing@390-light");
+  } finally {
+    rmSync(boards, { recursive: true, force: true });
+  }
+}, 30_000);
+
+test("a board without a canvas runtime, a bad width, or a missing file is refused with a reason", () => {
+  const empty = mkdtempSync(join(tmpdir(), "loupe-boards-"));
+  try {
+    writeFileSync(join(empty, "Lonely.dc.html"), "<!doctype html><x-dc></x-dc>");
+    const noRuntime = verify("capture", "--board", "Lonely.dc.html@390", "--board-root", empty, "--out", join(empty, "a"));
+    expect(noRuntime.code).toBe(2);
+    expect(noRuntime.error).toContain("--runtime");
+    const badWidth = verify("capture", "--board", "Lonely.dc.html@50", "--board-root", empty, "--out", join(empty, "b"));
+    expect(badWidth.code).toBe(2);
+    expect(badWidth.error).toContain("whole pixel width");
+    const missing = verify(
+      "capture", "--board", "Gone.dc.html@390", "--board-root", empty,
+      "--runtime", join(repositoryRoot, "fixtures", "canvas", "support.js"), "--out", join(empty, "c"),
+    );
+    expect(missing.code).toBe(2);
+    expect(missing.error).toContain("Gone.dc.html is not in");
+  } finally {
+    rmSync(empty, { recursive: true, force: true });
+  }
+}, 30_000);

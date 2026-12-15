@@ -66,6 +66,8 @@ node "<Loupe plugin root>/scripts/ui-verify.mjs" capture \
 - **Base**: `--base <ref>` searches the diff for added `.skip`, `.only`, `.todo`, `@ts-ignore`, `@ts-expect-error` and lint-disable comments. Each is a blocker until you remove it or say in your report why it has to stay.
 - **Slices**: a page taller than the viewport is also written as viewport-height slices, listed under its cell. A tall full-page image is scaled down when you read it, and small text, thin borders and few-pixel misalignments disappear. The slices are read at the size they were rendered.
 
+A Claude Design canvas board has no URL, so capture it with `--board <file>.dc.html@<width>` instead of `--page`, once per board, with `--board-root <the design's folder>` and `--runtime <support.js>`. [The capture reference](references/capture.md) says what a board needs.
+
 The default is the quick tier: 375 and 1280 px in the light theme. When the change touches layout, add a width past the project's widest layout breakpoint, such as `--widths 375,1280,1600`: a rule that applies only to wide screens is never seen at 1280. [The capture reference](references/capture.md) covers the full tier, required probes, probe regions, comparing against a base capture, the served-tree check, and exact-revision handoffs.
 
 ## Judge each capture cold

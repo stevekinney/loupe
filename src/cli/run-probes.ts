@@ -25,12 +25,15 @@ export type ProbeOptions = {
   height: number;
   colorScheme?: "light" | "dark";
   readySelector?: string;
+  /** A canvas board has one width. Probes that resize the viewport to test other widths measure it at this one. */
+  fixedWidth?: boolean;
   /** Run after each load, so probes measure the state the capture shows. */
   steps?: { action: string; step: Step }[];
 };
 
 /** Loads the page and brings it to the named state; returns why it couldn't, or undefined when it did. */
 async function reachState(page: Page, url: string, options: ProbeOptions): Promise<string | undefined> {
+  if (options.fixedWidth) page.setViewportSize = async () => {};
   await page.goto(url, { waitUntil: "load" });
   if (options.steps?.length) {
     const failed = (await runSteps(page, options.steps)).find((outcome) => !outcome.ok);

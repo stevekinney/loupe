@@ -11,6 +11,29 @@ Every option of `ui-verify.mjs` beyond the ones the skill shows. `node "<Loupe p
 
 Each page at each width and theme is one cell, named `<page>@<width>-<theme>`, such as `settings@375-light`. Widths and themes you didn't capture are listed under Not verified.
 
+## Canvas boards
+
+A Claude Design canvas board is a `.dc.html` Design Component. The canvas host serves it, so it has no URL to give `--page`. Capture boards before the prototype is published:
+
+```bash
+node "<Loupe plugin root>/scripts/ui-verify.mjs" capture \
+  --board-root <the design's project folder> \
+  --runtime <a copy of support.js> \
+  --board NarrowBrainDump.dc.html@390 \
+  --board ActionDetail.dc.html@1280 \
+  --category overflow,touch
+```
+
+- **Board files**: `--board-root` is the design's project folder. A board's head loads `./support.js` (the canvas runtime) and its own stylesheets, such as `ds/cinder/tokens.css` and `barnegat.css`, all relative to that folder, and `<dc-import>` loads other `.dc.html` components from it. The capture serves the folder on a `127.0.0.1` port for the length of the run, so the board loads its own runtime and styles exactly as the host would serve them. Nothing leaves the machine.
+- **The runtime**: `support.js` is served by the canvas host and is not in the design's files. Pass `--runtime <path>` with a copy of it, saved from the host or from an earlier design. Without one in `--board-root`, the capture refuses and says so. It answers `/support.js` from `--runtime` even when the folder holds a different copy.
+- **Widths**: each board is captured at the width after its `@`, which is its `w` in `canvas.json`, such as 390 for a phone board and 1280 for a desktop one. Give several widths with commas (`@390,768`). `--widths` and `--tier` do not apply to boards. A board is one cell named `<board>@<width>-<theme>`, such as `NarrowBrainDump@390-light`.
+- **Probes**: a board has one width, so a check that resizes the viewport to 320 or 375 px to test another width measures the board at its own width instead. A button that overflows a 390 px phone board therefore fails UI-001 and UI-010, as it would on a page.
+- **Steps and states**: a board is a page under its own name, so `--step`, `--ready`, `--probe-scope`, `--require-probe` and `--same-frame` take the board's name, such as `--step NarrowBrainDump=click:text=Show what you wrote`. Boards and `--page` entries can share one capture.
+- **Evidence**: the record folder, cells, slices, probe rows, `ledger.json`, `report.md` and `check` are the ones a page capture writes, and the report lists under Not verified that each board was captured at its own width only.
+- **Headless**: the capture launches headless Chromium only, as every `ui-verify` capture does.
+
+A fixture of two boards and a stand-in runtime is in `fixtures/canvas/` in the Loupe repository.
+
 ## Steps
 
 `--step <page>=<action>` puts a page into a state its URL can't reach. A page's steps run in the order given, after the page loads and before it is captured.
