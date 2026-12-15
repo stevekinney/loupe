@@ -715,6 +715,13 @@ test("UI-280 fails a toggle beside a heading that wraps, and passes a short head
   expect(await runProbe(stacked, false, "UI-280")).toEqual({ status: "pass" });
 });
 
+test("UI-280 counts rendered lines, so an inline size change inside one line is not a wrap", async () => {
+  const inline = page(
+    `<div style="display:flex;gap:12px;align-items:center;width:340px"><h2 style="margin:0;font-size:24px">Revenue <small style="font-size:10px">2026</small></h2>${toggle}</div>`,
+  );
+  expect(await runProbe(inline, false, "UI-280")).toEqual({ status: "pass" });
+});
+
 test("UI-280 leaves a toggle that the neighbouring text names, and a row of three things, alone", async () => {
   const named = page(
     `<div style="display:flex;gap:12px;width:340px"><p id="view-name" style="margin:0">Choose how the quarterly revenue by region and product line is shown to everyone</p><div role="group" aria-labelledby="view-name" style="display:flex">${toggle.replace(/^<div[^>]*>|<\/div>$/g, "")}</div></div>`,
@@ -795,6 +802,15 @@ test("UI-283 measures at the end of the scroll when the page scrolls smoothly", 
     scrolling("position:fixed", listStyle).replace("<main>", "<style>html{scroll-behavior:smooth}</style><main>");
   expect((await runProbe(smooth(), false, "UI-283")).status).toBe("fail");
   expect(await runProbe(smooth("64px"), false, "UI-283")).toEqual({ status: "pass" });
+});
+
+test("UI-283 scrolls the container a fixed bar overlays, not only the document", async () => {
+  const contained = (padding: string) =>
+    page(
+      `<style>html,body{height:100%;margin:0;padding:0;overflow:hidden}</style><div style="height:100vh;overflow-y:auto"><ul style="list-style:none;margin:0;padding:0 0 ${padding}">${Array.from({ length: 30 }, (_, index) => `<li style="padding:10px 0">Item ${index + 1}</li>`).join("")}</ul></div><div style="position:fixed;left:0;right:0;bottom:0;height:56px;background:#eef;display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:0 16px"><button>Cancel</button><button>Save</button></div>`,
+    );
+  expect((await runProbe(contained("0"), false, "UI-283")).status).toBe("fail");
+  expect(await runProbe(contained("64px"), false, "UI-283")).toEqual({ status: "pass" });
 });
 
 test("UI-283 passes a bar that sits in the flow, and a floating button", async () => {

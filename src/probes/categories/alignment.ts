@@ -1319,18 +1319,31 @@ export const probes: Probe[] = [
               return false;
           return true;
         };
+        // Text rectangles on one rendered line share vertical space even when an inline element changes the font size,
+        // so a rectangle joins a line when its midpoint falls inside that line's span, or the line's midpoint inside its own.
         const lineCount = (element: Element) => {
-          const tops: number[] = [];
+          const lines: { top: number; bottom: number }[] = [];
           const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
           for (let node = walker.nextNode(); node; node = walker.nextNode()) {
             if (!node.textContent?.trim()) continue;
             const range = document.createRange();
             range.selectNodeContents(node);
-            for (const rect of range.getClientRects())
-              if (rect.width > 0 && !tops.some((top) => Math.abs(top - rect.top) < 3))
-                tops.push(rect.top);
+            for (const rect of range.getClientRects()) {
+              if (rect.width <= 0) continue;
+              const middle = (rect.top + rect.bottom) / 2;
+              const line = lines.find(
+                (candidate) =>
+                  (middle >= candidate.top && middle <= candidate.bottom) ||
+                  ((candidate.top + candidate.bottom) / 2 >= rect.top &&
+                    (candidate.top + candidate.bottom) / 2 <= rect.bottom),
+              );
+              if (line) {
+                line.top = Math.min(line.top, rect.top);
+                line.bottom = Math.max(line.bottom, rect.bottom);
+              } else lines.push({ top: rect.top, bottom: rect.bottom });
+            }
           }
-          return tops.length;
+          return lines.length;
         };
         const findings: { message: string; element: string }[] = [];
         let measured = 0;

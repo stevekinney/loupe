@@ -1752,7 +1752,19 @@ export const probes: Probe[] = [
                   return node;
               }
             }
-            return document.scrollingElement ?? document.documentElement;
+            // A fixed bar overlays the viewport, so the content it covers may scroll inside a tall container of its own.
+            let container: Element | null = null;
+            const barRect = bar.getBoundingClientRect();
+            for (const element of root.querySelectorAll("*")) {
+              if (bar.contains(element) || !/auto|scroll|overlay/.test(getComputedStyle(element).overflowY)) continue;
+              if (element.scrollHeight <= element.clientHeight + 1 || element.clientHeight < window.innerHeight * 0.5) continue;
+              const rect = element.getBoundingClientRect();
+              const touches =
+                Math.min(rect.right, barRect.right) > Math.max(rect.left, barRect.left) &&
+                Math.min(rect.bottom, barRect.bottom) > Math.max(rect.top, barRect.top);
+              if (touches && (!container || element.clientHeight > container.clientHeight)) container = element;
+            }
+            return container ?? document.scrollingElement ?? document.documentElement;
           };
           const bars = [...root.querySelectorAll("*")].filter((element) => {
             const style = getComputedStyle(element);

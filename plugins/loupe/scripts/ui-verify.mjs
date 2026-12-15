@@ -6416,18 +6416,26 @@ var probes2 = [
           return true;
         };
         const lineCount = (element) => {
-          const tops = [];
+          const lines = [];
           const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
           for (let node = walker.nextNode();node; node = walker.nextNode()) {
             if (!node.textContent?.trim())
               continue;
             const range = document.createRange();
             range.selectNodeContents(node);
-            for (const rect of range.getClientRects())
-              if (rect.width > 0 && !tops.some((top) => Math.abs(top - rect.top) < 3))
-                tops.push(rect.top);
+            for (const rect of range.getClientRects()) {
+              if (rect.width <= 0)
+                continue;
+              const middle = (rect.top + rect.bottom) / 2;
+              const line = lines.find((candidate) => middle >= candidate.top && middle <= candidate.bottom || (candidate.top + candidate.bottom) / 2 >= rect.top && (candidate.top + candidate.bottom) / 2 <= rect.bottom);
+              if (line) {
+                line.top = Math.min(line.top, rect.top);
+                line.bottom = Math.max(line.bottom, rect.bottom);
+              } else
+                lines.push({ top: rect.top, bottom: rect.bottom });
+            }
           }
-          return tops.length;
+          return lines.length;
         };
         const findings = [];
         let measured = 0;
@@ -18319,7 +18327,19 @@ var probes17 = [
                 return node;
             }
           }
-          return document.scrollingElement ?? document.documentElement;
+          let container = null;
+          const barRect = bar.getBoundingClientRect();
+          for (const element of root.querySelectorAll("*")) {
+            if (bar.contains(element) || !/auto|scroll|overlay/.test(getComputedStyle(element).overflowY))
+              continue;
+            if (element.scrollHeight <= element.clientHeight + 1 || element.clientHeight < window.innerHeight * 0.5)
+              continue;
+            const rect = element.getBoundingClientRect();
+            const touches = Math.min(rect.right, barRect.right) > Math.max(rect.left, barRect.left) && Math.min(rect.bottom, barRect.bottom) > Math.max(rect.top, barRect.top);
+            if (touches && (!container || element.clientHeight > container.clientHeight))
+              container = element;
+          }
+          return container ?? document.scrollingElement ?? document.documentElement;
         };
         const bars = [...root.querySelectorAll("*")].filter((element) => {
           const style = getComputedStyle(element);
