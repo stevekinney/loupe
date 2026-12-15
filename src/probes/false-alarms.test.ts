@@ -573,3 +573,12 @@ test("UI-277 reads borders and shadows written in oklch", async () => {
   const clear = accordion("border:1px solid oklch(0.2 0.02 255 / 0);box-shadow:0 1px 2px 0 oklch(0 0 0 / 0)");
   expect(await runProbe(exampleCard(clear), false, "UI-277")).toEqual({ status: "pass" });
 });
+
+// Review finding: a panel faded out with opacity keeps its box and its visible style, but draws no frame.
+test("UI-277 leaves a panel at opacity 0, or inside a faded wrapper, alone", async () => {
+  const frame = "border:1px solid #d4d9e1;border-radius:8px;box-shadow:0 1px 3px rgba(0,0,0,.12)";
+  expect(await runProbe(exampleCard(accordion(`${frame};opacity:0`)), false, "UI-277")).toEqual({ status: "pass" });
+  expect(
+    await runProbe(exampleCard(`<div style="opacity:0">${accordion(frame)}</div>`), false, "UI-277"),
+  ).toEqual({ status: "pass" });
+});

@@ -1186,6 +1186,17 @@ export const probes: Probe[] = [
               return blur > 0 || spread > 0;
             });
         };
+        // A box faded to nothing by its own opacity or an ancestor's draws no frame.
+        const transparent = (element: Element) => {
+          let opacity = 1;
+          for (
+            let node: Element | null = element;
+            node;
+            node = node.parentElement
+          )
+            opacity *= parseFloat(getComputedStyle(node).opacity);
+          return opacity <= 0.01;
+        };
         const candidate = (element: Element) => {
           if (element.closest(control) || element.matches(surface))
             return false;
@@ -1197,7 +1208,8 @@ export const probes: Probe[] = [
           if (style.position === "fixed" || style.position === "absolute")
             return false;
           const rect = element.getBoundingClientRect();
-          if (rect.width < 1 || rect.height < 1) return false;
+          if (rect.width < 1 || rect.height < 1 || transparent(element))
+            return false;
           // A frame around a single field is the field's own edge.
           if (rect.height <= 64 && element.querySelector(field)) return false;
           return framed(element);
@@ -1213,7 +1225,8 @@ export const probes: Probe[] = [
               !ancestor.matches(control) &&
               !ancestor.matches(surface) &&
               getComputedStyle(ancestor).display !== "contents" &&
-              framed(ancestor)
+              framed(ancestor) &&
+              !transparent(ancestor)
             )
               break;
             if (ancestor === root) {

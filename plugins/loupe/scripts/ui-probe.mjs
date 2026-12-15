@@ -5663,6 +5663,12 @@ var probes2 = [
             return blur > 0 || spread > 0;
           });
         };
+        const transparent = (element) => {
+          let opacity = 1;
+          for (let node = element;node; node = node.parentElement)
+            opacity *= parseFloat(getComputedStyle(node).opacity);
+          return opacity <= 0.01;
+        };
         const candidate = (element) => {
           if (element.closest(control) || element.matches(surface))
             return false;
@@ -5674,7 +5680,7 @@ var probes2 = [
           if (style.position === "fixed" || style.position === "absolute")
             return false;
           const rect = element.getBoundingClientRect();
-          if (rect.width < 1 || rect.height < 1)
+          if (rect.width < 1 || rect.height < 1 || transparent(element))
             return false;
           if (rect.height <= 64 && element.querySelector(field))
             return false;
@@ -5688,7 +5694,7 @@ var probes2 = [
           frames++;
           let ancestor = element.parentElement;
           while (ancestor) {
-            if (!ancestor.matches(control) && !ancestor.matches(surface) && getComputedStyle(ancestor).display !== "contents" && framed(ancestor))
+            if (!ancestor.matches(control) && !ancestor.matches(surface) && getComputedStyle(ancestor).display !== "contents" && framed(ancestor) && !transparent(ancestor))
               break;
             if (ancestor === root) {
               ancestor = null;
