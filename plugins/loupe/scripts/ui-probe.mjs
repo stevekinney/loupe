@@ -5640,7 +5640,7 @@ var probes2 = [
           const parts = color.match(/\(([^)]*)\)/)?.[1]?.split(",") ?? [];
           return parts.length > 3 ? parseFloat(parts[3]) : 1;
         };
-        const focused = (element) => element.matches(":focus, :focus-visible, :focus-within");
+        const focused = (element) => element.matches(":focus, :focus-visible");
         const framed = (element) => {
           const style = getComputedStyle(element);
           const bordered = sides.filter((side) => {

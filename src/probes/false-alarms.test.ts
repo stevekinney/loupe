@@ -616,3 +616,21 @@ test("UI-277 leaves a tall textarea's wrapper alone, and measures a framed box t
   const panel = `<div style="border:1px solid #d4d9e1;border-radius:8px;padding:12px"><label for="n" style="display:block">Notes</label><textarea id="n" rows="3" style="display:block;width:100%;box-sizing:border-box"></textarea></div>`;
   expect((await runProbe(exampleCard(panel), false, "UI-277")).status).toBe("fail");
 });
+
+// Review finding: focus on a control inside a ring-framed panel does not make the panel's permanent ring a focus ring.
+test("UI-277 still fails a ring-framed inner panel while a button inside it has focus", async () => {
+  const probe = allProbes.find((candidate) => candidate.id === "UI-277");
+  const page = await browser.newPage();
+  try {
+    await page.setContent(
+      exampleCard(
+        `<div style="box-shadow:0 0 0 1px #c8cdd5;border-radius:8px;padding:10px">Show code <button id="copy" type="button">Copy</button></div>`,
+      ),
+    );
+    await page.focus("#copy");
+    const result = await probe?.run({ page, scope: page.locator("body"), mode: "fixture" });
+    expect(result?.status).toBe("fail");
+  } finally {
+    await page.close();
+  }
+});

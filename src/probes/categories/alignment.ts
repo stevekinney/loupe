@@ -1153,8 +1153,10 @@ export const probes: Probe[] = [
           const parts = color.match(/\(([^)]*)\)/)?.[1]?.split(",") ?? [];
           return parts.length > 3 ? parseFloat(parts[3]!) : 1;
         };
+        // Only the focused element's own ring is focus styling; focus inside a panel leaves the panel's ring a frame.
+        // The probe never moves focus to compare, since a blur can run a page's validation.
         const focused = (element: Element) =>
-          element.matches(":focus, :focus-visible, :focus-within");
+          element.matches(":focus, :focus-visible");
         /** A visible border on three or more sides, or an outer shadow that draws an edge around the box. */
         const framed = (element: Element) => {
           const style = getComputedStyle(element);
