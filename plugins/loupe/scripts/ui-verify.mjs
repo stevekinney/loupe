@@ -6421,10 +6421,19 @@ var probes2 = [
           for (let node = walker.nextNode();node; node = walker.nextNode()) {
             if (!node.textContent?.trim())
               continue;
+            let outOfFlow = false;
+            for (let up = node.parentElement;up && up !== element; up = up.parentElement)
+              if (["absolute", "fixed"].includes(getComputedStyle(up).position))
+                outOfFlow = true;
+            if (outOfFlow)
+              continue;
+            const box = element.getBoundingClientRect();
             const range = document.createRange();
             range.selectNodeContents(node);
             for (const rect of range.getClientRects()) {
               if (rect.width <= 0)
+                continue;
+              if (rect.bottom < box.top - 1 || rect.top > box.bottom + 1)
                 continue;
               const middle = (rect.top + rect.bottom) / 2;
               const line = lines.find((candidate) => middle >= candidate.top && middle <= candidate.bottom || (candidate.top + candidate.bottom) / 2 >= rect.top && (candidate.top + candidate.bottom) / 2 <= rect.bottom);
@@ -18393,14 +18402,16 @@ var probes17 = [
                 continue;
               for (let ancestor = element.parentElement;rect && ancestor && ancestor !== root.parentElement; ancestor = ancestor.parentElement) {
                 const style = getComputedStyle(ancestor);
-                if (style.overflowX === "visible" && style.overflowY === "visible")
+                const clipsX = style.overflowX !== "visible";
+                const clipsY = style.overflowY !== "visible";
+                if (!clipsX && !clipsY)
                   continue;
                 const box = ancestor.getBoundingClientRect();
                 rect = {
-                  left: Math.max(rect.left, box.left),
-                  right: Math.min(rect.right, box.right),
-                  top: Math.max(rect.top, box.top),
-                  bottom: Math.min(rect.bottom, box.bottom)
+                  left: clipsX ? Math.max(rect.left, box.left) : rect.left,
+                  right: clipsX ? Math.min(rect.right, box.right) : rect.right,
+                  top: clipsY ? Math.max(rect.top, box.top) : rect.top,
+                  bottom: clipsY ? Math.min(rect.bottom, box.bottom) : rect.bottom
                 };
                 if (rect.right <= rect.left || rect.bottom <= rect.top)
                   rect = null;

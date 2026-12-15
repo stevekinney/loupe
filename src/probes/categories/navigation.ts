@@ -1825,13 +1825,16 @@ export const probes: Probe[] = [
                 // Content an ancestor clips is not on screen, so only the part inside every clipping ancestor counts.
                 for (let ancestor = element.parentElement; rect && ancestor && ancestor !== root.parentElement; ancestor = ancestor.parentElement) {
                   const style = getComputedStyle(ancestor);
-                  if (style.overflowX === "visible" && style.overflowY === "visible") continue;
+                  const clipsX = style.overflowX !== "visible";
+                  const clipsY = style.overflowY !== "visible";
+                  if (!clipsX && !clipsY) continue;
+                  // Only an axis that clips cuts the content on that axis.
                   const box = ancestor.getBoundingClientRect();
                   rect = {
-                    left: Math.max(rect.left, box.left),
-                    right: Math.min(rect.right, box.right),
-                    top: Math.max(rect.top, box.top),
-                    bottom: Math.min(rect.bottom, box.bottom),
+                    left: clipsX ? Math.max(rect.left, box.left) : rect.left,
+                    right: clipsX ? Math.min(rect.right, box.right) : rect.right,
+                    top: clipsY ? Math.max(rect.top, box.top) : rect.top,
+                    bottom: clipsY ? Math.min(rect.bottom, box.bottom) : rect.bottom,
                   };
                   if (rect.right <= rect.left || rect.bottom <= rect.top) rect = null;
                 }

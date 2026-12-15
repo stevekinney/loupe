@@ -1326,10 +1326,17 @@ export const probes: Probe[] = [
           const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
           for (let node = walker.nextNode(); node; node = walker.nextNode()) {
             if (!node.textContent?.trim()) continue;
+            // Text taken out of the flow, such as an offscreen accessibility suffix, is not a line of the heading.
+            let outOfFlow = false;
+            for (let up = node.parentElement; up && up !== element; up = up.parentElement)
+              if (["absolute", "fixed"].includes(getComputedStyle(up).position)) outOfFlow = true;
+            if (outOfFlow) continue;
+            const box = element.getBoundingClientRect();
             const range = document.createRange();
             range.selectNodeContents(node);
             for (const rect of range.getClientRects()) {
               if (rect.width <= 0) continue;
+              if (rect.bottom < box.top - 1 || rect.top > box.bottom + 1) continue;
               const middle = (rect.top + rect.bottom) / 2;
               const line = lines.find(
                 (candidate) =>

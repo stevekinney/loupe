@@ -722,6 +722,13 @@ test("UI-280 counts rendered lines, so an inline size change inside one line is 
   expect(await runProbe(inline, false, "UI-280")).toEqual({ status: "pass" });
 });
 
+test("UI-280 ignores text taken out of the flow, such as an offscreen accessibility suffix", async () => {
+  const hidden = page(
+    `<div style="display:flex;gap:12px;align-items:center;width:340px"><h2 style="margin:0">Revenue<span style="position:absolute;top:-10000px;left:0">, section heading for the quarterly revenue chart</span></h2>${toggle}</div>`,
+  );
+  expect(await runProbe(hidden, false, "UI-280")).toEqual({ status: "pass" });
+});
+
 test("UI-280 leaves a toggle that the neighbouring text names, and a row of three things, alone", async () => {
   const named = page(
     `<div style="display:flex;gap:12px;width:340px"><p id="view-name" style="margin:0">Choose how the quarterly revenue by region and product line is shown to everyone</p><div role="group" aria-labelledby="view-name" style="display:flex">${toggle.replace(/^<div[^>]*>|<\/div>$/g, "")}</div></div>`,
@@ -838,6 +845,14 @@ test("UI-283 scrolls a content region that ends where the bar begins, and ignore
       `<style>html,body{height:100%;margin:0;padding:0;overflow:hidden}</style><main style="height:calc(100vh - 56px);overflow:auto"><ul style="list-style:none;margin:0;padding:0 0 ${padding}">${Array.from({ length: 40 }, (_, index) => `<li style="padding:10px 0">Item ${index + 1}</li>`).join("")}</ul></main><div style="position:fixed;left:0;right:0;bottom:0;height:56px;background:#eef;display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:0 16px"><button>Cancel</button><button>Save</button></div>`,
     );
   expect(await runProbe(region("0"), false, "UI-283")).toEqual({ status: "pass" });
+});
+
+test("UI-283 clips only along the axis an ancestor clips", async () => {
+  const wrapper = (overflow: string) =>
+    page(
+      `<main><div style="height:300px;${overflow}"><p style="margin:0">${"A long paragraph of body text. ".repeat(900)}</p></div></main><div style="position:fixed;left:0;right:0;bottom:0;height:56px;background:#eef;display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:0 16px"><button>Cancel</button><button>Save</button></div>`,
+    );
+  expect((await runProbe(wrapper("overflow-x:clip;overflow-y:visible"), false, "UI-283")).status).toBe("fail");
 });
 
 test("UI-283 passes a bar that sits in the flow, and a floating button", async () => {
