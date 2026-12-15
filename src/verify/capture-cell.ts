@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { Browser, Page } from "playwright";
 import { collectBoxes } from "./boxes";
 import { waitForExpectedState } from "./page-ready";
-import { cellId, type Cell, type Slice, type Theme } from "./record";
+import { cellId, type Cell, type Column, type Slice, type Theme } from "./record";
 import { type Step, runSteps } from "./steps";
 
 export const captureHeight = 900;
@@ -39,6 +39,43 @@ export function sliceTops(pageHeight: number): number[] {
     if (top + captureHeight >= pageHeight) break;
   }
   return tops;
+}
+
+/**
+ * Runs in the page. Finds the first visible h1 (inside <main> when there is one) and walks up from it while each
+ * ancestor's content box (inside its border and padding) still starts at the heading's left edge, so the result is
+ * the content box of the widest block the heading heads: the page's main column. A heading in a padded header is
+ * measured by the header, never by its own width, which follows its text. The walk stops below <main>: a page that
+ * caps its own column inside the main landmark is what this measures. Elements that draw no box of their own
+ * (display: contents) are passed through.
+ */
+export function measureColumn(): Column | null {
+  const root = document.querySelector("main") ?? document.body;
+  const heading = [...root.querySelectorAll("h1")].find((element) => {
+    const rect = element.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0 && getComputedStyle(element).visibility !== "hidden";
+  });
+  if (!heading) return null;
+  const contentBox = (element: Element) => {
+    const rect = element.getBoundingClientRect();
+    const style = getComputedStyle(element);
+    const inset = (side: "Left" | "Right") =>
+      parseFloat(style[`border${side}Width`]) + parseFloat(style[`padding${side}`]);
+    return { left: rect.left + inset("Left"), right: rect.right - inset("Right"), empty: rect.width === 0 && rect.height === 0 };
+  };
+  const start = heading.getBoundingClientRect().left;
+  let column = contentBox(heading);
+  for (let parent = heading.parentElement; parent && parent !== root && parent !== document.body; parent = parent.parentElement) {
+    const box = contentBox(parent);
+    if (box.empty) continue;
+    if (Math.abs(box.left - start) > 1) break;
+    column = box;
+  }
+  return {
+    left: Math.round(column.left + scrollX),
+    right: Math.round(column.right + scrollX),
+    heading: (heading.textContent ?? "").trim().replace(/\s+/g, " ").slice(0, 60),
+  };
 }
 
 export async function captureCell(
@@ -135,6 +172,7 @@ export async function captureCell(
       ].some(visible);
       return !hasText && !hasMedia;
     });
+    const column = await tab.evaluate(measureColumn);
     const { boxes, truncated } = await tab.evaluate(collectBoxes, 5_000);
     writeFileSync(join(folder, "boxes", `${id}.json`), `${JSON.stringify({ truncated, boxes }, null, 2)}\n`);
     return {
@@ -155,6 +193,7 @@ export async function captureCell(
       ...(modalOpen ? { viewportOnly: true } : {}),
       ...(slices.length ? { slices } : {}),
       ...(tops.length > maximumSlices ? { slicesTruncated: true } : {}),
+      ...(column ? { column } : {}),
     };
   } finally {
     await context.close();

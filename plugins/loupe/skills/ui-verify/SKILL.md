@@ -36,6 +36,7 @@ Write the list before you capture, starting from the brief if you wrote one with
 - **Data states**: empty, one item, many items, loading, error, and content at its extremes (the longest name, a missing optional value).
 - **Interactive states**: every menu, dialog, popover, tooltip and disclosure the change added or altered, open; every form with a validation error showing; a control hovered and focused by keyboard.
 - **A neighbour**: one existing screen in the same product that the change didn't touch, to judge consistency against.
+- **Its siblings**: when the change touches a page's frame (its width, padding, header or the shell around it), every other page of the same kind: all the list pages, all the settings sections. A frame that differs on one page is invisible until the two are captured side by side.
 
 Each state is its own named page. A state that needs a query parameter, a fixture, or a seeded record gets its own URL. A state that needs interaction gets the same URL under another name, with `--step` actions that reach it. A state you can reach neither way goes in your report as not verified, with the reason.
 
@@ -61,10 +62,11 @@ node "<Loupe plugin root>/scripts/ui-verify.mjs" capture \
 - **Steps**: `--step <page>=<action>` runs before that page is captured, in the order given. The actions are `click:<selector>`, `hover:<selector>`, `focus:<selector>`, `wait:<selector>`, `fill:<selector>=<value>` and `press:<key>`. `focus:` shows the keyboard focus ring. Pair steps with `--ready <page>=<selector>`, naming an element that proves the state arrived. A failed step or a state that never appears blocks the check.
 - **Probes**: `--category` takes the areas the change touched, the same keys as the `ui-rules` cards. The script runs every browser check in those areas at each width and theme, after the page's steps.
 - **Time**: every probe area runs at every page, width and theme, so eight pages with ten areas can take five minutes. Name only the areas the change touched, and run a capture that large in the background or with a longer command time limit, so it isn't cut off part-way.
+- **Frame**: `--same-frame <page>,<page>,...` names pages that should place their main column at the same edges, such as every list page. At each width and theme, a column that starts or ends somewhere else blocks the check. Pages left out of a group and placed differently are listed under Not verified.
 - **Base**: `--base <ref>` searches the diff for added `.skip`, `.only`, `.todo`, `@ts-ignore`, `@ts-expect-error` and lint-disable comments. Each is a blocker until you remove it or say in your report why it has to stay.
 - **Slices**: a page taller than the viewport is also written as viewport-height slices, listed under its cell. A tall full-page image is scaled down when you read it, and small text, thin borders and few-pixel misalignments disappear. The slices are read at the size they were rendered.
 
-The default is the quick tier: 375 and 1280 px in the light theme. [The capture reference](references/capture.md) covers the full tier, required probes, probe regions, comparing against a base capture, the served-tree check, and exact-revision handoffs.
+The default is the quick tier: 375 and 1280 px in the light theme. When the change touches layout, add a width past the project's widest layout breakpoint, such as `--widths 375,1280,1600`: a rule that applies only to wide screens is never seen at 1280. [The capture reference](references/capture.md) covers the full tier, required probes, probe regions, comparing against a base capture, the served-tree check, and exact-revision handoffs.
 
 ## Judge each capture cold
 
@@ -107,7 +109,7 @@ Give the reviewer the record folder, which cells are neighbours and not part of 
 
 ## Repair
 
-Fix what the review and your own verdicts found in one batch grouped by cause. Capture again into a new folder, and judge the new captures the same way. Capture any state the reviewer listed as never captured. Stop after two repair rounds and report what is left rather than going round again.
+Fix what the review and your own verdicts found in one batch grouped by cause. A finding in a page or state the change touched is yours, even when its cause is older than the change: fix it, or put it to the person as a question before you report. Don't list it as pre-existing and leave it. Capture again into a new folder, and judge the new captures the same way. Capture any state the reviewer listed as never captured. Stop after two repair rounds and report what is left rather than going round again.
 
 - Never quiet a check to make the record pass: no skipped test, no raised threshold, no lint-disable comment.
 - A regression test counts only if it fails with the fix reverted. Say that you checked.

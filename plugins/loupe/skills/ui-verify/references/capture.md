@@ -7,6 +7,7 @@ Every option of `ui-verify.mjs` beyond the ones the skill shows. `node "<Loupe p
 - **Quick tier**: 375 and 1280 px in the light theme. It is the default and the only tier to run on the person's machine unless they ask.
 - **Full tier**: `--tier full` captures 320, 375, 768, 1280 and 1920 px in light and dark. Run it in CI or a remote sandbox.
 - **Your own set**: `--widths 375,1024` and `--themes light,dark` replace the tier's values. Use the person's width when you are reproducing what they saw.
+- **Past the widest breakpoint**: when the change touches layout, include one width wider than the project's widest layout breakpoint, such as 1600 px. Neither tier's 1280 reaches a rule written for wide screens, and the full tier's 1920 runs only off this machine.
 
 Each page at each width and theme is one cell, named `<page>@<width>-<theme>`, such as `settings@375-light`. Widths and themes you didn't capture are listed under Not verified.
 
@@ -45,6 +46,12 @@ When a modal dialog (one opened with `showModal()`) or a visible element with `a
 - **Region**: `--probe-scope <page>=<selector>` limits that page's probes to one container. A selector matching no element or several gives a not verified result. The capture still shows the whole page.
 
 Without a selection, no probes run and the report lists them as a coverage gap.
+
+## One frame across pages
+
+Each capture records its page's main column: the widest block that starts where the page's first visible `h1` starts, searched inside `<main>` when there is one. `--same-frame <page>,<page>,...` declares pages that must share it, such as every list page or every settings section; repeat it for each group. At each width and theme, a column that starts or ends more than a pixel away from the others in its group blocks the check, and so does a declared page with no heading to measure.
+
+Pages outside any group that place their column differently are listed under Not verified, so a difference is seen even when nobody declared the pages a group. Pages of different kinds, such as a form and a table, can differ on purpose: declare only the pages that should agree.
 
 ## The served tree
 

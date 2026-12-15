@@ -261,6 +261,95 @@ test("steps capture a state the URL cannot reach, a failed step blocks, and a ta
   }
 }, 30_000);
 
+test("pages captured with --same-frame block when their main columns end at different edges", () => {
+  const fixture = mkdtempSync(join(tmpdir(), "loupe-frame-"));
+  try {
+    // One page caps its own column, the other fills the shell's: the defect that moves header actions between pages.
+    const pageWith = (name: string, column: string) => {
+      const path = join(fixture, `${name}.html`);
+      writeFileSync(
+        path,
+        `<!doctype html><body style="margin: 0"><main style="padding: 24px">
+        <section style="${column}"><header style="display: flex; padding: 16px"><h1 style="margin: 0">${name}</h1></header><p>Nothing here yet.</p></section></main>`,
+      );
+      return new URL(`file://${path}`).href;
+    };
+    const runs = pageWith("Runs", "");
+    const goals = pageWith("Goals", "max-width: 600px");
+    const capture = (out: string, ...extra: string[]) =>
+      verify(
+        "capture",
+        "--page",
+        `runs=${runs}`,
+        "--page",
+        `goals=${goals}`,
+        "--widths",
+        "375,1280",
+        "--out",
+        join(fixture, out),
+        ...extra,
+      );
+    const judgeAll = (out: string) => {
+      for (const id of [
+        "runs@375-light",
+        "runs@1280-light",
+        "goals@375-light",
+        "goals@1280-light",
+      ])
+        expect(
+          verify(
+            "verdict",
+            "--record",
+            join(fixture, out),
+            "--cell",
+            id,
+            "--result",
+            "ok",
+            "--note",
+            "Rendered.",
+          ).code,
+        ).toBe(0);
+      return verify("check", "--record", join(fixture, out));
+    };
+
+    expect(capture("declared", "--same-frame", "runs,goals").code).toBe(0);
+    const record = JSON.parse(
+      readFileSync(join(fixture, "declared", "record.json"), "utf8"),
+    );
+    expect(
+      record.cells.map((cell: { id: string; column: unknown }) => [
+        cell.id,
+        cell.column,
+      ]),
+    ).toEqual([
+      // The heading sits in a padded flex header, so the header's content box is the column, not the title's width.
+      ["runs@375-light", { left: 40, right: 335, heading: "Runs" }],
+      ["runs@1280-light", { left: 40, right: 1240, heading: "Runs" }],
+      ["goals@375-light", { left: 40, right: 335, heading: "Goals" }],
+      ["goals@1280-light", { left: 40, right: 608, heading: "Goals" }],
+    ]);
+    const blocked = judgeAll("declared");
+    expect(blocked.code).toBe(1);
+    expect(blocked.out).toContain(
+      "At 1280-light, pages declared as one frame place their main column at different edges: runs 40–1240, goals 40–608.",
+    );
+    expect(blocked.out).not.toContain("At 375-light");
+
+    expect(capture("undeclared").code).toBe(0);
+    const listed = judgeAll("undeclared");
+    expect(listed.code).toBe(0);
+    expect(listed.out).toContain(
+      "If they should share one frame, capture them with --same-frame.",
+    );
+
+    expect(capture("unknown", "--same-frame", "runs,settings").error).toContain(
+      "--same-frame names pages that were not captured: settings.",
+    );
+  } finally {
+    rmSync(fixture, { recursive: true, force: true });
+  }
+}, 60_000);
+
 test("an unknown step action is a usage error before anything is captured", () => {
   const result = verify("capture", "--page", `shop=${page}`, "--step", "shop=tap:#save", "--out", join(folder, "never"));
   expect(result.code).toBe(2);
