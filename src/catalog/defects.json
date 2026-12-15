@@ -4086,7 +4086,7 @@
     "fix": "Let the inner part belong to the outer card: drop its border and shadow, separate it from what sits above with a single divider, or run it to the card's outer edge so the two frames become one. Keep a nested frame only for a control, such as a form field or a button.",
     "detection": {
       "tier": "dom",
-      "check": "For every visible element with a framed box (a visible border on at least three sides, or a visible outer box-shadow other than a one-sided line), find its nearest framed ancestor. Measure the gap from the ancestor's padding box to the element's border box on each side. Skip form controls and a field's own wrapper, buttons, listboxes, dialogs, table cells, boxes positioned absolute or fixed, and the ring around a focused element.",
+      "check": "For every visible element with a framed box (a visible border on at least three sides, or a visible outer box-shadow other than a one-sided line), find its nearest framed ancestor. Measure the gap from the ancestor's padding box to the element's border box on each side. Skip form controls and a field's own wrapper, buttons, table cells and anything inside them, a dialog or listbox itself (but not what sits inside it), boxes positioned absolute or fixed, and the ring around a focused element.",
       "threshold": "Zero framed elements that sit 0 to 24px inside their nearest framed ancestor's padding box on both inline sides and on at least one block side.",
       "question": null,
       "alternatives": [

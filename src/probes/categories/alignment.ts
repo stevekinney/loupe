@@ -1136,9 +1136,12 @@ export const probes: Probe[] = [
           `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
         const limit = 24;
         const sides = ["Top", "Right", "Bottom", "Left"] as const;
-        // Controls, lists that act as fields, dialogs and table cells draw their own frames by design; so does anything inside one.
-        const exempt =
-          "input, select, textarea, button, meter, progress, dialog, td, th, [role='button'], [role='textbox'], [role='searchbox'], [role='combobox'], [role='checkbox'], [role='radio'], [role='switch'], [role='slider'], [role='spinbutton'], [role='option'], [role='tab'], [role='listbox'], [role='tree'], [role='grid'], [role='menu'], [role='dialog'], [role='alertdialog'], [contenteditable=''], [contenteditable='true']";
+        // Controls and table cells draw their own frames by design, and so does anything inside one.
+        const control =
+          "input, select, textarea, button, meter, progress, td, th, [role='button'], [role='textbox'], [role='searchbox'], [role='combobox'], [role='checkbox'], [role='radio'], [role='switch'], [role='slider'], [role='spinbutton'], [role='option'], [role='tab'], [contenteditable=''], [contenteditable='true']";
+        // A dialog, or a list that acts as a field, is a surface of its own; what sits inside it is still measured.
+        const surface =
+          "dialog, [role='dialog'], [role='alertdialog'], [role='listbox'], [role='tree'], [role='grid'], [role='menu']";
         const field =
           "input:not([type='hidden']):not([type='checkbox']):not([type='radio']), select, textarea, [contenteditable=''], [contenteditable='true']";
         const alpha = (color: string) => {
@@ -1182,7 +1185,8 @@ export const probes: Probe[] = [
             });
         };
         const candidate = (element: Element) => {
-          if (element.matches(exempt) || element.closest(exempt)) return false;
+          if (element.closest(control) || element.matches(surface))
+            return false;
           if (element.matches(":focus, :focus-visible")) return false;
           const style = getComputedStyle(element);
           if (style.visibility !== "visible" || style.display === "contents")
@@ -1204,7 +1208,8 @@ export const probes: Probe[] = [
           let ancestor = element.parentElement;
           while (ancestor) {
             if (
-              !ancestor.matches(exempt) &&
+              !ancestor.matches(control) &&
+              !ancestor.matches(surface) &&
               getComputedStyle(ancestor).display !== "contents" &&
               framed(ancestor)
             )

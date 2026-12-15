@@ -547,3 +547,19 @@ test("UI-277 leaves a focus ring alone", async () => {
     await page.close();
   }
 });
+
+test("UI-277 still fails a card inside a card when both sit in a dialog, and passes the card alone in one", async () => {
+  const card = (inner: string) =>
+    `<section style="width:480px;border:1px solid #d4d9e1;border-radius:12px;padding:16px">${inner}</section>`;
+  const dialog = (body: string) =>
+    `<!doctype html><title>Settings</title><body><dialog open style="border:1px solid #d4d9e1;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.2);padding:16px">${body}</dialog></body>`;
+  const nested = await runProbe(
+    dialog(card(accordion("border:1px solid #d4d9e1;border-radius:8px;box-shadow:0 1px 3px rgba(0,0,0,.12)"))),
+    false,
+    "UI-277",
+  );
+  expect(nested.status).toBe("fail");
+  expect(await runProbe(dialog(card("<p style='margin:0'>Notifications</p>")), false, "UI-277")).toEqual({
+    status: "pass",
+  });
+});

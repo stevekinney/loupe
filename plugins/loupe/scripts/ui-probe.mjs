@@ -4093,7 +4093,7 @@ var defects_default = [
     fix: "Let the inner part belong to the outer card: drop its border and shadow, separate it from what sits above with a single divider, or run it to the card's outer edge so the two frames become one. Keep a nested frame only for a control, such as a form field or a button.",
     detection: {
       tier: "dom",
-      check: "For every visible element with a framed box (a visible border on at least three sides, or a visible outer box-shadow other than a one-sided line), find its nearest framed ancestor. Measure the gap from the ancestor's padding box to the element's border box on each side. Skip form controls and a field's own wrapper, buttons, listboxes, dialogs, table cells, boxes positioned absolute or fixed, and the ring around a focused element.",
+      check: "For every visible element with a framed box (a visible border on at least three sides, or a visible outer box-shadow other than a one-sided line), find its nearest framed ancestor. Measure the gap from the ancestor's padding box to the element's border box on each side. Skip form controls and a field's own wrapper, buttons, table cells and anything inside them, a dialog or listbox itself (but not what sits inside it), boxes positioned absolute or fixed, and the ring around a focused element.",
       threshold: "Zero framed elements that sit 0 to 24px inside their nearest framed ancestor's padding box on both inline sides and on at least one block side.",
       question: null,
       alternatives: [
@@ -5628,7 +5628,8 @@ var probes2 = [
         const name = (element) => `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
         const limit = 24;
         const sides = ["Top", "Right", "Bottom", "Left"];
-        const exempt = "input, select, textarea, button, meter, progress, dialog, td, th, [role='button'], [role='textbox'], [role='searchbox'], [role='combobox'], [role='checkbox'], [role='radio'], [role='switch'], [role='slider'], [role='spinbutton'], [role='option'], [role='tab'], [role='listbox'], [role='tree'], [role='grid'], [role='menu'], [role='dialog'], [role='alertdialog'], [contenteditable=''], [contenteditable='true']";
+        const control = "input, select, textarea, button, meter, progress, td, th, [role='button'], [role='textbox'], [role='searchbox'], [role='combobox'], [role='checkbox'], [role='radio'], [role='switch'], [role='slider'], [role='spinbutton'], [role='option'], [role='tab'], [contenteditable=''], [contenteditable='true']";
+        const surface = "dialog, [role='dialog'], [role='alertdialog'], [role='listbox'], [role='tree'], [role='grid'], [role='menu']";
         const field = "input:not([type='hidden']):not([type='checkbox']):not([type='radio']), select, textarea, [contenteditable=''], [contenteditable='true']";
         const alpha = (color) => {
           if (color === "transparent")
@@ -5663,7 +5664,7 @@ var probes2 = [
           });
         };
         const candidate = (element) => {
-          if (element.matches(exempt) || element.closest(exempt))
+          if (element.closest(control) || element.matches(surface))
             return false;
           if (element.matches(":focus, :focus-visible"))
             return false;
@@ -5687,7 +5688,7 @@ var probes2 = [
           frames++;
           let ancestor = element.parentElement;
           while (ancestor) {
-            if (!ancestor.matches(exempt) && getComputedStyle(ancestor).display !== "contents" && framed(ancestor))
+            if (!ancestor.matches(control) && !ancestor.matches(surface) && getComputedStyle(ancestor).display !== "contents" && framed(ancestor))
               break;
             if (ancestor === root) {
               ancestor = null;
