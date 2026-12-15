@@ -467,6 +467,25 @@ test("canvas boards are served with their own runtime, captured at their own wid
   }
 }, 30_000);
 
+test("a board's pass is not evidence for a check that needs a rotation (UI-220 turns the viewport to landscape)", () => {
+  const boards = mkdtempSync(join(tmpdir(), "loupe-boards-"));
+  try {
+    const out = join(boards, "record");
+    const capture = verify(
+      "capture", "--board", "FixtureFitting.dc.html@390", "--board-root", join(repositoryRoot, "fixtures", "canvas"),
+      "--rules", "UI-220", "--out", out,
+    );
+    expect(capture.code).toBe(0);
+    const record = JSON.parse(readFileSync(join(out, "record.json"), "utf8"));
+    const row = record.probes[0].rows.find((candidate: { id: string }) => candidate.id === "UI-220");
+    expect(row.status).toBe("not-verified");
+    expect(row.detail).toContain("has one width");
+    expect(row.detail).toContain("rotates");
+  } finally {
+    rmSync(boards, { recursive: true, force: true });
+  }
+}, 30_000);
+
 test("a capture that cannot load Playwright exits instead of leaving the board server listening", () => {
   const empty = mkdtempSync(join(tmpdir(), "loupe-boards-"));
   try {

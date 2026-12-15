@@ -23929,9 +23929,14 @@ async function runSteps(page, steps) {
 }
 
 // src/cli/run-probes.ts
+var refusedResizes = new WeakMap;
 async function reachState(page, url, options) {
   if (options.fixedWidth)
-    page.setViewportSize = async () => {};
+    page.setViewportSize = async (size) => {
+      const current = page.viewportSize();
+      if (!current || size.width > size.height !== current.width > current.height)
+        refusedResizes.set(page, (refusedResizes.get(page) ?? 0) + 1);
+    };
   await page.goto(url, { waitUntil: "load" });
   if (options.steps?.length) {
     const failed = (await runSteps(page, options.steps)).find((outcome) => !outcome.ok);
@@ -23993,7 +23998,14 @@ async function runProbe(browser, shared, probe, url, options) {
         reason: `scope ${options.scope} matched ${count} elements; expected one`
       };
     const scope = matches.first();
-    return await probe.run({ page, scope, mode: "page", stepped: Boolean(options.steps?.length) });
+    const before = refusedResizes.get(page) ?? 0;
+    const result = await probe.run({ page, scope, mode: "page", stepped: Boolean(options.steps?.length) });
+    if (result.status === "pass" && (refusedResizes.get(page) ?? 0) > before)
+      return {
+        status: "not-verified",
+        reason: `A canvas board has one width (${options.width} px). This check rotates the viewport, so it could not run.`
+      };
+    return result;
   } catch (error) {
     return {
       status: "not-verified",
