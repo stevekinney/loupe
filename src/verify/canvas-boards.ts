@@ -58,7 +58,15 @@ export async function serveBoards(
       `No canvas runtime at ${runtimeFile}. The canvas host serves support.js and it is not in the design's files: pass --runtime <path to a copy of support.js>.`,
     );
   const server: Server = createServer((request, response) => {
-    const path = decodeURIComponent(new URL(request.url ?? "/", "http://127.0.0.1").pathname);
+    let path: string;
+    try {
+      path = decodeURIComponent(new URL(request.url ?? "/", "http://127.0.0.1").pathname);
+    } catch {
+      // An asset URL with a stray percent sign is one failed request, not the end of every capture.
+      response.statusCode = 400;
+      response.end();
+      return;
+    }
     // A board loads `./support.js`, so one in a subfolder asks for `/<subfolder>/support.js`: the supplied runtime
     // answers every such path, and without `--runtime` the design's own `support.js` does when the subfolder has none.
     const own = resolve(join(folder, path));

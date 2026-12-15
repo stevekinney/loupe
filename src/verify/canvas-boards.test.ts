@@ -48,3 +48,19 @@ test("without --runtime the design's own support.js answers in a subfolder that 
     rmSync(folder, { recursive: true, force: true });
   }
 });
+
+test("a malformed percent escape in a request is answered with 400 and the server keeps serving", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "loupe-serve-"));
+  try {
+    writeFileSync(join(folder, "support.js"), "// root");
+    const server = await serveBoards(folder, undefined);
+    try {
+      expect((await fetchText(server.origin, "/100%.svg")).status).toBe(400);
+      expect((await fetchText(server.origin, "/support.js")).status).toBe(200);
+    } finally {
+      await server.close();
+    }
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});

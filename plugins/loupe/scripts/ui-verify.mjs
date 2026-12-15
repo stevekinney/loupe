@@ -587,7 +587,14 @@ async function serveBoards(root, runtime) {
   if (!existsSync(runtimeFile))
     throw new Error(`No canvas runtime at ${runtimeFile}. The canvas host serves support.js and it is not in the design's files: pass --runtime <path to a copy of support.js>.`);
   const server = createServer((request, response) => {
-    const path = decodeURIComponent(new URL(request.url ?? "/", "http://127.0.0.1").pathname);
+    let path;
+    try {
+      path = decodeURIComponent(new URL(request.url ?? "/", "http://127.0.0.1").pathname);
+    } catch {
+      response.statusCode = 400;
+      response.end();
+      return;
+    }
     const own = resolve(join2(folder, path));
     const asksForRuntime = path === "/support.js" || basename(path) === "support.js" && (runtime !== undefined || !statSync(own, { throwIfNoEntry: false })?.isFile());
     const file = asksForRuntime ? runtimeFile : own;
