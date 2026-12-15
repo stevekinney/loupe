@@ -4093,5 +4093,103 @@
         "Static pre-filter: find components that set both a border (or shadow) and a radius, and check where each is placed inside another such component"
       ]
     }
+  },
+  {
+    "id": "UI-278",
+    "category": "controls",
+    "title": "Actions scattered across one container",
+    "why": "The card's buttons sit on a different left edge and a different right edge in each row, so the eye has no line to follow and has to hunt for the next action.",
+    "fix": "Put a container's actions in one group on one alignment line: a single row at the end of the container, or a stack that shares one left edge. Keep icon-only controls such as a menu button out of the count.",
+    "detection": {
+      "tier": "dom",
+      "check": "For each container (form, fieldset, section, article, dialog, group or framed box), collect its visible actions that have a text label (button, input[type=submit|button], [role=button]), skipping icon-only controls, fixed or absolute boxes and anything in a nav, table, toolbar, menu or tab list. Group them into rows by vertical overlap, and take each row's leftmost and rightmost edge.",
+      "threshold": "A container with actions in two or more rows has every row start at one left edge (within 2px) or end at one right edge (within 2px).",
+      "question": null,
+      "alternatives": []
+    }
+  },
+  {
+    "id": "UI-279",
+    "category": "forms",
+    "title": "A send button stranded from the box it submits",
+    "why": "The button sits on its own row far below the composer, or off to one side, so it doesn't read as the end of that input and the person looks for how to send.",
+    "fix": "Attach the button to the composer: inside the field's frame, on the same row beside it, or directly under it on one of its edges, within 16px.",
+    "detection": {
+      "tier": "dom",
+      "check": "For each form or container that holds exactly one field, a multi-line one (textarea, [contenteditable] or [role=textbox]), and exactly one submit action (type=submit, or a name that starts with send, post, reply, comment, submit, add, ask or save), measure the distance between the field's border box and the button's border box.",
+      "threshold": "The button overlaps the field, or the distance between their border boxes is 16px or less.",
+      "question": null,
+      "alternatives": []
+    }
+  },
+  {
+    "id": "UI-280",
+    "category": "alignment",
+    "title": "A lone toggle beside a heading it doesn't belong to",
+    "why": "A segmented toggle shares a row with a heading that wraps to a second line, so the control floats against half of the heading and the row reads as two unrelated things.",
+    "fix": "Give the toggle its own row above or below the heading, or let the heading stay on one line. Keep a control beside text only when the text names what the control changes.",
+    "detection": {
+      "tier": "dom",
+      "check": "For each flex or grid container with exactly two visible children on one row, where one child is a control group (a tablist, radiogroup or group of two or more buttons, tabs or radios) and the other holds text and no controls, count the rendered lines of the text with Range client rects. Skip a text child that the control group names with aria-labelledby, aria-controls or a label.",
+      "threshold": "The text beside the control group fills one rendered line.",
+      "question": null,
+      "alternatives": []
+    }
+  },
+  {
+    "id": "UI-281",
+    "category": "alignment",
+    "title": "A bordered box around every row of a list",
+    "why": "Every item of one list draws its own border or shadow, so a plain list of rows reads as a stack of separate cards and adds a frame for each item.",
+    "fix": "Frame the list once and separate the rows with a divider line, or drop the frames and keep the spacing. Keep a frame on each item only when the item is a card with its own content, or a choice that shows it is selected.",
+    "detection": {
+      "tier": "dom",
+      "check": "For each parent, take its visible children that share one tag and one class, sit in one column on one left edge, and are 96px tall or less. Skip a child that holds a checkbox or radio, or an image larger than 48px, and any table or grid with more than one column. Count the children that draw a border on three or more sides or an outer shadow.",
+      "threshold": "No list of 3 or more such rows has every row drawing its own frame.",
+      "question": null,
+      "alternatives": []
+    }
+  },
+  {
+    "id": "UI-282",
+    "category": "alignment",
+    "title": "A description indented past its label",
+    "why": "The description under a checkbox label starts to the right of the label's own text, so the extra indent reads as a second level that nothing else in the list has.",
+    "fix": "Start the description at the label's left edge, the same line the label text starts on, so the checkbox and its two lines of text make one block.",
+    "detection": {
+      "tier": "dom",
+      "check": "For each checkbox, radio or switch, take the left edge of its label text (the first rendered line of its label, not counting the control) and the left edge of its description (the visible elements named by aria-describedby, or the label's own element that sits below the label text). Compare them when the description is below the label.",
+      "threshold": "The description's left edge is no more than 2px to the right of the label text's left edge.",
+      "question": null,
+      "alternatives": []
+    }
+  },
+  {
+    "id": "UI-283",
+    "category": "navigation",
+    "title": "A docked bar that covers the end of the content",
+    "why": "A fixed or sticky action bar sits over the bottom of the scrolling content, so at the end of the scroll the last item stays behind the bar and can't be read or reached.",
+    "fix": "Reserve the bar's height: pad the scrolling content at the bottom by the bar's height (or scroll-padding-bottom), or keep the bar in flow at the end of the content.",
+    "detection": {
+      "tier": "dom",
+      "check": "For each visible element that is position: fixed or sticky with a bottom offset and holds a control, scroll its scroller (the nearest scrolling ancestor, or the page) to the end and take the lowest bottom edge among the visible content outside the bar. Put the scroller back afterwards.",
+      "threshold": "At the end of the scroll the lowest content edge is at or above the bar's top edge, within 1px.",
+      "question": null,
+      "alternatives": []
+    }
+  },
+  {
+    "id": "UI-284",
+    "category": "patterns",
+    "title": "A hint where the action should be",
+    "why": "A line such as “Change a value to save” stands where a Save button belongs, so the person is told how to reach an action that isn't there and can't tell whether the page saves itself.",
+    "fix": "Show the action. Put a Save button in the form and keep it enabled (see UI-097), or save on change and say so with a status line such as “Saved”.",
+    "detection": {
+      "tier": "dom",
+      "check": "For each visible text element whose words tell the person to do something before they can save, submit or apply (a verb such as change, edit, update, enter, fill, select or add, then “to save”, “to submit” or “to apply”), find its form, or the nearest ancestor that holds a field. Look in that container for a visible button or submit input named save, submit, apply, update, continue, done or confirm.",
+      "threshold": "Every container with such a hint also holds a visible save, submit or apply control.",
+      "question": null,
+      "alternatives": []
+    }
   }
 ]

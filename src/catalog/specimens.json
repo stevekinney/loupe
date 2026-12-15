@@ -3045,5 +3045,82 @@
       "style": "",
       "html": "<div class=\"ux-box\" style=\"width:250px;display:grid;gap:10px;border-radius:10px;padding:12px\"><span class=\"ux-sm\" style=\"text-transform:uppercase;letter-spacing:.06em\">Live preview</span><div style=\"background:var(--st-soft);border-radius:6px;padding:14px;display:grid;place-items:center\"><button type=\"button\" class=\"ux-btn ux-p\">Save changes</button></div><div style=\"border-top:1px solid var(--st-line);padding:10px 0 0;display:flex;align-items:center;justify-content:space-between;font-weight:600\">Show code<svg class=\"ux-i\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M6 9l6 6 6-6\"></path></svg></div></div>"
     }
+  },
+  {
+    "id": "UI-278",
+    "defect": {
+      "style": "",
+      "html": "<form class=\"ux-box\" style=\"width:250px;display:grid;gap:12px\" onsubmit=\"return false\"><span class=\"ux-lbl\">Shipping address</span><span class=\"ux-sm\">12 Harbor Road, Duluth</span><div><button type=\"button\" class=\"ux-btn ux-s\">Edit address</button></div><div style=\"text-align:right\"><button type=\"button\" class=\"ux-btn ux-p\">Save changes</button></div></form>"
+    },
+    "fixed": {
+      "style": "",
+      "html": "<form class=\"ux-box\" style=\"width:250px;display:grid;gap:12px\" onsubmit=\"return false\"><span class=\"ux-lbl\">Shipping address</span><span class=\"ux-sm\">12 Harbor Road, Duluth</span><div><button type=\"button\" class=\"ux-btn ux-s\">Edit address</button></div><div><button type=\"button\" class=\"ux-btn ux-p\">Save changes</button></div></form>"
+    }
+  },
+  {
+    "id": "UI-279",
+    "defect": {
+      "style": "",
+      "html": "<form style=\"width:250px\" onsubmit=\"return false\"><textarea class=\"ux-in\" rows=\"3\" aria-label=\"Reply\">Thanks, I'll send it over today.</textarea><div style=\"margin-top:56px;text-align:right\"><button type=\"submit\" class=\"ux-btn ux-p\">Send</button></div></form>"
+    },
+    "fixed": {
+      "style": "",
+      "html": "<form style=\"width:250px\" onsubmit=\"return false\"><textarea class=\"ux-in\" rows=\"3\" aria-label=\"Reply\">Thanks, I'll send it over today.</textarea><div style=\"margin-top:8px;text-align:right\"><button type=\"submit\" class=\"ux-btn ux-p\">Send</button></div></form>"
+    }
+  },
+  {
+    "id": "UI-280",
+    "defect": {
+      "style": "",
+      "html": "<div style=\"display:flex;gap:12px;align-items:center;width:250px\"><h3 style=\"margin:0;font:700 15px/1.3 var(--f-app)\">Quarterly revenue by region and product line, compared with last year</h3><div role=\"group\" aria-label=\"View\" style=\"display:flex;flex:none\"><button type=\"button\" class=\"ux-btn ux-p\" aria-pressed=\"true\">Table</button><button type=\"button\" class=\"ux-btn ux-s\" aria-pressed=\"false\">Chart</button></div></div>"
+    },
+    "fixed": {
+      "style": "",
+      "html": "<div style=\"display:grid;gap:8px;width:250px\"><div role=\"group\" aria-label=\"View\" style=\"display:flex;flex:none\"><button type=\"button\" class=\"ux-btn ux-p\" aria-pressed=\"true\">Table</button><button type=\"button\" class=\"ux-btn ux-s\" aria-pressed=\"false\">Chart</button></div><h3 style=\"margin:0;font:700 15px/1.3 var(--f-app)\">Quarterly revenue by region and product line, compared with last year</h3></div>"
+    }
+  },
+  {
+    "id": "UI-281",
+    "defect": {
+      "style": "",
+      "html": "<ul style=\"list-style:none;margin:0;padding:0;width:250px;display:grid;gap:6px\"><li style=\"border:1px solid var(--st-line);border-radius:6px;padding:8px 10px;background:var(--st-bg)\">Water the ferns</li><li style=\"border:1px solid var(--st-line);border-radius:6px;padding:8px 10px;background:var(--st-bg)\">Call the landlord</li><li style=\"border:1px solid var(--st-line);border-radius:6px;padding:8px 10px;background:var(--st-bg)\">Book the dentist</li><li style=\"border:1px solid var(--st-line);border-radius:6px;padding:8px 10px;background:var(--st-bg)\">Renew the passport</li></ul>"
+    },
+    "fixed": {
+      "style": "",
+      "html": "<ul style=\"list-style:none;margin:0;padding:0 10px;width:250px;border:1px solid var(--st-line);border-radius:6px;background:var(--st-bg)\"><li style=\"padding:8px 0;\">Water the ferns</li><li style=\"padding:8px 0;border-top:1px solid var(--st-line)\">Call the landlord</li><li style=\"padding:8px 0;border-top:1px solid var(--st-line)\">Book the dentist</li><li style=\"padding:8px 0;border-top:1px solid var(--st-line)\">Renew the passport</li></ul>"
+    }
+  },
+  {
+    "id": "UI-282",
+    "defect": {
+      "style": "",
+      "html": "<div style=\"display:flex;gap:8px;align-items:flex-start;width:250px\"><input type=\"checkbox\" id=\"digest-d\" aria-describedby=\"digest-note-d\" style=\"margin:3px 0 0;width:18px;height:18px\"><div><label for=\"digest-d\" style=\"font-weight:600\">Weekly digest</label><div id=\"digest-note-d\" class=\"ux-sm\" style=\"margin-left:26px\">A summary of new activity, every Monday.</div></div></div>"
+    },
+    "fixed": {
+      "style": "",
+      "html": "<div style=\"display:flex;gap:8px;align-items:flex-start;width:250px\"><input type=\"checkbox\" id=\"digest-f\" aria-describedby=\"digest-note-f\" style=\"margin:3px 0 0;width:18px;height:18px\"><div><label for=\"digest-f\" style=\"font-weight:600\">Weekly digest</label><div id=\"digest-note-f\" class=\"ux-sm\" style=\"margin-left:0\">A summary of new activity, every Monday.</div></div></div>"
+    }
+  },
+  {
+    "id": "UI-283",
+    "defect": {
+      "style": "",
+      "html": "<div style=\"width:250px;height:190px;overflow:auto;border:1px solid var(--st-line);background:var(--st-bg)\"><ul style=\"list-style:none;margin:0;padding:0 10px 0\"><li style=\"padding:6px 0\">Line item 1</li><li style=\"padding:6px 0\">Line item 2</li><li style=\"padding:6px 0\">Line item 3</li><li style=\"padding:6px 0\">Line item 4</li></ul><div style=\"position:sticky;bottom:0;height:44px;margin-top:-44px;box-sizing:border-box;padding:6px 10px;display:flex;justify-content:flex-end;align-items:center;gap:8px;background:var(--st-soft);border-top:1px solid var(--st-line)\"><button type=\"button\" class=\"ux-btn ux-s\">Cancel</button><button type=\"button\" class=\"ux-btn ux-p\">Save</button></div></div>"
+    },
+    "fixed": {
+      "style": "",
+      "html": "<div style=\"width:250px;height:190px;overflow:auto;border:1px solid var(--st-line);background:var(--st-bg)\"><ul style=\"list-style:none;margin:0;padding:0 10px 44px\"><li style=\"padding:6px 0\">Line item 1</li><li style=\"padding:6px 0\">Line item 2</li><li style=\"padding:6px 0\">Line item 3</li><li style=\"padding:6px 0\">Line item 4</li></ul><div style=\"position:sticky;bottom:0;height:44px;margin-top:-44px;box-sizing:border-box;padding:6px 10px;display:flex;justify-content:flex-end;align-items:center;gap:8px;background:var(--st-soft);border-top:1px solid var(--st-line)\"><button type=\"button\" class=\"ux-btn ux-s\">Cancel</button><button type=\"button\" class=\"ux-btn ux-p\">Save</button></div></div>"
+    }
+  },
+  {
+    "id": "UI-284",
+    "defect": {
+      "style": "",
+      "html": "<form class=\"ux-box\" style=\"width:250px;display:grid;gap:8px\" onsubmit=\"return false\"><label class=\"ux-lbl\" for=\"display-name\">Display name</label><input class=\"ux-in\" id=\"display-name\" value=\"Sam Rivera\"><p class=\"ux-sm\" style=\"margin:0\">Change a value to save</p></form>"
+    },
+    "fixed": {
+      "style": "",
+      "html": "<form class=\"ux-box\" style=\"width:250px;display:grid;gap:8px\" onsubmit=\"return false\"><label class=\"ux-lbl\" for=\"display-name-2\">Display name</label><input class=\"ux-in\" id=\"display-name-2\" value=\"Sam Rivera\"><div><button type=\"button\" class=\"ux-btn ux-p\">Save changes</button></div></form>"
+    }
   }
 ]

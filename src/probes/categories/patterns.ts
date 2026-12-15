@@ -844,4 +844,77 @@ export const probes: Probe[] = [
       return verdict(findings);
     },
   },
+  {
+    id: "UI-284",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const outcome = await scope.evaluate((root) => {
+        const name = (element: Element) =>
+          `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
+        const field =
+          "input:not([type='hidden']):not([type='submit']):not([type='button']):not([type='reset']):not([type='image']), select, textarea, [contenteditable=''], [contenteditable='true'], [role='textbox']";
+        const hint =
+          /\b(change|edit|modify|update|add|enter|fill(?: in)?|type|select|choose|make)\b[^.!?\n]{0,60}\bto (save|submit|apply)\b/i;
+        const actionName = /^(save|submit|apply|update|continue|done|confirm)\b/i;
+        const shown = (element: Element) =>
+          element.checkVisibility({ visibilityProperty: true });
+        const hasField = (container: Element) =>
+          [...container.querySelectorAll(field)].some(shown);
+        const hasAction = (container: Element) =>
+          [...container.querySelectorAll("button, input[type='submit'], [role='button']")].some(
+            (button) =>
+              shown(button) &&
+              (button.matches("input[type='submit'], button[type='submit']") ||
+                actionName.test(
+                  ((button as HTMLInputElement).value || button.textContent || "").trim(),
+                )),
+          );
+        const containers = new Set<Element>();
+        for (const form of root.querySelectorAll("form"))
+          if (hasField(form)) containers.add(form);
+        const findings: { message: string; element: string }[] = [];
+        const hints = new Map<Element, string>();
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          const text = node.textContent ?? "";
+          const owner = node.parentElement;
+          if (
+            !owner ||
+            !hint.test(text) ||
+            !shown(owner) ||
+            owner.closest("button, a, label, option, script, style, [role='button']")
+          )
+            continue;
+          let container: Element | null = owner.closest("form");
+          for (
+            let ancestor: Element | null = owner.parentElement;
+            !container && ancestor;
+            ancestor = ancestor.parentElement
+          ) {
+            if (hasField(ancestor)) container = ancestor;
+            if (ancestor === root) break;
+          }
+          if (!container) continue;
+          containers.add(container);
+          hints.set(container, text.trim());
+        }
+        for (const [container, text] of hints) {
+          if (!hasAction(container)) {
+            findings.push({
+              message: `the text "${text}" tells the person how to save, and the form has no save, submit or apply control`,
+              element: name(container),
+            });
+          }
+        }
+        return { measured: containers.size, findings };
+      });
+      if (outcome.measured === 0)
+        return {
+          status: "not-applicable",
+          reason: "No form or group of fields in scope.",
+        };
+      return verdict(outcome.findings);
+    },
+  },
 ];

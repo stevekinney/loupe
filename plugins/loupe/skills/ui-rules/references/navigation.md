@@ -111,3 +111,10 @@ Wayfinding and page chrome that get in the way. Each rule names the defect, the 
 - **Check** (Scripted interaction): With a sticky header present, click each in-page a[href^="#"] link in Playwright, wait for scrolling to settle, and compare the target's top with the header's bottom.
 - **Passes when**: For each jump link: target getBoundingClientRect().top >= sticky header getBoundingClientRect().bottom (0 px tolerance) after scroll settles.
 - **Also**: stylelint: declaration-property-value-allowed-list for scroll-margin-top
+
+### UI-283 A docked bar that covers the end of the content
+
+- **Why it fails**: A fixed or sticky action bar sits over the bottom of the scrolling content, so at the end of the scroll the last item stays behind the bar and can't be read or reached.
+- **Fix**: Reserve the bar's height: pad the scrolling content at the bottom by the bar's height (or scroll-padding-bottom), or keep the bar in flow at the end of the content.
+- **Check** (Rendered measurement): For each visible element that is position: fixed or sticky with a bottom offset and holds a control, scroll its scroller (the nearest scrolling ancestor, or the page) to the end and take the lowest bottom edge among the visible content outside the bar. Put the scroller back afterwards.
+- **Passes when**: At the end of the scroll the lowest content edge is at or above the bar's top edge, within 1px.

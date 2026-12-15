@@ -878,4 +878,95 @@ export const probes: Probe[] = [
       return done(findings);
     },
   },
+  {
+    id: "UI-279",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const outcome = await scope.evaluate((root) => {
+        const name = (element: Element) =>
+          `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
+        const multiline =
+          "textarea, [contenteditable=''], [contenteditable='true'], [role='textbox']";
+        const anyField = `${multiline}, input:not([type='hidden']):not([type='checkbox']):not([type='radio']):not([type='submit']):not([type='button']):not([type='reset']):not([type='image']):not([type='file']):not([type='range']):not([type='color']), select`;
+        const submitName = /^(send|post|reply|comment|submit|add|ask|save)\b/i;
+        const shown = (element: Element) =>
+          element.checkVisibility({ visibilityProperty: true }) &&
+          element.getBoundingClientRect().width > 0;
+        const isSubmit = (button: Element) => {
+          if (!shown(button)) return false;
+          const type = button.getAttribute("type")?.toLowerCase();
+          const text = (
+            (button as HTMLInputElement).value ||
+            button.textContent ||
+            ""
+          ).trim();
+          return (
+            button.matches("input[type='submit']") ||
+            type === "submit" ||
+            (button.matches("button") && !type && !!button.closest("form")) ||
+            submitName.test(text)
+          );
+        };
+        const fieldsIn = (container: Element) =>
+          [...container.querySelectorAll(anyField)].filter(
+            (field) =>
+              shown(field) &&
+              !field.parentElement?.closest(multiline) &&
+              // A plain input nested in a rich editor belongs to that editor.
+              !(field.matches("input") && field.closest(multiline)),
+          );
+        const findings: { message: string; element: string }[] = [];
+        const seen = new Set<Element>();
+        let measured = 0;
+        for (const field of root.querySelectorAll(multiline)) {
+          if (!shown(field) || field.parentElement?.closest(multiline)) continue;
+          let container: Element | null = field.closest("form");
+          for (
+            let node: Element | null = field.parentElement;
+            !container && node;
+            node = node.parentElement
+          ) {
+            if (
+              [...node.querySelectorAll("button, input[type='submit'], [role='button']")].some(
+                isSubmit,
+              )
+            )
+              container = node;
+            if (node === root) break;
+          }
+          if (!container || seen.has(container)) continue;
+          seen.add(container);
+          const fields = fieldsIn(container);
+          const buttons = [
+            ...container.querySelectorAll(
+              "button, input[type='submit'], [role='button']",
+            ),
+          ].filter(isSubmit);
+          if (fields.length !== 1 || fields[0] !== field || buttons.length !== 1)
+            continue;
+          measured++;
+          const a = field.getBoundingClientRect();
+          const b = buttons[0]!.getBoundingClientRect();
+          const dx = Math.max(0, b.left - a.right, a.left - b.right);
+          const dy = Math.max(0, b.top - a.bottom, a.top - b.bottom);
+          const distance = Math.hypot(dx, dy);
+          if (distance > 16) {
+            findings.push({
+              message: `the submit button is ${distance.toFixed(0)}px from the field it submits; limit 16px`,
+              element: name(buttons[0]!),
+            });
+          }
+        }
+        return { measured, findings };
+      });
+      if (outcome.measured === 0)
+        return {
+          status: "not-applicable",
+          reason:
+            "No container holds one multi-line field and one submit button.",
+        };
+      return done(outcome.findings);
+    },
+  },
 ];

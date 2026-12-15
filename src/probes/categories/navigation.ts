@@ -1721,4 +1721,101 @@ export const probes: Probe[] = [
       return verdict(findings);
     },
   },
+  {
+    id: "UI-283",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const outcome = await scope.evaluate((root) => {
+          const name = (element: Element) =>
+            `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
+          const controls =
+            "button, a[href], input:not([type='hidden']), select, textarea, [role='button']";
+          const media = new Set(["IMG", "SVG", "VIDEO", "CANVAS", "PICTURE", "INPUT", "TEXTAREA", "SELECT", "BUTTON"]);
+          const shown = (element: Element) => {
+            const rect = element.getBoundingClientRect();
+            return (
+              element.checkVisibility({ visibilityProperty: true }) &&
+              rect.width > 0 &&
+              rect.height > 0
+            );
+          };
+          const scrollerOf = (bar: Element): Element => {
+            if (getComputedStyle(bar).position === "sticky") {
+              for (
+                let node = bar.parentElement;
+                node && node !== document.documentElement && node !== document.body;
+                node = node.parentElement
+              ) {
+                const overflow = getComputedStyle(node).overflowY;
+                if (/auto|scroll|overlay/.test(overflow))
+                  return node;
+              }
+            }
+            return document.scrollingElement ?? document.documentElement;
+          };
+          const bars = [...root.querySelectorAll("*")].filter((element) => {
+            const style = getComputedStyle(element);
+            return (
+              (style.position === "fixed" || style.position === "sticky") &&
+              style.bottom !== "auto" &&
+              shown(element) &&
+              element.querySelector(controls) !== null
+            );
+          });
+          const findings: { message: string; element: string }[] = [];
+          let measured = 0;
+          for (const bar of bars) {
+            const scroller = scrollerOf(bar);
+            const frame =
+              scroller === document.scrollingElement || scroller === document.documentElement
+                ? { width: window.innerWidth, height: window.innerHeight }
+                : { width: scroller.clientWidth, height: scroller.clientHeight };
+            const barRect = bar.getBoundingClientRect();
+            // A floating button or a side panel is not a bar across the bottom.
+            if (barRect.width < frame.width * 0.5 || barRect.height > frame.height * 0.5) continue;
+            measured++;
+            const saved = scroller.scrollTop;
+            let covered: { element: Element; overlap: number } | null = null;
+            try {
+              scroller.scrollTop = scroller.scrollHeight;
+              const dock = bar.getBoundingClientRect();
+              for (const element of root.querySelectorAll("*")) {
+                if (bar.contains(element) || element.contains(bar)) continue;
+                const style = getComputedStyle(element);
+                if (["fixed", "absolute", "sticky"].includes(style.position)) continue;
+                if (!shown(element)) continue;
+                const hasInk =
+                  media.has(element.tagName.toUpperCase()) ||
+                  [...element.childNodes].some(
+                    (node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim(),
+                  );
+                if (!hasInk) continue;
+                const rect = element.getBoundingClientRect();
+                const sideways = Math.min(rect.right, dock.right) - Math.max(rect.left, dock.left);
+                const overlap = Math.min(rect.bottom, dock.bottom) - Math.max(rect.top, dock.top);
+                // Only content that runs under the bar, not content that is wholly above it.
+                if (sideways > 0 && overlap > 1 && rect.bottom > dock.top + 1)
+                  if (!covered || overlap > covered.overlap) covered = { element, overlap };
+              }
+            } finally {
+              scroller.scrollTop = saved;
+            }
+            if (covered) {
+              findings.push({
+                message: `at the end of the scroll the bar covers ${covered.overlap.toFixed(0)}px of ${name(covered.element)}; limit: content ends at or above the bar's top edge, within 1px`,
+                element: name(bar),
+              });
+            }
+          }
+          return { measured, findings };
+      });
+      if (outcome.measured === 0)
+        return {
+          status: "not-applicable",
+          reason: "No fixed or sticky bar with controls is docked to the bottom.",
+        };
+      return verdict(outcome.findings);
+    },
+  },
 ];
