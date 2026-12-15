@@ -270,7 +270,7 @@ test("pages captured with --same-frame block when their main columns end at diff
       writeFileSync(
         path,
         `<!doctype html><body style="margin: 0"><main style="padding: 24px">
-        <section style="${column}"><header><h1>${name}</h1></header><p>Nothing here yet.</p></section></main>`,
+        <section style="${column}"><header style="display: flex; padding: 16px"><h1 style="margin: 0">${name}</h1></header><p>Nothing here yet.</p></section></main>`,
       );
       return new URL(`file://${path}`).href;
     };
@@ -322,15 +322,16 @@ test("pages captured with --same-frame block when their main columns end at diff
         cell.column,
       ]),
     ).toEqual([
-      ["runs@375-light", { left: 24, right: 351, heading: "Runs" }],
-      ["runs@1280-light", { left: 24, right: 1256, heading: "Runs" }],
-      ["goals@375-light", { left: 24, right: 351, heading: "Goals" }],
-      ["goals@1280-light", { left: 24, right: 624, heading: "Goals" }],
+      // The heading sits in a padded flex header, so the header's content box is the column, not the title's width.
+      ["runs@375-light", { left: 40, right: 335, heading: "Runs" }],
+      ["runs@1280-light", { left: 40, right: 1240, heading: "Runs" }],
+      ["goals@375-light", { left: 40, right: 335, heading: "Goals" }],
+      ["goals@1280-light", { left: 40, right: 608, heading: "Goals" }],
     ]);
     const blocked = judgeAll("declared");
     expect(blocked.code).toBe(1);
     expect(blocked.out).toContain(
-      "At 1280-light, pages declared as one frame place their main column at different edges: runs 24–1256, goals 24–624.",
+      "At 1280-light, pages declared as one frame place their main column at different edges: runs 40–1240, goals 40–608.",
     );
     expect(blocked.out).not.toContain("At 375-light");
 

@@ -426,22 +426,25 @@ function measureColumn() {
   });
   if (!heading)
     return null;
+  const contentBox = (element) => {
+    const rect = element.getBoundingClientRect();
+    const style = getComputedStyle(element);
+    const inset = (side) => parseFloat(style[`border${side}Width`]) + parseFloat(style[`padding${side}`]);
+    return { left: rect.left + inset("Left"), right: rect.right - inset("Right"), empty: rect.width === 0 && rect.height === 0 };
+  };
   const start = heading.getBoundingClientRect().left;
-  let column = heading;
-  for (let parent = heading.parentElement;parent && parent !== document.body && parent !== document.documentElement; parent = parent.parentElement) {
-    const rect = parent.getBoundingClientRect();
-    if (rect.width === 0 && rect.height === 0)
+  let column = contentBox(heading);
+  for (let parent = heading.parentElement;parent && parent !== root && parent !== document.body; parent = parent.parentElement) {
+    const box = contentBox(parent);
+    if (box.empty)
       continue;
-    if (Math.abs(rect.left - start) > 1)
+    if (Math.abs(box.left - start) > 1)
       break;
-    column = parent;
-    if (parent === root)
-      break;
+    column = box;
   }
-  const rect = column.getBoundingClientRect();
   return {
-    left: Math.round(rect.left + scrollX),
-    right: Math.round(rect.right + scrollX),
+    left: Math.round(column.left + scrollX),
+    right: Math.round(column.right + scrollX),
     heading: (heading.textContent ?? "").trim().replace(/\s+/g, " ").slice(0, 60)
   };
 }
