@@ -1519,6 +1519,16 @@ export const probes: Probe[] = [
             .filter((element): element is HTMLElement => element !== null);
           if (described.length === 0 && label.nextElementSibling)
             described.push(label.nextElementSibling as HTMLElement);
+          // A description can sit inside a wrapping label, below its text.
+          if (described.length === 0)
+            for (const child of label.querySelectorAll("*"))
+              if (
+                child !== control &&
+                !child.contains(control) &&
+                !control.contains(child) &&
+                getComputedStyle(child).display !== "inline"
+              )
+                described.push(child as HTMLElement);
           const descriptions = described.filter(
             (element) => shown(element) && (element.textContent ?? "").trim() !== "",
           );

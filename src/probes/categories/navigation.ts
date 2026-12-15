@@ -1776,9 +1776,11 @@ export const probes: Probe[] = [
             if (barRect.width < frame.width * 0.5 || barRect.height > frame.height * 0.5) continue;
             measured++;
             const saved = scroller.scrollTop;
+            // An instant jump, so a scroller with `scroll-behavior: smooth` is at the end before measuring.
+            const jump = (top: number) => scroller.scrollTo({ top, behavior: "instant" });
             let covered: { element: Element; overlap: number } | null = null;
             try {
-              scroller.scrollTop = scroller.scrollHeight;
+              jump(scroller.scrollHeight);
               const dock = bar.getBoundingClientRect();
               for (const element of root.querySelectorAll("*")) {
                 if (bar.contains(element) || element.contains(bar)) continue;
@@ -1799,7 +1801,7 @@ export const probes: Probe[] = [
                   if (!covered || overlap > covered.overlap) covered = { element, overlap };
               }
             } finally {
-              scroller.scrollTop = saved;
+              jump(saved);
             }
             if (covered) {
               findings.push({

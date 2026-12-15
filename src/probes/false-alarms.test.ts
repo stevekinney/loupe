@@ -769,6 +769,15 @@ test("UI-282 finds a description that follows the label with no aria-describedby
   expect(await runProbe(beside, false, "UI-282")).toEqual({ status: "not-applicable", reason: "No checkbox, radio or switch has a description under its label." });
 });
 
+test("UI-282 finds a description nested inside a wrapping label", async () => {
+  const nested = (indent: string) =>
+    page(
+      `<label style="display:block;width:320px"><input type="checkbox">Weekly digest<span style="display:block;margin-left:${indent}">Every Monday</span></label>`,
+    );
+  expect((await runProbe(nested("24px"), false, "UI-282")).status).toBe("fail");
+  expect(await runProbe(nested("0"), false, "UI-282")).toEqual({ status: "pass" });
+});
+
 const scrolling = (barStyle: string, listStyle = "") =>
   page(
     `<main><ul style="list-style:none;margin:0;padding:0 0 ${listStyle};">${Array.from({ length: 30 }, (_, index) => `<li style="padding:10px 0">Item ${index + 1}</li>`).join("")}</ul></main><div id="bar" style="${barStyle};left:0;right:0;bottom:0;height:56px;background:#eef;border-top:1px solid #ccd;display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:0 16px"><button>Cancel</button><button>Save</button></div>`,
@@ -779,6 +788,13 @@ test("UI-283 fails a fixed bar over the last item, and passes one the content le
   expect(covered.status).toBe("fail");
   expect(await runProbe(scrolling("position:fixed", "64px"), false, "UI-283")).toEqual({ status: "pass" });
   expect(await runProbe(scrolling("position:fixed", "56px"), false, "UI-283")).toEqual({ status: "pass" });
+});
+
+test("UI-283 measures at the end of the scroll when the page scrolls smoothly", async () => {
+  const smooth = (listStyle = "") =>
+    scrolling("position:fixed", listStyle).replace("<main>", "<style>html{scroll-behavior:smooth}</style><main>");
+  expect((await runProbe(smooth(), false, "UI-283")).status).toBe("fail");
+  expect(await runProbe(smooth("64px"), false, "UI-283")).toEqual({ status: "pass" });
 });
 
 test("UI-283 passes a bar that sits in the flow, and a floating button", async () => {
@@ -813,6 +829,11 @@ test("UI-284 fails an instruction where the Save button belongs, and passes a Sa
   expect((await runProbe(profile(`<p>Edit your name to save it.</p>`), false, "UI-284")).status).toBe("fail");
   expect(await runProbe(profile(`<button type="submit">Save changes</button>`), false, "UI-284")).toEqual({ status: "pass" });
   expect(await runProbe(profile(`<p>Change a value to save</p><button type="submit" disabled>Save</button>`), false, "UI-284")).toEqual({ status: "pass" });
+});
+
+test("UI-284 reads a hint that has inline markup inside it", async () => {
+  expect((await runProbe(profile(`<p>Change a value to <strong>save</strong></p>`), false, "UI-284")).status).toBe("fail");
+  expect(await runProbe(profile(`<p>Change a value to <strong>save</strong></p><button type="submit">Save</button>`), false, "UI-284")).toEqual({ status: "pass" });
 });
 
 test("UI-284 leaves other uses of the words alone", async () => {

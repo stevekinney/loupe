@@ -6588,6 +6588,11 @@ var probes2 = [
           const described = (control.getAttribute("aria-describedby") ?? "").split(/\s+/).filter(Boolean).map((id) => document.getElementById(id)).filter((element) => element !== null);
           if (described.length === 0 && label.nextElementSibling)
             described.push(label.nextElementSibling);
+          if (described.length === 0) {
+            for (const child of label.querySelectorAll("*"))
+              if (child !== control && !child.contains(control) && !control.contains(child) && getComputedStyle(child).display !== "inline")
+                described.push(child);
+          }
           const descriptions = described.filter((element) => shown(element) && (element.textContent ?? "").trim() !== "");
           const labelLine = firstLine(label, [control, ...descriptions]);
           if (!labelLine)
@@ -18330,9 +18335,10 @@ var probes17 = [
             continue;
           measured++;
           const saved = scroller.scrollTop;
+          const jump = (top) => scroller.scrollTo({ top, behavior: "instant" });
           let covered = null;
           try {
-            scroller.scrollTop = scroller.scrollHeight;
+            jump(scroller.scrollHeight);
             const dock = bar.getBoundingClientRect();
             for (const element of root.querySelectorAll("*")) {
               if (bar.contains(element) || element.contains(bar))
@@ -18354,7 +18360,7 @@ var probes17 = [
               }
             }
           } finally {
-            scroller.scrollTop = saved;
+            jump(saved);
           }
           if (covered) {
             findings.push({
@@ -19988,11 +19994,9 @@ var probes19 = [
             containers.add(form);
         const findings = [];
         const hints = new Map;
-        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-        for (let node = walker.nextNode();node; node = walker.nextNode()) {
-          const text = node.textContent ?? "";
-          const owner = node.parentElement;
-          if (!owner || !hint.test(text) || !shown(owner) || owner.closest("button, a, label, option, script, style, [role='button']"))
+        for (const owner of [root, ...root.querySelectorAll("*")]) {
+          const text = (owner.textContent ?? "").replace(/\s+/g, " ");
+          if (!hint.test(text) || [...owner.children].some((child) => hint.test(child.textContent ?? "")) || !shown(owner) || owner.closest("button, a, label, option, script, style, [role='button']"))
             continue;
           let container = owner.closest("form");
           for (let ancestor = owner.parentElement;!container && ancestor; ancestor = ancestor.parentElement) {
@@ -20004,7 +20008,7 @@ var probes19 = [
           if (!container)
             continue;
           containers.add(container);
-          hints.set(container, text.trim());
+          hints.set(container, text.length > 100 ? `${text.slice(0, 97).trim()}...` : text.trim());
         }
         for (const [container, text] of hints) {
           if (!hasAction(container)) {

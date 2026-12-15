@@ -875,13 +875,12 @@ export const probes: Probe[] = [
           if (hasField(form)) containers.add(form);
         const findings: { message: string; element: string }[] = [];
         const hints = new Map<Element, string>();
-        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-          const text = node.textContent ?? "";
-          const owner = node.parentElement;
+        // The hint is matched on an element's combined text, so inline markup inside it does not split the phrase.
+        for (const owner of [root, ...root.querySelectorAll("*")]) {
+          const text = (owner.textContent ?? "").replace(/\s+/g, " ");
           if (
-            !owner ||
             !hint.test(text) ||
+            [...owner.children].some((child) => hint.test(child.textContent ?? "")) ||
             !shown(owner) ||
             owner.closest("button, a, label, option, script, style, [role='button']")
           )
@@ -897,7 +896,7 @@ export const probes: Probe[] = [
           }
           if (!container) continue;
           containers.add(container);
-          hints.set(container, text.trim());
+          hints.set(container, text.length > 100 ? `${text.slice(0, 97).trim()}...` : text.trim());
         }
         for (const [container, text] of hints) {
           if (!hasAction(container)) {
