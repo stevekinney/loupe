@@ -582,3 +582,29 @@ test("UI-277 leaves a panel at opacity 0, or inside a faded wrapper, alone", asy
     await runProbe(exampleCard(`<div style="opacity:0">${accordion(frame)}</div>`), false, "UI-277"),
   ).toEqual({ status: "pass" });
 });
+
+// Review findings: focus adds a ring but does not take away a panel's own border, and a hidden card draws no frame
+// around a child that turns itself visible again.
+test("UI-277 still fails a bordered inner panel while it has focus", async () => {
+  const probe = allProbes.find((candidate) => candidate.id === "UI-277");
+  const page = await browser.newPage();
+  try {
+    await page.setContent(
+      exampleCard(`<div id="code" tabindex="0" style="border:1px solid #d4d9e1;border-radius:8px;padding:10px">Show code</div>`),
+    );
+    await page.focus("#code");
+    const result = await probe?.run({ page, scope: page.locator("body"), mode: "fixture" });
+    expect(result?.status).toBe("fail");
+  } finally {
+    await page.close();
+  }
+});
+
+test("UI-277 does not take a hidden card's border as the frame around a visible child", async () => {
+  const result = await runProbe(
+    exampleCard(accordion("border:1px solid #d4d9e1;border-radius:8px;visibility:visible"), ".example { visibility: hidden; }"),
+    false,
+    "UI-277",
+  );
+  expect(result).toEqual({ status: "pass" });
+});

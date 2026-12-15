@@ -1200,7 +1200,6 @@ export const probes: Probe[] = [
         const candidate = (element: Element) => {
           if (element.closest(control) || element.matches(surface))
             return false;
-          if (element.matches(":focus, :focus-visible")) return false;
           const style = getComputedStyle(element);
           if (style.visibility !== "visible" || style.display === "contents")
             return false;
@@ -1225,6 +1224,7 @@ export const probes: Probe[] = [
               !ancestor.matches(control) &&
               !ancestor.matches(surface) &&
               getComputedStyle(ancestor).display !== "contents" &&
+              getComputedStyle(ancestor).visibility === "visible" &&
               framed(ancestor) &&
               !transparent(ancestor)
             )

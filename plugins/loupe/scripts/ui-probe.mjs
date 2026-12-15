@@ -5672,8 +5672,6 @@ var probes2 = [
         const candidate = (element) => {
           if (element.closest(control) || element.matches(surface))
             return false;
-          if (element.matches(":focus, :focus-visible"))
-            return false;
           const style = getComputedStyle(element);
           if (style.visibility !== "visible" || style.display === "contents")
             return false;
@@ -5694,7 +5692,7 @@ var probes2 = [
           frames++;
           let ancestor = element.parentElement;
           while (ancestor) {
-            if (!ancestor.matches(control) && !ancestor.matches(surface) && getComputedStyle(ancestor).display !== "contents" && framed(ancestor) && !transparent(ancestor))
+            if (!ancestor.matches(control) && !ancestor.matches(surface) && getComputedStyle(ancestor).display !== "contents" && getComputedStyle(ancestor).visibility === "visible" && framed(ancestor) && !transparent(ancestor))
               break;
             if (ancestor === root) {
               ancestor = null;
