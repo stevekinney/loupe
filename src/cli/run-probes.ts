@@ -34,6 +34,23 @@ export type ProbeOptions = {
 /** Rotations a fixed-width board refused, counted per page, so a probe that needed one is not passed. */
 const refusedResizes = new WeakMap<Page, number>();
 
+/**
+ * A probe can open a context of its own (a first visit, another locale). On a board that context takes the board's
+ * width, whatever width the probe asked for, until the returned function puts the browser back.
+ */
+function holdContextWidth(browser: Browser, page: Page): () => void {
+  const target = browser as { newContext: Browser["newContext"]; newPage: Browser["newPage"] };
+  const newContext = browser.newContext.bind(browser);
+  const newPage = browser.newPage.bind(browser);
+  const held = () => page.viewportSize() ?? undefined;
+  target.newContext = (contextOptions = {}) => newContext({ ...contextOptions, viewport: held() ?? contextOptions.viewport });
+  target.newPage = (pageOptions = {}) => newPage({ ...pageOptions, viewport: held() ?? pageOptions.viewport });
+  return () => {
+    delete (target as Partial<typeof target>).newContext;
+    delete (target as Partial<typeof target>).newPage;
+  };
+}
+
 /** Loads the page and brings it to the named state; returns why it couldn't, or undefined when it did. */
 async function reachState(page: Page, url: string, options: ProbeOptions): Promise<string | undefined> {
   if (options.fixedWidth)
@@ -111,6 +128,7 @@ async function runProbe(
           colorScheme: options.colorScheme,
         })
       : shared;
+  const release = options.fixedWidth ? holdContextWidth(browser, page) : undefined;
   try {
     if (page !== shared) {
       const unreached = await reachState(page, url, options);
@@ -144,6 +162,7 @@ async function runProbe(
       reason: `probe error: ${(error as Error).message.split("\n")[0]}`,
     };
   } finally {
+    release?.();
     if (page !== shared) await page.close();
   }
 }

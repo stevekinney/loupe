@@ -24514,6 +24514,18 @@ var allProbes = [
 
 // src/cli/run-probes.ts
 var refusedResizes = new WeakMap;
+function holdContextWidth(browser, page) {
+  const target = browser;
+  const newContext = browser.newContext.bind(browser);
+  const newPage = browser.newPage.bind(browser);
+  const held = () => page.viewportSize() ?? undefined;
+  target.newContext = (contextOptions = {}) => newContext({ ...contextOptions, viewport: held() ?? contextOptions.viewport });
+  target.newPage = (pageOptions = {}) => newPage({ ...pageOptions, viewport: held() ?? pageOptions.viewport });
+  return () => {
+    delete target.newContext;
+    delete target.newPage;
+  };
+}
 async function reachState(page, url, options) {
   if (options.fixedWidth)
     page.setViewportSize = async (size) => {
@@ -24563,6 +24575,7 @@ async function runProbe(browser, shared, probe, url, options) {
     viewport: { width: options.width, height: options.height },
     colorScheme: options.colorScheme
   }) : shared;
+  const release = options.fixedWidth ? holdContextWidth(browser, page) : undefined;
   try {
     if (page !== shared) {
       const unreached = await reachState(page, url, options);
@@ -24597,6 +24610,7 @@ async function runProbe(browser, shared, probe, url, options) {
 `)[0]}`
     };
   } finally {
+    release?.();
     if (page !== shared)
       await page.close();
   }
