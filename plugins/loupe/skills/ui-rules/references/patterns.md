@@ -74,7 +74,7 @@ Designs that work against the person using them. Each rule names the defect, the
 - **Passes when**: input.value equals the pasted string after a native paste, and a listener on the paste event observes event.defaultPrevented === false.
 - **Also**: grep for onpaste handlers or paste listeners that call preventDefault or return false
 
-### UI-284 A hint where the action should be
+### UI-286 A hint where the action should be
 
 - **Why it fails**: A line such as “Change a value to save” stands where a Save button belongs, so the person is told how to reach an action that isn't there and can't tell whether the page saves itself.
 - **Fix**: Show the action. Put a Save button in the form and keep it enabled (see UI-097), or save on change and say so with a status line such as “Saved”.

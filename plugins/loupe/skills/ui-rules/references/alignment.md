@@ -95,21 +95,21 @@ Edges, gaps, and rhythm that drift because nothing shared a system. Each rule na
 - **Passes when**: Zero framed elements that sit 0 to 24px inside their nearest framed ancestor's padding box on both inline sides and on at least one block side.
 - **Also**: Static pre-filter: find components that set both a border (or shadow) and a radius, and check where each is placed inside another such component
 
-### UI-280 A lone toggle beside a heading it doesn't belong to
+### UI-282 A lone toggle beside a heading it doesn't belong to
 
 - **Why it fails**: A segmented toggle shares a row with a heading that wraps to a second line, so the control floats against half of the heading and the row reads as two unrelated things.
 - **Fix**: Give the toggle its own row above or below the heading, or let the heading stay on one line. Keep a control beside text only when the text names what the control changes.
 - **Check** (Rendered measurement): For each flex or grid container with exactly two visible children on one row, where one child is a control group (a tablist, radiogroup or group of two or more buttons, tabs or radios) and the other holds text and no controls, count the rendered lines of the text with Range client rects. Skip a text child that the control group names with aria-labelledby, aria-controls or a label.
 - **Passes when**: The text beside the control group fills one rendered line.
 
-### UI-281 A bordered box around every row of a list
+### UI-283 A bordered box around every row of a list
 
 - **Why it fails**: Every item of one list draws its own border or shadow, so a plain list of rows reads as a stack of separate cards and adds a frame for each item.
 - **Fix**: Frame the list once and separate the rows with a divider line, or drop the frames and keep the spacing. Keep a frame on each item only when the item is a card with its own content, or a choice that shows it is selected.
 - **Check** (Rendered measurement): For each parent, take its visible children that share one tag and one class, sit in one column on one left edge, and are 96px tall or less. Skip a child that holds a checkbox or radio, or an image larger than 48px, and any table or grid with more than one column. Count the children that draw a border on three or more sides or an outer shadow.
 - **Passes when**: No list of 3 or more such rows has every row drawing its own frame.
 
-### UI-282 A description indented past its label
+### UI-284 A description indented past its label
 
 - **Why it fails**: The description under a checkbox label starts to the right of the label's own text, so the extra indent reads as a second level that nothing else in the list has.
 - **Fix**: Start the description at the label's left edge, the same line the label text starts on, so the checkbox and its two lines of text make one block.

@@ -112,7 +112,7 @@ Wayfinding and page chrome that get in the way. Each rule names the defect, the 
 - **Passes when**: For each jump link: target getBoundingClientRect().top >= sticky header getBoundingClientRect().bottom (0 px tolerance) after scroll settles.
 - **Also**: stylelint: declaration-property-value-allowed-list for scroll-margin-top
 
-### UI-283 A docked bar that covers the end of the content
+### UI-285 A docked bar that covers the end of the content
 
 - **Why it fails**: A fixed or sticky action bar sits over the bottom of the scrolling content, so at the end of the scroll the last item stays behind the bar and can't be read or reached.
 - **Fix**: Reserve the bar's height: pad the scrolling content at the bottom by the bar's height (or scroll-padding-bottom), or keep the bar in flow at the end of the content.

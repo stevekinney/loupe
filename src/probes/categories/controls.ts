@@ -833,7 +833,7 @@ export const probes: Probe[] = [
     },
   },
   {
-    id: "UI-278",
+    id: "UI-280",
     tier: "dom",
     calibration: { representable: true },
     async run({ scope }) {

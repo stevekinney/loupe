@@ -204,23 +204,23 @@ The inner panel draws its own border, corner and shadow a few pixels inside the 
 
 ![A card inside a card: the defect on the left, the fix on the right](fixtures/catalog/UI-277.png)
 
-### UI-280 A lone toggle beside a heading it doesn't belong to
+### UI-282 A lone toggle beside a heading it doesn't belong to
 
 A segmented toggle shares a row with a heading that wraps to a second line, so the control floats against half of the heading and the row reads as two unrelated things. The fix: Give the toggle its own row above or below the heading, or let the heading stay on one line. Keep a control beside text only when the text names what the control changes. Checked by: rendered measurement.
 
-![A lone toggle beside a heading it doesn't belong to: the defect on the left, the fix on the right](fixtures/catalog/UI-280.png)
+![A lone toggle beside a heading it doesn't belong to: the defect on the left, the fix on the right](fixtures/catalog/UI-282.png)
 
-### UI-281 A bordered box around every row of a list
+### UI-283 A bordered box around every row of a list
 
 Every item of one list draws its own border or shadow, so a plain list of rows reads as a stack of separate cards and adds a frame for each item. The fix: Frame the list once and separate the rows with a divider line, or drop the frames and keep the spacing. Keep a frame on each item only when the item is a card with its own content, or a choice that shows it is selected. Checked by: rendered measurement.
 
-![A bordered box around every row of a list: the defect on the left, the fix on the right](fixtures/catalog/UI-281.png)
+![A bordered box around every row of a list: the defect on the left, the fix on the right](fixtures/catalog/UI-283.png)
 
-### UI-282 A description indented past its label
+### UI-284 A description indented past its label
 
 The description under a checkbox label starts to the right of the label's own text, so the extra indent reads as a second level that nothing else in the list has. The fix: Start the description at the label's left edge, the same line the label text starts on, so the checkbox and its two lines of text make one block. Checked by: rendered measurement.
 
-![A description indented past its label: the defect on the left, the fix on the right](fixtures/catalog/UI-282.png)
+![A description indented past its label: the defect on the left, the fix on the right](fixtures/catalog/UI-284.png)
 
 ## Typography
 
@@ -432,11 +432,11 @@ The field shouts "invalid" before the person has finished the address. Type in b
 
 ![Errors that fire while you're still typing: the defect on the left, the fix on the right](fixtures/catalog/UI-050.png)
 
-### UI-279 A send button stranded from the box it submits
+### UI-281 A send button stranded from the box it submits
 
 The button sits on its own row far below the composer, or off to one side, so it doesn't read as the end of that input and the person looks for how to send. The fix: Attach the button to the composer: inside the field's frame, on the same row beside it, or directly under it on one of its edges, within 16px. Checked by: rendered measurement.
 
-![A send button stranded from the box it submits: the defect on the left, the fix on the right](fixtures/catalog/UI-279.png)
+![A send button stranded from the box it submits: the defect on the left, the fix on the right](fixtures/catalog/UI-281.png)
 
 ## Buttons and controls
 
@@ -502,11 +502,11 @@ Identical icons side by side make the irreversible action as easy to hit as the 
 
 ![Delete right beside Edit, styled the same: the defect on the left, the fix on the right](fixtures/catalog/UI-060.png)
 
-### UI-278 Actions scattered across one container
+### UI-280 Actions scattered across one container
 
 The card's buttons sit on a different left edge and a different right edge in each row, so the eye has no line to follow and has to hunt for the next action. The fix: Put a container's actions in one group on one alignment line: a single row at the end of the container, or a stack that shares one left edge. Keep icon-only controls such as a menu button out of the count. Checked by: rendered measurement.
 
-![Actions scattered across one container: the defect on the left, the fix on the right](fixtures/catalog/UI-278.png)
+![Actions scattered across one container: the defect on the left, the fix on the right](fixtures/catalog/UI-280.png)
 
 ## Feedback and states
 
@@ -666,11 +666,11 @@ The report opens in a new tab with no warning, so the Back button stops working 
 
 ![A jump link that lands under the sticky header: the defect on the left, the fix on the right](fixtures/catalog/UI-168.png)
 
-### UI-283 A docked bar that covers the end of the content
+### UI-285 A docked bar that covers the end of the content
 
 A fixed or sticky action bar sits over the bottom of the scrolling content, so at the end of the scroll the last item stays behind the bar and can't be read or reached. The fix: Reserve the bar's height: pad the scrolling content at the bottom by the bar's height (or scroll-padding-bottom), or keep the bar in flow at the end of the content. Checked by: rendered measurement.
 
-![A docked bar that covers the end of the content: the defect on the left, the fix on the right](fixtures/catalog/UI-283.png)
+![A docked bar that covers the end of the content: the defect on the left, the fix on the right](fixtures/catalog/UI-285.png)
 
 ## Tables and data
 
@@ -830,11 +830,11 @@ Blocking paste breaks password managers and pushes people toward short passwords
 
 ![Blocking paste in password fields: the defect on the left, the fix on the right](fixtures/catalog/UI-100.png)
 
-### UI-284 A hint where the action should be
+### UI-286 A hint where the action should be
 
 A line such as “Change a value to save” stands where a Save button belongs, so the person is told how to reach an action that isn't there and can't tell whether the page saves itself. The fix: Show the action. Put a Save button in the form and keep it enabled (see UI-097), or save on change and say so with a status line such as “Saved”. Checked by: rendered measurement.
 
-![A hint where the action should be: the defect on the left, the fix on the right](fixtures/catalog/UI-284.png)
+![A hint where the action should be: the defect on the left, the fix on the right](fixtures/catalog/UI-286.png)
 
 ## Modals and overlays
 

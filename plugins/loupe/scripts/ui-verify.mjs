@@ -4660,7 +4660,7 @@ var defects_default = [
     }
   },
   {
-    id: "UI-278",
+    id: "UI-280",
     category: "controls",
     title: "Actions scattered across one container",
     why: "The card's buttons sit on a different left edge and a different right edge in each row, so the eye has no line to follow and has to hunt for the next action.",
@@ -4674,7 +4674,7 @@ var defects_default = [
     }
   },
   {
-    id: "UI-279",
+    id: "UI-281",
     category: "forms",
     title: "A send button stranded from the box it submits",
     why: "The button sits on its own row far below the composer, or off to one side, so it doesn't read as the end of that input and the person looks for how to send.",
@@ -4688,7 +4688,7 @@ var defects_default = [
     }
   },
   {
-    id: "UI-280",
+    id: "UI-282",
     category: "alignment",
     title: "A lone toggle beside a heading it doesn't belong to",
     why: "A segmented toggle shares a row with a heading that wraps to a second line, so the control floats against half of the heading and the row reads as two unrelated things.",
@@ -4702,7 +4702,7 @@ var defects_default = [
     }
   },
   {
-    id: "UI-281",
+    id: "UI-283",
     category: "alignment",
     title: "A bordered box around every row of a list",
     why: "Every item of one list draws its own border or shadow, so a plain list of rows reads as a stack of separate cards and adds a frame for each item.",
@@ -4716,7 +4716,7 @@ var defects_default = [
     }
   },
   {
-    id: "UI-282",
+    id: "UI-284",
     category: "alignment",
     title: "A description indented past its label",
     why: "The description under a checkbox label starts to the right of the label's own text, so the extra indent reads as a second level that nothing else in the list has.",
@@ -4730,7 +4730,7 @@ var defects_default = [
     }
   },
   {
-    id: "UI-283",
+    id: "UI-285",
     category: "navigation",
     title: "A docked bar that covers the end of the content",
     why: "A fixed or sticky action bar sits over the bottom of the scrolling content, so at the end of the scroll the last item stays behind the bar and can't be read or reached.",
@@ -4744,7 +4744,7 @@ var defects_default = [
     }
   },
   {
-    id: "UI-284",
+    id: "UI-286",
     category: "patterns",
     title: "A hint where the action should be",
     why: "A line such as “Change a value to save” stands where a Save button belongs, so the person is told how to reach an action that isn't there and can't tell whether the page saves itself.",
@@ -6391,7 +6391,7 @@ var probes2 = [
     }
   },
   {
-    id: "UI-280",
+    id: "UI-282",
     tier: "dom",
     calibration: { representable: true },
     async run({ scope }) {
@@ -6491,7 +6491,7 @@ var probes2 = [
     }
   },
   {
-    id: "UI-281",
+    id: "UI-283",
     tier: "dom",
     calibration: { representable: true },
     async run({ scope }) {
@@ -6576,7 +6576,7 @@ var probes2 = [
     }
   },
   {
-    id: "UI-282",
+    id: "UI-284",
     tier: "dom",
     calibration: { representable: true },
     async run({ scope }) {
@@ -9103,7 +9103,7 @@ var probes5 = [
     }
   },
   {
-    id: "UI-278",
+    id: "UI-280",
     tier: "dom",
     calibration: { representable: true },
     async run({ scope }) {
@@ -14135,7 +14135,7 @@ var probes12 = [
     }
   },
   {
-    id: "UI-279",
+    id: "UI-281",
     tier: "dom",
     calibration: { representable: true },
     async run({ scope }) {
@@ -18321,7 +18321,7 @@ var probes17 = [
     }
   },
   {
-    id: "UI-283",
+    id: "UI-285",
     tier: "dom",
     calibration: { representable: true },
     async run({ scope }) {
@@ -20046,7 +20046,7 @@ var probes19 = [
     }
   },
   {
-    id: "UI-284",
+    id: "UI-286",
     tier: "dom",
     calibration: { representable: true },
     async run({ scope }) {

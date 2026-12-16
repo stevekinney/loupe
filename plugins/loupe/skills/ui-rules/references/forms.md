@@ -76,7 +76,7 @@ Inputs that make people guess, retype, or fail. Each rule names the defect, the 
 - **Check** (Scripted interaction): Type a partial invalid value, such as `a@`, into an email field with `page.keyboard.type`, without blurring, and assert no error text is visible and `aria-invalid` is not `true`. Then blur the field and assert the error appears, and finally type a valid value and assert the error is gone by the next animation frame.
 - **Passes when**: No visible error before first blur, error visible after blur, error cleared on the input event that makes the value valid.
 
-### UI-279 A send button stranded from the box it submits
+### UI-281 A send button stranded from the box it submits
 
 - **Why it fails**: The button sits on its own row far below the composer, or off to one side, so it doesn't read as the end of that input and the person looks for how to send.
 - **Fix**: Attach the button to the composer: inside the field's frame, on the same row beside it, or directly under it on one of its edges, within 16px.

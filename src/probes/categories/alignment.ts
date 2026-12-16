@@ -1287,7 +1287,7 @@ export const probes: Probe[] = [
     },
   },
   {
-    id: "UI-280",
+    id: "UI-282",
     tier: "dom",
     calibration: { representable: true },
     async run({ scope }) {
@@ -1402,7 +1402,7 @@ export const probes: Probe[] = [
     },
   },
   {
-    id: "UI-281",
+    id: "UI-283",
     tier: "dom",
     calibration: { representable: true },
     async run({ scope }) {
@@ -1503,7 +1503,7 @@ export const probes: Probe[] = [
     },
   },
   {
-    id: "UI-282",
+    id: "UI-284",
     tier: "dom",
     calibration: { representable: true },
     async run({ scope }) {

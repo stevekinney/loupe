@@ -74,7 +74,7 @@ Actions that are hard to find, hit, or trust. Each rule names the defect, the fi
 - **Check** (Rendered measurement): For each row or toolbar with a delete action (accessible name matches /delete|remove/i), measure the gap between it and the adjacent edit control with `getBoundingClientRect`, and compare their computed `color` and `background-color`.
 - **Passes when**: Gap >= 8 CSS px between Delete and its nearest neighbor, Delete's `color` or `background-color` differs from Edit's, and Delete has a non-empty accessible name.
 
-### UI-278 Actions scattered across one container
+### UI-280 Actions scattered across one container
 
 - **Why it fails**: The card's buttons sit on a different left edge and a different right edge in each row, so the eye has no line to follow and has to hunt for the next action.
 - **Fix**: Put a container's actions in one group on one alignment line: a single row at the end of the container, or a stack that shares one left edge. Keep icon-only controls such as a menu button out of the count.
