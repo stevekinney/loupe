@@ -888,7 +888,7 @@ export const probes: Probe[] = [
               (button.matches("input[type='submit'], button[type='submit']") ||
                 (button instanceof HTMLButtonElement && button.type === "submit" && button.form !== null) ||
                 actionName.test(
-                  ((button as HTMLInputElement).value || button.textContent || "").trim(),
+                  (button instanceof HTMLInputElement ? button.value : (button.textContent ?? "")).trim(),
                 )),
           );
         const containers = new Set<Element>();

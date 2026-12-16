@@ -774,6 +774,13 @@ test("UI-280 fails actions that sit on a different edge in each row, and passes 
   expect(await runProbe(left, false, "UI-280")).toEqual({ status: "pass" });
 });
 
+test("UI-280 reads a label rendered through a display-contents wrapper", async () => {
+  const contents = page(
+    `<section class="card"><h2>Plan</h2><div><button><span style="display:contents">Edit plan</span></button></div><p>Renews on the 1st.</p><div style="text-align:right"><button><span style="display:contents">Cancel plan</span></button></div></section>`,
+  );
+  expect((await runProbe(contents, false, "UI-280")).status).toBe("fail");
+});
+
 test("UI-280 leaves a button inside a floating wrapper alone", async () => {
   const floating = page(
     `<section class="card" style="position:relative;height:160px"><div style="position:absolute;top:8px;right:8px"><button>Help</button></div><div style="position:absolute;left:8px;bottom:8px"><button>Save</button></div></section>`,
@@ -846,6 +853,13 @@ test("UI-281 treats a plaintext-only editable composer as a multi-line field", a
     `<form style="width:360px"><div contenteditable="plaintext-only" aria-label="Message" style="min-height:72px;border:1px solid #ccc"></div><div style="margin-top:48px"><button type="submit">Send</button></div></form>`,
   );
   expect((await runProbe(editable, false, "UI-281")).status).toBe("fail");
+});
+
+test("UI-281 reads a send button's label, not its submitted value", async () => {
+  const valued = page(
+    `<form style="width:360px"><textarea aria-label="Message" rows="3" style="display:block;width:100%"></textarea><div style="margin-top:48px"><button type="button" value="x">Send</button></div></form>`,
+  );
+  expect((await runProbe(valued, false, "UI-281")).status).toBe("fail");
 });
 
 test("UI-281 counts a field outside the form that names it with the form attribute", async () => {
@@ -1249,6 +1263,10 @@ test("UI-286 ignores a button that submits a different form", async () => {
     `<form id="other"></form><form style="width:320px"><label for="n">Display name</label><input id="n" value="Sam"><p>Change a value to save</p><button type="submit" form="other">Save</button></form>`,
   );
   expect((await runProbe(other, false, "UI-286")).status).toBe("fail");
+});
+
+test("UI-286 reads a button's label, not its submitted value", async () => {
+  expect(await runProbe(profile(`<p>Change a value to save</p><button type="button" value="profile">Save</button>`), false, "UI-286")).toEqual({ status: "pass" });
 });
 
 test("UI-286 leaves other uses of the words alone", async () => {

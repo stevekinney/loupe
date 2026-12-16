@@ -8714,12 +8714,21 @@ var probes5 = [
           const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
           for (let node = walker.nextNode();node; node = walker.nextNode()) {
             const owner = node.parentElement;
-            if (!owner || !owner.checkVisibility({ visibilityProperty: true }))
+            if (!owner)
+              continue;
+            let boxed = owner;
+            while (boxed !== element && getComputedStyle(boxed).display === "contents" && boxed.parentElement)
+              boxed = boxed.parentElement;
+            if (!boxed.checkVisibility({ visibilityProperty: true }))
               continue;
             let readable = true;
             for (let up = owner;up && readable; up = up === element ? null : up.parentElement) {
+              if (up.closest("svg"))
+                readable = false;
+              if (getComputedStyle(up).display === "contents")
+                continue;
               const box = up.getBoundingClientRect();
-              if (up.closest("svg") || box.width <= 1 || box.height <= 1)
+              if (box.width <= 1 || box.height <= 1)
                 readable = false;
             }
             if (readable)
@@ -13755,7 +13764,7 @@ var probes12 = [
           if (!shown(button))
             return false;
           const type = button.getAttribute("type")?.toLowerCase();
-          const text = (button.value || button.textContent || "").trim();
+          const text = (button instanceof HTMLInputElement ? button.value : button.textContent ?? "").trim();
           return button.matches("input[type='submit']") || type === "submit" || button instanceof HTMLButtonElement && !type && button.form !== null || submitName.test(text);
         };
         const buttonsIn = (container) => [
@@ -19668,7 +19677,7 @@ var probes19 = [
           ...[...container.querySelectorAll("button, input[type='submit'], input[type='button'], [role='button']")].filter((control) => !(container instanceof HTMLFormElement) || !("form" in control) || control.form === null || control.form === container),
           ...container instanceof HTMLFormElement ? [...container.elements].filter((control) => !container.contains(control) && (control instanceof HTMLButtonElement || control instanceof HTMLInputElement && ["submit", "button"].includes(control.type))) : []
         ];
-        const hasAction = (container) => actionsOf(container).some((button) => shown(button) && (button.matches("input[type='submit'], button[type='submit']") || button instanceof HTMLButtonElement && button.type === "submit" && button.form !== null || actionName.test((button.value || button.textContent || "").trim())));
+        const hasAction = (container) => actionsOf(container).some((button) => shown(button) && (button.matches("input[type='submit'], button[type='submit']") || button instanceof HTMLButtonElement && button.type === "submit" && button.form !== null || actionName.test((button instanceof HTMLInputElement ? button.value : button.textContent ?? "").trim())));
         const containers = new Set;
         for (const form of root.querySelectorAll("form"))
           if (hasField(form))

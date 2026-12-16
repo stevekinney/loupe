@@ -875,11 +875,18 @@ export const probes: Probe[] = [
           const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
           for (let node = walker.nextNode(); node; node = walker.nextNode()) {
             const owner = node.parentElement;
-            if (!owner || !owner.checkVisibility({ visibilityProperty: true })) continue;
+            if (!owner) continue;
+            // A display:contents wrapper has no box of its own, so what renders is judged at the nearest element that has one.
+            let boxed: Element = owner;
+            while (boxed !== element && getComputedStyle(boxed).display === "contents" && boxed.parentElement)
+              boxed = boxed.parentElement;
+            if (!boxed.checkVisibility({ visibilityProperty: true })) continue;
             let readable = true;
             for (let up: Element | null = owner; up && readable; up = up === element ? null : up.parentElement) {
+              if (up.closest("svg")) readable = false;
+              if (getComputedStyle(up).display === "contents") continue;
               const box = up.getBoundingClientRect();
-              if (up.closest("svg") || box.width <= 1 || box.height <= 1) readable = false;
+              if (box.width <= 1 || box.height <= 1) readable = false;
             }
             if (readable) text += node.textContent ?? "";
           }

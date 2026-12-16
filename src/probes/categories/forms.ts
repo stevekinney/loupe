@@ -897,9 +897,7 @@ export const probes: Probe[] = [
           if (!shown(button)) return false;
           const type = button.getAttribute("type")?.toLowerCase();
           const text = (
-            (button as HTMLInputElement).value ||
-            button.textContent ||
-            ""
+            button instanceof HTMLInputElement ? button.value : (button.textContent ?? "")
           ).trim();
           return (
             button.matches("input[type='submit']") ||
