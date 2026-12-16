@@ -1286,4 +1286,138 @@ export const probes: Probe[] = [
       return verdict(outcome.findings);
     },
   },
+  {
+    id: "UI-278",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ page, scope, mode }) {
+      let examined = 0;
+      const findings = await acrossViewports(
+        page,
+        mode,
+        [320, 1280],
+        async (label) => {
+          const outcome = await scope.evaluate((root) => {
+            const name = (element: Element) =>
+              `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
+            const closest = 2;
+            const indent = 20;
+            const rowSelector =
+              "tr, li, [role='row'], [role='listitem'], [role='treeitem']";
+            const headingSelector =
+              "h1, h2, h3, h4, h5, h6, th, label, legend, [role='heading'], [role='columnheader'], [role='rowheader']";
+            const visible = (element: Element) =>
+              getComputedStyle(element).visibility === "visible" &&
+              element.getClientRects().length > 0;
+            // The inline-start edge of the first character a person can see inside the element, or null when it has none.
+            const textEdge = (element: Element) => {
+              const walker = document.createTreeWalker(
+                element,
+                NodeFilter.SHOW_TEXT,
+              );
+              for (
+                let node = walker.nextNode();
+                node;
+                node = walker.nextNode()
+              ) {
+                const text = node as Text;
+                const parent = text.parentElement;
+                if (
+                  !parent ||
+                  parent.closest("script, style, template, noscript")
+                )
+                  continue;
+                if (!visible(parent)) continue;
+                const index = text.data.search(/\S/);
+                if (index < 0) continue;
+                const range = document.createRange();
+                range.setStart(text, index);
+                range.setEnd(text, index + 1);
+                const rect = range.getClientRects()[0];
+                if (!rect || rect.width === 0) continue;
+                return getComputedStyle(parent).direction === "rtl"
+                  ? -rect.right
+                  : rect.left;
+              }
+              return null;
+            };
+            const groups = new Map<Element, Element[]>();
+            // A heading row in a table: th cells scoped to a group, and no data cell beside them.
+            for (const cell of root.querySelectorAll(
+              "th[scope='colgroup'], th[scope='rowgroup']",
+            )) {
+              const headingRow = cell.closest("tr");
+              if (!headingRow || headingRow.querySelector("td")) continue;
+              const isGroupRow = (row: Element) =>
+                row.querySelector(
+                  "th[scope='colgroup'], th[scope='rowgroup']",
+                ) !== null && row.querySelector("td") === null;
+              const rows: Element[] = [];
+              for (
+                let row = headingRow.nextElementSibling;
+                row && !isGroupRow(row);
+                row = row.nextElementSibling
+              ) {
+                if (row.matches("tr")) rows.push(row);
+              }
+              groups.set(cell, rows);
+            }
+            // A heading that opens a row group, an ARIA group or a list item, ahead of its rows or a list of them.
+            for (const container of root.querySelectorAll(
+              "[role='rowgroup'], [role='group'], li",
+            )) {
+              const heading = container.firstElementChild;
+              if (!heading || !heading.matches(headingSelector)) continue;
+              if (groups.has(heading)) continue;
+              const rows: Element[] = [];
+              for (
+                let sibling = heading.nextElementSibling;
+                sibling;
+                sibling = sibling.nextElementSibling
+              ) {
+                if (sibling.matches(rowSelector)) rows.push(sibling);
+                else rows.push(...sibling.querySelectorAll(rowSelector));
+              }
+              groups.set(heading, rows);
+            }
+            const findings: { message: string; element: string }[] = [];
+            let examined = 0;
+            for (const [heading, rows] of groups) {
+              if (!visible(heading)) continue;
+              const headingEdge = textEdge(heading);
+              const rowEdge = rows
+                .map((row) => textEdge(row))
+                .find((edge) => edge !== null);
+              if (
+                headingEdge === null ||
+                rowEdge === undefined ||
+                rowEdge === null
+              )
+                continue;
+              examined += 1;
+              const difference = Math.abs(headingEdge - rowEdge);
+              if (difference > closest && difference < indent) {
+                findings.push({
+                  message: `group heading text starts ${difference.toFixed(0)}px from the text of its first row (limit: 0 to ${closest}px, or ${indent}px or more for a deliberate indent)`,
+                  element: name(heading),
+                });
+              }
+            }
+            return { examined, findings };
+          });
+          examined = Math.max(examined, outcome.examined);
+          return outcome.findings.map((finding) => ({
+            ...finding,
+            message: `${finding.message}; ${label}`,
+          }));
+        },
+      );
+      if (examined === 0)
+        return {
+          status: "not-applicable",
+          reason: "No group heading with rows beneath it in scope.",
+        };
+      return verdict(findings);
+    },
+  },
 ];

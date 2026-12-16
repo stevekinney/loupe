@@ -1,6 +1,6 @@
 # The Loupe catalog
 
-Every defect Loupe looks for: 277 rules in 25 areas. Each rule names the defect, why it fails the person using the screen, and the fix, with a picture of the defect on the left and the fixed version on the right. This page is generated from `src/catalog/defects.json`; don't edit it by hand.
+Every defect Loupe looks for: 278 rules in 25 areas. Each rule names the defect, why it fails the person using the screen, and the fix, with a picture of the defect on the left and the fixed version on the right. This page is generated from `src/catalog/defects.json`; don't edit it by hand.
 
 The pictures are screenshots of `fixtures/specimens.html`, which holds every rule as a planted defect beside its fixed control. Open it from a checkout to try the ones that respond to hover, focus or typing. A still can't show a defect that only appears on interaction, at another width, or over time, so some pairs look alike.
 
@@ -9,7 +9,7 @@ The pictures are screenshots of `fixtures/specimens.html`, which holds every rul
 | Check | Rules |
 | :-- | --: |
 | Source pattern | 15 |
-| Rendered measurement | 103 |
+| Rendered measurement | 104 |
 | Accessibility engine | 11 |
 | Scripted interaction | 116 |
 | Human judgment | 32 |
@@ -21,7 +21,7 @@ A source pattern is a search over the changed files. A rendered measurement read
 | Area | Rules | Covers |
 | :-- | --: | :-- |
 | [Overflow and clipping](#overflow-and-clipping) | 12 | Content that escapes, gets cut off, or pushes its neighbors around. |
-| [Alignment and spacing](#alignment-and-spacing) | 13 | Edges, gaps, and rhythm that drift because nothing shared a system. |
+| [Alignment and spacing](#alignment-and-spacing) | 14 | Edges, gaps, and rhythm that drift because nothing shared a system. |
 | [Typography](#typography) | 12 | Text that is harder to read than it needs to be. |
 | [Color and contrast](#color-and-contrast) | 11 | Color that hides information or carries it alone. |
 | [Forms](#forms) | 10 | Inputs that make people guess, retype, or fail. |
@@ -203,6 +203,12 @@ The icon is a flex item that's allowed to shrink, so a long account ID crushes i
 The inner panel draws its own border, corner and shadow a few pixels inside the outer card's, so the screen shows two frames around one piece of content. The doubled edge reads as a second, separate surface, and the inset gutter wastes width. The fix: Let the inner part belong to the outer card: drop its border and shadow, separate it from what sits above with a single divider, or run it to the card's outer edge so the two frames become one. Keep a nested frame only for a control, such as a form field or a button. Checked by: rendered measurement.
 
 ![A card inside a card: the defect on the left, the fix on the right](fixtures/catalog/UI-277.png)
+
+### UI-278 A group heading off its rows' text edge
+
+The rows took an inset and the heading above them did not, or the other way round, so the heading's first letter starts a few pixels left or right of the text it names. The near miss reads as a mistake: too small to be an indent, too large to be rounding. It shows up when a grouped table stacks into cards on a phone. The fix: Give the heading and its rows the same inline padding, from one shared value, so their text starts on one edge. Indent a nested level by a full step (20px or more), never by a few pixels. Checked by: rendered measurement.
+
+![A group heading off its rows' text edge: the defect on the left, the fix on the right](fixtures/catalog/UI-278.png)
 
 ## Typography
 

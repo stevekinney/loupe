@@ -3045,5 +3045,16 @@
       "style": "",
       "html": "<div class=\"ux-box\" style=\"width:250px;display:grid;gap:10px;border-radius:10px;padding:12px\"><span class=\"ux-sm\" style=\"text-transform:uppercase;letter-spacing:.06em\">Live preview</span><div style=\"background:var(--st-soft);border-radius:6px;padding:14px;display:grid;place-items:center\"><button type=\"button\" class=\"ux-btn ux-p\">Save changes</button></div><div style=\"border-top:1px solid var(--st-line);padding:10px 0 0;display:flex;align-items:center;justify-content:space-between;font-weight:600\">Show code<svg class=\"ux-i\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M6 9l6 6 6-6\"></path></svg></div></div>"
     }
+  },
+  {
+    "id": "UI-278",
+    "defect": {
+      "style": "",
+      "html": "<div class=\"ux-box\" style=\"width:260px;padding:6px 0\"><table style=\"border-collapse:collapse;width:100%;font-size:14px\"><tbody><tr><th scope=\"colgroup\" colspan=\"2\" style=\"text-align:left;padding:6px 0\">Today, Dec 15</th></tr><tr><td style=\"padding:6px 12px\">Standup</td><td style=\"padding:6px 12px;text-align:right\">9:00 AM</td></tr><tr><td style=\"padding:6px 12px\">Review</td><td style=\"padding:6px 12px;text-align:right\">11:00 AM</td></tr></tbody></table></div>"
+    },
+    "fixed": {
+      "style": "",
+      "html": "<div class=\"ux-box\" style=\"width:260px;padding:6px 0\"><table style=\"border-collapse:collapse;width:100%;font-size:14px\"><tbody><tr><th scope=\"colgroup\" colspan=\"2\" style=\"text-align:left;padding:6px 12px\">Today, Dec 15</th></tr><tr><td style=\"padding:6px 12px\">Standup</td><td style=\"padding:6px 12px;text-align:right\">9:00 AM</td></tr><tr><td style=\"padding:6px 12px\">Review</td><td style=\"padding:6px 12px;text-align:right\">11:00 AM</td></tr></tbody></table></div>"
+    }
   }
 ]

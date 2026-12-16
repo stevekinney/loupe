@@ -657,3 +657,57 @@ test("UI-206 passes a clock time kept on one line", async () => {
     expect({ time, status: result.status }).toEqual({ time, status: "pass" });
   }
 });
+
+// UI-278: on a phone, a grouped data table stacked into cards put each day heading ("Today, Dec 15") at x=17 while the
+// rows beneath it started their text at x=29, because the heading lost the inset the rows took.
+const groupedTable = (headingPadding: string, rowPadding: string, headingAttributes = 'scope="colgroup" colspan="2"') =>
+  `<!doctype html><title>Schedule</title><body style="margin:0;font:14px sans-serif">
+<table style="border-collapse:collapse;width:320px"><tbody>
+<tr><th ${headingAttributes} style="text-align:left;padding:${headingPadding}">Today, Dec 15</th></tr>
+<tr><td style="padding:${rowPadding}">Standup</td><td style="padding:${rowPadding}">9:00 AM</td></tr>
+<tr><td style="padding:${rowPadding}">Review</td><td style="padding:${rowPadding}">11:00 AM</td></tr>
+<tr><th ${headingAttributes} style="text-align:left;padding:${headingPadding}">Tomorrow, Dec 16</th></tr>
+<tr><td style="padding:${rowPadding}">Planning</td><td style="padding:${rowPadding}">10:00 AM</td></tr>
+</tbody></table></body>`;
+
+test("UI-278 fails a group heading flush left of rows whose text is inset 12px", async () => {
+  const result = await runProbe(groupedTable("6px 0", "6px 12px"), false, "UI-278");
+  expect(result.status).toBe("fail");
+});
+
+test("UI-278 fails a rowgroup heading cell that is off the rows' text edge", async () => {
+  const result = await runProbe(groupedTable("6px 0", "6px 12px", 'scope="rowgroup" colspan="2"'), false, "UI-278");
+  expect(result.status).toBe("fail");
+});
+
+test("UI-278 passes a heading and rows that share the same 16px inset, as a desktop table does", async () => {
+  expect(await runProbe(groupedTable("6px 16px", "6px 16px"), false, "UI-278")).toEqual({ status: "pass" });
+});
+
+test("UI-278 passes a sub-group deliberately indented 28px from its heading", async () => {
+  expect(await runProbe(groupedTable("6px 16px", "6px 44px"), false, "UI-278")).toEqual({ status: "pass" });
+});
+
+test("UI-278 fails a heading inside an ARIA rowgroup that is off its rows' text edge", async () => {
+  const group = (headingPadding: string) => `<!doctype html><title>Schedule</title><body style="margin:0;font:14px sans-serif">
+<div role="table" aria-label="Schedule" style="width:320px"><div role="rowgroup">
+<h3 style="margin:0;font-size:14px;padding:6px ${headingPadding}">Today, Dec 15</h3>
+<div role="row" style="padding:6px 12px"><span role="cell">Standup</span> <span role="cell">9:00 AM</span></div>
+<div role="row" style="padding:6px 12px"><span role="cell">Review</span> <span role="cell">11:00 AM</span></div>
+</div></div></body>`;
+  expect((await runProbe(group("0"), false, "UI-278")).status).toBe("fail");
+  expect(await runProbe(group("12px"), false, "UI-278")).toEqual({ status: "pass" });
+});
+
+test("UI-278 fails a heading followed by a list whose items are inset, and passes it when they line up", async () => {
+  const list = (headingPadding: string) => `<!doctype html><title>Inbox</title><body style="margin:0;font:14px sans-serif">
+<section role="group" aria-labelledby="today" style="width:320px"><h3 id="today" style="margin:0;font-size:14px;padding:6px ${headingPadding}">Today</h3>
+<ul style="margin:0;padding:0;list-style:none"><li style="padding:6px 12px">Standup notes</li><li style="padding:6px 12px">Review comments</li></ul></section></body>`;
+  expect((await runProbe(list("0"), false, "UI-278")).status).toBe("fail");
+  expect(await runProbe(list("12px"), false, "UI-278")).toEqual({ status: "pass" });
+});
+
+test("UI-278 is not applicable to a page with no group headings", async () => {
+  const result = await runProbe(`<!doctype html><title>Note</title><body><p>Plain prose.</p></body>`, false, "UI-278");
+  expect(result.status).toBe("not-applicable");
+});

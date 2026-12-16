@@ -4658,6 +4658,20 @@ var defects_default = [
         "Static pre-filter: find components that set both a border (or shadow) and a radius, and check where each is placed inside another such component"
       ]
     }
+  },
+  {
+    id: "UI-278",
+    category: "alignment",
+    title: "A group heading off its rows' text edge",
+    why: "The rows took an inset and the heading above them did not, or the other way round, so the heading's first letter starts a few pixels left or right of the text it names. The near miss reads as a mistake: too small to be an indent, too large to be rounding. It shows up when a grouped table stacks into cards on a phone.",
+    fix: "Give the heading and its rows the same inline padding, from one shared value, so their text starts on one edge. Indent a nested level by a full step (20px or more), never by a few pixels.",
+    detection: {
+      tier: "dom",
+      check: "For each group heading (a `th` with scope colgroup or rowgroup in a row of its own, or the first child heading of a `[role=rowgroup]`, `[role=group]` or list item) that has rows beneath it, use `Range.getClientRects` on the first non-space character of the heading and of the first row that has text, and compare their inline-start edges. Run it at 320px as well as at desktop width, since a stacked table changes both insets.",
+      threshold: "The two edges differ by 2px or less, or by 20px or more (a deliberate indent of a nested level). A difference of more than 2px and less than 20px fails.",
+      question: null,
+      alternatives: []
+    }
   }
 ];
 
@@ -6290,6 +6304,104 @@ var probes2 = [
           reason: "No bordered or shadowed box in scope."
         };
       return verdict2(outcome.findings);
+    }
+  },
+  {
+    id: "UI-278",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ page, scope, mode }) {
+      let examined = 0;
+      const findings = await acrossViewports(page, mode, [320, 1280], async (label) => {
+        const outcome = await scope.evaluate((root) => {
+          const name = (element) => `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
+          const closest = 2;
+          const indent = 20;
+          const rowSelector = "tr, li, [role='row'], [role='listitem'], [role='treeitem']";
+          const headingSelector = "h1, h2, h3, h4, h5, h6, th, label, legend, [role='heading'], [role='columnheader'], [role='rowheader']";
+          const visible = (element) => getComputedStyle(element).visibility === "visible" && element.getClientRects().length > 0;
+          const textEdge = (element) => {
+            const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+            for (let node = walker.nextNode();node; node = walker.nextNode()) {
+              const text = node;
+              const parent = text.parentElement;
+              if (!parent || parent.closest("script, style, template, noscript"))
+                continue;
+              if (!visible(parent))
+                continue;
+              const index = text.data.search(/\S/);
+              if (index < 0)
+                continue;
+              const range = document.createRange();
+              range.setStart(text, index);
+              range.setEnd(text, index + 1);
+              const rect = range.getClientRects()[0];
+              if (!rect || rect.width === 0)
+                continue;
+              return getComputedStyle(parent).direction === "rtl" ? -rect.right : rect.left;
+            }
+            return null;
+          };
+          const groups = new Map;
+          for (const cell of root.querySelectorAll("th[scope='colgroup'], th[scope='rowgroup']")) {
+            const headingRow = cell.closest("tr");
+            if (!headingRow || headingRow.querySelector("td"))
+              continue;
+            const isGroupRow = (row) => row.querySelector("th[scope='colgroup'], th[scope='rowgroup']") !== null && row.querySelector("td") === null;
+            const rows = [];
+            for (let row = headingRow.nextElementSibling;row && !isGroupRow(row); row = row.nextElementSibling) {
+              if (row.matches("tr"))
+                rows.push(row);
+            }
+            groups.set(cell, rows);
+          }
+          for (const container of root.querySelectorAll("[role='rowgroup'], [role='group'], li")) {
+            const heading = container.firstElementChild;
+            if (!heading || !heading.matches(headingSelector))
+              continue;
+            if (groups.has(heading))
+              continue;
+            const rows = [];
+            for (let sibling = heading.nextElementSibling;sibling; sibling = sibling.nextElementSibling) {
+              if (sibling.matches(rowSelector))
+                rows.push(sibling);
+              else
+                rows.push(...sibling.querySelectorAll(rowSelector));
+            }
+            groups.set(heading, rows);
+          }
+          const findings = [];
+          let examined = 0;
+          for (const [heading, rows] of groups) {
+            if (!visible(heading))
+              continue;
+            const headingEdge = textEdge(heading);
+            const rowEdge = rows.map((row) => textEdge(row)).find((edge) => edge !== null);
+            if (headingEdge === null || rowEdge === undefined || rowEdge === null)
+              continue;
+            examined += 1;
+            const difference = Math.abs(headingEdge - rowEdge);
+            if (difference > closest && difference < indent) {
+              findings.push({
+                message: `group heading text starts ${difference.toFixed(0)}px from the text of its first row (limit: 0 to ${closest}px, or ${indent}px or more for a deliberate indent)`,
+                element: name(heading)
+              });
+            }
+          }
+          return { examined, findings };
+        });
+        examined = Math.max(examined, outcome.examined);
+        return outcome.findings.map((finding) => ({
+          ...finding,
+          message: `${finding.message}; ${label}`
+        }));
+      });
+      if (examined === 0)
+        return {
+          status: "not-applicable",
+          reason: "No group heading with rows beneath it in scope."
+        };
+      return verdict2(findings);
     }
   }
 ];

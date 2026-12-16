@@ -1937,5 +1937,12 @@
     "category": "alignment",
     "tier": "dom",
     "card": "references/alignment.md"
+  },
+  {
+    "id": "UI-278",
+    "title": "A group heading off its rows' text edge",
+    "category": "alignment",
+    "tier": "dom",
+    "card": "references/alignment.md"
   }
 ]
