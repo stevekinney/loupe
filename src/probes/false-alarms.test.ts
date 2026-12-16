@@ -1091,6 +1091,15 @@ test("UI-285 measures every scroll region the bar overlays at its end", async ()
   expect((await runProbe(panes("0"), false, "UI-285")).status).toBe("fail");
 });
 
+test("UI-285 measures the document too when it scrolls beside a pane", async () => {
+  const mixed = (padding: string) =>
+    page(
+      `<style>body{margin:0}aside{position:fixed;left:0;top:0;width:200px;height:100vh;overflow-y:auto}main{margin-left:220px;padding-bottom:${padding}}</style><aside>${Array.from({ length: 40 }, (_, index) => `<div style="padding:10px 0">Side ${index + 1}</div>`).join("")}<div style="height:80px"></div></aside><main>${Array.from({ length: 40 }, (_, index) => `<p style="margin:0;padding:10px 0">Page ${index + 1}</p>`).join("")}</main><div style="position:fixed;left:0;right:0;bottom:0;height:56px;background:#eef;display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:0 16px"><button>Cancel</button><button>Save</button></div>`,
+    );
+  expect(await runProbe(mixed("80px"), false, "UI-285")).toEqual({ status: "pass" });
+  expect((await runProbe(mixed("0"), false, "UI-285")).status).toBe("fail");
+});
+
 test("UI-285 tests each text fragment, not the box around all of them", async () => {
   const sideBar = page(
     `<main><p style="margin:0;line-height:40px">${"Words that fill every line of the paragraph across the page. ".repeat(60)}<br>End.</p></main><div style="position:fixed;right:0;bottom:0;width:60%;height:56px;background:#eef;display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:0 16px"><button>Cancel</button><button>Save</button></div>`,

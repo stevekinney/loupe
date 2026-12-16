@@ -18701,7 +18701,10 @@ var probes17 = [
             if (touches)
               containers.push(element);
           }
-          return containers.length ? containers.sort((a, b) => b.clientHeight - a.clientHeight) : [document.scrollingElement ?? document.documentElement];
+          const page = document.scrollingElement ?? document.documentElement;
+          if (!containers.length || page.scrollHeight > page.clientHeight + 1)
+            containers.push(page);
+          return containers.sort((a, b) => b.clientHeight - a.clientHeight);
         };
         const bars = [...root.querySelectorAll("*")].filter((element) => {
           const style = getComputedStyle(element);

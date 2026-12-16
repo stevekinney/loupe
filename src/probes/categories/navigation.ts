@@ -1767,9 +1767,10 @@ export const probes: Probe[] = [
               if (touches) containers.push(element);
             }
             // Every region the bar overlays is measured at its own end, tallest first.
-            return containers.length
-              ? containers.sort((a, b) => b.clientHeight - a.clientHeight)
-              : [document.scrollingElement ?? document.documentElement];
+            const page = document.scrollingElement ?? document.documentElement;
+            // The document is a region too when it scrolls beneath the bar beside the panes.
+            if (!containers.length || page.scrollHeight > page.clientHeight + 1) containers.push(page);
+            return containers.sort((a, b) => b.clientHeight - a.clientHeight);
           };
           const bars = [...root.querySelectorAll("*")].filter((element) => {
             const style = getComputedStyle(element);
