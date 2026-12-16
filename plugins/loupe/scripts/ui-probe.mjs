@@ -6110,6 +6110,9 @@ var probes2 = [
         for (const parent of [root, ...root.querySelectorAll("*")]) {
           if (parent.matches("table, thead, tbody, tfoot, tr"))
             continue;
+          const kids = [...parent.children].filter(shown).map((child) => child.getBoundingClientRect());
+          if (kids.some((a, index) => kids.slice(index + 1).some((b) => Math.abs(a.left - b.left) > 2 && a.top < b.bottom - 1 && b.top < a.bottom - 1)))
+            continue;
           const groups = new Map;
           for (const child of parent.children) {
             if (!shown(child))
@@ -8745,6 +8748,14 @@ var probes5 = [
             continue;
           const container = containerOf(element);
           if (!container)
+            continue;
+          let floating = false;
+          for (let node = element.parentElement;node && node !== container; node = node.parentElement) {
+            const wrapper = getComputedStyle(node).position;
+            if (wrapper === "fixed" || wrapper === "absolute")
+              floating = true;
+          }
+          if (floating)
             continue;
           groups.set(container, [
             ...groups.get(container) ?? [],

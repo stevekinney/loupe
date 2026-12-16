@@ -1602,6 +1602,16 @@ export const probes: Probe[] = [
         let measured = 0;
         for (const parent of [root, ...root.querySelectorAll("*")]) {
           if (parent.matches("table, thead, tbody, tfoot, tr")) continue;
+          // A parent whose children sit side by side is a grid, whatever classes the columns carry.
+          const kids = [...parent.children].filter(shown).map((child) => child.getBoundingClientRect());
+          if (
+            kids.some((a, index) =>
+              kids.slice(index + 1).some(
+                (b) => Math.abs(a.left - b.left) > 2 && a.top < b.bottom - 1 && b.top < a.bottom - 1,
+              ),
+            )
+          )
+            continue;
           const groups = new Map<string, Element[]>();
           for (const child of parent.children) {
             if (!shown(child)) continue;

@@ -911,6 +911,13 @@ export const probes: Probe[] = [
           if (rect.width < 1 || rect.height < 1) continue;
           const container = containerOf(element);
           if (!container) continue;
+          // A control inside a floating wrapper is out of flow too, even when its own position is static.
+          let floating = false;
+          for (let node = element.parentElement; node && node !== container; node = node.parentElement) {
+            const wrapper = getComputedStyle(node).position;
+            if (wrapper === "fixed" || wrapper === "absolute") floating = true;
+          }
+          if (floating) continue;
           groups.set(container, [
             ...(groups.get(container) ?? []),
             { element, rect },

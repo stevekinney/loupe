@@ -774,6 +774,18 @@ test("UI-280 fails actions that sit on a different edge in each row, and passes 
   expect(await runProbe(left, false, "UI-280")).toEqual({ status: "pass" });
 });
 
+test("UI-280 leaves a button inside a floating wrapper alone", async () => {
+  const floating = page(
+    `<section class="card" style="position:relative;height:160px"><div style="position:absolute;top:8px;right:8px"><button>Help</button></div><div style="position:absolute;left:8px;bottom:8px"><button>Save</button></div></section>`,
+  );
+  const result = await runProbe(floating, false, "UI-280");
+  expect(result.status).not.toBe("fail");
+  const flow = page(
+    `<section class="card"><div style="text-align:right"><button>Help</button></div><p>Body</p><div><button>Save</button></div></section>`,
+  );
+  expect((await runProbe(flow, false, "UI-280")).status).toBe("fail");
+});
+
 test("UI-280 passes buttons side by side in one row, even at both ends of it", async () => {
   const row = page(
     `<section class="card"><div style="display:flex;justify-content:space-between"><button>Back</button><button>Next</button></div></section>`,
@@ -932,6 +944,14 @@ test("UI-283 fails a list whose every row draws its own frame, and passes divide
 test("UI-283 counts a hard offset shadow on both axes as a frame, and one axis as a divider", async () => {
   expect((await runProbe(rows("box-shadow:2px 2px 0 #000"), false, "UI-283")).status).toBe("fail");
   expect(await runProbe(rows("box-shadow:0 1px 0 #d4d9e1"), false, "UI-283")).toEqual({ status: "pass" });
+});
+
+test("UI-283 leaves a grid alone when its columns carry different classes", async () => {
+  const card = (cls: string) => `<div class="${cls}" style="border:1px solid #ccc;padding:8px">Card</div>`;
+  const grid = page(
+    `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;width:400px">${[0, 1, 2, 3, 4, 5].map((index) => card(index % 2 ? "secondary" : "primary")).join("")}</div>`,
+  );
+  expect((await runProbe(grid, false, "UI-283")).status).not.toBe("fail");
 });
 
 test("UI-283 leaves two rows, a grid of cards, tall cards and choice rows alone", async () => {
