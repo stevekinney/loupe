@@ -651,9 +651,9 @@ const splitUnitProbe: Probe = {
     const measure = (zoom: boolean) =>
       scope.evaluate((root, zoomed) => {
         const unit =
-          "(?:ms|sec(?:onds?)?|s|min(?:utes?)?|hrs?|hours?|days?|weeks?|months?|years?|kb|mb|gb|tb|kg|g|lbs?|oz|km|miles?|cm|mm|ft|users?|files?|items?|%|USD|EUR|GBP)";
+          "(?:ms|sec(?:onds?)?|s|min(?:utes?)?|hrs?|hours?|days?|weeks?|months?|years?|kb|mb|gb|tb|kg|g|lbs?|oz|km|miles?|cm|mm|ft|users?|files?|items?|%|USD|EUR|GBP|[ap]\\.?m\\.?)";
         const pattern = new RegExp(
-          `(?<![\\p{L}\\d])(\\d[\\d.,]*)([ \\t\\n\\r\\u00a0\\u202f]+)(${unit})(?![\\p{L}])`,
+          `(?<![\\p{L}\\d])(\\d[\\d.,]*(?::\\d{2}){0,2})([ \\t\\n\\r\\u00a0\\u202f]+)(${unit})(?![\\p{L}])`,
           "giu",
         );
         const previousSize = document.documentElement.style.fontSize;

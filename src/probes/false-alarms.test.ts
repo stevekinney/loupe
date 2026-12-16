@@ -634,3 +634,26 @@ test("UI-277 still fails a ring-framed inner panel while a button inside it has 
     await page.close();
   }
 });
+
+// UI-206: a clock time is a number and a unit. "9:00 AM" broke as "9:00" over "AM" in a narrow schedule column.
+const narrowTime = (inner: string, width: number) =>
+  `<!doctype html><title>Schedule</title><body style="font:16px sans-serif;margin:0"><p style="width:${width}px;margin:0">${inner}</p></body>`;
+
+test("UI-206 fails a clock time whose AM or PM breaks onto the next line", async () => {
+  for (const time of ["9:00 AM", "9:00 pm", "9 PM", "9:00 a.m.", "11:30 p.m."]) {
+    const result = await runProbe(narrowTime(time, 20), false, "UI-206");
+    expect({ time, status: result.status }).toEqual({ time, status: "fail" });
+  }
+});
+
+test("UI-206 passes a clock time kept on one line", async () => {
+  const cases: [string, number][] = [
+    ["9:00&nbsp;AM", 20],
+    ['<span style="white-space:nowrap">9:00 AM</span>', 20],
+    ["9:00 AM", 400],
+  ];
+  for (const [time, width] of cases) {
+    const result = await runProbe(narrowTime(time, width), false, "UI-206");
+    expect({ time, status: result.status }).toEqual({ time, status: "pass" });
+  }
+});

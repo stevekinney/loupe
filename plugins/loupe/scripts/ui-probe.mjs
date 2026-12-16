@@ -3056,7 +3056,7 @@ var defects_default = [
     fix: "Join the number and unit with a non-breaking space, or wrap the pair in white-space: nowrap.",
     detection: {
       tier: "dom",
-      check: "At viewport widths of 320px and 200% text zoom, find text nodes matching a number, whitespace and a unit word, and use `Range.getClientRects` on the last character of the number and the first character of the unit. Fail each pair whose rects sit on different lines.",
+      check: "At viewport widths of 320px and 200% text zoom, find text nodes matching a number (or a clock time such as 9:00), whitespace and a unit word (including AM and PM), and use `Range.getClientRects` on the last character of the number and the first character of the unit. Fail each pair whose rects sit on different lines.",
       threshold: "For every number-unit pair, the tops of the two character rects differ by less than half the line height (same line) at 320 CSS px width; a pair joined by U+00A0 or inside `white-space: nowrap` cannot fail.",
       question: null,
       alternatives: []
@@ -23605,8 +23605,8 @@ var splitUnitProbe = {
   calibration: { representable: true },
   async run({ page, scope, mode }) {
     const measure = (zoom) => scope.evaluate((root, zoomed) => {
-      const unit = "(?:ms|sec(?:onds?)?|s|min(?:utes?)?|hrs?|hours?|days?|weeks?|months?|years?|kb|mb|gb|tb|kg|g|lbs?|oz|km|miles?|cm|mm|ft|users?|files?|items?|%|USD|EUR|GBP)";
-      const pattern = new RegExp(`(?<![\\p{L}\\d])(\\d[\\d.,]*)([ \\t\\n\\r\\u00a0\\u202f]+)(${unit})(?![\\p{L}])`, "giu");
+      const unit = "(?:ms|sec(?:onds?)?|s|min(?:utes?)?|hrs?|hours?|days?|weeks?|months?|years?|kb|mb|gb|tb|kg|g|lbs?|oz|km|miles?|cm|mm|ft|users?|files?|items?|%|USD|EUR|GBP|[ap]\\.?m\\.?)";
+      const pattern = new RegExp(`(?<![\\p{L}\\d])(\\d[\\d.,]*(?::\\d{2}){0,2})([ \\t\\n\\r\\u00a0\\u202f]+)(${unit})(?![\\p{L}])`, "giu");
       const previousSize = document.documentElement.style.fontSize;
       if (zoomed)
         document.documentElement.style.fontSize = "200%";
