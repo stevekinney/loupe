@@ -17952,26 +17952,11 @@ var probes17 = [
                 return [node];
             }
           }
-          const containers = [];
-          const outer = document.scrollingElement ?? document.documentElement;
-          const outerSaved = outer.scrollTop;
-          outer.scrollTo({ top: outer.scrollHeight, behavior: "instant" });
-          const barRect = bar.getBoundingClientRect();
-          for (const element of [root, ...root.querySelectorAll("*")]) {
-            if (bar.contains(element) || !/auto|scroll|overlay/.test(getComputedStyle(element).overflowY))
-              continue;
-            if (element.scrollHeight <= element.clientHeight + 1)
-              continue;
-            const rect = element.getBoundingClientRect();
-            const touches = Math.min(rect.right, barRect.right) > Math.max(rect.left, barRect.left) && rect.bottom >= barRect.top - 1 && rect.top < barRect.bottom;
-            if (touches)
-              containers.push(element);
-          }
-          outer.scrollTo({ top: outerSaved, behavior: "instant" });
-          const page = outer;
-          if (!containers.length || page.scrollHeight > page.clientHeight + 1)
-            containers.push(page);
-          return containers.sort((a, b) => b.clientHeight - a.clientHeight);
+          const regions = [document.scrollingElement ?? document.documentElement];
+          for (const element of [root, ...root.querySelectorAll("*")])
+            if (!bar.contains(element) && /auto|scroll|overlay/.test(getComputedStyle(element).overflowY) && element.scrollHeight > element.clientHeight + 1 && !regions.includes(element))
+              regions.push(element);
+          return regions;
         };
         const bars = [...root.querySelectorAll("*")].filter((element) => {
           const style = getComputedStyle(element);

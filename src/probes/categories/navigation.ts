@@ -1752,30 +1752,19 @@ export const probes: Probe[] = [
                   return [node];
               }
             }
-            // A fixed bar overlays the viewport, so the content it covers may scroll inside a tall container of its own.
-            const containers: Element[] = [];
-            // A pane that starts below the fold only reaches the bar once the document has scrolled, so look from there.
-            const outer = document.scrollingElement ?? document.documentElement;
-            const outerSaved = outer.scrollTop;
-            outer.scrollTo({ top: outer.scrollHeight, behavior: "instant" });
-            const barRect = bar.getBoundingClientRect();
-            for (const element of [root, ...root.querySelectorAll("*")]) {
-              if (bar.contains(element) || !/auto|scroll|overlay/.test(getComputedStyle(element).overflowY)) continue;
-              if (element.scrollHeight <= element.clientHeight + 1) continue;
-              const rect = element.getBoundingClientRect();
-              // The region may end exactly where the bar begins, so touching its top edge counts as docked to it.
-              const touches =
-                Math.min(rect.right, barRect.right) > Math.max(rect.left, barRect.left) &&
-                rect.bottom >= barRect.top - 1 &&
-                rect.top < barRect.bottom;
-              if (touches) containers.push(element);
-            }
-            // Every region the bar overlays is measured at its own end, tallest first.
-            outer.scrollTo({ top: outerSaved, behavior: "instant" });
-            const page = outer;
-            // The document is a region too when it scrolls beneath the bar beside the panes.
-            if (!containers.length || page.scrollHeight > page.clientHeight + 1) containers.push(page);
-            return containers.sort((a, b) => b.clientHeight - a.clientHeight);
+            // A fixed bar overlays the viewport, so what it covers may sit in the document or in any scrolling region.
+            // Every region is taken to its end, outer before inner, so a region that only reaches the bar once its
+            // ancestor has moved is still measured at its own end.
+            const regions: Element[] = [document.scrollingElement ?? document.documentElement];
+            for (const element of [root, ...root.querySelectorAll("*")])
+              if (
+                !bar.contains(element) &&
+                /auto|scroll|overlay/.test(getComputedStyle(element).overflowY) &&
+                element.scrollHeight > element.clientHeight + 1 &&
+                !regions.includes(element)
+              )
+                regions.push(element);
+            return regions;
           };
           const bars = [...root.querySelectorAll("*")].filter((element) => {
             const style = getComputedStyle(element);

@@ -1157,6 +1157,15 @@ test("UI-285 measures a short pane the bar overlays", async () => {
   expect((await runProbe(short("0"), false, "UI-285")).status).toBe("fail");
 });
 
+test("UI-285 measures a pane nested at the end of another scrolling pane", async () => {
+  const nested = (padding: string) =>
+    page(
+      `<style>html,body{margin:0;height:100%;overflow:hidden}.outer{height:100vh;overflow-y:auto}.inner{height:100vh;overflow-y:auto}ul{list-style:none;margin:0;padding:0 0 ${padding}}</style><div class="outer"><div style="height:120vh">Intro</div><div class="inner"><ul>${Array.from({ length: 30 }, (_, index) => `<li style="padding:10px 0">Row ${index + 1}</li>`).join("")}</ul></div></div><div style="position:fixed;left:0;right:0;bottom:0;height:56px;background:#eef;display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:0 16px"><button>Cancel</button><button>Save</button></div>`,
+    );
+  expect(await runProbe(nested("64px"), false, "UI-285")).toEqual({ status: "pass" });
+  expect((await runProbe(nested("0"), false, "UI-285")).status).toBe("fail");
+});
+
 test("UI-285 tests each text fragment, not the box around all of them", async () => {
   const sideBar = page(
     `<main><p style="margin:0;line-height:40px">${"Words that fill every line of the paragraph across the page. ".repeat(60)}<br>End.</p></main><div style="position:fixed;right:0;bottom:0;width:60%;height:56px;background:#eef;display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:0 16px"><button>Cancel</button><button>Save</button></div>`,
