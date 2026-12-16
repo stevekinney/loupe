@@ -913,6 +913,13 @@ test("UI-282 fails a toggle beside a heading that wraps, and passes a short head
   expect(await runProbe(stacked, false, "UI-282")).toEqual({ status: "pass" });
 });
 
+test("UI-282 counts the lines of heading text inside a display-contents wrapper", async () => {
+  const wrapped = page(
+    `<div style="display:flex;gap:12px;align-items:center;width:340px"><h2 style="margin:0"><span style="display:contents">Quarterly revenue by region and product line across every market we serve</span></h2>${toggle}</div>`,
+  );
+  expect((await runProbe(wrapped, false, "UI-282")).status).toBe("fail");
+});
+
 test("UI-282 counts only controls that render in the group", async () => {
   const hidden = page(
     `<div style="display:flex;gap:12px;align-items:center;width:340px">${longHeading}<div><button>Options</button><button hidden>Chart</button></div></div>`,
@@ -1267,6 +1274,10 @@ test("UI-286 ignores a button that submits a different form", async () => {
 
 test("UI-286 reads a button's label, not its submitted value", async () => {
   expect(await runProbe(profile(`<p>Change a value to save</p><button type="button" value="profile">Save</button>`), false, "UI-286")).toEqual({ status: "pass" });
+});
+
+test("UI-286 reads hint text inside a display-contents wrapper", async () => {
+  expect((await runProbe(profile(`<p>Change a value <span style="display:contents">to save</span></p>`), false, "UI-286")).status).toBe("fail");
 });
 
 test("UI-286 leaves other uses of the words alone", async () => {

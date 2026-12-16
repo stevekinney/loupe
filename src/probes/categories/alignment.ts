@@ -1456,6 +1456,12 @@ export const probes: Probe[] = [
               return false;
           return true;
         };
+        const renders = (element: Element | null) => {
+          // A display:contents wrapper has no box, so its text renders when the nearest ancestor with a box does.
+          let boxed: Element | null = element;
+          while (boxed && boxed.parentElement && getComputedStyle(boxed).display === "contents") boxed = boxed.parentElement;
+          return boxed !== null && boxed.checkVisibility({ visibilityProperty: true });
+        };
         // Text rectangles on one rendered line share vertical space even when an inline element changes the font size,
         // so a rectangle joins a line when its midpoint falls inside that line's span, or the line's midpoint inside its own.
         const lineCount = (element: Element) => {
@@ -1463,7 +1469,7 @@ export const probes: Probe[] = [
           const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
           for (let node = walker.nextNode(); node; node = walker.nextNode()) {
             if (!node.textContent?.trim()) continue;
-            if (!node.parentElement?.checkVisibility({ visibilityProperty: true })) continue;
+            if (!renders(node.parentElement)) continue;
             // Text taken out of the flow, such as an offscreen accessibility suffix, is not a line of the heading.
             let outOfFlow = false;
             for (let up: Element | null = node.parentElement; up && up !== element; up = up.parentElement)
@@ -1661,12 +1667,18 @@ export const probes: Probe[] = [
           `${element.tagName.toLowerCase()}${element.id ? `#${element.id}` : ""}`;
         const shown = (element: Element) =>
           element.checkVisibility({ visibilityProperty: true });
+        const renders = (element: Element | null) => {
+          // A display:contents wrapper has no box, so its text renders when the nearest ancestor with a box does.
+          let boxed: Element | null = element;
+          while (boxed && boxed.parentElement && getComputedStyle(boxed).display === "contents") boxed = boxed.parentElement;
+          return boxed !== null && boxed.checkVisibility({ visibilityProperty: true });
+        };
         /** The left edge and bottom of the first rendered line of text under `element`, skipping `skip`. */
         const firstLine = (element: Element, skip: Element[]) => {
           const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
           for (let node = walker.nextNode(); node; node = walker.nextNode()) {
             if (!node.textContent?.trim()) continue;
-            if (!node.parentElement?.checkVisibility({ visibilityProperty: true })) continue;
+            if (!renders(node.parentElement)) continue;
             if (skip.some((other) => other.contains(node))) continue;
             const range = document.createRange();
             range.selectNodeContents(node);

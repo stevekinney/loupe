@@ -5983,13 +5983,19 @@ var probes2 = [
               return false;
           return true;
         };
+        const renders = (element) => {
+          let boxed = element;
+          while (boxed && boxed.parentElement && getComputedStyle(boxed).display === "contents")
+            boxed = boxed.parentElement;
+          return boxed !== null && boxed.checkVisibility({ visibilityProperty: true });
+        };
         const lineCount = (element) => {
           const lines = [];
           const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
           for (let node = walker.nextNode();node; node = walker.nextNode()) {
             if (!node.textContent?.trim())
               continue;
-            if (!node.parentElement?.checkVisibility({ visibilityProperty: true }))
+            if (!renders(node.parentElement))
               continue;
             let outOfFlow = false;
             for (let up = node.parentElement;up && up !== element; up = up.parentElement)
@@ -6156,12 +6162,18 @@ var probes2 = [
       const outcome = await scope.evaluate((root) => {
         const name = (element) => `${element.tagName.toLowerCase()}${element.id ? `#${element.id}` : ""}`;
         const shown = (element) => element.checkVisibility({ visibilityProperty: true });
+        const renders = (element) => {
+          let boxed = element;
+          while (boxed && boxed.parentElement && getComputedStyle(boxed).display === "contents")
+            boxed = boxed.parentElement;
+          return boxed !== null && boxed.checkVisibility({ visibilityProperty: true });
+        };
         const firstLine = (element, skip) => {
           const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
           for (let node = walker.nextNode();node; node = walker.nextNode()) {
             if (!node.textContent?.trim())
               continue;
-            if (!node.parentElement?.checkVisibility({ visibilityProperty: true }))
+            if (!renders(node.parentElement))
               continue;
             if (skip.some((other) => other.contains(node)))
               continue;
@@ -17997,7 +18009,7 @@ var probes17 = [
               const style = getComputedStyle(element);
               if (["fixed", "absolute", "sticky"].includes(style.position))
                 continue;
-              if (!shown(element))
+              if (getComputedStyle(element).display === "contents" ? !element.parentElement || !shown(element.parentElement) : !shown(element))
                 continue;
               const parts = [];
               if (media.has(element.tagName.toUpperCase()))
@@ -19684,6 +19696,12 @@ var probes19 = [
             containers.add(form);
         const findings = [];
         const hints = new Map;
+        const renders = (element) => {
+          let boxed = element;
+          while (boxed && boxed.parentElement && getComputedStyle(boxed).display === "contents")
+            boxed = boxed.parentElement;
+          return boxed !== null && boxed.checkVisibility({ visibilityProperty: true });
+        };
         const visibleText = (element) => {
           let text = "";
           let previous = null;
@@ -19691,10 +19709,10 @@ var probes19 = [
           const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
           for (let node = walker.nextNode();node; node = walker.nextNode()) {
             const owner = node.parentElement;
-            if (!owner || !shown(owner))
+            if (!owner || !renders(owner))
               continue;
             let block = owner;
-            while (block && block !== element && getComputedStyle(block).display.startsWith("inline"))
+            while (block && block !== element && /^(inline|contents)/.test(getComputedStyle(block).display))
               block = block.parentElement;
             let breaks = previous !== null && block !== previousBlock;
             if (previous && !breaks) {

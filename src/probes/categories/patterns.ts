@@ -898,6 +898,12 @@ export const probes: Probe[] = [
         const hints = new Map<Element, string>();
         // The hint is matched on an element's combined text, so inline markup inside it does not split the phrase.
         // Only text that renders counts: a hidden fragment inside the hint is not part of what the person reads.
+        const renders = (element: Element | null) => {
+          // A display:contents wrapper has no box, so its text renders when the nearest ancestor with a box does.
+          let boxed: Element | null = element;
+          while (boxed && boxed.parentElement && getComputedStyle(boxed).display === "contents") boxed = boxed.parentElement;
+          return boxed !== null && boxed.checkVisibility({ visibilityProperty: true });
+        };
         const visibleText = (element: Element) => {
           let text = "";
           let previous: Node | null = null;
@@ -905,10 +911,10 @@ export const probes: Probe[] = [
           const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
           for (let node = walker.nextNode(); node; node = walker.nextNode()) {
             const owner = node.parentElement;
-            if (!owner || !shown(owner)) continue;
+            if (!owner || !renders(owner)) continue;
             // A line break or a block boundary between two pieces of text is a space, as it is on screen.
             let block: Element | null = owner;
-            while (block && block !== element && getComputedStyle(block).display.startsWith("inline")) block = block.parentElement;
+            while (block && block !== element && /^(inline|contents)/.test(getComputedStyle(block).display)) block = block.parentElement;
             let breaks = previous !== null && block !== previousBlock;
             if (previous && !breaks) {
               const gap = document.createRange();

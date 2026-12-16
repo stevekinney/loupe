@@ -1805,7 +1805,8 @@ export const probes: Probe[] = [
                 if (bar.contains(element) || element.contains(bar)) continue;
                 const style = getComputedStyle(element);
                 if (["fixed", "absolute", "sticky"].includes(style.position)) continue;
-                if (!shown(element)) continue;
+                // A display:contents wrapper has no box, but its text renders where its parent's does.
+                if (getComputedStyle(element).display === "contents" ? !element.parentElement || !shown(element.parentElement) : !shown(element)) continue;
                 // Text is measured by where each rendered fragment is, so padding that reserves room for the bar is not
                 // content and two fragments are never tested as one box.
                 type Box = { left: number; right: number; top: number; bottom: number };
