@@ -19813,10 +19813,14 @@ ${"x".repeat(200)}`);
           const visuallyHidden = (title) => {
             for (let element = title;element && element !== document.body; element = element.parentElement) {
               const style = getComputedStyle(element);
+              if (style.display === "contents")
+                continue;
               const rect = element.getBoundingClientRect();
-              if (rect.width <= 1 || rect.height <= 1)
+              const clips = style.overflowX !== "visible" || style.overflowY !== "visible";
+              if (clips && (rect.width <= 1 || rect.height <= 1))
                 return true;
-              if (style.clip.startsWith("rect("))
+              const positioned = style.position === "absolute" || style.position === "fixed";
+              if (positioned && style.clip.startsWith("rect("))
                 return true;
               if (/inset\(\s*(50|100)%/.test(style.clipPath))
                 return true;

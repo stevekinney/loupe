@@ -1448,3 +1448,12 @@ test("UI-161 still fails a badge parked on a title, below the fold, and with poi
   expect(scrollY).toBe(0);
   expect((await runProbe(parked("", "pointer-events:none"), false, "UI-161")).status).toBe("fail");
 });
+
+test("UI-161 still fails a parked badge whose title sits in a boxless or zero-height wrapper", async () => {
+  const wrapped = (wrapper: string) =>
+    page(
+      `<div style="width:210px;position:relative"><div style="${wrapper}"><b style="display:block">Quarterly billing report</b></div><span style="position:absolute;top:2px;left:120px;${pill}">New</span></div>`,
+    );
+  expect((await runProbe(wrapped("display:contents"), false, "UI-161")).status).toBe("fail");
+  expect((await runProbe(wrapped("height:0"), false, "UI-161")).status).toBe("fail");
+});

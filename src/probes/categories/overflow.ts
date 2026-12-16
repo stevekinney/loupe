@@ -1178,9 +1178,16 @@ const probeList: Probe[] = [
                 element = element.parentElement
               ) {
                 const style = getComputedStyle(element);
+                // A display: contents wrapper has no box, and a tiny box that does not clip still paints its children.
+                if (style.display === "contents") continue;
                 const rect = element.getBoundingClientRect();
-                if (rect.width <= 1 || rect.height <= 1) return true;
-                if (style.clip.startsWith("rect(")) return true;
+                const clips =
+                  style.overflowX !== "visible" ||
+                  style.overflowY !== "visible";
+                if (clips && (rect.width <= 1 || rect.height <= 1)) return true;
+                const positioned =
+                  style.position === "absolute" || style.position === "fixed";
+                if (positioned && style.clip.startsWith("rect(")) return true;
                 if (/inset\(\s*(50|100)%/.test(style.clipPath)) return true;
               }
               return false;
