@@ -38,10 +38,13 @@ import {
 } from "../verify/record";
 import { parseSteps } from "../verify/steps";
 import {
+  categoryKeys,
+  defaultProbes,
   loadPlaywright,
   probeExitCode,
   runProbes,
   selectProbes,
+  unknownCategories,
 } from "./run-probes";
 
 const usage = `Usage: ui-verify <command> [options]
@@ -49,6 +52,7 @@ const usage = `Usage: ui-verify <command> [options]
 Commands:
   capture    --page <name>=<url> (repeat for each page and state) [--tier quick|full]
              [--widths 375,1280] [--themes light,dark] [--category <keys>] [--rules <ids>]
+             (with neither, every rendered-measurement probe runs)
              [--step <page>=<action>] (repeat; a page's steps run in order before its capture)
              [--ready <page>=<selector>] [--probe-scope <page>=<selector>]
              [--require-probe <page>=<ids>] (repeat per page)
@@ -80,6 +84,18 @@ const readJson = <T>(path: string): T =>
 const writeJson = (path: string, value: unknown) =>
   writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
 
+/** The git checkout a folder is in and its commit, or null when it is not in one. */
+function checkoutAt(directory: string): { root: string; sha: string } | null {
+  const root = run("git", ["-C", directory, "rev-parse", "--show-toplevel"]);
+  const sha = root ? run("git", ["-C", directory, "rev-parse", "HEAD"]) : null;
+  return root && sha ? { root, sha } : null;
+}
+
+const within = (checkout: string, directory: string) => {
+  const inside = relative(checkout, directory);
+  return inside === "" || (!inside.startsWith("..") && !inside.startsWith("/"));
+};
+
 /** Which process listens on a local port, and which folder it runs from. */
 function findListener(origin: string, checkout: string): Listener {
   const url = new URL(origin);
@@ -110,13 +126,14 @@ function findListener(origin: string, checkout: string): Listener {
       checked: false,
       reason: `could not read the working folder of process ${pid}`,
     };
-  const inside = relative(checkout, directory);
+  const served = checkoutAt(directory);
   return {
     checked: true,
     pid: Number(pid),
     directory,
-    inCheckout:
-      inside === "" || (!inside.startsWith("..") && !inside.startsWith("/")),
+    inCheckout: within(checkout, directory),
+    checkout: served?.root ?? null,
+    commit: served?.sha ?? null,
   };
 }
 
@@ -216,17 +233,26 @@ async function capture(
   }
   const rules = values.rules as string | undefined;
   const category = values.category as string | undefined;
-  const probes = rules || category ? selectProbes(rules, category) : [];
-  if ((rules || category) && probes.length === 0) {
+  const unknown = unknownCategories(category);
+  if (unknown.length) {
+    console.error(
+      `Unknown category ${unknown.map((key) => `"${key}"`).join(", ")}. Valid categories: ${categoryKeys().join(", ")}.`,
+    );
+    return 2;
+  }
+  // With no selection, run every rendered-measurement probe: a capture that measures nothing reads as clean.
+  const defaultSelection = !rules && !category;
+  const probes = defaultSelection ? defaultProbes() : selectProbes(rules, category);
+  if (probes.length === 0) {
     console.error(
       "No probes match those rules or categories. Run ui-probe --list to see them.",
     );
     return 2;
   }
-  const checkout =
-    run("git", ["rev-parse", "--show-toplevel"]) ?? process.cwd();
-  const sha = run("git", ["rev-parse", "HEAD"]);
-  const initialStatus = run("git", ["status", "--porcelain"]);
+  const workingCheckout = run("git", ["rev-parse", "--show-toplevel"]);
+  let checkout = workingCheckout ?? process.cwd();
+  let sha = run("git", ["rev-parse", "HEAD"]);
+  let initialStatus = run("git", ["status", "--porcelain"]);
   const base = (values.base as string | undefined) ?? null;
   let weakenedChecks = null;
   if (base) {
@@ -267,7 +293,22 @@ async function capture(
     origins.map((origin) => [origin, findListener(origin, checkout)]),
   );
 
-  const { chromium } = loadPlaywright();
+  // A page served from a local checkout may be served by the checkout that has Playwright installed.
+  const servedDirectories = Object.values(listeners).flatMap((listener) =>
+    listener.checked ? [listener.directory] : [],
+  );
+  // Run from a folder that is not a git checkout, the record is about the checkout that serves the page.
+  const servedCheckout = Object.values(listeners).find(
+    (listener) => listener.checked && listener.checkout && listener.commit,
+  );
+  if (!workingCheckout && servedCheckout?.checked && servedCheckout.checkout && servedCheckout.commit) {
+    checkout = servedCheckout.checkout;
+    sha = servedCheckout.commit;
+    initialStatus = run("git", ["-C", checkout, "status", "--porcelain"]);
+    for (const listener of Object.values(listeners))
+      if (listener.checked) listener.inCheckout = within(checkout, listener.directory);
+  }
+  const { chromium } = loadPlaywright(servedDirectories);
   const browser = await chromium.launch({ headless: true });
   const cells: Cell[] = [];
   const probeRuns: ProbeRun[] = [];
@@ -322,8 +363,8 @@ async function capture(
         ? {
             sha,
             dirty: initialStatus !== "" ||
-              run("git", ["rev-parse", "HEAD"]) !== sha ||
-              run("git", ["status", "--porcelain"]) !== "",
+              run("git", ["-C", checkout, "rev-parse", "HEAD"]) !== sha ||
+              run("git", ["-C", checkout, "status", "--porcelain"]) !== "",
           }
         : null,
       checkout,
@@ -349,6 +390,7 @@ async function capture(
         widths,
         themes,
         probesSelected: probeRuns.length > 0,
+        defaultProbes: defaultSelection,
         base,
         steppedPages: [...steps.keys()],
       }),

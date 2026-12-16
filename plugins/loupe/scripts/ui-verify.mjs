@@ -84,6 +84,53 @@ function describeChange(change) {
 }
 
 // src/verify/page-ready.ts
+var openEnded = new Set(["eventsource", "websocket", "media", "ping"]);
+function watchRequests(page) {
+  const inflight = new Set;
+  let waiters = [];
+  const done = (request) => {
+    inflight.delete(request);
+    if (inflight.size === 0) {
+      const ready = waiters;
+      waiters = [];
+      for (const resolve of ready)
+        resolve();
+    }
+  };
+  const started = (request) => {
+    if (!openEnded.has(request.resourceType()))
+      inflight.add(request);
+  };
+  page.on("request", started);
+  page.on("requestfinished", done);
+  page.on("requestfailed", done);
+  const idle = () => inflight.size === 0 ? Promise.resolve() : new Promise((resolve) => waiters.push(resolve));
+  const paint = () => page.evaluate(async () => {
+    await document.fonts.ready;
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  });
+  const settle = async () => {
+    do {
+      await idle();
+      await paint();
+    } while (inflight.size > 0);
+    return true;
+  };
+  return {
+    settled: () => {
+      let timer;
+      const bound = new Promise((resolve) => {
+        timer = setTimeout(() => resolve(false), 5000);
+      });
+      return Promise.race([settle().catch(() => false), bound]).finally(() => clearTimeout(timer));
+    },
+    stop: () => {
+      page.off("request", started);
+      page.off("requestfinished", done);
+      page.off("requestfailed", done);
+    }
+  };
+}
 async function waitForExpectedState(page, selector) {
   return page.locator(selector).first().waitFor({ state: "visible", timeout: 5000 }).then(() => true, () => false);
 }
@@ -124,9 +171,20 @@ function coverageGaps(options) {
   gaps.push("States other than the pages listed (empty, loading, error, very long content) were not captured unless listed as their own page.");
   if (!options.probesSelected)
     gaps.push("Rendered-measurement and interaction rules: no probes were selected (pass --category or --rules).");
+  if (options.probesSelected && options.defaultProbes)
+    gaps.push("Scripted-interaction rules were not run: no --category or --rules was given, so only the rendered-measurement probes ran.");
   if (!options.base)
     gaps.push("Weakened checks: no --base was given, so the diff was not searched for added skip, only, todo, @ts-ignore or eslint-disable.");
   return gaps;
+}
+function servedFromElsewhere(record, listener) {
+  if (listener.inCheckout)
+    return "same";
+  if (listener.commit === undefined)
+    return "blocker";
+  if (listener.commit && record.commit && listener.commit !== record.commit.sha)
+    return "blocker";
+  return "unverified";
 }
 function assessReadiness(record, ledger) {
   const blockers = [];
@@ -177,8 +235,8 @@ function assessReadiness(record, ledger) {
       if (row.status === "fail")
         blockers.push(`${row.id} failed on ${run.cell ?? run.page}: ${row.detail}`);
   for (const [origin, listener] of Object.entries(record.environment.listeners))
-    if (listener.checked && !listener.inCheckout)
-      blockers.push(`${origin} is served from ${listener.directory}, not from this checkout (${record.checkout}).`);
+    if (listener.checked && servedFromElsewhere(record, listener) === "blocker")
+      blockers.push(`${origin} is served from ${listener.directory}${listener.commit ? ` (a checkout at ${listener.commit.slice(0, 12)})` : ""}, not from this checkout (${record.checkout}${record.commit ? ` at ${record.commit.sha.slice(0, 12)}` : ""}).`);
   for (const hit of record.weakenedChecks ?? [])
     blockers.push(`${hit.file} adds a weakened check: ${hit.line} (remove it, or state why it is needed).`);
   const firstReference = ledger.references.map((reference) => reference.at).sort()[0];
@@ -188,9 +246,12 @@ function assessReadiness(record, ledger) {
     for (const row of run.rows)
       if (row.status === "not-verified")
         notVerified.push(`${row.id} on ${run.cell ?? run.page}: ${row.detail}`);
-  for (const [origin, listener] of Object.entries(record.environment.listeners))
+  for (const [origin, listener] of Object.entries(record.environment.listeners)) {
     if (!listener.checked)
       notVerified.push(`Which checkout serves ${origin}: ${listener.reason}`);
+    else if (servedFromElsewhere(record, listener) === "unverified")
+      notVerified.push(listener.commit && record.commit?.sha === listener.commit ? `${origin} is served from ${listener.directory}, a different checkout at the same commit as this one (${record.checkout}); uncommitted changes in either were not compared.` : `${origin} is served from ${listener.directory}, not the folder capture ran in (${record.checkout}), and one of them is not a git checkout, so whether the page shows this code was not compared.`);
+  }
   for (const cell of record.cells) {
     if (cell.unsettled)
       notVerified.push(`${cell.id}: the DOM was still changing when it was captured.`);
@@ -550,8 +611,8 @@ var plugin_default = {
   name: "loupe",
   displayName: "Loupe",
   icon: "./assets/icon.png",
-  version: "0.9.0",
-  description: "Design guidance, interface rules and visual verification for coding agents: a design step before building, 277 known UI defects each with its fix and check, and screenshots of every state reviewed before the work is called done.",
+  version: "0.11.0",
+  description: "Design guidance, interface rules and visual verification for coding agents: a design step before building, 279 known UI defects each with its fix and check, and screenshots of every state reviewed before the work is called done.",
   author: { name: "Lost Gradient", url: "https://github.com/stevekinney" },
   homepage: "https://github.com/stevekinney/loupe",
   repository: "https://github.com/stevekinney/loupe",
@@ -562,6 +623,136 @@ var plugin_default = {
 // src/cli/run-probes.ts
 import { createRequire } from "node:module";
 import { join as join2 } from "node:path";
+
+// src/catalog/categories.json
+var categories_default = [
+  {
+    key: "overflow",
+    name: "Overflow and clipping",
+    summary: "Content that escapes, gets cut off, or pushes its neighbors around."
+  },
+  {
+    key: "alignment",
+    name: "Alignment and spacing",
+    summary: "Edges, gaps, and rhythm that drift because nothing shared a system."
+  },
+  {
+    key: "type",
+    name: "Typography",
+    summary: "Text that is harder to read than it needs to be."
+  },
+  {
+    key: "color",
+    name: "Color and contrast",
+    summary: "Color that hides information or carries it alone."
+  },
+  {
+    key: "forms",
+    name: "Forms",
+    summary: "Inputs that make people guess, retype, or fail."
+  },
+  {
+    key: "controls",
+    name: "Buttons and controls",
+    summary: "Actions that are hard to find, hit, or trust."
+  },
+  {
+    key: "feedback",
+    name: "Feedback and states",
+    summary: "Empty, loading, saving, and error moments left unhandled."
+  },
+  {
+    key: "navigation",
+    name: "Navigation and layout",
+    summary: "Wayfinding and page chrome that get in the way."
+  },
+  {
+    key: "data",
+    name: "Tables and data",
+    summary: "Numbers, dates, and charts that mislead or slow reading."
+  },
+  {
+    key: "patterns",
+    name: "Anti-patterns",
+    summary: "Designs that work against the person using them."
+  },
+  {
+    key: "modals",
+    name: "Modals and overlays",
+    summary: "Layers that trap people, cover things, or throw away their work."
+  },
+  {
+    key: "a11y",
+    name: "Accessibility",
+    summary: "Interfaces that only work for people who see, point, and move like the designer."
+  },
+  {
+    key: "touch",
+    name: "Touch and mobile",
+    summary: "Desktop assumptions that fall apart on a phone."
+  },
+  {
+    key: "i18n",
+    name: "Internationalization",
+    summary: "Text, names, and numbers that only work in one language or country."
+  },
+  {
+    key: "media",
+    name: "Images and media",
+    summary: "Pictures, video, and icons that crop, blur, blare, or clash."
+  },
+  {
+    key: "copy",
+    name: "Microcopy",
+    summary: "Words in the interface that confuse, blame, or say nothing."
+  },
+  {
+    key: "focus",
+    name: "Keyboard and focus",
+    summary: "Focus that gets clipped, hidden, lost, or sent somewhere the person can't see."
+  },
+  {
+    key: "formmech",
+    name: "Form mechanics",
+    summary: "Form wiring that looks right and behaves wrong: the wrong button submits, the wrong field turns red."
+  },
+  {
+    key: "async",
+    name: "State and timing",
+    summary: "Interfaces that tell the wrong story once requests are slow, fail, or arrive out of order."
+  },
+  {
+    key: "values",
+    name: "Data integrity",
+    summary: "Numbers that are formatted, sorted, or masked into something untrue."
+  },
+  {
+    key: "display",
+    name: "Zoom and display settings",
+    summary: "Layouts that break when people zoom, enlarge text, or turn on high contrast."
+  },
+  {
+    key: "layers",
+    name: "Layers and scrolling",
+    summary: "Stacking, sticking, and scrolling that behave differently from what anyone intended."
+  },
+  {
+    key: "rich",
+    name: "Rich inputs",
+    summary: "Uploads, pickers, and specialty fields that make simple input slow or impossible."
+  },
+  {
+    key: "search",
+    name: "Search and lists",
+    summary: "Finding, filtering, and acting on many items at once."
+  },
+  {
+    key: "prompts",
+    name: "Prompts and notifications",
+    summary: "Interruptions that ask at the wrong time, nag, or never go away."
+  }
+];
+
 // src/catalog/defects.json
 var defects_default = [
   {
@@ -3614,7 +3805,7 @@ var defects_default = [
     fix: "Join the number and unit with a non-breaking space, or wrap the pair in white-space: nowrap.",
     detection: {
       tier: "dom",
-      check: "At viewport widths of 320px and 200% text zoom, find text nodes matching a number, whitespace and a unit word, and use `Range.getClientRects` on the last character of the number and the first character of the unit. Fail each pair whose rects sit on different lines.",
+      check: "At viewport widths of 320px and 200% text zoom, find text nodes matching a number (or a clock time such as 9:00), whitespace and a unit word (including AM and PM), and use `Range.getClientRects` on the last character of the number and the first character of the unit. Fail each pair whose rects sit on different lines.",
       threshold: "For every number-unit pair, the tops of the two character rects differ by less than half the line height (same line) at 320 CSS px width; a pair joined by U+00A0 or inside `white-space: nowrap` cannot fail.",
       question: null,
       alternatives: []
@@ -4658,10 +4849,39 @@ var defects_default = [
         "Static pre-filter: find components that set both a border (or shadow) and a radius, and check where each is placed inside another such component"
       ]
     }
+  },
+  {
+    id: "UI-278",
+    category: "alignment",
+    title: "A group heading off its rows' text edge",
+    why: "The rows took an inset and the heading above them did not, or the other way round, so the heading's first letter starts a few pixels left or right of the text it names. The near miss reads as a mistake: too small to be an indent, too large to be rounding. It shows up when a grouped table stacks into cards on a phone.",
+    fix: "Give the heading and its rows the same inline padding, from one shared value, so their text starts on one edge. Indent a nested level by a full step (20px or more), never by a few pixels.",
+    detection: {
+      tier: "dom",
+      check: "For each group heading (a `th` with scope colgroup or rowgroup in a row of its own, or the first child heading of a `[role=rowgroup]`, `[role=group]` or list item) that has rows beneath it, use `Range.getClientRects` on the first non-space character of the heading and of the first row that has text, and compare their inline-start edges. Run it at 320px as well as at desktop width, since a stacked table changes both insets.",
+      threshold: "The two edges differ by 2px or less, or by 20px or more (a deliberate indent of a nested level). A difference of more than 2px and less than 20px fails.",
+      question: null,
+      alternatives: []
+    }
+  },
+  {
+    id: "UI-279",
+    category: "type",
+    title: "Punctuation stranded on a line of its own",
+    why: "When a long token (a URL, a hash, a quoted string) fills the row, the comma, full stop or closing bracket that follows it has nowhere to go and wraps onto a line by itself. A lone comma on a line reads as a rendering glitch, and in a code block it looks like a line of source that is not there.",
+    fix: "Let the long line scroll (white-space: pre with overflow-x: auto) instead of wrapping a code block, or give the token a break opportunity before its last characters so the punctuation travels with a piece of the word. Do not rely on overflow-wrap: anywhere or word-break alone for text that ends in punctuation.",
+    detection: {
+      tier: "dom",
+      check: "In every block of visible text, including pre and code with `white-space: pre-wrap`, find each run of closing punctuation (a comma, full stop, semicolon, colon, closing bracket, brace or parenthesis, or a quote) and use `Range.getClientRects` on its characters and on the visible character before and after it. At 320px as well as at desktop width, fail a run that starts a rendered line and ends it. A run that starts a line because the source put it there (a `}` after a newline in preformatted text, or after a `<br>`) is not a failure.",
+      threshold: "Zero rendered lines whose only visible content is closing punctuation and that the source did not start itself.",
+      question: null,
+      alternatives: []
+    }
   }
 ];
 
 // src/catalog/load.ts
+var categories = categories_default;
 var defects = defects_default;
 
 // src/probes/categories/a11y.ts
@@ -6290,6 +6510,104 @@ var probes2 = [
           reason: "No bordered or shadowed box in scope."
         };
       return verdict2(outcome.findings);
+    }
+  },
+  {
+    id: "UI-278",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ page, scope, mode }) {
+      let examined = 0;
+      const findings = await acrossViewports(page, mode, [320, 1280], async (label) => {
+        const outcome = await scope.evaluate((root) => {
+          const name = (element) => `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
+          const closest = 2;
+          const indent = 20;
+          const rowSelector = "tr, li, [role='row'], [role='listitem'], [role='treeitem']";
+          const headingSelector = "h1, h2, h3, h4, h5, h6, th, label, legend, [role='heading'], [role='columnheader'], [role='rowheader']";
+          const visible = (element) => getComputedStyle(element).visibility === "visible" && element.getClientRects().length > 0;
+          const textEdge = (element) => {
+            const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+            for (let node = walker.nextNode();node; node = walker.nextNode()) {
+              const text = node;
+              const parent = text.parentElement;
+              if (!parent || parent.closest("script, style, template, noscript"))
+                continue;
+              if (!visible(parent))
+                continue;
+              const index = text.data.search(/\S/);
+              if (index < 0)
+                continue;
+              const range = document.createRange();
+              range.setStart(text, index);
+              range.setEnd(text, index + 1);
+              const rect = range.getClientRects()[0];
+              if (!rect || rect.width === 0)
+                continue;
+              return getComputedStyle(parent).direction === "rtl" ? -rect.right : rect.left;
+            }
+            return null;
+          };
+          const groups = new Map;
+          for (const cell of root.querySelectorAll("th[scope='colgroup'], th[scope='rowgroup']")) {
+            const headingRow = cell.closest("tr");
+            if (!headingRow || headingRow.querySelector("td"))
+              continue;
+            const isGroupRow = (row) => row.querySelector("th[scope='colgroup'], th[scope='rowgroup']") !== null && row.querySelector("td") === null;
+            const rows = [];
+            for (let row = headingRow.nextElementSibling;row && !isGroupRow(row); row = row.nextElementSibling) {
+              if (row.matches("tr"))
+                rows.push(row);
+            }
+            groups.set(cell, rows);
+          }
+          for (const container of root.querySelectorAll("[role='rowgroup'], [role='group'], li")) {
+            const heading = container.firstElementChild;
+            if (!heading || !heading.matches(headingSelector))
+              continue;
+            if (groups.has(heading))
+              continue;
+            const rows = [];
+            for (let sibling = heading.nextElementSibling;sibling; sibling = sibling.nextElementSibling) {
+              if (sibling.matches(rowSelector))
+                rows.push(sibling);
+              else
+                rows.push(...sibling.querySelectorAll(rowSelector));
+            }
+            groups.set(heading, rows);
+          }
+          const findings = [];
+          let examined = 0;
+          for (const [heading, rows] of groups) {
+            if (!visible(heading))
+              continue;
+            const headingEdge = textEdge(heading);
+            const rowEdge = rows.map((row) => textEdge(row)).find((edge) => edge !== null);
+            if (headingEdge === null || rowEdge === undefined || rowEdge === null)
+              continue;
+            examined += 1;
+            const difference = Math.abs(headingEdge - rowEdge);
+            if (difference > closest && difference < indent) {
+              findings.push({
+                message: `group heading text starts ${difference.toFixed(0)}px from the text of its first row (limit: 0 to ${closest}px, or ${indent}px or more for a deliberate indent)`,
+                element: name(heading)
+              });
+            }
+          }
+          return { examined, findings };
+        });
+        examined = Math.max(examined, outcome.examined);
+        return outcome.findings.map((finding) => ({
+          ...finding,
+          message: `${finding.message}; ${label}`
+        }));
+      });
+      if (examined === 0)
+        return {
+          status: "not-applicable",
+          reason: "No group heading with rows beneath it in scope."
+        };
+      return verdict2(findings);
     }
   }
 ];
@@ -23629,6 +23947,137 @@ var probes24 = [
         };
       return result4(out.findings);
     }
+  },
+  {
+    id: "UI-279",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ page, scope, mode }) {
+      let seen = 0;
+      const findings = await atWidths(page, mode, [320, 1280], async (width) => {
+        const outcome = await scope.evaluate(async (root) => {
+          await document.fonts.ready;
+          const closing = /[,.;:)\]}"'”’»›]+/g;
+          const problems = [];
+          let blocks = 0;
+          const blockOf = (node) => {
+            for (let element = node.parentElement;element; element = element.parentElement) {
+              if (!/^(inline|contents)/.test(getComputedStyle(element).display))
+                return element;
+            }
+            return document.documentElement;
+          };
+          const pieces = new Map;
+          const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+          for (let node = walker.nextNode();node; node = walker.nextNode()) {
+            const isText = node.nodeType === Node.TEXT_NODE;
+            const parent = isText ? node.parentElement : node;
+            if (!parent || parent.closest("script, style, noscript, template"))
+              continue;
+            if (!isText && !node.matches("br"))
+              continue;
+            const block = blockOf(node);
+            const entry = pieces.get(block) ?? { flat: "", pieces: [] };
+            pieces.set(block, entry);
+            const text = isText ? node.data : `
+`;
+            entry.pieces.push({
+              node: isText ? node : null,
+              start: entry.flat.length
+            });
+            entry.flat += text;
+          }
+          const preserved = (node) => node === null || /^(pre|break-spaces)/.test(getComputedStyle(node.parentElement).whiteSpace);
+          for (const [block, entry] of pieces) {
+            if (entry.flat.trim() === "")
+              continue;
+            const { flat } = entry;
+            const locate = (offset) => {
+              for (let index = entry.pieces.length - 1;index >= 0; index -= 1) {
+                const piece = entry.pieces[index];
+                if (offset >= piece.start)
+                  return { piece, offset: offset - piece.start };
+              }
+              return null;
+            };
+            const rectOf = (offset) => {
+              const at = locate(offset);
+              if (!at?.piece.node)
+                return null;
+              if (at.offset >= at.piece.node.data.length)
+                return null;
+              const range = document.createRange();
+              range.setStart(at.piece.node, at.offset);
+              range.setEnd(at.piece.node, at.offset + 1);
+              return range.getClientRects()[0] ?? null;
+            };
+            const middle = (rect) => rect.top + rect.height / 2;
+            const sameLine = (a, b) => Math.abs(middle(a) - middle(b)) < Math.min(a.height, b.height) / 2;
+            let counted = false;
+            for (const match of flat.matchAll(closing)) {
+              const runStart = match.index;
+              const runEnd = runStart + match[0].length - 1;
+              let before = runStart - 1;
+              let sourceBreak = false;
+              for (;before >= 0 && /\s/.test(flat[before]); before -= 1) {
+                if (flat[before] === `
+` && preserved(locate(before)?.piece.node ?? null))
+                  sourceBreak = true;
+              }
+              if (before < 0)
+                continue;
+              let after = runEnd + 1;
+              while (after < flat.length && /\s/.test(flat[after]))
+                after += 1;
+              const rects = [...Array(runEnd - runStart + 1).keys()].map((index) => rectOf(runStart + index));
+              const last = rects[rects.length - 1];
+              if (!last || rects.some((rect) => !rect))
+                continue;
+              if (!counted) {
+                blocks += 1;
+                counted = true;
+              }
+              let lineStart = rects.length - 1;
+              while (lineStart > 0 && sameLine(rects[lineStart - 1], last))
+                lineStart -= 1;
+              const first = rects[lineStart];
+              const previous = lineStart > 0 ? rects[lineStart - 1] : rectOf(before);
+              if (!previous)
+                continue;
+              if (lineStart === 0 && sourceBreak)
+                continue;
+              if (sameLine(previous, first) || middle(previous) > middle(first))
+                continue;
+              if (after < flat.length) {
+                const next = rectOf(after);
+                if (!next || sameLine(next, last))
+                  continue;
+              }
+              const wordEnd = lineStart > 0 ? runStart + lineStart - 1 : before;
+              const word = flat.slice(Math.max(0, wordEnd - 20), wordEnd + 1).trim();
+              problems.push({
+                message: `"${match[0].slice(lineStart)}" sits alone on a line, wrapped off the end of "…${word}"`,
+                element: `${block.tagName.toLowerCase()}${block.getAttribute("class") ? `.${String(block.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`
+              });
+            }
+            if (!counted)
+              blocks += 1;
+          }
+          return { blocks, problems };
+        });
+        seen = Math.max(seen, outcome.blocks);
+        return outcome.problems.map((problem) => ({
+          ...problem,
+          message: `${problem.message}${width === null ? "" : ` at ${width}px`}`
+        }));
+      });
+      if (seen === 0)
+        return {
+          status: "not-applicable",
+          reason: "No visible text in scope."
+        };
+      return result4(findings);
+    }
   }
 ];
 
@@ -24163,8 +24612,8 @@ var splitUnitProbe = {
   calibration: { representable: true },
   async run({ page, scope, mode }) {
     const measure = (zoom) => scope.evaluate((root, zoomed) => {
-      const unit = "(?:ms|sec(?:onds?)?|s|min(?:utes?)?|hrs?|hours?|days?|weeks?|months?|years?|kb|mb|gb|tb|kg|g|lbs?|oz|km|miles?|cm|mm|ft|users?|files?|items?|%|USD|EUR|GBP)";
-      const pattern = new RegExp(`(?<![\\p{L}\\d])(\\d[\\d.,]*)([ \\t\\n\\r\\u00a0\\u202f]+)(${unit})(?![\\p{L}])`, "giu");
+      const unit = "(?:ms|sec(?:onds?)?|s|min(?:utes?)?|hrs?|hours?|days?|weeks?|months?|years?|kb|mb|gb|tb|kg|g|lbs?|oz|km|miles?|cm|mm|ft|users?|files?|items?|%|USD|EUR|GBP|[ap]\\.?m\\.?)";
+      const pattern = new RegExp(`(?<![\\p{L}\\d])(\\d[\\d.,]*(?::\\d{2}){0,2})([ \\t\\n\\r\\u00a0\\u202f]+)(${unit})(?![\\p{L}])`, "giu");
       const previousSize = document.documentElement.style.fontSize;
       if (zoomed)
         document.documentElement.style.fontSize = "200%";
@@ -24451,32 +24900,61 @@ var allProbes = [
 
 // src/cli/run-probes.ts
 async function reachState(page, url, options) {
-  await page.goto(url, { waitUntil: "load" });
-  if (options.steps?.length) {
-    const failed = (await runSteps(page, options.steps)).find((outcome) => !outcome.ok);
-    if (failed)
-      return `step "${failed.action}" failed: ${failed.error ?? "no detail"}`;
+  const watch = watchRequests(page);
+  try {
+    await page.goto(url, { waitUntil: "load" });
+    if (options.steps?.length) {
+      const failed = (await runSteps(page, options.steps)).find((outcome) => !outcome.ok);
+      if (failed)
+        return `step "${failed.action}" failed: ${failed.error ?? "no detail"}`;
+    }
+    if (options.readySelector && !await waitForExpectedState(page, options.readySelector))
+      return `expected state never became visible (${options.readySelector})`;
+    await watch.settled();
+    return;
+  } finally {
+    watch.stop();
   }
-  if (options.readySelector && !await waitForExpectedState(page, options.readySelector))
-    return `expected state never became visible (${options.readySelector})`;
-  return;
 }
 var titleOf = (id) => defects.find((defect) => defect.id === id)?.title ?? "";
-function loadPlaywright() {
-  const requireFromProject = createRequire(join2(process.cwd(), "package.json"));
-  try {
-    return requireFromProject("playwright");
-  } catch {
-    throw new Error("loupe needs Playwright in this project. Install it with your package manager (for example `bun add -d playwright` or `npm install -D playwright`), then `npx playwright install chromium`.");
+function resolveFrom(directory) {
+  const requireFrom = createRequire(join2(directory, "package.json"));
+  const beside = (entry) => () => createRequire(requireFrom.resolve(entry))("playwright");
+  const attempts = [
+    () => requireFrom("playwright"),
+    beside("@playwright/test/package.json"),
+    beside("@playwright/test"),
+    () => requireFrom("playwright-core")
+  ];
+  for (const attempt of attempts) {
+    try {
+      return attempt();
+    } catch {}
   }
+  return;
 }
+function loadPlaywright(servedDirectories = [], projectDirectory = process.cwd()) {
+  const searched = [...new Set([projectDirectory, ...servedDirectories])];
+  for (const directory of searched) {
+    const found = resolveFrom(directory);
+    if (found)
+      return found;
+  }
+  throw new Error(`loupe needs Playwright in this project. It looked for playwright, then playwright beside @playwright/test, then playwright-core, from: ${searched.join(", ")}. Install it with your package manager (for example \`bun add -d playwright\` or \`npm install -D playwright\`), then \`npx playwright install chromium\`.`);
+}
+var categoryKeys = () => categories.map((category) => category.key);
+function unknownCategories(category) {
+  const valid = categoryKeys();
+  return (category?.split(",").map((key) => key.trim()) ?? []).filter((key) => !valid.includes(key));
+}
+var defaultProbes = () => allProbes.filter((probe) => probe.tier === "dom");
 function selectProbes(rules, category) {
   const ids = rules?.split(",").map((id) => id.trim().toUpperCase());
-  const categories = category?.split(",").map((key) => key.trim());
+  const categories2 = category?.split(",").map((key) => key.trim());
   return allProbes.filter((probe) => {
     if (ids && !ids.includes(probe.id))
       return false;
-    if (categories && !categories.includes(defects.find((defect) => defect.id === probe.id)?.category ?? ""))
+    if (categories2 && !categories2.includes(defects.find((defect) => defect.id === probe.id)?.category ?? ""))
       return false;
     return true;
   });
@@ -24563,6 +25041,7 @@ var usage = `Usage: ui-verify <command> [options]
 Commands:
   capture    --page <name>=<url> (repeat for each page and state) [--tier quick|full]
              [--widths 375,1280] [--themes light,dark] [--category <keys>] [--rules <ids>]
+             (with neither, every rendered-measurement probe runs)
              [--step <page>=<action>] (repeat; a page's steps run in order before its capture)
              [--ready <page>=<selector>] [--probe-scope <page>=<selector>]
              [--require-probe <page>=<ids>] (repeat per page)
@@ -24590,6 +25069,15 @@ var run = (command, args) => {
 var readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
 var writeJson = (path, value) => writeFileSync2(path, `${JSON.stringify(value, null, 2)}
 `);
+function checkoutAt(directory) {
+  const root = run("git", ["-C", directory, "rev-parse", "--show-toplevel"]);
+  const sha = root ? run("git", ["-C", directory, "rev-parse", "HEAD"]) : null;
+  return root && sha ? { root, sha } : null;
+}
+var within = (checkout, directory) => {
+  const inside = relative(checkout, directory);
+  return inside === "" || !inside.startsWith("..") && !inside.startsWith("/");
+};
 function findListener(origin, checkout) {
   const url = new URL(origin);
   if (!["localhost", "127.0.0.1", "[::1]", "0.0.0.0"].includes(url.hostname))
@@ -24617,12 +25105,14 @@ function findListener(origin, checkout) {
       checked: false,
       reason: `could not read the working folder of process ${pid}`
     };
-  const inside = relative(checkout, directory);
+  const served = checkoutAt(directory);
   return {
     checked: true,
     pid: Number(pid),
     directory,
-    inCheckout: inside === "" || !inside.startsWith("..") && !inside.startsWith("/")
+    inCheckout: within(checkout, directory),
+    checkout: served?.root ?? null,
+    commit: served?.sha ?? null
   };
 }
 function parsePages(entries) {
@@ -24688,14 +25178,21 @@ async function capture(values) {
   }
   const rules = values.rules;
   const category = values.category;
-  const probes = rules || category ? selectProbes(rules, category) : [];
-  if ((rules || category) && probes.length === 0) {
+  const unknown = unknownCategories(category);
+  if (unknown.length) {
+    console.error(`Unknown category ${unknown.map((key) => `"${key}"`).join(", ")}. Valid categories: ${categoryKeys().join(", ")}.`);
+    return 2;
+  }
+  const defaultSelection = !rules && !category;
+  const probes = defaultSelection ? defaultProbes() : selectProbes(rules, category);
+  if (probes.length === 0) {
     console.error("No probes match those rules or categories. Run ui-probe --list to see them.");
     return 2;
   }
-  const checkout = run("git", ["rev-parse", "--show-toplevel"]) ?? process.cwd();
-  const sha = run("git", ["rev-parse", "HEAD"]);
-  const initialStatus = run("git", ["status", "--porcelain"]);
+  const workingCheckout = run("git", ["rev-parse", "--show-toplevel"]);
+  let checkout = workingCheckout ?? process.cwd();
+  let sha = run("git", ["rev-parse", "HEAD"]);
+  let initialStatus = run("git", ["status", "--porcelain"]);
   const base = values.base ?? null;
   let weakenedChecks = null;
   if (base) {
@@ -24719,7 +25216,17 @@ async function capture(values) {
     ...new Set(pages.filter((page) => page.url.startsWith("http")).map((page) => new URL(page.url).origin))
   ];
   const listeners = Object.fromEntries(origins.map((origin) => [origin, findListener(origin, checkout)]));
-  const { chromium } = loadPlaywright();
+  const servedDirectories = Object.values(listeners).flatMap((listener) => listener.checked ? [listener.directory] : []);
+  const servedCheckout = Object.values(listeners).find((listener) => listener.checked && listener.checkout && listener.commit);
+  if (!workingCheckout && servedCheckout?.checked && servedCheckout.checkout && servedCheckout.commit) {
+    checkout = servedCheckout.checkout;
+    sha = servedCheckout.commit;
+    initialStatus = run("git", ["-C", checkout, "status", "--porcelain"]);
+    for (const listener of Object.values(listeners))
+      if (listener.checked)
+        listener.inCheckout = within(checkout, listener.directory);
+  }
+  const { chromium } = loadPlaywright(servedDirectories);
   const browser = await chromium.launch({ headless: true });
   const cells = [];
   const probeRuns = [];
@@ -24767,7 +25274,7 @@ async function capture(values) {
       createdAt,
       commit: sha ? {
         sha,
-        dirty: initialStatus !== "" || run("git", ["rev-parse", "HEAD"]) !== sha || run("git", ["status", "--porcelain"]) !== ""
+        dirty: initialStatus !== "" || run("git", ["-C", checkout, "rev-parse", "HEAD"]) !== sha || run("git", ["-C", checkout, "status", "--porcelain"]) !== ""
       } : null,
       checkout,
       base,
@@ -24790,6 +25297,7 @@ async function capture(values) {
         widths,
         themes,
         probesSelected: probeRuns.length > 0,
+        defaultProbes: defaultSelection,
         base,
         steppedPages: [...steps.keys()]
       })

@@ -864,4 +864,160 @@ export const probes: Probe[] = [
       return result(out.findings);
     },
   },
+  {
+    id: "UI-279",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ page, scope, mode }) {
+      let seen = 0;
+      const findings = await atWidths(
+        page,
+        mode,
+        [320, 1280],
+        async (width) => {
+          const outcome = await scope.evaluate(async (root) => {
+            await document.fonts.ready;
+            const closing = /[,.;:)\]}"'”’»›]+/g;
+            const problems: { message: string; element: string }[] = [];
+            let blocks = 0;
+            // The block a text node lays out in: the nearest ancestor that is not inline.
+            const blockOf = (node: Node) => {
+              for (
+                let element = node.parentElement;
+                element;
+                element = element.parentElement
+              ) {
+                if (!/^(inline|contents)/.test(getComputedStyle(element).display))
+                  return element;
+              }
+              return document.documentElement;
+            };
+            type Piece = { node: Text | null; start: number };
+            const pieces = new Map<Element, { flat: string; pieces: Piece[] }>();
+            const walker = document.createTreeWalker(
+              root,
+              NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT,
+            );
+            for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+              const isText = node.nodeType === Node.TEXT_NODE;
+              const parent = isText
+                ? (node as Text).parentElement
+                : (node as Element);
+              if (!parent || parent.closest("script, style, noscript, template"))
+                continue;
+              if (!isText && !(node as Element).matches("br")) continue;
+              const block = blockOf(node);
+              const entry = pieces.get(block) ?? { flat: "", pieces: [] };
+              pieces.set(block, entry);
+              // A <br> is the author's own line break, the same as a newline in preformatted text.
+              const text = isText ? (node as Text).data : "\n";
+              entry.pieces.push({
+                node: isText ? (node as Text) : null,
+                start: entry.flat.length,
+              });
+              entry.flat += text;
+            }
+            const preserved = (node: Text | null) =>
+              node === null ||
+              /^(pre|break-spaces)/.test(
+                getComputedStyle(node.parentElement!).whiteSpace,
+              );
+            for (const [block, entry] of pieces) {
+              if (entry.flat.trim() === "") continue;
+              const { flat } = entry;
+              const locate = (offset: number) => {
+                for (let index = entry.pieces.length - 1; index >= 0; index -= 1) {
+                  const piece = entry.pieces[index]!;
+                  if (offset >= piece.start)
+                    return { piece, offset: offset - piece.start };
+                }
+                return null;
+              };
+              const rectOf = (offset: number) => {
+                const at = locate(offset);
+                if (!at?.piece.node) return null;
+                if (at.offset >= at.piece.node.data.length) return null;
+                const range = document.createRange();
+                range.setStart(at.piece.node, at.offset);
+                range.setEnd(at.piece.node, at.offset + 1);
+                return range.getClientRects()[0] ?? null;
+              };
+              const middle = (rect: DOMRect) => rect.top + rect.height / 2;
+              const sameLine = (a: DOMRect, b: DOMRect) =>
+                Math.abs(middle(a) - middle(b)) <
+                Math.min(a.height, b.height) / 2;
+              let counted = false;
+              for (const match of flat.matchAll(closing)) {
+                const runStart = match.index;
+                const runEnd = runStart + match[0].length - 1;
+                // The previous character a person can see, and whether the source broke a line on the way to this run.
+                let before = runStart - 1;
+                let sourceBreak = false;
+                for (; before >= 0 && /\s/.test(flat[before]!); before -= 1) {
+                  if (
+                    flat[before] === "\n" &&
+                    preserved(locate(before)?.piece.node ?? null)
+                  )
+                    sourceBreak = true;
+                }
+                if (before < 0) continue;
+                let after = runEnd + 1;
+                while (after < flat.length && /\s/.test(flat[after]!)) after += 1;
+                const rects = [...Array(runEnd - runStart + 1).keys()].map(
+                  (index) => rectOf(runStart + index),
+                );
+                const last = rects[rects.length - 1];
+                if (!last || rects.some((rect) => !rect)) continue;
+                if (!counted) {
+                  blocks += 1;
+                  counted = true;
+                }
+                // A closing quote can end one line and the comma after it start the next, so take the part of the run on its last line.
+                let lineStart = rects.length - 1;
+                while (
+                  lineStart > 0 &&
+                  sameLine(rects[lineStart - 1]!, last)
+                )
+                  lineStart -= 1;
+                const first = rects[lineStart]!;
+                const previous =
+                  lineStart > 0 ? rects[lineStart - 1]! : rectOf(before);
+                if (!previous) continue;
+                // The part must start a line: the visible character before it is on an earlier one, and the source did not put it there.
+                if (lineStart === 0 && sourceBreak) continue;
+                if (sameLine(previous, first) || middle(previous) > middle(first))
+                  continue;
+                if (after < flat.length) {
+                  const next = rectOf(after);
+                  // Text after the run on the same line means the punctuation is not alone.
+                  if (!next || sameLine(next, last)) continue;
+                }
+                const wordEnd = lineStart > 0 ? runStart + lineStart - 1 : before;
+                const word = flat
+                  .slice(Math.max(0, wordEnd - 20), wordEnd + 1)
+                  .trim();
+                problems.push({
+                  message: `"${match[0].slice(lineStart)}" sits alone on a line, wrapped off the end of "…${word}"`,
+                  element: `${block.tagName.toLowerCase()}${block.getAttribute("class") ? `.${String(block.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`,
+                });
+              }
+              if (!counted) blocks += 1;
+            }
+            return { blocks, problems };
+          });
+          seen = Math.max(seen, outcome.blocks);
+          return outcome.problems.map((problem) => ({
+            ...problem,
+            message: `${problem.message}${width === null ? "" : ` at ${width}px`}`,
+          }));
+        },
+      );
+      if (seen === 0)
+        return {
+          status: "not-applicable",
+          reason: "No visible text in scope.",
+        };
+      return result(findings);
+    },
+  },
 ];

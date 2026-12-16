@@ -3049,7 +3049,7 @@
     "fix": "Join the number and unit with a non-breaking space, or wrap the pair in white-space: nowrap.",
     "detection": {
       "tier": "dom",
-      "check": "At viewport widths of 320px and 200% text zoom, find text nodes matching a number, whitespace and a unit word, and use `Range.getClientRects` on the last character of the number and the first character of the unit. Fail each pair whose rects sit on different lines.",
+      "check": "At viewport widths of 320px and 200% text zoom, find text nodes matching a number (or a clock time such as 9:00), whitespace and a unit word (including AM and PM), and use `Range.getClientRects` on the last character of the number and the first character of the unit. Fail each pair whose rects sit on different lines.",
       "threshold": "For every number-unit pair, the tops of the two character rects differ by less than half the line height (same line) at 320 CSS px width; a pair joined by U+00A0 or inside `white-space: nowrap` cannot fail.",
       "question": null,
       "alternatives": []
@@ -4092,6 +4092,34 @@
       "alternatives": [
         "Static pre-filter: find components that set both a border (or shadow) and a radius, and check where each is placed inside another such component"
       ]
+    }
+  },
+  {
+    "id": "UI-278",
+    "category": "alignment",
+    "title": "A group heading off its rows' text edge",
+    "why": "The rows took an inset and the heading above them did not, or the other way round, so the heading's first letter starts a few pixels left or right of the text it names. The near miss reads as a mistake: too small to be an indent, too large to be rounding. It shows up when a grouped table stacks into cards on a phone.",
+    "fix": "Give the heading and its rows the same inline padding, from one shared value, so their text starts on one edge. Indent a nested level by a full step (20px or more), never by a few pixels.",
+    "detection": {
+      "tier": "dom",
+      "check": "For each group heading (a `th` with scope colgroup or rowgroup in a row of its own, or the first child heading of a `[role=rowgroup]`, `[role=group]` or list item) that has rows beneath it, use `Range.getClientRects` on the first non-space character of the heading and of the first row that has text, and compare their inline-start edges. Run it at 320px as well as at desktop width, since a stacked table changes both insets.",
+      "threshold": "The two edges differ by 2px or less, or by 20px or more (a deliberate indent of a nested level). A difference of more than 2px and less than 20px fails.",
+      "question": null,
+      "alternatives": []
+    }
+  },
+  {
+    "id": "UI-279",
+    "category": "type",
+    "title": "Punctuation stranded on a line of its own",
+    "why": "When a long token (a URL, a hash, a quoted string) fills the row, the comma, full stop or closing bracket that follows it has nowhere to go and wraps onto a line by itself. A lone comma on a line reads as a rendering glitch, and in a code block it looks like a line of source that is not there.",
+    "fix": "Let the long line scroll (white-space: pre with overflow-x: auto) instead of wrapping a code block, or give the token a break opportunity before its last characters so the punctuation travels with a piece of the word. Do not rely on overflow-wrap: anywhere or word-break alone for text that ends in punctuation.",
+    "detection": {
+      "tier": "dom",
+      "check": "In every block of visible text, including pre and code with `white-space: pre-wrap`, find each run of closing punctuation (a comma, full stop, semicolon, colon, closing bracket, brace or parenthesis, or a quote) and use `Range.getClientRects` on its characters and on the visible character before and after it. At 320px as well as at desktop width, fail a run that starts a rendered line and ends it. A run that starts a line because the source put it there (a `}` after a newline in preformatted text, or after a `<br>`) is not a failure.",
+      "threshold": "Zero rendered lines whose only visible content is closing punctuation and that the source did not start itself.",
+      "question": null,
+      "alternatives": []
     }
   }
 ]
