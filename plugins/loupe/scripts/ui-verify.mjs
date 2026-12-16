@@ -18699,7 +18699,7 @@ var probes17 = [
           for (const element of [root, ...root.querySelectorAll("*")]) {
             if (bar.contains(element) || !/auto|scroll|overlay/.test(getComputedStyle(element).overflowY))
               continue;
-            if (element.scrollHeight <= element.clientHeight + 1 || element.clientHeight < window.innerHeight * 0.5)
+            if (element.scrollHeight <= element.clientHeight + 1)
               continue;
             const rect = element.getBoundingClientRect();
             const touches = Math.min(rect.right, barRect.right) > Math.max(rect.left, barRect.left) && rect.bottom >= barRect.top - 1 && rect.top < barRect.bottom;
@@ -18721,7 +18721,7 @@ var probes17 = [
         for (const bar of bars) {
           const scrollers = scrollersOf(bar);
           const scroller = scrollers[0];
-          const frame = scroller === document.scrollingElement || scroller === document.documentElement ? { width: window.innerWidth, height: window.innerHeight } : { width: scroller.clientWidth, height: scroller.clientHeight };
+          const frame = scroller === document.scrollingElement || scroller === document.documentElement || getComputedStyle(bar).position === "fixed" ? { width: window.innerWidth, height: window.innerHeight } : { width: scroller.clientWidth, height: scroller.clientHeight };
           const barRect = bar.getBoundingClientRect();
           if (barRect.width < frame.width * 0.5 || barRect.height > frame.height * 0.5)
             continue;

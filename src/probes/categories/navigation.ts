@@ -1761,7 +1761,7 @@ export const probes: Probe[] = [
             const barRect = bar.getBoundingClientRect();
             for (const element of [root, ...root.querySelectorAll("*")]) {
               if (bar.contains(element) || !/auto|scroll|overlay/.test(getComputedStyle(element).overflowY)) continue;
-              if (element.scrollHeight <= element.clientHeight + 1 || element.clientHeight < window.innerHeight * 0.5) continue;
+              if (element.scrollHeight <= element.clientHeight + 1) continue;
               const rect = element.getBoundingClientRect();
               // The region may end exactly where the bar begins, so touching its top edge counts as docked to it.
               const touches =
@@ -1792,7 +1792,7 @@ export const probes: Probe[] = [
             const scrollers = scrollersOf(bar);
             const scroller = scrollers[0]!;
             const frame =
-              scroller === document.scrollingElement || scroller === document.documentElement
+              scroller === document.scrollingElement || scroller === document.documentElement || getComputedStyle(bar).position === "fixed"
                 ? { width: window.innerWidth, height: window.innerHeight }
                 : { width: scroller.clientWidth, height: scroller.clientHeight };
             const barRect = bar.getBoundingClientRect();
