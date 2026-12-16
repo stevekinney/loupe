@@ -832,4 +832,152 @@ export const probes: Probe[] = [
       return done(result.findings);
     },
   },
+  {
+    id: "UI-280",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const outcome = await scope.evaluate((root) => {
+        const name = (element: Element) =>
+          `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
+        const sides = ["Top", "Right", "Bottom", "Left"] as const;
+        const actions =
+          "button, input[type='submit'], input[type='button'], [role='button']";
+        const containers =
+          "form, fieldset, section, article, dialog, [role='dialog'], [role='alertdialog'], [role='group'], [role='region'], aside, details";
+        // Navigation, tables and toolbars lay their controls out by their own rules.
+        const skipped =
+          "nav, table, [role='toolbar'], [role='menu'], [role='menubar'], [role='tablist'], [role='listbox']";
+        const alpha = (color: string) => {
+          if (color === "transparent") return 0;
+          const slash = color.match(/\/\s*([\d.]+)(%?)\s*\)$/);
+          if (slash)
+            return parseFloat(slash[1]!) / (slash[2] === "%" ? 100 : 1);
+          const parts = color.match(/\(([^)]*)\)/)?.[1]?.split(",") ?? [];
+          return parts.length > 3 ? parseFloat(parts[3]!) : 1;
+        };
+        const framed = (element: Element) => {
+          const style = getComputedStyle(element);
+          const record = style as unknown as Record<string, string>;
+          const bordered = sides.filter(
+            (side) =>
+              parseFloat(record[`border${side}Width`]!) > 0 &&
+              !["none", "hidden"].includes(record[`border${side}Style`]!) &&
+              alpha(record[`border${side}Color`]!) > 0,
+          ).length;
+          return bordered >= 3 || style.boxShadow !== "none";
+        };
+        // The words the person can read on the control: text under a hidden element, an SVG, or a box a pixel
+        // wide or tall (a visually hidden label) is not rendered, so it does not make an icon-only control a labelled one.
+        const label = (element: Element) => {
+          if (element instanceof HTMLInputElement) return element.value.trim();
+          let text = "";
+          const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            const owner = node.parentElement;
+            if (!owner) continue;
+            // A display:contents wrapper has no box of its own, so what renders is judged at the nearest element that has one.
+            let boxed: Element = owner;
+            while (boxed !== element && getComputedStyle(boxed).display === "contents" && boxed.parentElement)
+              boxed = boxed.parentElement;
+            if (getComputedStyle(owner).visibility !== "visible" || !boxed.checkVisibility({ visibilityProperty: true })) continue;
+            let readable = true;
+            for (let up: Element | null = owner; up && readable; up = up === element ? null : up.parentElement) {
+              if (up.closest("svg")) readable = false;
+              if (getComputedStyle(up).display === "contents") continue;
+              const box = up.getBoundingClientRect();
+              if (box.width <= 1 || box.height <= 1) readable = false;
+            }
+            if (readable) text += node.textContent ?? "";
+          }
+          return text.trim();
+        };
+        const containerOf = (element: Element) => {
+          for (
+            let node: Element | null = element.parentElement;
+            node;
+            node = node.parentElement
+          ) {
+            if (node.matches(containers) || framed(node)) return node;
+            if (node === root) return null;
+          }
+          return null;
+        };
+        const groups = new Map<Element, { element: Element; rect: DOMRect }[]>();
+        for (const element of root.querySelectorAll(actions)) {
+          if (
+            !element.checkVisibility({ visibilityProperty: true }) ||
+            element.closest(skipped) ||
+            label(element) === ""
+          )
+            continue;
+          // An icon-only control, a fixed or absolute box and a disabled-looking placeholder are not part of the row of actions.
+          const position = getComputedStyle(element).position;
+          if (position === "fixed" || position === "absolute") continue;
+          const rect = element.getBoundingClientRect();
+          if (rect.width < 1 || rect.height < 1) continue;
+          const container = containerOf(element);
+          if (!container) continue;
+          // A control inside a floating wrapper is out of flow too, even when its own position is static.
+          let floating = false;
+          for (let node = element.parentElement; node && node !== container; node = node.parentElement) {
+            const wrapper = getComputedStyle(node).position;
+            if (wrapper === "fixed" || wrapper === "absolute") floating = true;
+          }
+          if (floating) continue;
+          groups.set(container, [
+            ...(groups.get(container) ?? []),
+            { element, rect },
+          ]);
+        }
+        const findings: { message: string; element: string }[] = [];
+        let measured = 0;
+        for (const [container, members] of groups) {
+          if (members.length < 2) continue;
+          measured++;
+          const rows: { top: number; bottom: number; left: number; right: number }[] = [];
+          for (const { rect } of [...members].sort(
+            (a, b) => a.rect.top - b.rect.top || a.rect.left - b.rect.left,
+          )) {
+            const row = rows.find(
+              (candidate) =>
+                Math.min(candidate.bottom, rect.bottom) -
+                  Math.max(candidate.top, rect.top) >
+                0.5 * Math.min(rect.height, candidate.bottom - candidate.top),
+            );
+            if (row) {
+              row.top = Math.min(row.top, rect.top);
+              row.bottom = Math.max(row.bottom, rect.bottom);
+              row.left = Math.min(row.left, rect.left);
+              row.right = Math.max(row.right, rect.right);
+            } else
+              rows.push({
+                top: rect.top,
+                bottom: rect.bottom,
+                left: rect.left,
+                right: rect.right,
+              });
+          }
+          if (rows.length < 2) continue;
+          const lefts = rows.map((row) => row.left);
+          const rights = rows.map((row) => row.right);
+          const leftSpread = Math.max(...lefts) - Math.min(...lefts);
+          const rightSpread = Math.max(...rights) - Math.min(...rights);
+          if (leftSpread > 2 && rightSpread > 2) {
+            findings.push({
+              message: `${members.length} actions in ${rows.length} rows start ${leftSpread.toFixed(0)}px apart and end ${rightSpread.toFixed(0)}px apart; limit: one shared left or right edge within 2px`,
+              element: name(container),
+            });
+          }
+        }
+        return { measured, findings };
+      });
+      if (outcome.measured === 0)
+        return {
+          status: "not-applicable",
+          reason: "No container holds two or more labelled actions.",
+        };
+      return done(outcome.findings);
+    },
+  },
 ];

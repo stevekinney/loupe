@@ -73,3 +73,10 @@ Designs that work against the person using them. Each rule names the defect, the
 - **Check** (Scripted interaction): Grant clipboard permissions, write a known string to the clipboard, focus the password field and press the platform paste shortcut (do not use fill, which fires no paste event). Assert the value arrives and the paste event is not cancelled.
 - **Passes when**: input.value equals the pasted string after a native paste, and a listener on the paste event observes event.defaultPrevented === false.
 - **Also**: grep for onpaste handlers or paste listeners that call preventDefault or return false
+
+### UI-286 A hint where the action should be
+
+- **Why it fails**: A line such as “Change a value to save” stands where a Save button belongs, so the person is told how to reach an action that isn't there and can't tell whether the page saves itself.
+- **Fix**: Show the action. Put a Save button in the form and keep it enabled (see UI-097), or save on change and say so with a status line such as “Saved”.
+- **Check** (Rendered measurement): For each visible text element whose words tell the person to do something before they can save, submit or apply (a verb such as change, edit, update, enter, fill, select or add, then “to save”, “to submit” or “to apply”), find its form, or the nearest ancestor that holds a field. Look in that container for a visible button or submit input named save, submit, apply, update, continue, done or confirm.
+- **Passes when**: Every container with such a hint also holds a visible save, submit or apply control.

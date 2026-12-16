@@ -101,3 +101,24 @@ Edges, gaps, and rhythm that drift because nothing shared a system. Each rule na
 - **Fix**: Give the heading and its rows the same inline padding, from one shared value, so their text starts on one edge. Indent a nested level by a full step (20px or more), never by a few pixels.
 - **Check** (Rendered measurement): For each group heading (a `th` with scope colgroup or rowgroup in a row of its own, or the first child heading of a `[role=rowgroup]`, `[role=group]` or list item) that has rows beneath it, use `Range.getClientRects` on the first non-space character of the heading and of the first row that has text, and compare their inline-start edges. Run it at 320px as well as at desktop width, since a stacked table changes both insets.
 - **Passes when**: The two edges differ by 2px or less, or by 20px or more (a deliberate indent of a nested level). A difference of more than 2px and less than 20px fails.
+
+### UI-282 A lone toggle beside a heading it doesn't belong to
+
+- **Why it fails**: A segmented toggle shares a row with a heading that wraps to a second line, so the control floats against half of the heading and the row reads as two unrelated things.
+- **Fix**: Give the toggle its own row above or below the heading, or let the heading stay on one line. Keep a control beside text only when the text names what the control changes.
+- **Check** (Rendered measurement): For each flex or grid container with exactly two visible children on one row, where one child is a control group (a tablist, radiogroup or group of two or more buttons, tabs or radios) and the other holds text and no controls, count the rendered lines of the text with Range client rects. Skip a text child that the control group names with aria-labelledby, aria-controls or a label.
+- **Passes when**: The text beside the control group fills one rendered line.
+
+### UI-283 A bordered box around every row of a list
+
+- **Why it fails**: Every item of one list draws its own border or shadow, so a plain list of rows reads as a stack of separate cards and adds a frame for each item.
+- **Fix**: Frame the list once and separate the rows with a divider line, or drop the frames and keep the spacing. Keep a frame on each item only when the item is a card with its own content, or a choice that shows it is selected.
+- **Check** (Rendered measurement): For each parent, take its visible children that share one tag and one class, sit in one column on one left edge, and are 96px tall or less. Skip a child that holds a checkbox or radio, or an image larger than 48px, and any table or grid with more than one column. Count the children that draw a border on three or more sides or an outer shadow.
+- **Passes when**: No list of 3 or more such rows has every row drawing its own frame.
+
+### UI-284 A description indented past its label
+
+- **Why it fails**: The description under a checkbox label starts to the right of the label's own text, so the extra indent reads as a second level that nothing else in the list has.
+- **Fix**: Start the description at the label's left edge, the same line the label text starts on, so the checkbox and its two lines of text make one block.
+- **Check** (Rendered measurement): For each checkbox, radio or switch, take the left edge of its label text (the first rendered line of its label, not counting the control) and the left edge of its description (the visible elements named by aria-describedby, or the label's own element that sits below the label text). Compare them when the description is below the label.
+- **Passes when**: The description's left edge is no more than 2px to the right of the label text's left edge.

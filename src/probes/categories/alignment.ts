@@ -1420,4 +1420,370 @@ export const probes: Probe[] = [
       return verdict(findings);
     },
   },
+  {
+    id: "UI-282",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const outcome = await scope.evaluate((root) => {
+        const name = (element: Element) =>
+          `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
+        const controls =
+          "button, [role='tab'], [role='radio'], [role='button'], input[type='radio'], input[type='button']";
+        const shown = (element: Element) => {
+          const style = getComputedStyle(element);
+          const rect = element.getBoundingClientRect();
+          return (
+            element.checkVisibility({ visibilityProperty: true }) &&
+            rect.width > 0 &&
+            rect.height > 0 &&
+            style.position !== "absolute" &&
+            style.position !== "fixed"
+          );
+        };
+        // A group of controls holds no text of its own outside the controls.
+        const isControlGroup = (element: Element) => {
+          // Only controls that render count toward the group.
+          const inside = [...element.querySelectorAll(controls)].filter((control) =>
+            control.checkVisibility({ visibilityProperty: true }),
+          );
+          if (inside.length < 2) return false;
+          if (element.matches("[role='tablist'], [role='radiogroup'], [role='group']"))
+            return true;
+          const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode(); node; node = walker.nextNode())
+            if (
+              node.textContent?.trim() &&
+              renders(node.parentElement) &&
+              !node.parentElement?.closest(controls) &&
+              // The words of a native radio sit in its label, beside the input and not inside it.
+              !node.parentElement?.closest("label")?.querySelector(controls)
+            )
+              return false;
+          return true;
+        };
+        const renders = (element: Element | null) => {
+          // A display:contents wrapper has no box, so its text renders when the nearest ancestor with a box does.
+          let boxed: Element | null = element;
+          while (boxed && boxed.parentElement && getComputedStyle(boxed).display === "contents") boxed = boxed.parentElement;
+          // The wrapper's own visibility still applies to its text, so it is read from the element itself.
+          return (
+            boxed !== null &&
+            element !== null &&
+            getComputedStyle(element).visibility === "visible" &&
+            boxed.checkVisibility({ visibilityProperty: true })
+          );
+        };
+        // Text rectangles on one rendered line share vertical space even when an inline element changes the font size,
+        // so a rectangle joins a line when its midpoint falls inside that line's span, or the line's midpoint inside its own.
+        const lineCount = (element: Element) => {
+          const lines: { top: number; bottom: number }[] = [];
+          const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            if (!node.textContent?.trim()) continue;
+            if (!renders(node.parentElement)) continue;
+            // Text taken out of the flow, such as an offscreen accessibility suffix, is not a line of the heading.
+            let outOfFlow = false;
+            for (let up: Element | null = node.parentElement; up && up !== element; up = up.parentElement)
+              if (["absolute", "fixed"].includes(getComputedStyle(up).position)) outOfFlow = true;
+            if (outOfFlow) continue;
+            const box = element.getBoundingClientRect();
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            for (const rect of range.getClientRects()) {
+              if (rect.width <= 0) continue;
+              if (rect.bottom < box.top - 1 || rect.top > box.bottom + 1) continue;
+              const middle = (rect.top + rect.bottom) / 2;
+              const line = lines.find(
+                (candidate) =>
+                  (middle >= candidate.top && middle <= candidate.bottom) ||
+                  ((candidate.top + candidate.bottom) / 2 >= rect.top &&
+                    (candidate.top + candidate.bottom) / 2 <= rect.bottom),
+              );
+              if (line) {
+                line.top = Math.min(line.top, rect.top);
+                line.bottom = Math.max(line.bottom, rect.bottom);
+              } else lines.push({ top: rect.top, bottom: rect.bottom });
+            }
+          }
+          return lines.length;
+        };
+        const findings: { message: string; element: string }[] = [];
+        let measured = 0;
+        for (const parent of [root, ...root.querySelectorAll("*")]) {
+          if (!/flex|grid/.test(getComputedStyle(parent).display)) continue;
+          const children = [...parent.children].filter(shown);
+          if (children.length !== 2) continue;
+          const group = children.find(isControlGroup);
+          const text = children.find(
+            (child) =>
+              child !== group &&
+              child.querySelectorAll(controls).length === 0 &&
+              !child.matches(controls) &&
+              (child.textContent ?? "").trim() !== "",
+          );
+          if (!group || !text) continue;
+          // Text the control group names, or is named by, belongs with it.
+          const related = [
+            ...(group.getAttribute("aria-labelledby") ?? "").split(/\s+/),
+            ...(group.getAttribute("aria-controls") ?? "").split(/\s+/),
+          ].filter(Boolean);
+          if (
+            related.some((id) => text.id === id || text.querySelector(`[id="${id}"]`)) ||
+            text.matches("label, legend")
+          )
+            continue;
+          measured++;
+          const a = group.getBoundingClientRect();
+          const b = text.getBoundingClientRect();
+          const sameRow = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0;
+          if (!sameRow) continue;
+          const lines = lineCount(text);
+          if (lines >= 2) {
+            findings.push({
+              message: `a group of controls shares a row with text that wraps to ${lines} lines; limit 1 line`,
+              element: name(parent),
+            });
+          }
+        }
+        return { measured, findings };
+      });
+      if (outcome.measured === 0)
+        return {
+          status: "not-applicable",
+          reason: "No row pairs a group of controls with a block of text.",
+        };
+      return verdict(outcome.findings);
+    },
+  },
+  {
+    id: "UI-283",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const outcome = await scope.evaluate((root) => {
+        const name = (element: Element) =>
+          `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
+        const sides = ["Top", "Right", "Bottom", "Left"] as const;
+        const alpha = (color: string) => {
+          if (color === "transparent") return 0;
+          const slash = color.match(/\/\s*([\d.]+)(%?)\s*\)$/);
+          if (slash)
+            return parseFloat(slash[1]!) / (slash[2] === "%" ? 100 : 1);
+          const parts = color.match(/\(([^)]*)\)/)?.[1]?.split(",") ?? [];
+          return parts.length > 3 ? parseFloat(parts[3]!) : 1;
+        };
+        const framed = (element: Element) => {
+          const style = getComputedStyle(element);
+          const record = style as unknown as Record<string, string>;
+          const bordered = sides.filter(
+            (side) =>
+              parseFloat(record[`border${side}Width`]!) > 0 &&
+              !["none", "hidden"].includes(record[`border${side}Style`]!) &&
+              alpha(record[`border${side}Color`]!) > 0,
+          ).length;
+          if (bordered >= 3) return true;
+          if (style.boxShadow === "none") return false;
+          return style.boxShadow.split(/,(?![^(]*\))/).some((shadow) => {
+            if (/\binset\b/.test(shadow)) return false;
+            const color = shadow.match(/[a-z-]+\([^)]*\)|transparent/)?.[0];
+            if (color !== undefined && alpha(color) <= 0) return false;
+            const [x = 0, y = 0, blur = 0, spread = 0] = (
+              shadow.replace(/[a-z-]+\([^)]*\)/, "").match(/-?[\d.]+px/g) ?? []
+            ).map(parseFloat);
+            // A hard shadow offset on both axes draws two edges of a frame; one axis is a divider line.
+            if (blur === 0 && spread === 0) return x !== 0 && y !== 0;
+            return x === 0 && y === 0 && blur === 0 ? spread > 0 : blur > 0 || spread > 0;
+          });
+        };
+        const shown = (element: Element) => {
+          const rect = element.getBoundingClientRect();
+          const position = getComputedStyle(element).position;
+          return (
+            element.checkVisibility({ visibilityProperty: true }) &&
+            rect.width > 0 &&
+            rect.height > 0 &&
+            position !== "absolute" &&
+            position !== "fixed"
+          );
+        };
+        // A row that is a choice, or holds one, shows its frame as the selected state, and one that holds a picture is a card.
+        const choiceSelector =
+          "input[type='checkbox'], input[type='radio'], [role='checkbox'], [role='radio'], [role='option']";
+        const isRow = (element: Element) =>
+          !element.matches("tr, td, th, label") &&
+          element.getBoundingClientRect().height <= 96 &&
+          !element.matches(choiceSelector) &&
+          !element.querySelector(choiceSelector) &&
+          ![...element.querySelectorAll("img, picture, video, canvas, svg")].some((media) => {
+            const rect = media.getBoundingClientRect();
+            return rect.width > 48 || rect.height > 48;
+          });
+        const findings: { message: string; element: string }[] = [];
+        let measured = 0;
+        for (const parent of [root, ...root.querySelectorAll("*")]) {
+          if (parent.matches("table, thead, tbody, tfoot, tr")) continue;
+          // A parent whose children sit side by side is a grid, whatever classes the columns carry.
+          const kids = [...parent.children].filter(shown).map((child) => child.getBoundingClientRect());
+          if (
+            kids.some((a, index) =>
+              kids.slice(index + 1).some(
+                (b) => Math.abs(a.left - b.left) > 2 && a.top < b.bottom - 1 && b.top < a.bottom - 1,
+              ),
+            )
+          )
+            continue;
+          const groups = new Map<string, Element[]>();
+          for (const child of parent.children) {
+            if (!shown(child)) continue;
+            const key = `${child.tagName}|${child.getAttribute("class") ?? ""}`;
+            groups.set(key, [...(groups.get(key) ?? []), child]);
+          }
+          for (const items of groups.values()) {
+            const rows = items.filter(isRow);
+            if (rows.length < 3 || rows.length !== items.length) continue;
+            const rects = rows.map((row) => row.getBoundingClientRect());
+            const oneColumn = rects.every(
+              (rect, index) =>
+                Math.abs(rect.left - rects[0]!.left) <= 2 &&
+                (index === 0 || rect.top >= rects[index - 1]!.bottom - 1),
+            );
+            if (!oneColumn) continue;
+            measured++;
+            const boxed = rows.filter(framed).length;
+            if (boxed === rows.length) {
+              findings.push({
+                message: `all ${boxed} rows of the list each draw their own border or shadow; limit: not every row of 3 or more`,
+                element: name(parent),
+              });
+            }
+          }
+        }
+        return { measured, findings };
+      });
+      if (outcome.measured === 0)
+        return {
+          status: "not-applicable",
+          reason: "No list of three or more stacked rows in scope.",
+        };
+      return verdict(outcome.findings);
+    },
+  },
+  {
+    id: "UI-284",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const outcome = await scope.evaluate((root) => {
+        const name = (element: Element) =>
+          `${element.tagName.toLowerCase()}${element.id ? `#${element.id}` : ""}`;
+        const shown = (element: Element) =>
+          element.checkVisibility({ visibilityProperty: true });
+        const renders = (element: Element | null) => {
+          // A display:contents wrapper has no box, so its text renders when the nearest ancestor with a box does.
+          let boxed: Element | null = element;
+          while (boxed && boxed.parentElement && getComputedStyle(boxed).display === "contents") boxed = boxed.parentElement;
+          // The wrapper's own visibility still applies to its text, so it is read from the element itself.
+          return (
+            boxed !== null &&
+            element !== null &&
+            getComputedStyle(element).visibility === "visible" &&
+            boxed.checkVisibility({ visibilityProperty: true })
+          );
+        };
+        /** The left edge and bottom of the first rendered line of text under `element`, skipping `skip`. */
+        const firstLine = (element: Element, skip: Element[]) => {
+          const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            if (!node.textContent?.trim()) continue;
+            if (!renders(node.parentElement)) continue;
+            if (skip.some((other) => other.contains(node))) continue;
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            const rect = [...range.getClientRects()].find((candidate) => candidate.width > 0);
+            if (rect) return { left: rect.left, bottom: rect.bottom };
+          }
+          return null;
+        };
+        const findings: { message: string; element: string }[] = [];
+        let measured = 0;
+        const choices = root.querySelectorAll(
+          "input[type='checkbox'], input[type='radio'], [role='checkbox'], [role='radio'], [role='switch']",
+        );
+        for (const control of choices) {
+          const label =
+            (control as HTMLInputElement).labels?.[0] ??
+            control.closest("label") ??
+            (control.id ? document.querySelector(`label[for="${CSS.escape(control.id)}"]`) : null) ??
+            // A custom choice names its label with aria-labelledby.
+            (control.getAttribute("aria-labelledby") ?? "")
+              .split(/\s+/)
+              .filter(Boolean)
+              .map((id) => document.getElementById(id))
+              .find((element): element is HTMLElement => element !== null) ??
+            null;
+          if (!label || !root.contains(label)) continue;
+          const described = (control.getAttribute("aria-describedby") ?? "")
+            .split(/\s+/)
+            .filter(Boolean)
+            .map((id) => document.getElementById(id))
+            .filter((element): element is HTMLElement => element !== null);
+          // Another choice's label, or anything that holds a control, is a neighbour, not this choice's description.
+          const holdsControl = (element: Element) =>
+            element.matches("label, input, select, textarea, button, [role='checkbox'], [role='radio'], [role='switch']") ||
+            element.querySelector("input, select, textarea, button, [role='checkbox'], [role='radio'], [role='switch']") !== null;
+          const sibling = label.nextElementSibling;
+          if (
+            described.length === 0 &&
+            sibling &&
+            !holdsControl(sibling) &&
+            renders(sibling) &&
+            (sibling.textContent ?? "").trim() !== ""
+          )
+            described.push(sibling as HTMLElement);
+          // A description can sit inside a wrapping label, below its text.
+          if (described.length === 0) {
+            // The label's first line is its own text; only a block that starts on a lower line is a description.
+            const primary = firstLine(label, [control]);
+            for (const child of label.querySelectorAll("*"))
+              if (
+                child !== control &&
+                !child.contains(control) &&
+                !control.contains(child) &&
+                !holdsControl(child) &&
+                getComputedStyle(child).display !== "inline"
+              ) {
+                const line = firstLine(child, []);
+                if (primary && line && line.bottom > primary.bottom)
+                  described.push(child as HTMLElement);
+              }
+          }
+          const descriptions = described.filter(
+            (element) => renders(element) && (element.textContent ?? "").trim() !== "",
+          );
+          const labelLine = firstLine(label, [control, ...descriptions]);
+          if (!labelLine) continue;
+          for (const description of descriptions) {
+            const line = firstLine(description, []);
+            if (!line || line.bottom <= labelLine.bottom) continue;
+            measured++;
+            const indent = line.left - labelLine.left;
+            if (indent > 2) {
+              findings.push({
+                message: `the description starts ${indent.toFixed(0)}px to the right of its label's text; limit 2px`,
+                element: name(description),
+              });
+            }
+          }
+        }
+        return { measured, findings };
+      });
+      if (outcome.measured === 0)
+        return {
+          status: "not-applicable",
+          reason: "No checkbox, radio or switch has a description under its label.",
+        };
+      return verdict(outcome.findings);
+    },
+  },
 ];

@@ -4128,6 +4128,104 @@ var defects_default = [
       question: null,
       alternatives: []
     }
+  },
+  {
+    id: "UI-280",
+    category: "controls",
+    title: "Actions scattered across one container",
+    why: "The card's buttons sit on a different left edge and a different right edge in each row, so the eye has no line to follow and has to hunt for the next action.",
+    fix: "Put a container's actions in one group on one alignment line: a single row at the end of the container, or a stack that shares one left edge. Keep icon-only controls such as a menu button out of the count.",
+    detection: {
+      tier: "dom",
+      check: "For each container (form, fieldset, section, article, dialog, group or framed box), collect its visible actions that have a text label (button, input[type=submit|button], [role=button]), skipping icon-only controls, fixed or absolute boxes and anything in a nav, table, toolbar, menu or tab list. Group them into rows by vertical overlap, and take each row's leftmost and rightmost edge.",
+      threshold: "A container with actions in two or more rows has every row start at one left edge (within 2px) or end at one right edge (within 2px).",
+      question: null,
+      alternatives: []
+    }
+  },
+  {
+    id: "UI-281",
+    category: "forms",
+    title: "A send button stranded from the box it submits",
+    why: "The button sits on its own row far below the composer, or off to one side, so it doesn't read as the end of that input and the person looks for how to send.",
+    fix: "Attach the button to the composer: inside the field's frame, on the same row beside it, or directly under it on one of its edges, within 16px.",
+    detection: {
+      tier: "dom",
+      check: "For each form or container that holds exactly one field, a multi-line one (textarea, [contenteditable] or [role=textbox]), and exactly one submit action (type=submit, or a name that starts with send, post, reply, comment, submit, add, ask or save), measure the distance between the field's border box and the button's border box.",
+      threshold: "The button overlaps the field, or the distance between their border boxes is 16px or less.",
+      question: null,
+      alternatives: []
+    }
+  },
+  {
+    id: "UI-282",
+    category: "alignment",
+    title: "A lone toggle beside a heading it doesn't belong to",
+    why: "A segmented toggle shares a row with a heading that wraps to a second line, so the control floats against half of the heading and the row reads as two unrelated things.",
+    fix: "Give the toggle its own row above or below the heading, or let the heading stay on one line. Keep a control beside text only when the text names what the control changes.",
+    detection: {
+      tier: "dom",
+      check: "For each flex or grid container with exactly two visible children on one row, where one child is a control group (a tablist, radiogroup or group of two or more buttons, tabs or radios) and the other holds text and no controls, count the rendered lines of the text with Range client rects. Skip a text child that the control group names with aria-labelledby, aria-controls or a label.",
+      threshold: "The text beside the control group fills one rendered line.",
+      question: null,
+      alternatives: []
+    }
+  },
+  {
+    id: "UI-283",
+    category: "alignment",
+    title: "A bordered box around every row of a list",
+    why: "Every item of one list draws its own border or shadow, so a plain list of rows reads as a stack of separate cards and adds a frame for each item.",
+    fix: "Frame the list once and separate the rows with a divider line, or drop the frames and keep the spacing. Keep a frame on each item only when the item is a card with its own content, or a choice that shows it is selected.",
+    detection: {
+      tier: "dom",
+      check: "For each parent, take its visible children that share one tag and one class, sit in one column on one left edge, and are 96px tall or less. Skip a child that holds a checkbox or radio, or an image larger than 48px, and any table or grid with more than one column. Count the children that draw a border on three or more sides or an outer shadow.",
+      threshold: "No list of 3 or more such rows has every row drawing its own frame.",
+      question: null,
+      alternatives: []
+    }
+  },
+  {
+    id: "UI-284",
+    category: "alignment",
+    title: "A description indented past its label",
+    why: "The description under a checkbox label starts to the right of the label's own text, so the extra indent reads as a second level that nothing else in the list has.",
+    fix: "Start the description at the label's left edge, the same line the label text starts on, so the checkbox and its two lines of text make one block.",
+    detection: {
+      tier: "dom",
+      check: "For each checkbox, radio or switch, take the left edge of its label text (the first rendered line of its label, not counting the control) and the left edge of its description (the visible elements named by aria-describedby, or the label's own element that sits below the label text). Compare them when the description is below the label.",
+      threshold: "The description's left edge is no more than 2px to the right of the label text's left edge.",
+      question: null,
+      alternatives: []
+    }
+  },
+  {
+    id: "UI-285",
+    category: "navigation",
+    title: "A docked bar that covers the end of the content",
+    why: "A fixed or sticky action bar sits over the bottom of the scrolling content, so at the end of the scroll the last item stays behind the bar and can't be read or reached.",
+    fix: "Reserve the bar's height: pad the scrolling content at the bottom by the bar's height (or scroll-padding-bottom), or keep the bar in flow at the end of the content.",
+    detection: {
+      tier: "dom",
+      check: "For each visible element that is position: fixed or sticky with a bottom offset and holds a control, scroll its scroller (the nearest scrolling ancestor, or the page) to the end and take the lowest bottom edge among the visible content outside the bar. Put the scroller back afterwards.",
+      threshold: "At the end of the scroll the lowest content edge is at or above the bar's top edge, within 1px.",
+      question: null,
+      alternatives: []
+    }
+  },
+  {
+    id: "UI-286",
+    category: "patterns",
+    title: "A hint where the action should be",
+    why: "A line such as “Change a value to save” stands where a Save button belongs, so the person is told how to reach an action that isn't there and can't tell whether the page saves itself.",
+    fix: "Show the action. Put a Save button in the form and keep it enabled (see UI-097), or save on change and say so with a status line such as “Saved”.",
+    detection: {
+      tier: "dom",
+      check: "For each visible text element whose words tell the person to do something before they can save, submit or apply (a verb such as change, edit, update, enter, fill, select or add, then “to save”, “to submit” or “to apply”), find its form, or the nearest ancestor that holds a field. Look in that container for a visible button or submit input named save, submit, apply, update, continue, done or confirm.",
+      threshold: "Every container with such a hint also holds a visible save, submit or apply control.",
+      question: null,
+      alternatives: []
+    }
   }
 ];
 
@@ -5858,6 +5956,282 @@ var probes2 = [
           reason: "No group heading with rows beneath it in scope."
         };
       return verdict2(findings);
+    }
+  },
+  {
+    id: "UI-282",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const outcome = await scope.evaluate((root) => {
+        const name = (element) => `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
+        const controls = "button, [role='tab'], [role='radio'], [role='button'], input[type='radio'], input[type='button']";
+        const shown = (element) => {
+          const style = getComputedStyle(element);
+          const rect = element.getBoundingClientRect();
+          return element.checkVisibility({ visibilityProperty: true }) && rect.width > 0 && rect.height > 0 && style.position !== "absolute" && style.position !== "fixed";
+        };
+        const isControlGroup = (element) => {
+          const inside = [...element.querySelectorAll(controls)].filter((control) => control.checkVisibility({ visibilityProperty: true }));
+          if (inside.length < 2)
+            return false;
+          if (element.matches("[role='tablist'], [role='radiogroup'], [role='group']"))
+            return true;
+          const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode();node; node = walker.nextNode())
+            if (node.textContent?.trim() && renders(node.parentElement) && !node.parentElement?.closest(controls) && !node.parentElement?.closest("label")?.querySelector(controls))
+              return false;
+          return true;
+        };
+        const renders = (element) => {
+          let boxed = element;
+          while (boxed && boxed.parentElement && getComputedStyle(boxed).display === "contents")
+            boxed = boxed.parentElement;
+          return boxed !== null && element !== null && getComputedStyle(element).visibility === "visible" && boxed.checkVisibility({ visibilityProperty: true });
+        };
+        const lineCount = (element) => {
+          const lines = [];
+          const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode();node; node = walker.nextNode()) {
+            if (!node.textContent?.trim())
+              continue;
+            if (!renders(node.parentElement))
+              continue;
+            let outOfFlow = false;
+            for (let up = node.parentElement;up && up !== element; up = up.parentElement)
+              if (["absolute", "fixed"].includes(getComputedStyle(up).position))
+                outOfFlow = true;
+            if (outOfFlow)
+              continue;
+            const box = element.getBoundingClientRect();
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            for (const rect of range.getClientRects()) {
+              if (rect.width <= 0)
+                continue;
+              if (rect.bottom < box.top - 1 || rect.top > box.bottom + 1)
+                continue;
+              const middle = (rect.top + rect.bottom) / 2;
+              const line = lines.find((candidate) => middle >= candidate.top && middle <= candidate.bottom || (candidate.top + candidate.bottom) / 2 >= rect.top && (candidate.top + candidate.bottom) / 2 <= rect.bottom);
+              if (line) {
+                line.top = Math.min(line.top, rect.top);
+                line.bottom = Math.max(line.bottom, rect.bottom);
+              } else
+                lines.push({ top: rect.top, bottom: rect.bottom });
+            }
+          }
+          return lines.length;
+        };
+        const findings = [];
+        let measured = 0;
+        for (const parent of [root, ...root.querySelectorAll("*")]) {
+          if (!/flex|grid/.test(getComputedStyle(parent).display))
+            continue;
+          const children = [...parent.children].filter(shown);
+          if (children.length !== 2)
+            continue;
+          const group = children.find(isControlGroup);
+          const text = children.find((child) => child !== group && child.querySelectorAll(controls).length === 0 && !child.matches(controls) && (child.textContent ?? "").trim() !== "");
+          if (!group || !text)
+            continue;
+          const related = [
+            ...(group.getAttribute("aria-labelledby") ?? "").split(/\s+/),
+            ...(group.getAttribute("aria-controls") ?? "").split(/\s+/)
+          ].filter(Boolean);
+          if (related.some((id) => text.id === id || text.querySelector(`[id="${id}"]`)) || text.matches("label, legend"))
+            continue;
+          measured++;
+          const a = group.getBoundingClientRect();
+          const b = text.getBoundingClientRect();
+          const sameRow = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0;
+          if (!sameRow)
+            continue;
+          const lines = lineCount(text);
+          if (lines >= 2) {
+            findings.push({
+              message: `a group of controls shares a row with text that wraps to ${lines} lines; limit 1 line`,
+              element: name(parent)
+            });
+          }
+        }
+        return { measured, findings };
+      });
+      if (outcome.measured === 0)
+        return {
+          status: "not-applicable",
+          reason: "No row pairs a group of controls with a block of text."
+        };
+      return verdict2(outcome.findings);
+    }
+  },
+  {
+    id: "UI-283",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const outcome = await scope.evaluate((root) => {
+        const name = (element) => `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
+        const sides = ["Top", "Right", "Bottom", "Left"];
+        const alpha = (color) => {
+          if (color === "transparent")
+            return 0;
+          const slash = color.match(/\/\s*([\d.]+)(%?)\s*\)$/);
+          if (slash)
+            return parseFloat(slash[1]) / (slash[2] === "%" ? 100 : 1);
+          const parts = color.match(/\(([^)]*)\)/)?.[1]?.split(",") ?? [];
+          return parts.length > 3 ? parseFloat(parts[3]) : 1;
+        };
+        const framed = (element) => {
+          const style = getComputedStyle(element);
+          const record = style;
+          const bordered = sides.filter((side) => parseFloat(record[`border${side}Width`]) > 0 && !["none", "hidden"].includes(record[`border${side}Style`]) && alpha(record[`border${side}Color`]) > 0).length;
+          if (bordered >= 3)
+            return true;
+          if (style.boxShadow === "none")
+            return false;
+          return style.boxShadow.split(/,(?![^(]*\))/).some((shadow) => {
+            if (/\binset\b/.test(shadow))
+              return false;
+            const color = shadow.match(/[a-z-]+\([^)]*\)|transparent/)?.[0];
+            if (color !== undefined && alpha(color) <= 0)
+              return false;
+            const [x = 0, y = 0, blur = 0, spread = 0] = (shadow.replace(/[a-z-]+\([^)]*\)/, "").match(/-?[\d.]+px/g) ?? []).map(parseFloat);
+            if (blur === 0 && spread === 0)
+              return x !== 0 && y !== 0;
+            return x === 0 && y === 0 && blur === 0 ? spread > 0 : blur > 0 || spread > 0;
+          });
+        };
+        const shown = (element) => {
+          const rect = element.getBoundingClientRect();
+          const position = getComputedStyle(element).position;
+          return element.checkVisibility({ visibilityProperty: true }) && rect.width > 0 && rect.height > 0 && position !== "absolute" && position !== "fixed";
+        };
+        const choiceSelector = "input[type='checkbox'], input[type='radio'], [role='checkbox'], [role='radio'], [role='option']";
+        const isRow = (element) => !element.matches("tr, td, th, label") && element.getBoundingClientRect().height <= 96 && !element.matches(choiceSelector) && !element.querySelector(choiceSelector) && ![...element.querySelectorAll("img, picture, video, canvas, svg")].some((media) => {
+          const rect = media.getBoundingClientRect();
+          return rect.width > 48 || rect.height > 48;
+        });
+        const findings = [];
+        let measured = 0;
+        for (const parent of [root, ...root.querySelectorAll("*")]) {
+          if (parent.matches("table, thead, tbody, tfoot, tr"))
+            continue;
+          const kids = [...parent.children].filter(shown).map((child) => child.getBoundingClientRect());
+          if (kids.some((a, index) => kids.slice(index + 1).some((b) => Math.abs(a.left - b.left) > 2 && a.top < b.bottom - 1 && b.top < a.bottom - 1)))
+            continue;
+          const groups = new Map;
+          for (const child of parent.children) {
+            if (!shown(child))
+              continue;
+            const key = `${child.tagName}|${child.getAttribute("class") ?? ""}`;
+            groups.set(key, [...groups.get(key) ?? [], child]);
+          }
+          for (const items of groups.values()) {
+            const rows = items.filter(isRow);
+            if (rows.length < 3 || rows.length !== items.length)
+              continue;
+            const rects = rows.map((row) => row.getBoundingClientRect());
+            const oneColumn = rects.every((rect, index) => Math.abs(rect.left - rects[0].left) <= 2 && (index === 0 || rect.top >= rects[index - 1].bottom - 1));
+            if (!oneColumn)
+              continue;
+            measured++;
+            const boxed = rows.filter(framed).length;
+            if (boxed === rows.length) {
+              findings.push({
+                message: `all ${boxed} rows of the list each draw their own border or shadow; limit: not every row of 3 or more`,
+                element: name(parent)
+              });
+            }
+          }
+        }
+        return { measured, findings };
+      });
+      if (outcome.measured === 0)
+        return {
+          status: "not-applicable",
+          reason: "No list of three or more stacked rows in scope."
+        };
+      return verdict2(outcome.findings);
+    }
+  },
+  {
+    id: "UI-284",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const outcome = await scope.evaluate((root) => {
+        const name = (element) => `${element.tagName.toLowerCase()}${element.id ? `#${element.id}` : ""}`;
+        const shown = (element) => element.checkVisibility({ visibilityProperty: true });
+        const renders = (element) => {
+          let boxed = element;
+          while (boxed && boxed.parentElement && getComputedStyle(boxed).display === "contents")
+            boxed = boxed.parentElement;
+          return boxed !== null && element !== null && getComputedStyle(element).visibility === "visible" && boxed.checkVisibility({ visibilityProperty: true });
+        };
+        const firstLine = (element, skip) => {
+          const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode();node; node = walker.nextNode()) {
+            if (!node.textContent?.trim())
+              continue;
+            if (!renders(node.parentElement))
+              continue;
+            if (skip.some((other) => other.contains(node)))
+              continue;
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            const rect = [...range.getClientRects()].find((candidate) => candidate.width > 0);
+            if (rect)
+              return { left: rect.left, bottom: rect.bottom };
+          }
+          return null;
+        };
+        const findings = [];
+        let measured = 0;
+        const choices = root.querySelectorAll("input[type='checkbox'], input[type='radio'], [role='checkbox'], [role='radio'], [role='switch']");
+        for (const control of choices) {
+          const label = control.labels?.[0] ?? control.closest("label") ?? (control.id ? document.querySelector(`label[for="${CSS.escape(control.id)}"]`) : null) ?? (control.getAttribute("aria-labelledby") ?? "").split(/\s+/).filter(Boolean).map((id) => document.getElementById(id)).find((element) => element !== null) ?? null;
+          if (!label || !root.contains(label))
+            continue;
+          const described = (control.getAttribute("aria-describedby") ?? "").split(/\s+/).filter(Boolean).map((id) => document.getElementById(id)).filter((element) => element !== null);
+          const holdsControl = (element) => element.matches("label, input, select, textarea, button, [role='checkbox'], [role='radio'], [role='switch']") || element.querySelector("input, select, textarea, button, [role='checkbox'], [role='radio'], [role='switch']") !== null;
+          const sibling = label.nextElementSibling;
+          if (described.length === 0 && sibling && !holdsControl(sibling) && renders(sibling) && (sibling.textContent ?? "").trim() !== "")
+            described.push(sibling);
+          if (described.length === 0) {
+            const primary = firstLine(label, [control]);
+            for (const child of label.querySelectorAll("*"))
+              if (child !== control && !child.contains(control) && !control.contains(child) && !holdsControl(child) && getComputedStyle(child).display !== "inline") {
+                const line = firstLine(child, []);
+                if (primary && line && line.bottom > primary.bottom)
+                  described.push(child);
+              }
+          }
+          const descriptions = described.filter((element) => renders(element) && (element.textContent ?? "").trim() !== "");
+          const labelLine = firstLine(label, [control, ...descriptions]);
+          if (!labelLine)
+            continue;
+          for (const description of descriptions) {
+            const line = firstLine(description, []);
+            if (!line || line.bottom <= labelLine.bottom)
+              continue;
+            measured++;
+            const indent = line.left - labelLine.left;
+            if (indent > 2) {
+              findings.push({
+                message: `the description starts ${indent.toFixed(0)}px to the right of its label's text; limit 2px`,
+                element: name(description)
+              });
+            }
+          }
+        }
+        return { measured, findings };
+      });
+      if (outcome.measured === 0)
+        return {
+          status: "not-applicable",
+          reason: "No checkbox, radio or switch has a description under its label."
+        };
+      return verdict2(outcome.findings);
     }
   }
 ];
@@ -8317,6 +8691,141 @@ var probes5 = [
           reason: "No delete or remove control in scope"
         };
       return done(result.findings);
+    }
+  },
+  {
+    id: "UI-280",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const outcome = await scope.evaluate((root) => {
+        const name = (element) => `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
+        const sides = ["Top", "Right", "Bottom", "Left"];
+        const actions = "button, input[type='submit'], input[type='button'], [role='button']";
+        const containers = "form, fieldset, section, article, dialog, [role='dialog'], [role='alertdialog'], [role='group'], [role='region'], aside, details";
+        const skipped = "nav, table, [role='toolbar'], [role='menu'], [role='menubar'], [role='tablist'], [role='listbox']";
+        const alpha = (color) => {
+          if (color === "transparent")
+            return 0;
+          const slash = color.match(/\/\s*([\d.]+)(%?)\s*\)$/);
+          if (slash)
+            return parseFloat(slash[1]) / (slash[2] === "%" ? 100 : 1);
+          const parts = color.match(/\(([^)]*)\)/)?.[1]?.split(",") ?? [];
+          return parts.length > 3 ? parseFloat(parts[3]) : 1;
+        };
+        const framed = (element) => {
+          const style = getComputedStyle(element);
+          const record = style;
+          const bordered = sides.filter((side) => parseFloat(record[`border${side}Width`]) > 0 && !["none", "hidden"].includes(record[`border${side}Style`]) && alpha(record[`border${side}Color`]) > 0).length;
+          return bordered >= 3 || style.boxShadow !== "none";
+        };
+        const label = (element) => {
+          if (element instanceof HTMLInputElement)
+            return element.value.trim();
+          let text = "";
+          const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode();node; node = walker.nextNode()) {
+            const owner = node.parentElement;
+            if (!owner)
+              continue;
+            let boxed = owner;
+            while (boxed !== element && getComputedStyle(boxed).display === "contents" && boxed.parentElement)
+              boxed = boxed.parentElement;
+            if (getComputedStyle(owner).visibility !== "visible" || !boxed.checkVisibility({ visibilityProperty: true }))
+              continue;
+            let readable = true;
+            for (let up = owner;up && readable; up = up === element ? null : up.parentElement) {
+              if (up.closest("svg"))
+                readable = false;
+              if (getComputedStyle(up).display === "contents")
+                continue;
+              const box = up.getBoundingClientRect();
+              if (box.width <= 1 || box.height <= 1)
+                readable = false;
+            }
+            if (readable)
+              text += node.textContent ?? "";
+          }
+          return text.trim();
+        };
+        const containerOf = (element) => {
+          for (let node = element.parentElement;node; node = node.parentElement) {
+            if (node.matches(containers) || framed(node))
+              return node;
+            if (node === root)
+              return null;
+          }
+          return null;
+        };
+        const groups = new Map;
+        for (const element of root.querySelectorAll(actions)) {
+          if (!element.checkVisibility({ visibilityProperty: true }) || element.closest(skipped) || label(element) === "")
+            continue;
+          const position = getComputedStyle(element).position;
+          if (position === "fixed" || position === "absolute")
+            continue;
+          const rect = element.getBoundingClientRect();
+          if (rect.width < 1 || rect.height < 1)
+            continue;
+          const container = containerOf(element);
+          if (!container)
+            continue;
+          let floating = false;
+          for (let node = element.parentElement;node && node !== container; node = node.parentElement) {
+            const wrapper = getComputedStyle(node).position;
+            if (wrapper === "fixed" || wrapper === "absolute")
+              floating = true;
+          }
+          if (floating)
+            continue;
+          groups.set(container, [
+            ...groups.get(container) ?? [],
+            { element, rect }
+          ]);
+        }
+        const findings = [];
+        let measured = 0;
+        for (const [container, members] of groups) {
+          if (members.length < 2)
+            continue;
+          measured++;
+          const rows = [];
+          for (const { rect } of [...members].sort((a, b) => a.rect.top - b.rect.top || a.rect.left - b.rect.left)) {
+            const row = rows.find((candidate) => Math.min(candidate.bottom, rect.bottom) - Math.max(candidate.top, rect.top) > 0.5 * Math.min(rect.height, candidate.bottom - candidate.top));
+            if (row) {
+              row.top = Math.min(row.top, rect.top);
+              row.bottom = Math.max(row.bottom, rect.bottom);
+              row.left = Math.min(row.left, rect.left);
+              row.right = Math.max(row.right, rect.right);
+            } else
+              rows.push({
+                top: rect.top,
+                bottom: rect.bottom,
+                left: rect.left,
+                right: rect.right
+              });
+          }
+          if (rows.length < 2)
+            continue;
+          const lefts = rows.map((row) => row.left);
+          const rights = rows.map((row) => row.right);
+          const leftSpread = Math.max(...lefts) - Math.min(...lefts);
+          const rightSpread = Math.max(...rights) - Math.min(...rights);
+          if (leftSpread > 2 && rightSpread > 2) {
+            findings.push({
+              message: `${members.length} actions in ${rows.length} rows start ${leftSpread.toFixed(0)}px apart and end ${rightSpread.toFixed(0)}px apart; limit: one shared left or right edge within 2px`,
+              element: name(container)
+            });
+          }
+        }
+        return { measured, findings };
+      });
+      if (outcome.measured === 0)
+        return {
+          status: "not-applicable",
+          reason: "No container holds two or more labelled actions."
+        };
+      return done(outcome.findings);
     }
   }
 ];
@@ -13251,6 +13760,75 @@ var probes12 = [
       }
       return done3(findings);
     }
+  },
+  {
+    id: "UI-281",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const outcome = await scope.evaluate((root) => {
+        const name = (element) => `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
+        const multiline = "textarea, [contenteditable=''], [contenteditable='true'], [contenteditable='plaintext-only'], [role='textbox']";
+        const anyField = `${multiline}, input:not([type='hidden']):not([type='checkbox']):not([type='radio']):not([type='submit']):not([type='button']):not([type='reset']):not([type='image']):not([type='file']):not([type='range']):not([type='color']), select`;
+        const submitName = /^(send|post|reply|comment|submit|add|ask|save)\b/i;
+        const shown = (element) => element.checkVisibility({ visibilityProperty: true }) && element.getBoundingClientRect().width > 0;
+        const isSubmit = (button) => {
+          if (!shown(button))
+            return false;
+          const type = button.getAttribute("type")?.toLowerCase();
+          const text = (button instanceof HTMLInputElement ? button.value : button.getAttribute("aria-label")?.trim() || (button.getAttribute("aria-labelledby") ?? "").split(/\s+/).map((id) => document.getElementById(id)?.textContent ?? "").join(" ").trim() || (button.textContent ?? "") || button.getAttribute("title") || "").trim();
+          return button.matches("input[type='submit']") || type === "submit" || button instanceof HTMLButtonElement && !type && button.form !== null || submitName.test(text);
+        };
+        const buttonsIn = (container) => [
+          ...[...container.querySelectorAll("button, input[type='submit'], input[type='button'], [role='button']")].filter((control) => !(container instanceof HTMLFormElement) || !("form" in control) || control.form === null || control.form === container),
+          ...container instanceof HTMLFormElement ? [...container.elements].filter((control) => !container.contains(control) && (control instanceof HTMLButtonElement || control instanceof HTMLInputElement && ["submit", "button"].includes(control.type))) : []
+        ];
+        const fieldsIn = (container) => [
+          ...[...container.querySelectorAll(anyField)].filter((control) => !(container instanceof HTMLFormElement) || !("form" in control) || control.form === null || control.form === container),
+          ...container instanceof HTMLFormElement ? [...container.elements].filter((control) => !container.contains(control) && control.matches(anyField)) : []
+        ].filter((field) => shown(field) && !field.parentElement?.closest(multiline) && !(field.matches("input") && field.closest(multiline)));
+        const findings = [];
+        const seen = new Set;
+        let measured = 0;
+        for (const field of root.querySelectorAll(multiline)) {
+          if (!shown(field) || field.parentElement?.closest(multiline))
+            continue;
+          let container = (field instanceof HTMLTextAreaElement ? field.form : null) ?? field.closest("form");
+          for (let node = field.parentElement;!container && node; node = node.parentElement) {
+            if (buttonsIn(node).some(isSubmit))
+              container = node;
+            if (node === root)
+              break;
+          }
+          if (!container || seen.has(container))
+            continue;
+          seen.add(container);
+          const fields = fieldsIn(container);
+          const buttons = buttonsIn(container).filter(isSubmit);
+          if (fields.length !== 1 || fields[0] !== field || buttons.length !== 1)
+            continue;
+          measured++;
+          const a = field.getBoundingClientRect();
+          const b = buttons[0].getBoundingClientRect();
+          const dx = Math.max(0, b.left - a.right, a.left - b.right);
+          const dy = Math.max(0, b.top - a.bottom, a.top - b.bottom);
+          const distance = Math.hypot(dx, dy);
+          if (distance > 16) {
+            findings.push({
+              message: `the submit button is ${distance.toFixed(0)}px from the field it submits; limit 16px`,
+              element: name(buttons[0])
+            });
+          }
+        }
+        return { measured, findings };
+      });
+      if (outcome.measured === 0)
+        return {
+          status: "not-applicable",
+          reason: "No container holds one multi-line field and one submit button."
+        };
+      return done3(outcome.findings);
+    }
   }
 ];
 
@@ -17373,6 +17951,153 @@ var probes17 = [
       }
       return verdict10(findings);
     }
+  },
+  {
+    id: "UI-285",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const outcome = await scope.evaluate(async (root) => {
+        const name = (element) => `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
+        const controls = "button, a[href], input:not([type='hidden']), select, textarea, [role='button']";
+        const media = new Set(["IMG", "SVG", "VIDEO", "CANVAS", "PICTURE", "INPUT", "TEXTAREA", "SELECT", "BUTTON"]);
+        const shown = (element) => {
+          const rect = element.getBoundingClientRect();
+          return element.checkVisibility({ visibilityProperty: true }) && rect.width > 0 && rect.height > 0;
+        };
+        const scrollersOf = (bar) => {
+          let stuckTo = null;
+          if (getComputedStyle(bar).position === "sticky") {
+            for (let node = bar.parentElement;node && node !== document.documentElement && node !== document.body && !stuckTo; node = node.parentElement)
+              if (/auto|scroll|overlay/.test(getComputedStyle(node).overflowY))
+                stuckTo = node;
+          }
+          const regions = [document.scrollingElement ?? document.documentElement];
+          const ancestors = [];
+          for (let up = root.parentElement;up; up = up.parentElement)
+            ancestors.push(up);
+          for (const element of [...ancestors.reverse(), root, ...root.querySelectorAll("*")])
+            if (!bar.contains(element) && /auto|scroll|overlay/.test(getComputedStyle(element).overflowY) && element.scrollHeight > element.clientHeight + 1 && !regions.includes(element))
+              regions.push(element);
+          return { regions, frame: stuckTo ?? regions[0] };
+        };
+        const bars = [...root.querySelectorAll("*")].filter((element) => {
+          const style = getComputedStyle(element);
+          return (style.position === "fixed" || style.position === "sticky") && style.bottom !== "auto" && shown(element) && element.querySelector(controls) !== null;
+        });
+        const findings = [];
+        let measured = 0;
+        for (const bar of bars) {
+          const { regions: scrollers, frame: scroller } = scrollersOf(bar);
+          const frame = scroller === document.scrollingElement || scroller === document.documentElement || getComputedStyle(bar).position === "fixed" ? { width: window.innerWidth, height: window.innerHeight } : { width: scroller.clientWidth, height: scroller.clientHeight };
+          const barRect = bar.getBoundingClientRect();
+          if (barRect.width < frame.width * 0.5 || barRect.height > frame.height * 0.5)
+            continue;
+          const frameTop = scroller === document.scrollingElement || scroller === document.documentElement || getComputedStyle(bar).position === "fixed" ? 0 : scroller.getBoundingClientRect().top;
+          const dockedLow = () => bar.getBoundingClientRect().top + bar.getBoundingClientRect().height / 2 - frameTop >= frame.height / 2;
+          if (!dockedLow())
+            continue;
+          measured++;
+          let stillLow = true;
+          const saved = scrollers.map((each) => each.scrollTop);
+          const jump = (each, top) => each.scrollTo({ top, behavior: "instant" });
+          let covered = null;
+          const lift = document.createElement("style");
+          lift.textContent = "*{pointer-events:auto !important}";
+          document.head.append(lift);
+          try {
+            for (const each of scrollers)
+              jump(each, each.scrollHeight);
+            await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+            const dock = bar.getBoundingClientRect();
+            stillLow = dockedLow();
+            for (const element of stillLow ? root.querySelectorAll("*") : []) {
+              if (bar.contains(element) || element.contains(bar))
+                continue;
+              const style = getComputedStyle(element);
+              if (style.position === "fixed")
+                continue;
+              let pinned = false;
+              for (let up = element.parentElement;up && up !== root.parentElement && !pinned; up = up.parentElement)
+                if (getComputedStyle(up).position === "fixed" && !scrollers.some((region) => region === up || up.contains(region)))
+                  pinned = true;
+              if (pinned)
+                continue;
+              if (getComputedStyle(element).display === "contents" ? !element.parentElement || !shown(element.parentElement) || getComputedStyle(element).visibility !== "visible" : !shown(element))
+                continue;
+              const parts = [];
+              if (media.has(element.tagName.toUpperCase()))
+                parts.push(element.getBoundingClientRect());
+              else
+                for (const node of element.childNodes) {
+                  if (node.nodeType !== Node.TEXT_NODE || !node.textContent?.trim())
+                    continue;
+                  const range = document.createRange();
+                  range.selectNodeContents(node);
+                  for (const part of range.getClientRects())
+                    if (part.width > 0 && part.height > 0)
+                      parts.push(part);
+                }
+              for (const part of parts) {
+                let rect = {
+                  left: part.left,
+                  right: part.right,
+                  top: part.top,
+                  bottom: part.bottom
+                };
+                for (let ancestor = element;rect && ancestor; ancestor = ancestor.parentElement) {
+                  const style = getComputedStyle(ancestor);
+                  const clipsX = style.overflowX !== "visible";
+                  const clipsY = style.overflowY !== "visible";
+                  if (!clipsX && !clipsY)
+                    continue;
+                  const box = ancestor.getBoundingClientRect();
+                  rect = {
+                    left: clipsX ? Math.max(rect.left, box.left) : rect.left,
+                    right: clipsX ? Math.min(rect.right, box.right) : rect.right,
+                    top: clipsY ? Math.max(rect.top, box.top) : rect.top,
+                    bottom: clipsY ? Math.min(rect.bottom, box.bottom) : rect.bottom
+                  };
+                  if (rect.right <= rect.left || rect.bottom <= rect.top)
+                    rect = null;
+                }
+                if (!rect)
+                  continue;
+                const sideways = Math.min(rect.right, dock.right) - Math.max(rect.left, dock.left);
+                const overlap = Math.min(rect.bottom, dock.bottom) - Math.max(rect.top, dock.top);
+                if (sideways > 0 && overlap > 1 && rect.bottom > dock.top + 1) {
+                  const x = Math.max(rect.left, dock.left) + sideways / 2;
+                  const y = Math.max(rect.top, dock.top) + overlap / 2;
+                  const top = document.elementFromPoint(x, y);
+                  if (top && !bar.contains(top))
+                    continue;
+                  if (!covered || overlap > covered.overlap)
+                    covered = { element, overlap };
+                }
+              }
+            }
+          } finally {
+            lift.remove();
+            scrollers.forEach((each, index) => jump(each, saved[index]));
+          }
+          if (!stillLow)
+            measured--;
+          if (covered) {
+            findings.push({
+              message: `at the end of the scroll the bar covers ${covered.overlap.toFixed(0)}px of ${name(covered.element)}; limit: content ends at or above the bar's top edge, within 1px`,
+              element: name(bar)
+            });
+          }
+        }
+        return { measured, findings };
+      });
+      if (outcome.measured === 0)
+        return {
+          status: "not-applicable",
+          reason: "No fixed or sticky bar with controls is docked to the bottom."
+        };
+      return verdict10(outcome.findings);
+    }
   }
 ];
 
@@ -18968,6 +19693,96 @@ var probes19 = [
           reason: "The native paste shortcut produced no paste event and no cancelled keydown in this browser."
         };
       return verdict12(findings);
+    }
+  },
+  {
+    id: "UI-286",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const outcome = await scope.evaluate((root) => {
+        const name = (element) => `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
+        const field = "input:not([type='hidden']):not([type='submit']):not([type='button']):not([type='reset']):not([type='image']), select, textarea, [contenteditable=''], [contenteditable='true'], [role='textbox']";
+        const hint = /\b(change|edit|modify|update|add|enter|fill(?: in)?|type|select|choose|make)\b[^.!?\n]{0,60}\bto (save|submit|apply)\b/i;
+        const actionName = /^(save|submit|apply|update|continue|done|confirm)\b/i;
+        const shown = (element) => element.checkVisibility({ visibilityProperty: true });
+        const hasField = (container) => [...container.querySelectorAll(field)].some(shown);
+        const actionsOf = (container) => [
+          ...[...container.querySelectorAll("button, input[type='submit'], input[type='button'], [role='button']")].filter((control) => !(container instanceof HTMLFormElement) || !("form" in control) || control.form === null || control.form === container),
+          ...container instanceof HTMLFormElement ? [...container.elements].filter((control) => !container.contains(control) && (control instanceof HTMLButtonElement || control instanceof HTMLInputElement && ["submit", "button"].includes(control.type))) : []
+        ];
+        const hasAction = (container) => actionsOf(container).some((button) => shown(button) && (button.matches("input[type='submit'], button[type='submit']") || button instanceof HTMLButtonElement && button.type === "submit" && button.form !== null || actionName.test((button instanceof HTMLInputElement ? button.value : button.getAttribute("aria-label")?.trim() || (button.getAttribute("aria-labelledby") ?? "").split(/\s+/).map((id) => document.getElementById(id)?.textContent ?? "").join(" ").trim() || (button.textContent ?? "") || button.getAttribute("title") || "").trim())));
+        const containers = new Set;
+        for (const form of root.querySelectorAll("form"))
+          if (hasField(form))
+            containers.add(form);
+        const findings = [];
+        const hints = new Map;
+        const renders = (element) => {
+          let boxed = element;
+          while (boxed && boxed.parentElement && getComputedStyle(boxed).display === "contents")
+            boxed = boxed.parentElement;
+          return boxed !== null && element !== null && getComputedStyle(element).visibility === "visible" && boxed.checkVisibility({ visibilityProperty: true });
+        };
+        const visibleText = (element) => {
+          let text = "";
+          let previous = null;
+          let previousBlock = null;
+          const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode();node; node = walker.nextNode()) {
+            const owner = node.parentElement;
+            if (!owner || !renders(owner))
+              continue;
+            let block = owner;
+            while (block && block !== element && /^(inline|contents)/.test(getComputedStyle(block).display))
+              block = block.parentElement;
+            let breaks = previous !== null && block !== previousBlock;
+            if (previous && !breaks) {
+              const gap = document.createRange();
+              gap.setStartAfter(previous);
+              gap.setEndBefore(node);
+              breaks = gap.cloneContents().querySelector("br") !== null;
+            }
+            if (breaks)
+              text += " ";
+            text += node.textContent ?? "";
+            previous = node;
+            previousBlock = block;
+          }
+          return text.replace(/\s+/g, " ");
+        };
+        for (const owner of [root, ...root.querySelectorAll("*")]) {
+          const text = visibleText(owner);
+          if (!hint.test(text) || [...owner.children].some((child) => hint.test(visibleText(child))) || !renders(owner) || owner.closest("button, a, label, option, script, style, [role='button']"))
+            continue;
+          let container = owner.closest("form");
+          for (let ancestor = owner.parentElement;!container && ancestor; ancestor = ancestor.parentElement) {
+            if (hasField(ancestor))
+              container = ancestor;
+            if (ancestor === root)
+              break;
+          }
+          if (!container)
+            continue;
+          containers.add(container);
+          hints.set(container, text.length > 100 ? `${text.slice(0, 97).trim()}...` : text.trim());
+        }
+        for (const [container, text] of hints) {
+          if (!hasAction(container)) {
+            findings.push({
+              message: `the text "${text}" tells the person how to save, and the form has no save, submit or apply control`,
+              element: name(container)
+            });
+          }
+        }
+        return { measured: containers.size, findings };
+      });
+      if (outcome.measured === 0)
+        return {
+          status: "not-applicable",
+          reason: "No form or group of fields in scope."
+        };
+      return verdict12(outcome.findings);
     }
   }
 ];

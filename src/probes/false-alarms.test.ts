@@ -39,7 +39,7 @@ afterAll(async () => {
   await browser.close();
 });
 
-async function runProbe(html: string, submitFirst: boolean, id = "UI-050") {
+async function runProbe(html: string, submitFirst: boolean, id = "UI-050", scopeSelector = "body") {
   const probe = allProbes.find((candidate) => candidate.id === id);
   if (!probe) throw new Error(`${id} probe missing`);
   const page = await browser.newPage();
@@ -49,7 +49,7 @@ async function runProbe(html: string, submitFirst: boolean, id = "UI-050") {
     // Fixture mode: these pages are set as content, and UI-061 reloads the page in page mode.
     return await probe.run({
       page,
-      scope: page.locator("body"),
+      scope: page.locator(scopeSelector),
       mode: "fixture",
       stepped: submitFirst,
     });
@@ -752,4 +752,641 @@ test("UI-279 passes a brace after a line break element, and ordinary prose that 
 test("UI-279 is not applicable to a page with no text", async () => {
   const result = await runProbe(`<!doctype html><title>Empty</title><body><div style="width:10px;height:10px"></div></body>`, false, "UI-279");
   expect(result.status).toBe("not-applicable");
+});
+
+// UI-280 to UI-286 came from a design review of a prototype whose screens read as "all over the place". Each block
+// is a page-sized version of what the review found, then the near misses the probe has to leave alone.
+const page = (body: string, style = "") =>
+  `<!doctype html><title>Screen</title><style>body{font:14px sans-serif;padding:24px;margin:0}button{font:inherit}.card{width:360px;border:1px solid #d4d9e1;border-radius:8px;padding:16px;display:grid;gap:12px}${style}</style><body>${body}</body>`;
+
+test("UI-280 fails actions that sit on a different edge in each row, and passes ones that share an edge", async () => {
+  const scattered = page(
+    `<section class="card"><h2>Plan</h2><div><button>Edit plan</button></div><p>Renews on the 1st.</p><div style="text-align:right"><button>Cancel plan</button></div></section>`,
+  );
+  expect((await runProbe(scattered, false, "UI-280")).status).toBe("fail");
+  const right = page(
+    `<section class="card"><h2>Plan</h2><p>Renews on the 1st.</p><div style="text-align:right"><button>Edit plan</button></div><div style="text-align:right"><button>Cancel plan</button></div></section>`,
+  );
+  expect(await runProbe(right, false, "UI-280")).toEqual({ status: "pass" });
+  const left = page(
+    `<section class="card"><div><button>Edit plan</button></div><p>Renews on the 1st.</p><div><button>Cancel plan</button></div></section>`,
+  );
+  expect(await runProbe(left, false, "UI-280")).toEqual({ status: "pass" });
+});
+
+test("UI-280 reads a label rendered through a display-contents wrapper", async () => {
+  const contents = page(
+    `<section class="card"><h2>Plan</h2><div><button><span style="display:contents">Edit plan</span></button></div><p>Renews on the 1st.</p><div style="text-align:right"><button><span style="display:contents">Cancel plan</span></button></div></section>`,
+  );
+  expect((await runProbe(contents, false, "UI-280")).status).toBe("fail");
+});
+
+test("UI-280 leaves a button inside a floating wrapper alone", async () => {
+  const floating = page(
+    `<section class="card" style="position:relative;height:160px"><div style="position:absolute;top:8px;right:8px"><button>Help</button></div><div style="position:absolute;left:8px;bottom:8px"><button>Save</button></div></section>`,
+  );
+  const result = await runProbe(floating, false, "UI-280");
+  expect(result.status).not.toBe("fail");
+  const flow = page(
+    `<section class="card"><div style="text-align:right"><button>Help</button></div><p>Body</p><div><button>Save</button></div></section>`,
+  );
+  expect((await runProbe(flow, false, "UI-280")).status).toBe("fail");
+});
+
+test("UI-280 passes buttons side by side in one row, even at both ends of it", async () => {
+  const row = page(
+    `<section class="card"><div style="display:flex;justify-content:space-between"><button>Back</button><button>Next</button></div></section>`,
+  );
+  expect(await runProbe(row, false, "UI-280")).toEqual({ status: "pass" });
+});
+
+test("UI-280 leaves an icon-only menu button and a button in another container alone", async () => {
+  const menu = page(
+    `<section class="card"><div style="text-align:right"><button aria-label="More"><svg width="16" height="16"></svg></button></div><div><button>Edit plan</button> <button>Cancel plan</button></div></section>`,
+  );
+  expect(await runProbe(menu, false, "UI-280")).toEqual({ status: "pass" });
+  const nested = page(
+    `<section class="card"><div><button>Edit plan</button></div><div class="card" style="width:auto;text-align:right"><button>Pause</button></div></section>`,
+  );
+  expect(await runProbe(nested, false, "UI-280")).toEqual({ status: "not-applicable", reason: "No container holds two or more labelled actions." });
+});
+
+test("UI-280 does not count an icon-only button whose label is an SVG title or visually hidden text", async () => {
+  const hiddenLabels = (icon: string) =>
+    page(
+      `<style>.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}</style><section class="card" style="position:relative"><div style="text-align:right"><button>${icon}</button></div><p>Renews on the 1st.</p><div><button>Edit plan</button></div></section>`,
+    );
+  expect(await runProbe(hiddenLabels(`<svg width="16" height="16"><title>More options</title></svg>`), false, "UI-280")).toEqual({ status: "not-applicable", reason: "No container holds two or more labelled actions." });
+  expect(await runProbe(hiddenLabels(`<svg width="16" height="16"></svg><span class="sr">More options</span>`), false, "UI-280")).toEqual({ status: "not-applicable", reason: "No container holds two or more labelled actions." });
+});
+
+const composer = (gap: string, buttonName = "Send") =>
+  page(
+    `<form style="width:360px"><textarea aria-label="Message" rows="3" style="width:100%;box-sizing:border-box"></textarea><div style="margin-top:${gap};text-align:right"><button type="submit">${buttonName}</button></div></form>`,
+  );
+
+test("UI-281 fails a send button far below its composer and passes one attached to it", async () => {
+  const far = await runProbe(composer("48px"), false, "UI-281");
+  expect(far.status).toBe("fail");
+  expect(await runProbe(composer("8px"), false, "UI-281")).toEqual({ status: "pass" });
+  expect(await runProbe(composer("12px"), false, "UI-281")).toEqual({ status: "pass" });
+});
+
+test("UI-281 measures a submit button outside the form that names it with the form attribute", async () => {
+  const outside = (gap: string) =>
+    page(
+      `<form id="composer" style="width:320px"><textarea aria-label="Message" rows="3" style="width:100%"></textarea></form><button type="submit" form="composer" style="margin-top:${gap}">Send</button>`,
+    );
+  expect((await runProbe(outside("48px"), false, "UI-281")).status).toBe("fail");
+  expect(await runProbe(outside("8px"), false, "UI-281")).toEqual({ status: "pass" });
+});
+
+test("UI-281 does not count a field inside the form that belongs to another form", async () => {
+  const mixed = page(
+    `<form id="other"></form><form id="composer" style="width:320px"><textarea aria-label="Message" rows="3" style="display:block;width:320px"></textarea><input form="other" aria-label="Unrelated"><button type="submit" style="display:block;margin-top:48px">Send</button></form>`,
+  );
+  expect((await runProbe(mixed, false, "UI-281")).status).toBe("fail");
+});
+
+test("UI-281 treats a plaintext-only editable composer as a multi-line field", async () => {
+  const editable = page(
+    `<form style="width:360px"><div contenteditable="plaintext-only" aria-label="Message" style="min-height:72px;border:1px solid #ccc"></div><div style="margin-top:48px"><button type="submit">Send</button></div></form>`,
+  );
+  expect((await runProbe(editable, false, "UI-281")).status).toBe("fail");
+});
+
+test("UI-281 reads a send button's label, not its submitted value", async () => {
+  const valued = page(
+    `<form style="width:360px"><textarea aria-label="Message" rows="3" style="display:block;width:100%"></textarea><div style="margin-top:48px"><button type="button" value="x">Send</button></div></form>`,
+  );
+  expect((await runProbe(valued, false, "UI-281")).status).toBe("fail");
+});
+
+test("UI-281 takes a send action's name from its aria-label", async () => {
+  const named = page(
+    `<form style="width:360px"><textarea aria-label="Message" rows="3" style="display:block;width:100%"></textarea><div style="margin-top:48px"><button type="button" aria-label="Send"><svg width="16" height="16"></svg></button></div></form>`,
+  );
+  expect((await runProbe(named, false, "UI-281")).status).toBe("fail");
+});
+
+test("UI-281 counts a field outside the form that names it with the form attribute", async () => {
+  const two = page(
+    `<form id="composer" style="width:320px"><textarea aria-label="Message" rows="3" style="width:100%"></textarea></form><input form="composer" aria-label="Subject"><button type="submit" form="composer" style="margin-top:48px">Send</button>`,
+  );
+  expect(await runProbe(two, false, "UI-281")).toEqual({ status: "not-applicable", reason: "No container holds one multi-line field and one submit button." });
+});
+
+test("UI-281 uses the form a textarea names with the form attribute, not the page around it", async () => {
+  const outside = page(
+    `<input aria-label="Search"><form id="composer" style="width:320px"></form><textarea form="composer" aria-label="Message" rows="3" style="display:block;width:320px"></textarea><button type="submit" form="composer" style="display:block;margin-top:48px">Send</button>`,
+  );
+  expect((await runProbe(outside, false, "UI-281")).status).toBe("fail");
+});
+
+test("UI-281 measures a send action that is an input button", async () => {
+  const input = page(
+    `<form style="width:360px"><textarea aria-label="Message" rows="3" style="width:100%;box-sizing:border-box"></textarea><div style="margin-top:48px"><input type="button" value="Send"></div></form>`,
+  );
+  expect((await runProbe(input, false, "UI-281")).status).toBe("fail");
+});
+
+test("UI-281 passes a button laid over the composer's corner", async () => {
+  const overlaid = page(
+    `<form style="position:relative;width:360px"><textarea aria-label="Message" rows="3" style="width:100%;box-sizing:border-box"></textarea><button type="submit" style="position:absolute;right:8px;bottom:8px">Send</button></form>`,
+  );
+  expect(await runProbe(overlaid, false, "UI-281")).toEqual({ status: "pass" });
+});
+
+test("UI-281 leaves a form with several fields, or a button that doesn't submit, alone", async () => {
+  const several = page(
+    `<form style="width:360px"><input aria-label="Subject"><textarea aria-label="Message" rows="3"></textarea><div style="margin-top:48px"><button type="submit">Send</button></div></form>`,
+  );
+  expect(await runProbe(several, false, "UI-281")).toEqual({ status: "not-applicable", reason: "No container holds one multi-line field and one submit button." });
+  const attach = page(
+    `<form style="width:360px"><textarea aria-label="Message" rows="3"></textarea><div style="margin-top:8px"><button type="button">Attach</button> <button type="submit">Send</button></div></form>`,
+  );
+  expect(await runProbe(attach, false, "UI-281")).toEqual({ status: "pass" });
+});
+
+const toggle = `<div role="group" aria-label="View" style="display:flex;flex:none"><button aria-pressed="true">Table</button><button aria-pressed="false">Chart</button></div>`;
+const longHeading = `<h2 style="margin:0">Quarterly revenue by region and product line, compared with last year</h2>`;
+
+test("UI-282 fails a toggle beside a heading that wraps, and passes a short heading or a stacked toggle", async () => {
+  const wrapped = page(`<div style="display:flex;gap:12px;align-items:center;width:340px">${longHeading}${toggle}</div>`);
+  expect((await runProbe(wrapped, false, "UI-282")).status).toBe("fail");
+  const short = page(`<div style="display:flex;gap:12px;align-items:center;width:340px"><h2 style="margin:0">Revenue</h2>${toggle}</div>`);
+  expect(await runProbe(short, false, "UI-282")).toEqual({ status: "pass" });
+  const stacked = page(`<div style="display:grid;gap:8px;width:340px">${toggle}${longHeading}</div>`);
+  expect(await runProbe(stacked, false, "UI-282")).toEqual({ status: "pass" });
+});
+
+test("UI-282 counts the lines of heading text inside a display-contents wrapper", async () => {
+  const wrapped = page(
+    `<div style="display:flex;gap:12px;align-items:center;width:340px"><h2 style="margin:0"><span style="display:contents">Quarterly revenue by region and product line across every market we serve</span></h2>${toggle}</div>`,
+  );
+  expect((await runProbe(wrapped, false, "UI-282")).status).toBe("fail");
+});
+
+test("UI-282 treats native radios in labels as the control group", async () => {
+  const radios = page(
+    `<div style="display:flex;gap:12px;align-items:center;width:340px">${longHeading}<div style="flex:none"><label><input type="radio" name="view" checked>Table</label><label><input type="radio" name="view">Chart</label></div></div>`,
+  );
+  expect((await runProbe(radios, false, "UI-282")).status).toBe("fail");
+});
+
+test("UI-282 ignores hidden text when it classifies a control group", async () => {
+  const hiddenText = page(
+    `<div style="display:flex;gap:12px;align-items:center;width:340px">${longHeading}<div style="flex:none"><span hidden>Choose view</span><button>Table</button><button>Chart</button></div></div>`,
+  );
+  expect((await runProbe(hiddenText, false, "UI-282")).status).toBe("fail");
+});
+
+test("UI-282 counts only controls that render in the group", async () => {
+  const hidden = page(
+    `<div style="display:flex;gap:12px;align-items:center;width:340px">${longHeading}<div><button>Options</button><button hidden>Chart</button></div></div>`,
+  );
+  expect((await runProbe(hidden, false, "UI-282")).status).not.toBe("fail");
+});
+
+test("UI-282 counts rendered lines, so an inline size change inside one line is not a wrap", async () => {
+  const inline = page(
+    `<div style="display:flex;gap:12px;align-items:center;width:340px"><h2 style="margin:0;font-size:24px">Revenue <small style="font-size:10px">2026</small></h2>${toggle}</div>`,
+  );
+  expect(await runProbe(inline, false, "UI-282")).toEqual({ status: "pass" });
+});
+
+test("UI-282 ignores text taken out of the flow, such as an offscreen accessibility suffix", async () => {
+  const hidden = page(
+    `<div style="display:flex;gap:12px;align-items:center;width:340px"><h2 style="margin:0">Revenue<span style="position:absolute;top:-10000px;left:0">, section heading for the quarterly revenue chart</span></h2>${toggle}</div>`,
+  );
+  expect(await runProbe(hidden, false, "UI-282")).toEqual({ status: "pass" });
+});
+
+test("UI-282 ignores in-flow text that is not visible", async () => {
+  const hidden = page(
+    `<div style="display:flex;gap:12px;align-items:center;width:340px"><h2 style="margin:0">Revenue<span style="display:block;visibility:hidden">Internal forecast</span></h2>${toggle}</div>`,
+  );
+  expect(await runProbe(hidden, false, "UI-282")).toEqual({ status: "pass" });
+});
+
+test("UI-282 leaves a toggle that the neighbouring text names, and a row of three things, alone", async () => {
+  const named = page(
+    `<div style="display:flex;gap:12px;width:340px"><p id="view-name" style="margin:0">Choose how the quarterly revenue by region and product line is shown to everyone</p><div role="group" aria-labelledby="view-name" style="display:flex">${toggle.replace(/^<div[^>]*>|<\/div>$/g, "")}</div></div>`,
+  );
+  expect(await runProbe(named, false, "UI-282")).toEqual({ status: "not-applicable", reason: "No row pairs a group of controls with a block of text." });
+  const three = page(`<div style="display:flex;gap:12px;width:340px">${longHeading}${toggle}<button>Export</button></div>`);
+  expect(await runProbe(three, false, "UI-282")).toEqual({ status: "not-applicable", reason: "No row pairs a group of controls with a block of text." });
+});
+
+const rows = (style: string, items = ["Water the ferns", "Call the landlord", "Book the dentist"]) =>
+  page(`<ul style="list-style:none;margin:0;padding:0;width:320px;display:grid;gap:6px">${items.map((item) => `<li style="padding:8px 10px;${style}">${item}</li>`).join("")}</ul>`);
+
+test("UI-283 leaves rows that are themselves custom radios or options alone", async () => {
+  const frame = "border:1px solid #c7ccd4;border-radius:8px";
+  for (const role of ["radio", "option"]) {
+    const rows = page(
+      `<div style="width:320px;display:grid;gap:6px">${["A", "B", "C"].map((item) => `<div role="${role}" aria-checked="false" style="padding:8px;${frame}">${item}</div>`).join("")}</div>`,
+    );
+    expect((await runProbe(rows, false, "UI-283")).status).not.toBe("fail");
+  }
+});
+
+test("UI-283 fails a list whose every row draws its own frame, and passes dividers", async () => {
+  expect((await runProbe(rows("border:1px solid #d4d9e1;border-radius:6px"), false, "UI-283")).status).toBe("fail");
+  expect((await runProbe(rows("box-shadow:0 1px 4px rgba(0,0,0,.2)"), false, "UI-283")).status).toBe("fail");
+  expect(await runProbe(rows("border-bottom:1px solid #d4d9e1"), false, "UI-283")).toEqual({ status: "pass" });
+});
+
+test("UI-283 counts a hard offset shadow on both axes as a frame, and one axis as a divider", async () => {
+  expect((await runProbe(rows("box-shadow:2px 2px 0 #000"), false, "UI-283")).status).toBe("fail");
+  expect(await runProbe(rows("box-shadow:0 1px 0 #d4d9e1"), false, "UI-283")).toEqual({ status: "pass" });
+});
+
+test("UI-283 leaves a grid alone when its columns carry different classes", async () => {
+  const card = (cls: string) => `<div class="${cls}" style="border:1px solid #ccc;padding:8px">Card</div>`;
+  const grid = page(
+    `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;width:400px">${[0, 1, 2, 3, 4, 5].map((index) => card(index % 2 ? "secondary" : "primary")).join("")}</div>`,
+  );
+  expect((await runProbe(grid, false, "UI-283")).status).not.toBe("fail");
+});
+
+test("UI-283 leaves two rows, a grid of cards, tall cards and choice rows alone", async () => {
+  const frame = "border:1px solid #d4d9e1;border-radius:6px";
+  expect(await runProbe(rows(frame, ["One", "Two"]), false, "UI-283")).toEqual({ status: "not-applicable", reason: "No list of three or more stacked rows in scope." });
+  const grid = page(
+    `<ul style="list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,100px);gap:8px">${["A", "B", "C"].map((item) => `<li style="padding:8px;${frame}">${item}</li>`).join("")}</ul>`,
+  );
+  expect((await runProbe(grid, false, "UI-283")).status).not.toBe("fail");
+  const tall = page(
+    `<ul style="list-style:none;margin:0;padding:0;width:320px;display:grid;gap:6px">${["A", "B", "C"].map((item) => `<li style="padding:8px;height:140px;${frame}">${item}</li>`).join("")}</ul>`,
+  );
+  expect((await runProbe(tall, false, "UI-283")).status).not.toBe("fail");
+  const choices = page(
+    `<div style="width:320px;display:grid;gap:6px">${["A", "B", "C"].map((item) => `<label style="padding:8px;${frame}"><input type="radio" name="plan"> ${item}</label>`).join("")}</div>`,
+  );
+  expect((await runProbe(choices, false, "UI-283")).status).not.toBe("fail");
+});
+
+const choice = (indent: string, described = true) =>
+  page(
+    `<div style="display:flex;gap:8px;align-items:flex-start;width:320px"><input type="checkbox" id="c" ${described ? 'aria-describedby="d"' : ""} style="margin:3px 0 0"><div><label for="c">Weekly digest</label><div id="d" style="margin-left:${indent}">A summary of new activity, every Monday.</div></div></div>`,
+  );
+
+test("UI-284 fails a description indented past its label, and passes one on the label's edge", async () => {
+  expect((await runProbe(choice("24px"), false, "UI-284")).status).toBe("fail");
+  expect(await runProbe(choice("0"), false, "UI-284")).toEqual({ status: "pass" });
+  expect(await runProbe(choice("2px"), false, "UI-284")).toEqual({ status: "pass" });
+});
+
+test("UI-284 finds a description that follows the label with no aria-describedby, and ignores a description beside the label", async () => {
+  expect((await runProbe(choice("24px", false), false, "UI-284")).status).toBe("fail");
+  const beside = page(
+    `<div style="display:flex;gap:8px;width:320px"><input type="checkbox" id="c" aria-describedby="d"><label for="c">Weekly digest</label><span id="d" style="margin-left:24px">Every Monday</span></div>`,
+  );
+  expect(await runProbe(beside, false, "UI-284")).toEqual({ status: "not-applicable", reason: "No checkbox, radio or switch has a description under its label." });
+});
+
+test("UI-284 finds a description nested inside a wrapping label", async () => {
+  const nested = (indent: string) =>
+    page(
+      `<label style="display:block;width:320px"><input type="checkbox">Weekly digest<span style="display:block;margin-left:${indent}">Every Monday</span></label>`,
+    );
+  expect((await runProbe(nested("24px"), false, "UI-284")).status).toBe("fail");
+  expect(await runProbe(nested("0"), false, "UI-284")).toEqual({ status: "pass" });
+});
+
+test("UI-284 finds a description in a wrapping label whose own text is a block too", async () => {
+  const blocks = (indent: string) =>
+    page(
+      `<label style="display:block;width:320px"><input type="checkbox"><span style="display:block">Weekly digest</span><span style="display:block;margin-left:${indent}">Every Monday</span></label>`,
+    );
+  expect((await runProbe(blocks("24px"), false, "UI-284")).status).toBe("fail");
+});
+
+test("UI-284 measures a custom switch labelled and described by ARIA references", async () => {
+  const custom = (indent: string) =>
+    page(
+      `<div style="width:320px"><div role="switch" aria-checked="false" aria-labelledby="n" aria-describedby="d" tabindex="0" style="display:inline-block;width:32px;height:18px;vertical-align:top"></div><span id="n">Weekly digest</span><div id="d" style="margin-left:${indent}">Every Monday</div></div>`,
+    );
+  expect((await runProbe(custom("40px"), false, "UI-284")).status).toBe("fail");
+});
+
+test("UI-284 still finds a nested description when a line break follows the label", async () => {
+  const withBreak = page(
+    `<div style="width:320px"><label style="display:block"><input type="checkbox"><span style="display:block">Weekly digest</span><span style="display:block;margin-left:24px">Every Monday</span></label><br></div>`,
+  );
+  expect((await runProbe(withBreak, false, "UI-284")).status).toBe("fail");
+});
+
+test("UI-284 reads a description held by a display-contents wrapper named by aria-describedby", async () => {
+  const wrapped = page(
+    `<div style="width:320px"><label for="w" style="display:block"><input id="w" type="checkbox" aria-describedby="d">Weekly digest</label><div id="d" style="display:contents"><p style="margin:0 0 0 24px">Every Monday</p></div></div>`,
+  );
+  expect((await runProbe(wrapped, false, "UI-284")).status).toBe("fail");
+});
+
+test("UI-284 does not take the next checkbox's label for a description", async () => {
+  const stacked = page(
+    `<div style="width:320px"><div><input type="checkbox" id="a"><label for="a">Enable alerts</label></div><div style="margin-left:24px"><input type="checkbox" id="b"><label for="b">Also email me</label></div></div>`,
+  );
+  expect(await runProbe(stacked, false, "UI-284")).toEqual({ status: "not-applicable", reason: "No checkbox, radio or switch has a description under its label." });
+  const siblings = page(
+    `<div style="width:320px"><input type="checkbox" id="a"><label for="a" style="display:block">Enable alerts</label><label style="display:block;margin-left:24px"><input type="checkbox">Also email me</label></div>`,
+  );
+  expect((await runProbe(siblings, false, "UI-284")).status).not.toBe("fail");
+});
+
+test("UI-284 measures the label's visible text, not a hidden fragment before it", async () => {
+  const hiddenFirst = page(
+    `<div style="display:flex;gap:8px;align-items:flex-start;width:320px"><input type="checkbox" id="c" aria-describedby="d" style="margin:3px 0 0"><div><label for="c"><span style="visibility:hidden;display:inline-block;width:30px;overflow:hidden">x</span>Weekly digest</label><div id="d" style="margin-left:30px">A summary of new activity, every Monday.</div></div></div>`,
+  );
+  expect(await runProbe(hiddenFirst, false, "UI-284")).toEqual({ status: "pass" });
+});
+
+const scrolling = (barStyle: string, listStyle = "") =>
+  page(
+    `<main><ul style="list-style:none;margin:0;padding:0 0 ${listStyle};">${Array.from({ length: 30 }, (_, index) => `<li style="padding:10px 0">Item ${index + 1}</li>`).join("")}</ul></main><div id="bar" style="${barStyle};left:0;right:0;bottom:0;height:56px;background:#eef;border-top:1px solid #ccd;display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:0 16px"><button>Cancel</button><button>Save</button></div>`,
+  );
+
+test("UI-285 fails a fixed bar over the last item, and passes one the content leaves room for", async () => {
+  const covered = await runProbe(scrolling("position:fixed"), false, "UI-285");
+  expect(covered.status).toBe("fail");
+  expect(await runProbe(scrolling("position:fixed", "64px"), false, "UI-285")).toEqual({ status: "pass" });
+  expect(await runProbe(scrolling("position:fixed", "56px"), false, "UI-285")).toEqual({ status: "pass" });
+});
+
+test("UI-285 measures at the end of the scroll when the page scrolls smoothly", async () => {
+  const smooth = (listStyle = "") =>
+    scrolling("position:fixed", listStyle).replace("<main>", "<style>html{scroll-behavior:smooth}</style><main>");
+  expect((await runProbe(smooth(), false, "UI-285")).status).toBe("fail");
+  expect(await runProbe(smooth("64px"), false, "UI-285")).toEqual({ status: "pass" });
+});
+
+test("UI-285 scrolls the container a fixed bar overlays, not only the document", async () => {
+  const contained = (padding: string) =>
+    page(
+      `<style>html,body{height:100%;margin:0;padding:0;overflow:hidden}</style><div style="height:100vh;overflow-y:auto"><ul style="list-style:none;margin:0;padding:0 0 ${padding}">${Array.from({ length: 30 }, (_, index) => `<li style="padding:10px 0">Item ${index + 1}</li>`).join("")}</ul></div><div style="position:fixed;left:0;right:0;bottom:0;height:56px;background:#eef;display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:0 16px"><button>Cancel</button><button>Save</button></div>`,
+    );
+  expect((await runProbe(contained("0"), false, "UI-285")).status).toBe("fail");
+  expect(await runProbe(contained("64px"), false, "UI-285")).toEqual({ status: "pass" });
+});
+
+test("UI-285 measures the text, so bottom padding on the last element that reserves room for the bar passes", async () => {
+  const last = (padding: string) =>
+    page(
+      `<main><p style="margin:0;padding:0 0 ${padding}">${"A long final paragraph of body text. ".repeat(900)}</p></main><div style="position:fixed;left:0;right:0;bottom:0;height:56px;background:#eef;display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:0 16px"><button>Cancel</button><button>Save</button></div>`,
+    );
+  expect((await runProbe(last("0"), false, "UI-285")).status).toBe("fail");
+  expect(await runProbe(last("64px"), false, "UI-285")).toEqual({ status: "pass" });
+});
+
+test("UI-285 scrolls a content region that ends where the bar begins, and ignores clipped overflow", async () => {
+  const region = (padding: string) =>
+    page(
+      `<style>html,body{height:100%;margin:0;padding:0;overflow:hidden}</style><main style="height:calc(100vh - 56px);overflow:auto"><ul style="list-style:none;margin:0;padding:0 0 ${padding}">${Array.from({ length: 40 }, (_, index) => `<li style="padding:10px 0">Item ${index + 1}</li>`).join("")}</ul></main><div style="position:fixed;left:0;right:0;bottom:0;height:56px;background:#eef;display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:0 16px"><button>Cancel</button><button>Save</button></div>`,
+    );
+  expect(await runProbe(region("0"), false, "UI-285")).toEqual({ status: "pass" });
+});
+
+test("UI-285 clips only along the axis an ancestor clips", async () => {
+  const wrapper = (overflow: string) =>
+    page(
+      `<main><div style="height:300px;${overflow}"><p style="margin:0">${"A long paragraph of body text. ".repeat(900)}</p></div></main><div style="position:fixed;left:0;right:0;bottom:0;height:56px;background:#eef;display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:0 16px"><button>Cancel</button><button>Save</button></div>`,
+    );
+  expect((await runProbe(wrapper("overflow-x:clip;overflow-y:visible"), false, "UI-285")).status).toBe("fail");
+});
+
+test("UI-285 scrolls the scope itself when it is the container", async () => {
+  const scope = page(
+    `<style>html,body{height:100%;margin:0;padding:0;overflow:hidden}</style><div id="pane" style="height:100vh;overflow-y:auto"><ul style="list-style:none;margin:0;padding:0 0 64px">${Array.from({ length: 30 }, (_, index) => `<li style="padding:10px 0">Item ${index + 1}</li>`).join("")}</ul><div style="position:fixed;left:0;right:0;bottom:0;height:56px;background:#eef;display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:0 16px"><button>Cancel</button><button>Save</button></div></div>`,
+  );
+  const probe = allProbes.find((candidate) => candidate.id === "UI-285")!;
+  const tab = await browser.newPage();
+  try {
+    await tab.setContent(scope);
+    expect(await probe.run({ page: tab, scope: tab.locator("#pane"), mode: "fixture" })).toEqual({ status: "pass" });
+  } finally {
+    await tab.close();
+  }
+});
+
+test("UI-285 clips a text element against its own overflow", async () => {
+  const truncated = page(
+    `<main><ul style="list-style:none;margin:0;padding:0">${Array.from({ length: 30 }, (_, index) => `<li style="padding:10px 0">Item ${index + 1}</li>`).join("")}</ul><p style="margin:0 0 64px;height:40px;overflow:hidden">${"A long closing note that is cut off by its own height. ".repeat(40)}</p></main><div style="position:fixed;left:0;right:0;bottom:0;height:56px;background:#eef;display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:0 16px"><button>Cancel</button><button>Save</button></div>`,
+  );
+  expect(await runProbe(truncated, false, "UI-285")).toEqual({ status: "pass" });
+});
+
+test("UI-285 measures every scroll region the bar overlays at its end", async () => {
+  const panes = (padding: string) =>
+    page(
+      `<style>html,body{height:100%;margin:0;padding:0;overflow:hidden}.pane{height:100vh;overflow-y:auto;width:50%;float:left}ul{list-style:none;margin:0;padding:0 0 ${padding}}</style><div class="pane"><ul>${Array.from({ length: 30 }, (_, index) => `<li style="padding:10px 0">Left ${index + 1}</li>`).join("")}</ul></div><div class="pane"><ul>${Array.from({ length: 30 }, (_, index) => `<li style="padding:10px 0">Right ${index + 1}</li>`).join("")}</ul></div><div style="position:fixed;left:0;right:0;bottom:0;height:56px;background:#eef;display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:0 16px"><button>Cancel</button><button>Save</button></div>`,
+    );
+  expect(await runProbe(panes("64px"), false, "UI-285")).toEqual({ status: "pass" });
+  expect((await runProbe(panes("0"), false, "UI-285")).status).toBe("fail");
+});
+
+test("UI-285 measures the document too when it scrolls beside a pane", async () => {
+  const mixed = (padding: string) =>
+    page(
+      `<style>body{margin:0}aside{position:fixed;left:0;top:0;width:200px;height:100vh;overflow-y:auto}main{margin-left:220px;padding-bottom:${padding}}</style><aside>${Array.from({ length: 40 }, (_, index) => `<div style="padding:10px 0">Side ${index + 1}</div>`).join("")}<div style="height:80px"></div></aside><main>${Array.from({ length: 40 }, (_, index) => `<p style="margin:0;padding:10px 0">Page ${index + 1}</p>`).join("")}</main><div style="position:fixed;left:0;right:0;bottom:0;height:56px;background:#eef;display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:0 16px"><button>Cancel</button><button>Save</button></div>`,
+    );
+  expect(await runProbe(mixed("80px"), false, "UI-285")).toEqual({ status: "pass" });
+  expect((await runProbe(mixed("0"), false, "UI-285")).status).toBe("fail");
+});
+
+test("UI-285 finds a pane that starts below the fold", async () => {
+  const lower = (padding: string) =>
+    page(
+      `<style>body{margin:0}.pane{height:100vh;overflow-y:auto}ul{list-style:none;margin:0;padding:0 0 ${padding}}</style><div style="height:150vh">Intro</div><div class="pane"><ul>${Array.from({ length: 30 }, (_, index) => `<li style="padding:10px 0">Row ${index + 1}</li>`).join("")}</ul></div><div style="position:fixed;left:0;right:0;bottom:0;height:56px;background:#eef;display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:0 16px"><button>Cancel</button><button>Save</button></div>`,
+    );
+  expect(await runProbe(lower("64px"), false, "UI-285")).toEqual({ status: "pass" });
+  expect((await runProbe(lower("0"), false, "UI-285")).status).toBe("fail");
+});
+
+test("UI-285 measures a short pane the bar overlays", async () => {
+  const short = (padding: string) =>
+    page(
+      `<style>body{margin:0;height:100vh;overflow:hidden}.pane{margin-top:calc(100vh - 300px);height:300px;overflow-y:auto}ul{list-style:none;margin:0;padding:0 0 ${padding}}</style><div class="pane"><ul>${Array.from({ length: 30 }, (_, index) => `<li style="padding:10px 0">Row ${index + 1}</li>`).join("")}</ul></div><div style="position:fixed;left:0;right:0;bottom:0;height:56px;background:#eef;display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:0 16px"><button>Cancel</button><button>Save</button></div>`,
+    );
+  expect(await runProbe(short("64px"), false, "UI-285")).toEqual({ status: "pass" });
+  expect((await runProbe(short("0"), false, "UI-285")).status).toBe("fail");
+});
+
+test("UI-285 measures a pane nested at the end of another scrolling pane", async () => {
+  const nested = (padding: string) =>
+    page(
+      `<style>html,body{margin:0;height:100%;overflow:hidden}.outer{height:100vh;overflow-y:auto}.inner{height:100vh;overflow-y:auto}ul{list-style:none;margin:0;padding:0 0 ${padding}}</style><div class="outer"><div style="height:120vh">Intro</div><div class="inner"><ul>${Array.from({ length: 30 }, (_, index) => `<li style="padding:10px 0">Row ${index + 1}</li>`).join("")}</ul></div></div><div style="position:fixed;left:0;right:0;bottom:0;height:56px;background:#eef;display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:0 16px"><button>Cancel</button><button>Save</button></div>`,
+    );
+  expect(await runProbe(nested("64px"), false, "UI-285")).toEqual({ status: "pass" });
+  expect((await runProbe(nested("0"), false, "UI-285")).status).toBe("fail");
+});
+
+test("UI-285 leaves a sticky header that sets bottom alone", async () => {
+  const header = page(
+    `<style>body{margin:0}</style><header style="position:sticky;top:0;bottom:0;height:56px;background:#eef;display:flex;gap:8px;align-items:center;padding:0 16px"><button>Menu</button><button>Search</button></header><main>${Array.from({ length: 60 }, (_, index) => `<p style="margin:0;padding:10px 16px">Line ${index + 1}</p>`).join("")}</main>`,
+  );
+  expect((await runProbe(header, false, "UI-285")).status).not.toBe("fail");
+});
+
+test("UI-285 ignores content inside a floating toast painted above the bar", async () => {
+  const toast = page(
+    `<style>body{margin:0}main{padding-bottom:80px}</style><main>${Array.from({ length: 5 }, (_, index) => `<p style="margin:0;padding:10px 16px">Line ${index + 1}</p>`).join("")}</main><div style="position:fixed;right:16px;bottom:8px;z-index:20;background:#fff;border:1px solid #ccc"><p style="margin:0;padding:8px">Saved</p></div><div style="position:fixed;left:0;right:0;bottom:0;height:56px;background:#eef;display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:0 16px"><button>Cancel</button><button>Save</button></div>`,
+  );
+  expect((await runProbe(toast, false, "UI-285")).status).not.toBe("fail");
+});
+
+test("UI-285 scrolls a container that holds the scope", async () => {
+  const outerPage = (padding: string) =>
+    `<style>html,body{margin:0;height:100%;overflow:hidden}.shell{height:100vh;overflow-y:auto}ul{list-style:none;margin:0;padding:0 0 ${padding}}</style><div class="shell"><div id="scope"><ul>${Array.from({ length: 30 }, (_, index) => `<li style="padding:10px 0">Row ${index + 1}</li>`).join("")}</ul><div style="position:fixed;left:0;right:0;bottom:0;height:56px;background:#eef;display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:0 16px"><button>Cancel</button><button>Save</button></div></div></div>`;
+  expect(await runProbe(page(outerPage("64px")), false, "UI-285", "#scope")).toEqual({ status: "pass" });
+  expect((await runProbe(page(outerPage("0")), false, "UI-285", "#scope")).status).toBe("fail");
+});
+
+test("UI-285 measures absolutely positioned rows that scroll beneath the bar", async () => {
+  const virtual = (height: string) =>
+    page(
+      `<style>html,body{margin:0;height:100%;overflow:hidden}.list{position:relative;height:100vh;overflow-y:auto}.row{position:absolute;left:0;right:0;height:40px;line-height:40px}</style><div class="list"><div style="position:relative;height:${height}">${Array.from({ length: 30 }, (_, index) => `<div class="row" style="top:${index * 40}px">Row ${index + 1}</div>`).join("")}</div></div><div style="position:fixed;left:0;right:0;bottom:0;height:56px;background:#eef;z-index:5;display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:0 16px"><button>Cancel</button><button>Save</button></div>`,
+    );
+  expect(await runProbe(virtual("1264px"), false, "UI-285")).toEqual({ status: "pass" });
+  expect((await runProbe(virtual("1200px"), false, "UI-285")).status).toBe("fail");
+});
+
+test("UI-285 counts a bar that ignores pointer events as covering what is under it", async () => {
+  const passThrough = (padding: string) =>
+    page(
+      `<style>body{margin:0}main{padding-bottom:${padding}}</style><main>${Array.from({ length: 40 }, (_, index) => `<p style="margin:0;padding:10px 16px">Line ${index + 1}</p>`).join("")}</main><div style="position:fixed;left:0;right:0;bottom:0;height:56px;background:#eef;pointer-events:none;display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:0 16px"><button style="pointer-events:auto">Cancel</button><button style="pointer-events:auto">Save</button></div>`,
+    );
+  expect((await runProbe(passThrough("0"), false, "UI-285")).status).toBe("fail");
+  expect(await runProbe(passThrough("80px"), false, "UI-285")).toEqual({ status: "pass" });
+});
+
+test("UI-285 honours clipping by an ancestor outside the scope", async () => {
+  const clipped = page(
+    `<style>body{margin:0}</style><div style="height:300px;overflow:hidden"><section id="scope">${Array.from({ length: 40 }, (_, index) => `<p style="margin:0;padding:10px 16px">Line ${index + 1}</p>`).join("")}<div style="position:fixed;left:0;right:0;bottom:0;height:56px;background:#eef;display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:0 16px"><button>Cancel</button><button>Save</button></div></section></div>`,
+  );
+  expect((await runProbe(clipped, false, "UI-285", "#scope")).status).not.toBe("fail");
+});
+
+test("UI-285 waits for rows that a scroll handler mounts before measuring", async () => {
+  const mounted = (height: string) =>
+    page(
+      `<style>html,body{margin:0;height:100%;overflow:hidden}.list{position:relative;height:100vh;overflow-y:auto}.row{position:absolute;left:0;right:0;height:40px;line-height:40px}</style><div class="list" id="list"><div id="space" style="position:relative;height:${height}"></div></div><div style="position:fixed;left:0;right:0;bottom:0;height:56px;background:#eef;z-index:5;display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:0 16px"><button>Cancel</button><button>Save</button></div><script>const list=document.getElementById("list"),space=document.getElementById("space");const draw=()=>{requestAnimationFrame(()=>{space.innerHTML="";const first=Math.floor(list.scrollTop/40);for(let i=first;i<first+30&&i<40;i++){const row=document.createElement("div");row.className="row";row.style.top=i*40+"px";row.textContent="Row "+(i+1);space.append(row)}})};list.addEventListener("scroll",draw);draw();</script>`,
+    );
+  expect((await runProbe(mounted("1600px"), false, "UI-285")).status).toBe("fail");
+  expect(await runProbe(mounted("1664px"), false, "UI-285")).toEqual({ status: "pass" });
+});
+
+test("UI-285 takes a pane inside a sticky bar's scroller to its end", async () => {
+  const sticky = (padding: string) =>
+    page(
+      `<style>html,body{margin:0;height:100%;overflow:hidden}.shell{height:100vh;overflow-y:auto}.pane{height:100vh;overflow-y:auto}ul{list-style:none;margin:0;padding:0 0 ${padding}}</style><div class="shell"><div style="height:120vh">Intro</div><div class="pane"><ul>${Array.from({ length: 30 }, (_, index) => `<li style="padding:10px 0">Row ${index + 1}</li>`).join("")}</ul></div><div style="position:sticky;bottom:0;margin-top:-56px;height:56px;background:#eef;display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:0 16px"><button>Cancel</button><button>Save</button></div></div>`,
+    );
+  expect(await runProbe(sticky("64px"), false, "UI-285")).toEqual({ status: "pass" });
+  expect((await runProbe(sticky("0"), false, "UI-285")).status).toBe("fail");
+});
+
+test("UI-285 leaves a sticky header that docks to the top only after scrolling", async () => {
+  const late = page(
+    `<style>body{margin:0}</style><div style="height:60vh">Opening section</div><header style="position:sticky;top:0;bottom:0;height:56px;background:#eef;display:flex;gap:8px;align-items:center;padding:0 16px"><button>Menu</button><button>Search</button></header><main>${Array.from({ length: 60 }, (_, index) => `<p style="margin:0;padding:10px 16px">Line ${index + 1}</p>`).join("")}</main>`,
+  );
+  expect((await runProbe(late, false, "UI-285")).status).not.toBe("fail");
+});
+
+test("UI-285 tests each text fragment, not the box around all of them", async () => {
+  const sideBar = page(
+    `<main><p style="margin:0;line-height:40px">${"Words that fill every line of the paragraph across the page. ".repeat(60)}<br>End.</p></main><div style="position:fixed;right:0;bottom:0;width:60%;height:56px;background:#eef;display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:0 16px"><button>Cancel</button><button>Save</button></div>`,
+  );
+  expect(await runProbe(sideBar, false, "UI-285")).toEqual({ status: "pass" });
+});
+
+test("UI-285 passes a bar that sits in the flow, and a floating button", async () => {
+  const inFlow = page(
+    `<main><ul style="list-style:none;margin:0;padding:0">${Array.from({ length: 30 }, (_, index) => `<li>Item ${index + 1}</li>`).join("")}</ul></main><div style="position:sticky;bottom:0;height:56px;background:#eef;display:flex;justify-content:flex-end"><button>Save</button></div>`,
+  );
+  expect(await runProbe(inFlow, false, "UI-285")).toEqual({ status: "pass" });
+  const floating = page(
+    `<ul style="list-style:none;margin:0;padding:0">${Array.from({ length: 30 }, (_, index) => `<li>Item ${index + 1}</li>`).join("")}</ul><button style="position:fixed;right:16px;bottom:16px;width:56px;height:56px">+</button>`,
+  );
+  expect(await runProbe(floating, false, "UI-285")).toEqual({ status: "not-applicable", reason: "No fixed or sticky bar with controls is docked to the bottom." });
+});
+
+test("UI-285 leaves the page scrolled where it was", async () => {
+  const probe = allProbes.find((candidate) => candidate.id === "UI-285")!;
+  const tab = await browser.newPage();
+  try {
+    await tab.setContent(scrolling("position:fixed"));
+    await tab.evaluate(() => window.scrollTo(0, 40));
+    await probe.run({ page: tab, scope: tab.locator("body"), mode: "fixture" });
+    expect(await tab.evaluate(() => window.scrollY)).toBe(40);
+  } finally {
+    await tab.close();
+  }
+});
+
+const profile = (inner: string) =>
+  page(`<form style="width:320px"><label for="n">Display name</label><input id="n" value="Sam">${inner}</form>`);
+
+test("UI-286 fails an instruction where the Save button belongs, and passes a Save button", async () => {
+  expect((await runProbe(profile(`<p>Change a value to save</p>`), false, "UI-286")).status).toBe("fail");
+  expect((await runProbe(profile(`<p>Edit your name to save it.</p>`), false, "UI-286")).status).toBe("fail");
+  expect(await runProbe(profile(`<button type="submit">Save changes</button>`), false, "UI-286")).toEqual({ status: "pass" });
+  expect(await runProbe(profile(`<p>Change a value to save</p><button type="submit" disabled>Save</button>`), false, "UI-286")).toEqual({ status: "pass" });
+});
+
+test("UI-286 reads a hint that has inline markup inside it", async () => {
+  expect((await runProbe(profile(`<p>Change a value to <strong>save</strong></p>`), false, "UI-286")).status).toBe("fail");
+  expect(await runProbe(profile(`<p>Change a value to <strong>save</strong></p><button type="submit">Save</button>`), false, "UI-286")).toEqual({ status: "pass" });
+});
+
+test("UI-286 ignores a hidden fragment of the hint, and accepts a native submit button of any name", async () => {
+  expect(await runProbe(profile(`<p>Change a value <span hidden>to save</span> to preview it.</p>`), false, "UI-286")).toEqual({ status: "pass" });
+  expect(await runProbe(profile(`<p>Change a value to submit</p><button>Publish</button>`), false, "UI-286")).toEqual({ status: "pass" });
+  expect((await runProbe(profile(`<p>Change a value to submit</p><button type="button">Publish</button>`), false, "UI-286")).status).toBe("fail");
+});
+
+test("UI-286 accepts a save button outside the form that names it with the form attribute", async () => {
+  const outside = page(
+    `<form id="settings" style="width:320px"><label for="n">Display name</label><input id="n" value="Sam"><p>Change a value to save</p></form><button form="settings">Save</button>`,
+  );
+  expect(await runProbe(outside, false, "UI-286")).toEqual({ status: "pass" });
+});
+
+test("UI-286 reads a hint broken by a line break, and accepts a named input button", async () => {
+  expect((await runProbe(profile(`<p>Change a value<br>to save</p>`), false, "UI-286")).status).toBe("fail");
+  expect(await runProbe(profile(`<p>Change a value to save</p><input type="button" value="Save">`), false, "UI-286")).toEqual({ status: "pass" });
+});
+
+test("UI-286 ignores a button that submits a different form", async () => {
+  const other = page(
+    `<form id="other"></form><form style="width:320px"><label for="n">Display name</label><input id="n" value="Sam"><p>Change a value to save</p><button type="submit" form="other">Save</button></form>`,
+  );
+  expect((await runProbe(other, false, "UI-286")).status).toBe("fail");
+});
+
+test("UI-286 reads a button's label, not its submitted value", async () => {
+  expect(await runProbe(profile(`<p>Change a value to save</p><button type="button" value="profile">Save</button>`), false, "UI-286")).toEqual({ status: "pass" });
+});
+
+test("UI-286 reads hint text inside a display-contents wrapper", async () => {
+  expect((await runProbe(profile(`<p>Change a value <span style="display:contents">to save</span></p>`), false, "UI-286")).status).toBe("fail");
+});
+
+test("UI-286 does not read a hidden display-contents wrapper inside a visible hint", async () => {
+  expect(await runProbe(profile(`<p>Change a value <span style="display:contents;visibility:hidden">to save</span></p>`), false, "UI-286")).toEqual({ status: "pass" });
+});
+
+test("UI-286 takes a save action's name from its aria-label", async () => {
+  expect(await runProbe(profile(`<p>Change a value to save</p><button type="button" aria-label="Save"><svg width="16" height="16"></svg></button>`), false, "UI-286")).toEqual({ status: "pass" });
+});
+
+test("UI-286 reads a hint held entirely by a display-contents element", async () => {
+  const whole = page(`<form style="width:320px"><label for="n">Display name</label><input id="n" value="Sam"><span style="display:contents">Change a value to save</span></form>`);
+  expect((await runProbe(whole, false, "UI-286")).status).toBe("fail");
+});
+
+test("UI-286 leaves other uses of the words alone", async () => {
+  expect(await runProbe(profile(`<p>No changes to save</p>`), false, "UI-286")).toEqual({ status: "pass" });
+  expect(await runProbe(profile(`<p>Your name is shown to everyone</p>`), false, "UI-286")).toEqual({ status: "pass" });
+  expect(await runProbe(page(`<p>Change a value to save</p>`), false, "UI-286")).toEqual({ status: "not-applicable", reason: "No form or group of fields in scope." });
 });

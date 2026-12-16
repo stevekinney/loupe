@@ -878,4 +878,133 @@ export const probes: Probe[] = [
       return done(findings);
     },
   },
+  {
+    id: "UI-281",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const outcome = await scope.evaluate((root) => {
+        const name = (element: Element) =>
+          `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
+        const multiline =
+          "textarea, [contenteditable=''], [contenteditable='true'], [contenteditable='plaintext-only'], [role='textbox']";
+        const anyField = `${multiline}, input:not([type='hidden']):not([type='checkbox']):not([type='radio']):not([type='submit']):not([type='button']):not([type='reset']):not([type='image']):not([type='file']):not([type='range']):not([type='color']), select`;
+        const submitName = /^(send|post|reply|comment|submit|add|ask|save)\b/i;
+        const shown = (element: Element) =>
+          element.checkVisibility({ visibilityProperty: true }) &&
+          element.getBoundingClientRect().width > 0;
+        const isSubmit = (button: Element) => {
+          if (!shown(button)) return false;
+          const type = button.getAttribute("type")?.toLowerCase();
+          const text = (
+            button instanceof HTMLInputElement
+              ? button.value
+              : button.getAttribute("aria-label")?.trim() ||
+                (button.getAttribute("aria-labelledby") ?? "")
+                  .split(/\s+/)
+                  .map((id) => document.getElementById(id)?.textContent ?? "")
+                  .join(" ")
+                  .trim() ||
+                (button.textContent ?? "") ||
+                button.getAttribute("title") ||
+                ""
+          ).trim();
+          return (
+            button.matches("input[type='submit']") ||
+            type === "submit" ||
+            (button instanceof HTMLButtonElement && !type && button.form !== null) ||
+            submitName.test(text)
+          );
+        };
+        // A control outside the form that names it with the form attribute belongs to it too.
+        const buttonsIn = (container: Element) => [
+          // A button that names a different form with the form attribute belongs to that form, not this one.
+          ...[...container.querySelectorAll("button, input[type='submit'], input[type='button'], [role='button']")].filter(
+            (control) =>
+              !(container instanceof HTMLFormElement) ||
+              !("form" in control) ||
+              control.form === null ||
+              control.form === container,
+          ),
+          ...(container instanceof HTMLFormElement
+            ? [...container.elements].filter(
+                (control) =>
+                  !container.contains(control) &&
+                  (control instanceof HTMLButtonElement ||
+                    (control instanceof HTMLInputElement && ["submit", "button"].includes(control.type))),
+              )
+            : []),
+        ];
+        const fieldsIn = (container: Element) =>
+          [
+            // A field that names a different form with the form attribute belongs to that form, not this one.
+            ...[...container.querySelectorAll(anyField)].filter(
+              (control) =>
+                !(container instanceof HTMLFormElement) ||
+                !("form" in control) ||
+                control.form === null ||
+                control.form === container,
+            ),
+            // A field outside the form that names it with the form attribute belongs to it too.
+            ...(container instanceof HTMLFormElement
+              ? [...container.elements].filter(
+                  (control) => !container.contains(control) && control.matches(anyField),
+                )
+              : []),
+          ].filter(
+            (field) =>
+              shown(field) &&
+              !field.parentElement?.closest(multiline) &&
+              // A plain input nested in a rich editor belongs to that editor.
+              !(field.matches("input") && field.closest(multiline)),
+          );
+        const findings: { message: string; element: string }[] = [];
+        const seen = new Set<Element>();
+        let measured = 0;
+        for (const field of root.querySelectorAll(multiline)) {
+          if (!shown(field) || field.parentElement?.closest(multiline)) continue;
+          // A field outside its form that names it with the form attribute belongs to that form, not to the page around it.
+          let container: Element | null =
+            (field instanceof HTMLTextAreaElement ? field.form : null) ?? field.closest("form");
+          for (
+            let node: Element | null = field.parentElement;
+            !container && node;
+            node = node.parentElement
+          ) {
+            if (
+              buttonsIn(node).some(isSubmit)
+            )
+              container = node;
+            if (node === root) break;
+          }
+          if (!container || seen.has(container)) continue;
+          seen.add(container);
+          const fields = fieldsIn(container);
+          const buttons = buttonsIn(container).filter(isSubmit);
+          if (fields.length !== 1 || fields[0] !== field || buttons.length !== 1)
+            continue;
+          measured++;
+          const a = field.getBoundingClientRect();
+          const b = buttons[0]!.getBoundingClientRect();
+          const dx = Math.max(0, b.left - a.right, a.left - b.right);
+          const dy = Math.max(0, b.top - a.bottom, a.top - b.bottom);
+          const distance = Math.hypot(dx, dy);
+          if (distance > 16) {
+            findings.push({
+              message: `the submit button is ${distance.toFixed(0)}px from the field it submits; limit 16px`,
+              element: name(buttons[0]!),
+            });
+          }
+        }
+        return { measured, findings };
+      });
+      if (outcome.measured === 0)
+        return {
+          status: "not-applicable",
+          reason:
+            "No container holds one multi-line field and one submit button.",
+        };
+      return done(outcome.findings);
+    },
+  },
 ];
