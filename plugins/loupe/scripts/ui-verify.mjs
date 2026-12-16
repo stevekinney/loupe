@@ -6722,7 +6722,7 @@ var probes2 = [
           return element.checkVisibility({ visibilityProperty: true }) && rect.width > 0 && rect.height > 0 && style.position !== "absolute" && style.position !== "fixed";
         };
         const isControlGroup = (element) => {
-          const inside = element.querySelectorAll(controls);
+          const inside = [...element.querySelectorAll(controls)].filter((control) => control.checkVisibility({ visibilityProperty: true }));
           if (inside.length < 2)
             return false;
           if (element.matches("[role='tablist'], [role='radiogroup'], [role='group']"))

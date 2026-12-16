@@ -1443,7 +1443,10 @@ export const probes: Probe[] = [
         };
         // A group of controls holds no text of its own outside the controls.
         const isControlGroup = (element: Element) => {
-          const inside = element.querySelectorAll(controls);
+          // Only controls that render count toward the group.
+          const inside = [...element.querySelectorAll(controls)].filter((control) =>
+            control.checkVisibility({ visibilityProperty: true }),
+          );
           if (inside.length < 2) return false;
           if (element.matches("[role='tablist'], [role='radiogroup'], [role='group']"))
             return true;

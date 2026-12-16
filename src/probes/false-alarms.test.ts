@@ -892,6 +892,13 @@ test("UI-282 fails a toggle beside a heading that wraps, and passes a short head
   expect(await runProbe(stacked, false, "UI-282")).toEqual({ status: "pass" });
 });
 
+test("UI-282 counts only controls that render in the group", async () => {
+  const hidden = page(
+    `<div style="display:flex;gap:12px;align-items:center;width:340px">${longHeading}<div><button>Options</button><button hidden>Chart</button></div></div>`,
+  );
+  expect((await runProbe(hidden, false, "UI-282")).status).not.toBe("fail");
+});
+
 test("UI-282 counts rendered lines, so an inline size change inside one line is not a wrap", async () => {
   const inline = page(
     `<div style="display:flex;gap:12px;align-items:center;width:340px"><h2 style="margin:0;font-size:24px">Revenue <small style="font-size:10px">2026</small></h2>${toggle}</div>`,
