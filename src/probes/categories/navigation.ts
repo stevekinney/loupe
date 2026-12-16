@@ -1755,7 +1755,7 @@ export const probes: Probe[] = [
             // A fixed bar overlays the viewport, so the content it covers may scroll inside a tall container of its own.
             let container: Element | null = null;
             const barRect = bar.getBoundingClientRect();
-            for (const element of root.querySelectorAll("*")) {
+            for (const element of [root, ...root.querySelectorAll("*")]) {
               if (bar.contains(element) || !/auto|scroll|overlay/.test(getComputedStyle(element).overflowY)) continue;
               if (element.scrollHeight <= element.clientHeight + 1 || element.clientHeight < window.innerHeight * 0.5) continue;
               const rect = element.getBoundingClientRect();

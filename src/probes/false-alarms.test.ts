@@ -729,6 +729,13 @@ test("UI-280 ignores text taken out of the flow, such as an offscreen accessibil
   expect(await runProbe(hidden, false, "UI-280")).toEqual({ status: "pass" });
 });
 
+test("UI-280 ignores in-flow text that is not visible", async () => {
+  const hidden = page(
+    `<div style="display:flex;gap:12px;align-items:center;width:340px"><h2 style="margin:0">Revenue<span style="display:block;visibility:hidden">Internal forecast</span></h2>${toggle}</div>`,
+  );
+  expect(await runProbe(hidden, false, "UI-280")).toEqual({ status: "pass" });
+});
+
 test("UI-280 leaves a toggle that the neighbouring text names, and a row of three things, alone", async () => {
   const named = page(
     `<div style="display:flex;gap:12px;width:340px"><p id="view-name" style="margin:0">Choose how the quarterly revenue by region and product line is shown to everyone</p><div role="group" aria-labelledby="view-name" style="display:flex">${toggle.replace(/^<div[^>]*>|<\/div>$/g, "")}</div></div>`,
@@ -866,6 +873,20 @@ test("UI-283 clips only along the axis an ancestor clips", async () => {
   expect((await runProbe(wrapper("overflow-x:clip;overflow-y:visible"), false, "UI-283")).status).toBe("fail");
 });
 
+test("UI-283 scrolls the scope itself when it is the container", async () => {
+  const scope = page(
+    `<style>html,body{height:100%;margin:0;padding:0;overflow:hidden}</style><div id="pane" style="height:100vh;overflow-y:auto"><ul style="list-style:none;margin:0;padding:0 0 64px">${Array.from({ length: 30 }, (_, index) => `<li style="padding:10px 0">Item ${index + 1}</li>`).join("")}</ul><div style="position:fixed;left:0;right:0;bottom:0;height:56px;background:#eef;display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:0 16px"><button>Cancel</button><button>Save</button></div></div>`,
+  );
+  const probe = allProbes.find((candidate) => candidate.id === "UI-283")!;
+  const tab = await browser.newPage();
+  try {
+    await tab.setContent(scope);
+    expect(await probe.run({ page: tab, scope: tab.locator("#pane"), mode: "fixture" })).toEqual({ status: "pass" });
+  } finally {
+    await tab.close();
+  }
+});
+
 test("UI-283 passes a bar that sits in the flow, and a floating button", async () => {
   const inFlow = page(
     `<main><ul style="list-style:none;margin:0;padding:0">${Array.from({ length: 30 }, (_, index) => `<li>Item ${index + 1}</li>`).join("")}</ul></main><div style="position:sticky;bottom:0;height:56px;background:#eef;display:flex;justify-content:flex-end"><button>Save</button></div>`,
@@ -903,6 +924,12 @@ test("UI-284 fails an instruction where the Save button belongs, and passes a Sa
 test("UI-284 reads a hint that has inline markup inside it", async () => {
   expect((await runProbe(profile(`<p>Change a value to <strong>save</strong></p>`), false, "UI-284")).status).toBe("fail");
   expect(await runProbe(profile(`<p>Change a value to <strong>save</strong></p><button type="submit">Save</button>`), false, "UI-284")).toEqual({ status: "pass" });
+});
+
+test("UI-284 ignores a hidden fragment of the hint, and accepts a native submit button of any name", async () => {
+  expect(await runProbe(profile(`<p>Change a value <span hidden>to save</span> to preview it.</p>`), false, "UI-284")).toEqual({ status: "pass" });
+  expect(await runProbe(profile(`<p>Change a value to submit</p><button>Publish</button>`), false, "UI-284")).toEqual({ status: "pass" });
+  expect((await runProbe(profile(`<p>Change a value to submit</p><button type="button">Publish</button>`), false, "UI-284")).status).toBe("fail");
 });
 
 test("UI-284 leaves other uses of the words alone", async () => {

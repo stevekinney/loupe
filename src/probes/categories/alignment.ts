@@ -1326,9 +1326,10 @@ export const probes: Probe[] = [
           const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
           for (let node = walker.nextNode(); node; node = walker.nextNode()) {
             if (!node.textContent?.trim()) continue;
+            if (!node.parentElement?.checkVisibility({ visibilityProperty: true })) continue;
             // Text taken out of the flow, such as an offscreen accessibility suffix, is not a line of the heading.
             let outOfFlow = false;
-            for (let up = node.parentElement; up && up !== element; up = up.parentElement)
+            for (let up: Element | null = node.parentElement; up && up !== element; up = up.parentElement)
               if (["absolute", "fixed"].includes(getComputedStyle(up).position)) outOfFlow = true;
             if (outOfFlow) continue;
             const box = element.getBoundingClientRect();

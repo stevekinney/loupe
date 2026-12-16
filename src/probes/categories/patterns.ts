@@ -865,7 +865,9 @@ export const probes: Probe[] = [
           [...container.querySelectorAll("button, input[type='submit'], [role='button']")].some(
             (button) =>
               shown(button) &&
+              // A <button> with no type is a submit button when it belongs to a form.
               (button.matches("input[type='submit'], button[type='submit']") ||
+                (button instanceof HTMLButtonElement && button.type === "submit" && button.form !== null) ||
                 actionName.test(
                   ((button as HTMLInputElement).value || button.textContent || "").trim(),
                 )),
@@ -876,11 +878,19 @@ export const probes: Probe[] = [
         const findings: { message: string; element: string }[] = [];
         const hints = new Map<Element, string>();
         // The hint is matched on an element's combined text, so inline markup inside it does not split the phrase.
+        // Only text that renders counts: a hidden fragment inside the hint is not part of what the person reads.
+        const visibleText = (element: Element) => {
+          let text = "";
+          const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode(); node; node = walker.nextNode())
+            if (node.parentElement && shown(node.parentElement)) text += node.textContent ?? "";
+          return text.replace(/\s+/g, " ");
+        };
         for (const owner of [root, ...root.querySelectorAll("*")]) {
-          const text = (owner.textContent ?? "").replace(/\s+/g, " ");
+          const text = visibleText(owner);
           if (
             !hint.test(text) ||
-            [...owner.children].some((child) => hint.test(child.textContent ?? "")) ||
+            [...owner.children].some((child) => hint.test(visibleText(child))) ||
             !shown(owner) ||
             owner.closest("button, a, label, option, script, style, [role='button']")
           )

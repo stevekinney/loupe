@@ -5863,6 +5863,8 @@ var probes2 = [
           for (let node = walker.nextNode();node; node = walker.nextNode()) {
             if (!node.textContent?.trim())
               continue;
+            if (!node.parentElement?.checkVisibility({ visibilityProperty: true }))
+              continue;
             let outOfFlow = false;
             for (let up = node.parentElement;up && up !== element; up = up.parentElement)
               if (["absolute", "fixed"].includes(getComputedStyle(up).position))
@@ -17783,7 +17785,7 @@ var probes17 = [
           }
           let container = null;
           const barRect = bar.getBoundingClientRect();
-          for (const element of root.querySelectorAll("*")) {
+          for (const element of [root, ...root.querySelectorAll("*")]) {
             if (bar.contains(element) || !/auto|scroll|overlay/.test(getComputedStyle(element).overflowY))
               continue;
             if (element.scrollHeight <= element.clientHeight + 1 || element.clientHeight < window.innerHeight * 0.5)
@@ -19497,16 +19499,24 @@ var probes19 = [
         const actionName = /^(save|submit|apply|update|continue|done|confirm)\b/i;
         const shown = (element) => element.checkVisibility({ visibilityProperty: true });
         const hasField = (container) => [...container.querySelectorAll(field)].some(shown);
-        const hasAction = (container) => [...container.querySelectorAll("button, input[type='submit'], [role='button']")].some((button) => shown(button) && (button.matches("input[type='submit'], button[type='submit']") || actionName.test((button.value || button.textContent || "").trim())));
+        const hasAction = (container) => [...container.querySelectorAll("button, input[type='submit'], [role='button']")].some((button) => shown(button) && (button.matches("input[type='submit'], button[type='submit']") || button instanceof HTMLButtonElement && button.type === "submit" && button.form !== null || actionName.test((button.value || button.textContent || "").trim())));
         const containers = new Set;
         for (const form of root.querySelectorAll("form"))
           if (hasField(form))
             containers.add(form);
         const findings = [];
         const hints = new Map;
+        const visibleText = (element) => {
+          let text = "";
+          const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode();node; node = walker.nextNode())
+            if (node.parentElement && shown(node.parentElement))
+              text += node.textContent ?? "";
+          return text.replace(/\s+/g, " ");
+        };
         for (const owner of [root, ...root.querySelectorAll("*")]) {
-          const text = (owner.textContent ?? "").replace(/\s+/g, " ");
-          if (!hint.test(text) || [...owner.children].some((child) => hint.test(child.textContent ?? "")) || !shown(owner) || owner.closest("button, a, label, option, script, style, [role='button']"))
+          const text = visibleText(owner);
+          if (!hint.test(text) || [...owner.children].some((child) => hint.test(visibleText(child))) || !shown(owner) || owner.closest("button, a, label, option, script, style, [role='button']"))
             continue;
           let container = owner.closest("form");
           for (let ancestor = owner.parentElement;!container && ancestor; ancestor = ancestor.parentElement) {
