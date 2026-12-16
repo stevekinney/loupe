@@ -18010,13 +18010,13 @@ var probes17 = [
               if (bar.contains(element) || element.contains(bar))
                 continue;
               const style = getComputedStyle(element);
-              if (["fixed", "absolute", "sticky"].includes(style.position))
+              if (style.position === "fixed")
                 continue;
-              let floating = false;
-              for (let up = element.parentElement;up && up !== root.parentElement && !floating; up = up.parentElement)
-                if (["fixed", "absolute", "sticky"].includes(getComputedStyle(up).position) && !scrollers.some((region) => region === up || up.contains(region)))
-                  floating = true;
-              if (floating)
+              let pinned = false;
+              for (let up = element.parentElement;up && up !== root.parentElement && !pinned; up = up.parentElement)
+                if (getComputedStyle(up).position === "fixed" && !scrollers.some((region) => region === up || up.contains(region)))
+                  pinned = true;
+              if (pinned)
                 continue;
               if (getComputedStyle(element).display === "contents" ? !element.parentElement || !shown(element.parentElement) || getComputedStyle(element).visibility !== "visible" : !shown(element))
                 continue;
@@ -18061,6 +18061,11 @@ var probes17 = [
                 const sideways = Math.min(rect.right, dock.right) - Math.max(rect.left, dock.left);
                 const overlap = Math.min(rect.bottom, dock.bottom) - Math.max(rect.top, dock.top);
                 if (sideways > 0 && overlap > 1 && rect.bottom > dock.top + 1) {
+                  const x = Math.max(rect.left, dock.left) + sideways / 2;
+                  const y = Math.max(rect.top, dock.top) + overlap / 2;
+                  const top = document.elementFromPoint(x, y);
+                  if (top && !bar.contains(top))
+                    continue;
                   if (!covered || overlap > covered.overlap)
                     covered = { element, overlap };
                 }

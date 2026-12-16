@@ -1236,6 +1236,15 @@ test("UI-285 scrolls a container that holds the scope", async () => {
   expect((await runProbe(page(outerPage("0")), false, "UI-285", "#scope")).status).toBe("fail");
 });
 
+test("UI-285 measures absolutely positioned rows that scroll beneath the bar", async () => {
+  const virtual = (height: string) =>
+    page(
+      `<style>html,body{margin:0;height:100%;overflow:hidden}.list{position:relative;height:100vh;overflow-y:auto}.row{position:absolute;left:0;right:0;height:40px;line-height:40px}</style><div class="list"><div style="position:relative;height:${height}">${Array.from({ length: 30 }, (_, index) => `<div class="row" style="top:${index * 40}px">Row ${index + 1}</div>`).join("")}</div></div><div style="position:fixed;left:0;right:0;bottom:0;height:56px;background:#eef;z-index:5;display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:0 16px"><button>Cancel</button><button>Save</button></div>`,
+    );
+  expect(await runProbe(virtual("1264px"), false, "UI-285")).toEqual({ status: "pass" });
+  expect((await runProbe(virtual("1200px"), false, "UI-285")).status).toBe("fail");
+});
+
 test("UI-285 tests each text fragment, not the box around all of them", async () => {
   const sideBar = page(
     `<main><p style="margin:0;line-height:40px">${"Words that fill every line of the paragraph across the page. ".repeat(60)}<br>End.</p></main><div style="position:fixed;right:0;bottom:0;width:60%;height:56px;background:#eef;display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:0 16px"><button>Cancel</button><button>Save</button></div>`,

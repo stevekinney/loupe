@@ -1807,17 +1807,14 @@ export const probes: Probe[] = [
               for (const element of root.querySelectorAll("*")) {
                 if (bar.contains(element) || element.contains(bar)) continue;
                 const style = getComputedStyle(element);
-                if (["fixed", "absolute", "sticky"].includes(style.position)) continue;
-                // Whatever sits inside a floating overlay is painted above the bar, not under it, unless the overlay
-                // is itself a scrolling region or holds one.
-                let floating = false;
-                for (let up = element.parentElement; up && up !== root.parentElement && !floating; up = up.parentElement)
-                  if (
-                    ["fixed", "absolute", "sticky"].includes(getComputedStyle(up).position) &&
-                    !scrollers.some((region) => region === up || up.contains(region))
-                  )
-                    floating = true;
-                if (floating) continue;
+                // A fixed element does not scroll with the content, so it is not content the bar could strand.
+                // Absolute and sticky content scrolls with its region, so it is judged by what is painted on top below.
+                if (style.position === "fixed") continue;
+                let pinned = false;
+                for (let up = element.parentElement; up && up !== root.parentElement && !pinned; up = up.parentElement)
+                  if (getComputedStyle(up).position === "fixed" && !scrollers.some((region) => region === up || up.contains(region)))
+                    pinned = true;
+                if (pinned) continue;
                 // A display:contents wrapper has no box, but its text renders where its parent's does.
                 if (getComputedStyle(element).display === "contents" ? !element.parentElement || !shown(element.parentElement) || getComputedStyle(element).visibility !== "visible" : !shown(element)) continue;
                 // Text is measured by where each rendered fragment is, so padding that reserves room for the bar is not
@@ -1860,8 +1857,14 @@ export const probes: Probe[] = [
                   const sideways = Math.min(rect.right, dock.right) - Math.max(rect.left, dock.left);
                   const overlap = Math.min(rect.bottom, dock.bottom) - Math.max(rect.top, dock.top);
                   // Only content that runs under the bar, not content that is wholly above it.
-                  if (sideways > 0 && overlap > 1 && rect.bottom > dock.top + 1)
+                  if (sideways > 0 && overlap > 1 && rect.bottom > dock.top + 1) {
+                    // Only what the bar is actually painted over is hidden: something above it (a toast, a menu) is not.
+                    const x = Math.max(rect.left, dock.left) + sideways / 2;
+                    const y = Math.max(rect.top, dock.top) + overlap / 2;
+                    const top = document.elementFromPoint(x, y);
+                    if (top && !bar.contains(top)) continue;
                     if (!covered || overlap > covered.overlap) covered = { element, overlap };
+                  }
                 }
               }
             } finally {
