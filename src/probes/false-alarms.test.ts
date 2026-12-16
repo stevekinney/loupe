@@ -920,6 +920,13 @@ test("UI-282 counts the lines of heading text inside a display-contents wrapper"
   expect((await runProbe(wrapped, false, "UI-282")).status).toBe("fail");
 });
 
+test("UI-282 treats native radios in labels as the control group", async () => {
+  const radios = page(
+    `<div style="display:flex;gap:12px;align-items:center;width:340px">${longHeading}<div style="flex:none"><label><input type="radio" name="view" checked>Table</label><label><input type="radio" name="view">Chart</label></div></div>`,
+  );
+  expect((await runProbe(radios, false, "UI-282")).status).toBe("fail");
+});
+
 test("UI-282 counts only controls that render in the group", async () => {
   const hidden = page(
     `<div style="display:flex;gap:12px;align-items:center;width:340px">${longHeading}<div><button>Options</button><button hidden>Chart</button></div></div>`,

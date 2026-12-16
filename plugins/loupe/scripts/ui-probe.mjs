@@ -5979,7 +5979,7 @@ var probes2 = [
             return true;
           const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
           for (let node = walker.nextNode();node; node = walker.nextNode())
-            if (node.textContent?.trim() && !node.parentElement?.closest(controls))
+            if (node.textContent?.trim() && !node.parentElement?.closest(controls) && !node.parentElement?.closest("label")?.querySelector(controls))
               return false;
           return true;
         };

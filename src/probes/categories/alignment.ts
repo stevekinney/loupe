@@ -1452,7 +1452,12 @@ export const probes: Probe[] = [
             return true;
           const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
           for (let node = walker.nextNode(); node; node = walker.nextNode())
-            if (node.textContent?.trim() && !node.parentElement?.closest(controls))
+            if (
+              node.textContent?.trim() &&
+              !node.parentElement?.closest(controls) &&
+              // The words of a native radio sit in its label, beside the input and not inside it.
+              !node.parentElement?.closest("label")?.querySelector(controls)
+            )
               return false;
           return true;
         };
