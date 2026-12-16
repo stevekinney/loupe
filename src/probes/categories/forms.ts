@@ -921,7 +921,15 @@ export const probes: Probe[] = [
             : []),
         ];
         const fieldsIn = (container: Element) =>
-          [...container.querySelectorAll(anyField)].filter(
+          [
+            ...container.querySelectorAll(anyField),
+            // A field outside the form that names it with the form attribute belongs to it too.
+            ...(container instanceof HTMLFormElement
+              ? [...container.elements].filter(
+                  (control) => !container.contains(control) && control.matches(anyField),
+                )
+              : []),
+          ].filter(
             (field) =>
               shown(field) &&
               !field.parentElement?.closest(multiline) &&

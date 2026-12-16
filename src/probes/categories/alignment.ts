@@ -1684,7 +1684,9 @@ export const probes: Probe[] = [
           if (described.length === 0 && sibling && !holdsControl(sibling))
             described.push(sibling as HTMLElement);
           // A description can sit inside a wrapping label, below its text.
-          if (described.length === 0)
+          if (described.length === 0) {
+            // The label's first line is its own text; only a block that starts on a lower line is a description.
+            const primary = firstLine(label, [control]);
             for (const child of label.querySelectorAll("*"))
               if (
                 child !== control &&
@@ -1692,8 +1694,12 @@ export const probes: Probe[] = [
                 !control.contains(child) &&
                 !holdsControl(child) &&
                 getComputedStyle(child).display !== "inline"
-              )
-                described.push(child as HTMLElement);
+              ) {
+                const line = firstLine(child, []);
+                if (primary && line && line.bottom > primary.bottom)
+                  described.push(child as HTMLElement);
+              }
+          }
           const descriptions = described.filter(
             (element) => shown(element) && (element.textContent ?? "").trim() !== "",
           );

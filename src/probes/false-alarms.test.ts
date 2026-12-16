@@ -822,6 +822,13 @@ test("UI-281 measures a submit button outside the form that names it with the fo
   expect(await runProbe(outside("8px"), false, "UI-281")).toEqual({ status: "pass" });
 });
 
+test("UI-281 counts a field outside the form that names it with the form attribute", async () => {
+  const two = page(
+    `<form id="composer" style="width:320px"><textarea aria-label="Message" rows="3" style="width:100%"></textarea></form><input form="composer" aria-label="Subject"><button type="submit" form="composer" style="margin-top:48px">Send</button>`,
+  );
+  expect(await runProbe(two, false, "UI-281")).toEqual({ status: "not-applicable", reason: "No container holds one multi-line field and one submit button." });
+});
+
 test("UI-281 passes a button laid over the composer's corner", async () => {
   const overlaid = page(
     `<form style="position:relative;width:360px"><textarea aria-label="Message" rows="3" style="width:100%;box-sizing:border-box"></textarea><button type="submit" style="position:absolute;right:8px;bottom:8px">Send</button></form>`,
@@ -944,6 +951,14 @@ test("UI-284 finds a description nested inside a wrapping label", async () => {
     );
   expect((await runProbe(nested("24px"), false, "UI-284")).status).toBe("fail");
   expect(await runProbe(nested("0"), false, "UI-284")).toEqual({ status: "pass" });
+});
+
+test("UI-284 finds a description in a wrapping label whose own text is a block too", async () => {
+  const blocks = (indent: string) =>
+    page(
+      `<label style="display:block;width:320px"><input type="checkbox"><span style="display:block">Weekly digest</span><span style="display:block;margin-left:${indent}">Every Monday</span></label>`,
+    );
+  expect((await runProbe(blocks("24px"), false, "UI-284")).status).toBe("fail");
 });
 
 test("UI-284 does not take the next checkbox's label for a description", async () => {

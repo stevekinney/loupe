@@ -6181,9 +6181,13 @@ var probes2 = [
           if (described.length === 0 && sibling && !holdsControl(sibling))
             described.push(sibling);
           if (described.length === 0) {
+            const primary = firstLine(label, [control]);
             for (const child of label.querySelectorAll("*"))
-              if (child !== control && !child.contains(control) && !control.contains(child) && !holdsControl(child) && getComputedStyle(child).display !== "inline")
-                described.push(child);
+              if (child !== control && !child.contains(control) && !control.contains(child) && !holdsControl(child) && getComputedStyle(child).display !== "inline") {
+                const line = firstLine(child, []);
+                if (primary && line && line.bottom > primary.bottom)
+                  described.push(child);
+              }
           }
           const descriptions = described.filter((element) => shown(element) && (element.textContent ?? "").trim() !== "");
           const labelLine = firstLine(label, [control, ...descriptions]);
@@ -13745,7 +13749,10 @@ var probes12 = [
           ...container.querySelectorAll("button, input[type='submit'], [role='button']"),
           ...container instanceof HTMLFormElement ? [...container.elements].filter((control) => !container.contains(control) && (control instanceof HTMLButtonElement || control instanceof HTMLInputElement && control.type === "submit")) : []
         ];
-        const fieldsIn = (container) => [...container.querySelectorAll(anyField)].filter((field) => shown(field) && !field.parentElement?.closest(multiline) && !(field.matches("input") && field.closest(multiline)));
+        const fieldsIn = (container) => [
+          ...container.querySelectorAll(anyField),
+          ...container instanceof HTMLFormElement ? [...container.elements].filter((control) => !container.contains(control) && control.matches(anyField)) : []
+        ].filter((field) => shown(field) && !field.parentElement?.closest(multiline) && !(field.matches("input") && field.closest(multiline)));
         const findings = [];
         const seen = new Set;
         let measured = 0;
