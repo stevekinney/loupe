@@ -792,6 +792,15 @@ test("UI-280 leaves an icon-only menu button and a button in another container a
   expect(await runProbe(nested, false, "UI-280")).toEqual({ status: "not-applicable", reason: "No container holds two or more labelled actions." });
 });
 
+test("UI-280 does not count an icon-only button whose label is an SVG title or visually hidden text", async () => {
+  const hiddenLabels = (icon: string) =>
+    page(
+      `<style>.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}</style><section class="card" style="position:relative"><div style="text-align:right"><button>${icon}</button></div><p>Renews on the 1st.</p><div><button>Edit plan</button></div></section>`,
+    );
+  expect(await runProbe(hiddenLabels(`<svg width="16" height="16"><title>More options</title></svg>`), false, "UI-280")).toEqual({ status: "not-applicable", reason: "No container holds two or more labelled actions." });
+  expect(await runProbe(hiddenLabels(`<svg width="16" height="16"></svg><span class="sr">More options</span>`), false, "UI-280")).toEqual({ status: "not-applicable", reason: "No container holds two or more labelled actions." });
+});
+
 const composer = (gap: string, buttonName = "Send") =>
   page(
     `<form style="width:360px"><textarea aria-label="Message" rows="3" style="width:100%;box-sizing:border-box"></textarea><div style="margin-top:${gap};text-align:right"><button type="submit">${buttonName}</button></div></form>`,
@@ -946,6 +955,13 @@ test("UI-284 does not take the next checkbox's label for a description", async (
     `<div style="width:320px"><input type="checkbox" id="a"><label for="a" style="display:block">Enable alerts</label><label style="display:block;margin-left:24px"><input type="checkbox">Also email me</label></div>`,
   );
   expect((await runProbe(siblings, false, "UI-284")).status).not.toBe("fail");
+});
+
+test("UI-284 measures the label's visible text, not a hidden fragment before it", async () => {
+  const hiddenFirst = page(
+    `<div style="display:flex;gap:8px;align-items:flex-start;width:320px"><input type="checkbox" id="c" aria-describedby="d" style="margin:3px 0 0"><div><label for="c"><span style="visibility:hidden;display:inline-block;width:30px;overflow:hidden">x</span>Weekly digest</label><div id="d" style="margin-left:30px">A summary of new activity, every Monday.</div></div></div>`,
+  );
+  expect(await runProbe(hiddenFirst, false, "UI-284")).toEqual({ status: "pass" });
 });
 
 const scrolling = (barStyle: string, listStyle = "") =>

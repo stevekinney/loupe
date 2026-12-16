@@ -1651,6 +1651,7 @@ export const probes: Probe[] = [
           const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
           for (let node = walker.nextNode(); node; node = walker.nextNode()) {
             if (!node.textContent?.trim()) continue;
+            if (!node.parentElement?.checkVisibility({ visibilityProperty: true })) continue;
             if (skip.some((other) => other.contains(node))) continue;
             const range = document.createRange();
             range.selectNodeContents(node);

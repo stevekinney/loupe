@@ -867,11 +867,24 @@ export const probes: Probe[] = [
           ).length;
           return bordered >= 3 || style.boxShadow !== "none";
         };
-        const label = (element: Element) =>
-          (element instanceof HTMLInputElement
-            ? element.value
-            : (element.textContent ?? "")
-          ).trim();
+        // The words the person can read on the control: text under a hidden element, an SVG, or a box a pixel
+        // wide or tall (a visually hidden label) is not rendered, so it does not make an icon-only control a labelled one.
+        const label = (element: Element) => {
+          if (element instanceof HTMLInputElement) return element.value.trim();
+          let text = "";
+          const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            const owner = node.parentElement;
+            if (!owner || !owner.checkVisibility({ visibilityProperty: true })) continue;
+            let readable = true;
+            for (let up: Element | null = owner; up && readable; up = up === element ? null : up.parentElement) {
+              const box = up.getBoundingClientRect();
+              if (up.closest("svg") || box.width <= 1 || box.height <= 1) readable = false;
+            }
+            if (readable) text += node.textContent ?? "";
+          }
+          return text.trim();
+        };
         const containerOf = (element: Element) => {
           for (
             let node: Element | null = element.parentElement;

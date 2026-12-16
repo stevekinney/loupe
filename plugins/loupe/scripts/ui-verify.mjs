@@ -6906,6 +6906,8 @@ var probes2 = [
           for (let node = walker.nextNode();node; node = walker.nextNode()) {
             if (!node.textContent?.trim())
               continue;
+            if (!node.parentElement?.checkVisibility({ visibilityProperty: true }))
+              continue;
             if (skip.some((other) => other.contains(node)))
               continue;
             const range = document.createRange();
@@ -9446,7 +9448,26 @@ var probes5 = [
           const bordered = sides.filter((side) => parseFloat(record[`border${side}Width`]) > 0 && !["none", "hidden"].includes(record[`border${side}Style`]) && alpha(record[`border${side}Color`]) > 0).length;
           return bordered >= 3 || style.boxShadow !== "none";
         };
-        const label = (element) => (element instanceof HTMLInputElement ? element.value : element.textContent ?? "").trim();
+        const label = (element) => {
+          if (element instanceof HTMLInputElement)
+            return element.value.trim();
+          let text = "";
+          const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode();node; node = walker.nextNode()) {
+            const owner = node.parentElement;
+            if (!owner || !owner.checkVisibility({ visibilityProperty: true }))
+              continue;
+            let readable = true;
+            for (let up = owner;up && readable; up = up === element ? null : up.parentElement) {
+              const box = up.getBoundingClientRect();
+              if (up.closest("svg") || box.width <= 1 || box.height <= 1)
+                readable = false;
+            }
+            if (readable)
+              text += node.textContent ?? "";
+          }
+          return text.trim();
+        };
         const containerOf = (element) => {
           for (let node = element.parentElement;node; node = node.parentElement) {
             if (node.matches(containers) || framed(node))
