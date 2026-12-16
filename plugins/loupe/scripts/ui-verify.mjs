@@ -6807,7 +6807,7 @@ var probes2 = [
           let boxed = element;
           while (boxed && boxed.parentElement && getComputedStyle(boxed).display === "contents")
             boxed = boxed.parentElement;
-          return boxed !== null && boxed.checkVisibility({ visibilityProperty: true });
+          return boxed !== null && element !== null && getComputedStyle(element).visibility === "visible" && boxed.checkVisibility({ visibilityProperty: true });
         };
         const lineCount = (element) => {
           const lines = [];
@@ -6986,7 +6986,7 @@ var probes2 = [
           let boxed = element;
           while (boxed && boxed.parentElement && getComputedStyle(boxed).display === "contents")
             boxed = boxed.parentElement;
-          return boxed !== null && boxed.checkVisibility({ visibilityProperty: true });
+          return boxed !== null && element !== null && getComputedStyle(element).visibility === "visible" && boxed.checkVisibility({ visibilityProperty: true });
         };
         const firstLine = (element, skip) => {
           const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
@@ -9551,7 +9551,7 @@ var probes5 = [
             let boxed = owner;
             while (boxed !== element && getComputedStyle(boxed).display === "contents" && boxed.parentElement)
               boxed = boxed.parentElement;
-            if (!boxed.checkVisibility({ visibilityProperty: true }))
+            if (getComputedStyle(owner).visibility !== "visible" || !boxed.checkVisibility({ visibilityProperty: true }))
               continue;
             let readable = true;
             for (let up = owner;up && readable; up = up === element ? null : up.parentElement) {
@@ -18829,7 +18829,7 @@ var probes17 = [
               const style = getComputedStyle(element);
               if (["fixed", "absolute", "sticky"].includes(style.position))
                 continue;
-              if (getComputedStyle(element).display === "contents" ? !element.parentElement || !shown(element.parentElement) : !shown(element))
+              if (getComputedStyle(element).display === "contents" ? !element.parentElement || !shown(element.parentElement) || getComputedStyle(element).visibility !== "visible" : !shown(element))
                 continue;
               const parts = [];
               if (media.has(element.tagName.toUpperCase()))
@@ -20520,7 +20520,7 @@ var probes19 = [
           let boxed = element;
           while (boxed && boxed.parentElement && getComputedStyle(boxed).display === "contents")
             boxed = boxed.parentElement;
-          return boxed !== null && boxed.checkVisibility({ visibilityProperty: true });
+          return boxed !== null && element !== null && getComputedStyle(element).visibility === "visible" && boxed.checkVisibility({ visibilityProperty: true });
         };
         const visibleText = (element) => {
           let text = "";

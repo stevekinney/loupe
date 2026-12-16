@@ -902,7 +902,13 @@ export const probes: Probe[] = [
           // A display:contents wrapper has no box, so its text renders when the nearest ancestor with a box does.
           let boxed: Element | null = element;
           while (boxed && boxed.parentElement && getComputedStyle(boxed).display === "contents") boxed = boxed.parentElement;
-          return boxed !== null && boxed.checkVisibility({ visibilityProperty: true });
+          // The wrapper's own visibility still applies to its text, so it is read from the element itself.
+          return (
+            boxed !== null &&
+            element !== null &&
+            getComputedStyle(element).visibility === "visible" &&
+            boxed.checkVisibility({ visibilityProperty: true })
+          );
         };
         const visibleText = (element: Element) => {
           let text = "";

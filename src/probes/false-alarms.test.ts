@@ -1280,6 +1280,10 @@ test("UI-286 reads hint text inside a display-contents wrapper", async () => {
   expect((await runProbe(profile(`<p>Change a value <span style="display:contents">to save</span></p>`), false, "UI-286")).status).toBe("fail");
 });
 
+test("UI-286 does not read a hidden display-contents wrapper inside a visible hint", async () => {
+  expect(await runProbe(profile(`<p>Change a value <span style="display:contents;visibility:hidden">to save</span></p>`), false, "UI-286")).toEqual({ status: "pass" });
+});
+
 test("UI-286 leaves other uses of the words alone", async () => {
   expect(await runProbe(profile(`<p>No changes to save</p>`), false, "UI-286")).toEqual({ status: "pass" });
   expect(await runProbe(profile(`<p>Your name is shown to everyone</p>`), false, "UI-286")).toEqual({ status: "pass" });

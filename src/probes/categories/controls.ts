@@ -880,7 +880,7 @@ export const probes: Probe[] = [
             let boxed: Element = owner;
             while (boxed !== element && getComputedStyle(boxed).display === "contents" && boxed.parentElement)
               boxed = boxed.parentElement;
-            if (!boxed.checkVisibility({ visibilityProperty: true })) continue;
+            if (getComputedStyle(owner).visibility !== "visible" || !boxed.checkVisibility({ visibilityProperty: true })) continue;
             let readable = true;
             for (let up: Element | null = owner; up && readable; up = up === element ? null : up.parentElement) {
               if (up.closest("svg")) readable = false;

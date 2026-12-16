@@ -1460,7 +1460,13 @@ export const probes: Probe[] = [
           // A display:contents wrapper has no box, so its text renders when the nearest ancestor with a box does.
           let boxed: Element | null = element;
           while (boxed && boxed.parentElement && getComputedStyle(boxed).display === "contents") boxed = boxed.parentElement;
-          return boxed !== null && boxed.checkVisibility({ visibilityProperty: true });
+          // The wrapper's own visibility still applies to its text, so it is read from the element itself.
+          return (
+            boxed !== null &&
+            element !== null &&
+            getComputedStyle(element).visibility === "visible" &&
+            boxed.checkVisibility({ visibilityProperty: true })
+          );
         };
         // Text rectangles on one rendered line share vertical space even when an inline element changes the font size,
         // so a rectangle joins a line when its midpoint falls inside that line's span, or the line's midpoint inside its own.
@@ -1671,7 +1677,13 @@ export const probes: Probe[] = [
           // A display:contents wrapper has no box, so its text renders when the nearest ancestor with a box does.
           let boxed: Element | null = element;
           while (boxed && boxed.parentElement && getComputedStyle(boxed).display === "contents") boxed = boxed.parentElement;
-          return boxed !== null && boxed.checkVisibility({ visibilityProperty: true });
+          // The wrapper's own visibility still applies to its text, so it is read from the element itself.
+          return (
+            boxed !== null &&
+            element !== null &&
+            getComputedStyle(element).visibility === "visible" &&
+            boxed.checkVisibility({ visibilityProperty: true })
+          );
         };
         /** The left edge and bottom of the first rendered line of text under `element`, skipping `skip`. */
         const firstLine = (element: Element, skip: Element[]) => {
