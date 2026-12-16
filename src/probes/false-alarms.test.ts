@@ -983,6 +983,13 @@ test("UI-284 measures a custom switch labelled and described by ARIA references"
   expect((await runProbe(custom("40px"), false, "UI-284")).status).toBe("fail");
 });
 
+test("UI-284 still finds a nested description when a line break follows the label", async () => {
+  const withBreak = page(
+    `<div style="width:320px"><label style="display:block"><input type="checkbox"><span style="display:block">Weekly digest</span><span style="display:block;margin-left:24px">Every Monday</span></label><br></div>`,
+  );
+  expect((await runProbe(withBreak, false, "UI-284")).status).toBe("fail");
+});
+
 test("UI-284 does not take the next checkbox's label for a description", async () => {
   const stacked = page(
     `<div style="width:320px"><div><input type="checkbox" id="a"><label for="a">Enable alerts</label></div><div style="margin-left:24px"><input type="checkbox" id="b"><label for="b">Also email me</label></div></div>`,
@@ -1082,6 +1089,13 @@ test("UI-285 measures every scroll region the bar overlays at its end", async ()
     );
   expect(await runProbe(panes("64px"), false, "UI-285")).toEqual({ status: "pass" });
   expect((await runProbe(panes("0"), false, "UI-285")).status).toBe("fail");
+});
+
+test("UI-285 tests each text fragment, not the box around all of them", async () => {
+  const sideBar = page(
+    `<main><p style="margin:0;line-height:40px">${"Words that fill every line of the paragraph across the page. ".repeat(60)}<br>End.</p></main><div style="position:fixed;right:0;bottom:0;width:60%;height:56px;background:#eef;display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:0 16px"><button>Cancel</button><button>Save</button></div>`,
+  );
+  expect(await runProbe(sideBar, false, "UI-285")).toEqual({ status: "pass" });
 });
 
 test("UI-285 passes a bar that sits in the flow, and a floating button", async () => {

@@ -1805,49 +1805,49 @@ export const probes: Probe[] = [
                 const style = getComputedStyle(element);
                 if (["fixed", "absolute", "sticky"].includes(style.position)) continue;
                 if (!shown(element)) continue;
-                // Text is measured by where its glyphs are, so padding that reserves room for the bar is not content.
-                let rect: { left: number; right: number; top: number; bottom: number } | null = null;
-                if (media.has(element.tagName.toUpperCase())) rect = element.getBoundingClientRect();
+                // Text is measured by where each rendered fragment is, so padding that reserves room for the bar is not
+                // content and two fragments are never tested as one box.
+                type Box = { left: number; right: number; top: number; bottom: number };
+                const parts: Box[] = [];
+                if (media.has(element.tagName.toUpperCase())) parts.push(element.getBoundingClientRect());
                 else
                   for (const node of element.childNodes) {
                     if (node.nodeType !== Node.TEXT_NODE || !node.textContent?.trim()) continue;
                     const range = document.createRange();
                     range.selectNodeContents(node);
-                    for (const part of range.getClientRects()) {
-                      if (part.width <= 0 || part.height <= 0) continue;
-                      rect = rect
-                        ? {
-                            left: Math.min(rect.left, part.left),
-                            right: Math.max(rect.right, part.right),
-                            top: Math.min(rect.top, part.top),
-                            bottom: Math.max(rect.bottom, part.bottom),
-                          }
-                        : { left: part.left, right: part.right, top: part.top, bottom: part.bottom };
-                    }
+                    for (const part of range.getClientRects())
+                      if (part.width > 0 && part.height > 0) parts.push(part);
                   }
-                if (!rect) continue;
-                // Content the element or an ancestor clips is not on screen, so only the part inside every clipping box counts.
-                for (let ancestor: Element | null = element; rect && ancestor && ancestor !== root.parentElement; ancestor = ancestor.parentElement) {
-                  const style = getComputedStyle(ancestor);
-                  const clipsX = style.overflowX !== "visible";
-                  const clipsY = style.overflowY !== "visible";
-                  if (!clipsX && !clipsY) continue;
-                  // Only an axis that clips cuts the content on that axis.
-                  const box = ancestor.getBoundingClientRect();
-                  rect = {
-                    left: clipsX ? Math.max(rect.left, box.left) : rect.left,
-                    right: clipsX ? Math.min(rect.right, box.right) : rect.right,
-                    top: clipsY ? Math.max(rect.top, box.top) : rect.top,
-                    bottom: clipsY ? Math.min(rect.bottom, box.bottom) : rect.bottom,
+                for (const part of parts) {
+                  let rect: Box | null = {
+                    left: part.left,
+                    right: part.right,
+                    top: part.top,
+                    bottom: part.bottom,
                   };
-                  if (rect.right <= rect.left || rect.bottom <= rect.top) rect = null;
+                  // Content the element or an ancestor clips is not on screen, so only the part inside every clipping box counts.
+                  for (let ancestor: Element | null = element; rect && ancestor && ancestor !== root.parentElement; ancestor = ancestor.parentElement) {
+                    const style = getComputedStyle(ancestor);
+                    const clipsX = style.overflowX !== "visible";
+                    const clipsY = style.overflowY !== "visible";
+                    if (!clipsX && !clipsY) continue;
+                    // Only an axis that clips cuts the content on that axis.
+                    const box = ancestor.getBoundingClientRect();
+                    rect = {
+                      left: clipsX ? Math.max(rect.left, box.left) : rect.left,
+                      right: clipsX ? Math.min(rect.right, box.right) : rect.right,
+                      top: clipsY ? Math.max(rect.top, box.top) : rect.top,
+                      bottom: clipsY ? Math.min(rect.bottom, box.bottom) : rect.bottom,
+                    };
+                    if (rect.right <= rect.left || rect.bottom <= rect.top) rect = null;
+                  }
+                  if (!rect) continue;
+                  const sideways = Math.min(rect.right, dock.right) - Math.max(rect.left, dock.left);
+                  const overlap = Math.min(rect.bottom, dock.bottom) - Math.max(rect.top, dock.top);
+                  // Only content that runs under the bar, not content that is wholly above it.
+                  if (sideways > 0 && overlap > 1 && rect.bottom > dock.top + 1)
+                    if (!covered || overlap > covered.overlap) covered = { element, overlap };
                 }
-                if (!rect) continue;
-                const sideways = Math.min(rect.right, dock.right) - Math.max(rect.left, dock.left);
-                const overlap = Math.min(rect.bottom, dock.bottom) - Math.max(rect.top, dock.top);
-                // Only content that runs under the bar, not content that is wholly above it.
-                if (sideways > 0 && overlap > 1 && rect.bottom > dock.top + 1)
-                  if (!covered || overlap > covered.overlap) covered = { element, overlap };
               }
             } finally {
               scrollers.forEach((each, index) => jump(each, saved[index]!));

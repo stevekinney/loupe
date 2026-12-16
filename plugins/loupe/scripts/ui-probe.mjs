@@ -6178,7 +6178,7 @@ var probes2 = [
           const described = (control.getAttribute("aria-describedby") ?? "").split(/\s+/).filter(Boolean).map((id) => document.getElementById(id)).filter((element) => element !== null);
           const holdsControl = (element) => element.matches("label, input, select, textarea, button, [role='checkbox'], [role='radio'], [role='switch']") || element.querySelector("input, select, textarea, button, [role='checkbox'], [role='radio'], [role='switch']") !== null;
           const sibling = label.nextElementSibling;
-          if (described.length === 0 && sibling && !holdsControl(sibling))
+          if (described.length === 0 && sibling && !holdsControl(sibling) && shown(sibling) && (sibling.textContent ?? "").trim() !== "")
             described.push(sibling);
           if (described.length === 0) {
             const primary = firstLine(label, [control]);
@@ -17982,51 +17982,50 @@ var probes17 = [
                 continue;
               if (!shown(element))
                 continue;
-              let rect = null;
+              const parts = [];
               if (media.has(element.tagName.toUpperCase()))
-                rect = element.getBoundingClientRect();
+                parts.push(element.getBoundingClientRect());
               else
                 for (const node of element.childNodes) {
                   if (node.nodeType !== Node.TEXT_NODE || !node.textContent?.trim())
                     continue;
                   const range = document.createRange();
                   range.selectNodeContents(node);
-                  for (const part of range.getClientRects()) {
-                    if (part.width <= 0 || part.height <= 0)
-                      continue;
-                    rect = rect ? {
-                      left: Math.min(rect.left, part.left),
-                      right: Math.max(rect.right, part.right),
-                      top: Math.min(rect.top, part.top),
-                      bottom: Math.max(rect.bottom, part.bottom)
-                    } : { left: part.left, right: part.right, top: part.top, bottom: part.bottom };
-                  }
+                  for (const part of range.getClientRects())
+                    if (part.width > 0 && part.height > 0)
+                      parts.push(part);
                 }
-              if (!rect)
-                continue;
-              for (let ancestor = element;rect && ancestor && ancestor !== root.parentElement; ancestor = ancestor.parentElement) {
-                const style = getComputedStyle(ancestor);
-                const clipsX = style.overflowX !== "visible";
-                const clipsY = style.overflowY !== "visible";
-                if (!clipsX && !clipsY)
-                  continue;
-                const box = ancestor.getBoundingClientRect();
-                rect = {
-                  left: clipsX ? Math.max(rect.left, box.left) : rect.left,
-                  right: clipsX ? Math.min(rect.right, box.right) : rect.right,
-                  top: clipsY ? Math.max(rect.top, box.top) : rect.top,
-                  bottom: clipsY ? Math.min(rect.bottom, box.bottom) : rect.bottom
+              for (const part of parts) {
+                let rect = {
+                  left: part.left,
+                  right: part.right,
+                  top: part.top,
+                  bottom: part.bottom
                 };
-                if (rect.right <= rect.left || rect.bottom <= rect.top)
-                  rect = null;
-              }
-              if (!rect)
-                continue;
-              const sideways = Math.min(rect.right, dock.right) - Math.max(rect.left, dock.left);
-              const overlap = Math.min(rect.bottom, dock.bottom) - Math.max(rect.top, dock.top);
-              if (sideways > 0 && overlap > 1 && rect.bottom > dock.top + 1) {
-                if (!covered || overlap > covered.overlap)
-                  covered = { element, overlap };
+                for (let ancestor = element;rect && ancestor && ancestor !== root.parentElement; ancestor = ancestor.parentElement) {
+                  const style = getComputedStyle(ancestor);
+                  const clipsX = style.overflowX !== "visible";
+                  const clipsY = style.overflowY !== "visible";
+                  if (!clipsX && !clipsY)
+                    continue;
+                  const box = ancestor.getBoundingClientRect();
+                  rect = {
+                    left: clipsX ? Math.max(rect.left, box.left) : rect.left,
+                    right: clipsX ? Math.min(rect.right, box.right) : rect.right,
+                    top: clipsY ? Math.max(rect.top, box.top) : rect.top,
+                    bottom: clipsY ? Math.min(rect.bottom, box.bottom) : rect.bottom
+                  };
+                  if (rect.right <= rect.left || rect.bottom <= rect.top)
+                    rect = null;
+                }
+                if (!rect)
+                  continue;
+                const sideways = Math.min(rect.right, dock.right) - Math.max(rect.left, dock.left);
+                const overlap = Math.min(rect.bottom, dock.bottom) - Math.max(rect.top, dock.top);
+                if (sideways > 0 && overlap > 1 && rect.bottom > dock.top + 1) {
+                  if (!covered || overlap > covered.overlap)
+                    covered = { element, overlap };
+                }
               }
             }
           } finally {

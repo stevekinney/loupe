@@ -1688,7 +1688,13 @@ export const probes: Probe[] = [
             element.matches("label, input, select, textarea, button, [role='checkbox'], [role='radio'], [role='switch']") ||
             element.querySelector("input, select, textarea, button, [role='checkbox'], [role='radio'], [role='switch']") !== null;
           const sibling = label.nextElementSibling;
-          if (described.length === 0 && sibling && !holdsControl(sibling))
+          if (
+            described.length === 0 &&
+            sibling &&
+            !holdsControl(sibling) &&
+            shown(sibling) &&
+            (sibling.textContent ?? "").trim() !== ""
+          )
             described.push(sibling as HTMLElement);
           // A description can sit inside a wrapping label, below its text.
           if (described.length === 0) {
