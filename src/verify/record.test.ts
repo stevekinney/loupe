@@ -358,3 +358,55 @@ test("diffBoxes separates moved, resized, added and removed boxes and ignores su
     ).map((change) => `${change.kind} ${change.path}`),
   ).toEqual(["moved b", "resized c", "removed d", "added e"]);
 });
+
+describe("a page served from a different folder than the one capture ran in", () => {
+  const servedFrom = (listener: Record<string, unknown>) =>
+    record({
+      environment: {
+        ...record().environment,
+        listeners: {
+          "http://localhost:3000": {
+            checked: true,
+            pid: 9,
+            directory: "/work/other-worktree/web",
+            inCheckout: false,
+            ...listener,
+          } as never,
+        },
+      },
+    });
+
+  test("blocks when both are checkouts at different commits", () => {
+    const readiness = assessReadiness(
+      servedFrom({ checkout: "/work/other-worktree", commit: "b".repeat(40) }),
+      judged(),
+    );
+    expect(readiness.ready).toBe(false);
+    expect(readiness.blockers[0]).toContain("/work/other-worktree");
+    expect(readiness.blockers[0]).toContain("bbbbbbbbbbbb");
+  });
+
+  test("lists, and does not block, a different checkout at the same commit", () => {
+    const readiness = assessReadiness(
+      servedFrom({ checkout: "/work/other-worktree", commit: "a".repeat(40) }),
+      judged(),
+    );
+    expect(readiness.ready).toBe(true);
+    expect(readiness.notVerified.join("\n")).toContain("same commit");
+  });
+
+  test("lists, and does not block, a served folder that is not a checkout", () => {
+    const readiness = assessReadiness(servedFrom({ checkout: null, commit: null }), judged());
+    expect(readiness.ready).toBe(true);
+    expect(readiness.notVerified.join("\n")).toContain("not a git checkout");
+  });
+
+  test("lists, and does not block, a capture that ran outside any checkout against a served checkout", () => {
+    const readiness = assessReadiness(
+      { ...servedFrom({ checkout: "/work/other-worktree", commit: "b".repeat(40) }), commit: null },
+      judged(),
+    );
+    expect(readiness.ready).toBe(true);
+    expect(readiness.notVerified.join("\n")).toContain("not a git checkout");
+  });
+});

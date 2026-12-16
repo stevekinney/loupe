@@ -95,6 +95,13 @@ Edges, gaps, and rhythm that drift because nothing shared a system. Each rule na
 - **Passes when**: Zero framed elements that sit 0 to 24px inside their nearest framed ancestor's padding box on both inline sides and on at least one block side.
 - **Also**: Static pre-filter: find components that set both a border (or shadow) and a radius, and check where each is placed inside another such component
 
+### UI-278 A group heading off its rows' text edge
+
+- **Why it fails**: The rows took an inset and the heading above them did not, or the other way round, so the heading's first letter starts a few pixels left or right of the text it names. The near miss reads as a mistake: too small to be an indent, too large to be rounding. It shows up when a grouped table stacks into cards on a phone.
+- **Fix**: Give the heading and its rows the same inline padding, from one shared value, so their text starts on one edge. Indent a nested level by a full step (20px or more), never by a few pixels.
+- **Check** (Rendered measurement): For each group heading (a `th` with scope colgroup or rowgroup in a row of its own, or the first child heading of a `[role=rowgroup]`, `[role=group]` or list item) that has rows beneath it, use `Range.getClientRects` on the first non-space character of the heading and of the first row that has text, and compare their inline-start edges. Run it at 320px as well as at desktop width, since a stacked table changes both insets.
+- **Passes when**: The two edges differ by 2px or less, or by 20px or more (a deliberate indent of a nested level). A difference of more than 2px and less than 20px fails.
+
 ### UI-282 A lone toggle beside a heading it doesn't belong to
 
 - **Why it fails**: A segmented toggle shares a row with a heading that wraps to a second line, so the control floats against half of the heading and the row reads as two unrelated things.

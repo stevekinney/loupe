@@ -1939,6 +1939,20 @@
     "card": "references/alignment.md"
   },
   {
+    "id": "UI-278",
+    "title": "A group heading off its rows' text edge",
+    "category": "alignment",
+    "tier": "dom",
+    "card": "references/alignment.md"
+  },
+  {
+    "id": "UI-279",
+    "title": "Punctuation stranded on a line of its own",
+    "category": "type",
+    "tier": "dom",
+    "card": "references/type.md"
+  },
+  {
     "id": "UI-280",
     "title": "Actions scattered across one container",
     "category": "controls",

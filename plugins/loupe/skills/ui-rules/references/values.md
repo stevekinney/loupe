@@ -57,7 +57,7 @@ Numbers that are formatted, sorted, or masked into something untrue. Each rule n
 
 - **Why it fails**: In a narrow card, the line breaks between 120 and “minutes”, so the number and its unit end up on different lines.
 - **Fix**: Join the number and unit with a non-breaking space, or wrap the pair in white-space: nowrap.
-- **Check** (Rendered measurement): At viewport widths of 320px and 200% text zoom, find text nodes matching a number, whitespace and a unit word, and use `Range.getClientRects` on the last character of the number and the first character of the unit. Fail each pair whose rects sit on different lines.
+- **Check** (Rendered measurement): At viewport widths of 320px and 200% text zoom, find text nodes matching a number (or a clock time such as 9:00), whitespace and a unit word (including AM and PM), and use `Range.getClientRects` on the last character of the number and the first character of the unit. Fail each pair whose rects sit on different lines.
 - **Passes when**: For every number-unit pair, the tops of the two character rects differ by less than half the line height (same line) at 320 CSS px width; a pair joined by U+00A0 or inside `white-space: nowrap` cannot fail.
 
 ### UI-207 Bold cells pretending to be headers

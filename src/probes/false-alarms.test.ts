@@ -635,6 +635,125 @@ test("UI-277 still fails a ring-framed inner panel while a button inside it has 
   }
 });
 
+// UI-206: a clock time is a number and a unit. "9:00 AM" broke as "9:00" over "AM" in a narrow schedule column.
+const narrowTime = (inner: string, width: number) =>
+  `<!doctype html><title>Schedule</title><body style="font:16px sans-serif;margin:0"><p style="width:${width}px;margin:0">${inner}</p></body>`;
+
+test("UI-206 fails a clock time whose AM or PM breaks onto the next line", async () => {
+  for (const time of ["9:00 AM", "9:00 pm", "9 PM", "9:00 a.m.", "11:30 p.m."]) {
+    const result = await runProbe(narrowTime(time, 20), false, "UI-206");
+    expect({ time, status: result.status }).toEqual({ time, status: "fail" });
+  }
+});
+
+test("UI-206 passes a clock time kept on one line", async () => {
+  const cases: [string, number][] = [
+    ["9:00&nbsp;AM", 20],
+    ['<span style="white-space:nowrap">9:00 AM</span>', 20],
+    ["9:00 AM", 400],
+  ];
+  for (const [time, width] of cases) {
+    const result = await runProbe(narrowTime(time, width), false, "UI-206");
+    expect({ time, status: result.status }).toEqual({ time, status: "pass" });
+  }
+});
+
+// UI-278: on a phone, a grouped data table stacked into cards put each day heading ("Today, Dec 15") at x=17 while the
+// rows beneath it started their text at x=29, because the heading lost the inset the rows took.
+const groupedTable = (headingPadding: string, rowPadding: string, headingAttributes = 'scope="colgroup" colspan="2"') =>
+  `<!doctype html><title>Schedule</title><body style="margin:0;font:14px sans-serif">
+<table style="border-collapse:collapse;width:320px"><tbody>
+<tr><th ${headingAttributes} style="text-align:left;padding:${headingPadding}">Today, Dec 15</th></tr>
+<tr><td style="padding:${rowPadding}">Standup</td><td style="padding:${rowPadding}">9:00 AM</td></tr>
+<tr><td style="padding:${rowPadding}">Review</td><td style="padding:${rowPadding}">11:00 AM</td></tr>
+<tr><th ${headingAttributes} style="text-align:left;padding:${headingPadding}">Tomorrow, Dec 16</th></tr>
+<tr><td style="padding:${rowPadding}">Planning</td><td style="padding:${rowPadding}">10:00 AM</td></tr>
+</tbody></table></body>`;
+
+test("UI-278 fails a group heading flush left of rows whose text is inset 12px", async () => {
+  const result = await runProbe(groupedTable("6px 0", "6px 12px"), false, "UI-278");
+  expect(result.status).toBe("fail");
+});
+
+test("UI-278 fails a rowgroup heading cell that is off the rows' text edge", async () => {
+  const result = await runProbe(groupedTable("6px 0", "6px 12px", 'scope="rowgroup" colspan="2"'), false, "UI-278");
+  expect(result.status).toBe("fail");
+});
+
+test("UI-278 passes a heading and rows that share the same 16px inset, as a desktop table does", async () => {
+  expect(await runProbe(groupedTable("6px 16px", "6px 16px"), false, "UI-278")).toEqual({ status: "pass" });
+});
+
+test("UI-278 passes a sub-group deliberately indented 28px from its heading", async () => {
+  expect(await runProbe(groupedTable("6px 16px", "6px 44px"), false, "UI-278")).toEqual({ status: "pass" });
+});
+
+test("UI-278 fails a heading inside an ARIA rowgroup that is off its rows' text edge", async () => {
+  const group = (headingPadding: string) => `<!doctype html><title>Schedule</title><body style="margin:0;font:14px sans-serif">
+<div role="table" aria-label="Schedule" style="width:320px"><div role="rowgroup">
+<h3 style="margin:0;font-size:14px;padding:6px ${headingPadding}">Today, Dec 15</h3>
+<div role="row" style="padding:6px 12px"><span role="cell">Standup</span> <span role="cell">9:00 AM</span></div>
+<div role="row" style="padding:6px 12px"><span role="cell">Review</span> <span role="cell">11:00 AM</span></div>
+</div></div></body>`;
+  expect((await runProbe(group("0"), false, "UI-278")).status).toBe("fail");
+  expect(await runProbe(group("12px"), false, "UI-278")).toEqual({ status: "pass" });
+});
+
+test("UI-278 fails a heading followed by a list whose items are inset, and passes it when they line up", async () => {
+  const list = (headingPadding: string) => `<!doctype html><title>Inbox</title><body style="margin:0;font:14px sans-serif">
+<section role="group" aria-labelledby="today" style="width:320px"><h3 id="today" style="margin:0;font-size:14px;padding:6px ${headingPadding}">Today</h3>
+<ul style="margin:0;padding:0;list-style:none"><li style="padding:6px 12px">Standup notes</li><li style="padding:6px 12px">Review comments</li></ul></section></body>`;
+  expect((await runProbe(list("0"), false, "UI-278")).status).toBe("fail");
+  expect(await runProbe(list("12px"), false, "UI-278")).toEqual({ status: "pass" });
+});
+
+test("UI-278 is not applicable to a page with no group headings", async () => {
+  const result = await runProbe(`<!doctype html><title>Note</title><body><p>Plain prose.</p></body>`, false, "UI-278");
+  expect(result.status).toBe("not-applicable");
+});
+
+// UI-279: a code block's wrapped URL token took the whole row and the JSON comma after it landed alone on the next line.
+const wrapped = (style: string, body: string) =>
+  `<!doctype html><title>Schema</title><body style="margin:0;font:14px monospace"><pre style="margin:0;${style}">${body}</pre></body>`;
+const urlList =
+  '<span style="white-space:nowrap">"https://json-schema.org/draft/2020-12/schema"</span>,\n"https://example.com"';
+
+test("UI-279 fails a comma that wraps onto a line of its own after a URL that filled the row", async () => {
+  const result = await runProbe(wrapped("width:46.5ch;white-space:pre-wrap;overflow-wrap:anywhere", urlList), false, "UI-279");
+  expect(result.status).toBe("fail");
+});
+
+test("UI-279 fails a closing parenthesis and a full stop that wrap alone, in prose as well as code", async () => {
+  const prose = (body: string) =>
+    `<!doctype html><title>Note</title><body style="margin:0;font:14px monospace"><p style="margin:0;width:10.5ch;overflow-wrap:anywhere">${body}</p></body>`;
+  expect((await runProbe(prose("abcdefghij."), false, "UI-279")).status).toBe("fail");
+  expect((await runProbe(prose("abcdefghij)."), false, "UI-279")).status).toBe("fail");
+});
+
+test("UI-279 passes the same block when the long line scrolls instead of wrapping", async () => {
+  const result = await runProbe(wrapped("width:46.5ch;white-space:pre;overflow-x:auto", urlList), false, "UI-279");
+  expect(result).toEqual({ status: "pass" });
+});
+
+test("UI-279 passes a closing brace or parenthesis that is on its own line in the source", async () => {
+  const source = 'run({\n  "name": "build",\n  "target": "browser"\n})\n}';
+  for (const style of ["width:12ch;white-space:pre-wrap", "width:40ch;white-space:pre", "width:12ch;white-space:pre-line"]) {
+    expect(await runProbe(wrapped(style, source), false, "UI-279")).toEqual({ status: "pass" });
+  }
+});
+
+test("UI-279 passes a brace after a line break element, and ordinary prose that wraps", async () => {
+  const withBreak = `<!doctype html><title>Note</title><body style="font:14px sans-serif"><p style="width:120px">Closing<br>}</p></body>`;
+  expect(await runProbe(withBreak, false, "UI-279")).toEqual({ status: "pass" });
+  const prose = `<!doctype html><title>Note</title><body style="font:14px sans-serif"><p style="width:140px">She said: yes, indeed (twice); then left. Nobody (really) minded, so we went on.</p></body>`;
+  expect(await runProbe(prose, false, "UI-279")).toEqual({ status: "pass" });
+});
+
+test("UI-279 is not applicable to a page with no text", async () => {
+  const result = await runProbe(`<!doctype html><title>Empty</title><body><div style="width:10px;height:10px"></div></body>`, false, "UI-279");
+  expect(result.status).toBe("not-applicable");
+});
+
 // UI-280 to UI-286 came from a design review of a prototype whose screens read as "all over the place". Each block
 // is a page-sized version of what the review found, then the near misses the probe has to leave alone.
 const page = (body: string, style = "") =>
