@@ -897,7 +897,17 @@ export const probes: Probe[] = [
           if (!shown(button)) return false;
           const type = button.getAttribute("type")?.toLowerCase();
           const text = (
-            button instanceof HTMLInputElement ? button.value : (button.textContent ?? "")
+            button instanceof HTMLInputElement
+              ? button.value
+              : button.getAttribute("aria-label")?.trim() ||
+                (button.getAttribute("aria-labelledby") ?? "")
+                  .split(/\s+/)
+                  .map((id) => document.getElementById(id)?.textContent ?? "")
+                  .join(" ")
+                  .trim() ||
+                (button.textContent ?? "") ||
+                button.getAttribute("title") ||
+                ""
           ).trim();
           return (
             button.matches("input[type='submit']") ||

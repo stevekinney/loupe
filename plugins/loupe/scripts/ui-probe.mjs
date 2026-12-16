@@ -13776,7 +13776,7 @@ var probes12 = [
           if (!shown(button))
             return false;
           const type = button.getAttribute("type")?.toLowerCase();
-          const text = (button instanceof HTMLInputElement ? button.value : button.textContent ?? "").trim();
+          const text = (button instanceof HTMLInputElement ? button.value : button.getAttribute("aria-label")?.trim() || (button.getAttribute("aria-labelledby") ?? "").split(/\s+/).map((id) => document.getElementById(id)?.textContent ?? "").join(" ").trim() || (button.textContent ?? "") || button.getAttribute("title") || "").trim();
           return button.matches("input[type='submit']") || type === "submit" || button instanceof HTMLButtonElement && !type && button.form !== null || submitName.test(text);
         };
         const buttonsIn = (container) => [
@@ -17974,7 +17974,10 @@ var probes17 = [
             }
           }
           const regions = [document.scrollingElement ?? document.documentElement];
-          for (const element of [root, ...root.querySelectorAll("*")])
+          const ancestors = [];
+          for (let up = root.parentElement;up; up = up.parentElement)
+            ancestors.push(up);
+          for (const element of [...ancestors.reverse(), root, ...root.querySelectorAll("*")])
             if (!bar.contains(element) && /auto|scroll|overlay/.test(getComputedStyle(element).overflowY) && element.scrollHeight > element.clientHeight + 1 && !regions.includes(element))
               regions.push(element);
           return regions;
@@ -19695,7 +19698,7 @@ var probes19 = [
           ...[...container.querySelectorAll("button, input[type='submit'], input[type='button'], [role='button']")].filter((control) => !(container instanceof HTMLFormElement) || !("form" in control) || control.form === null || control.form === container),
           ...container instanceof HTMLFormElement ? [...container.elements].filter((control) => !container.contains(control) && (control instanceof HTMLButtonElement || control instanceof HTMLInputElement && ["submit", "button"].includes(control.type))) : []
         ];
-        const hasAction = (container) => actionsOf(container).some((button) => shown(button) && (button.matches("input[type='submit'], button[type='submit']") || button instanceof HTMLButtonElement && button.type === "submit" && button.form !== null || actionName.test((button instanceof HTMLInputElement ? button.value : button.textContent ?? "").trim())));
+        const hasAction = (container) => actionsOf(container).some((button) => shown(button) && (button.matches("input[type='submit'], button[type='submit']") || button instanceof HTMLButtonElement && button.type === "submit" && button.form !== null || actionName.test((button instanceof HTMLInputElement ? button.value : button.getAttribute("aria-label")?.trim() || (button.getAttribute("aria-labelledby") ?? "").split(/\s+/).map((id) => document.getElementById(id)?.textContent ?? "").join(" ").trim() || (button.textContent ?? "") || button.getAttribute("title") || "").trim())));
         const containers = new Set;
         for (const form of root.querySelectorAll("form"))
           if (hasField(form))

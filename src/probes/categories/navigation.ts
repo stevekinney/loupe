@@ -1756,7 +1756,10 @@ export const probes: Probe[] = [
             // Every region is taken to its end, outer before inner, so a region that only reaches the bar once its
             // ancestor has moved is still measured at its own end.
             const regions: Element[] = [document.scrollingElement ?? document.documentElement];
-            for (const element of [root, ...root.querySelectorAll("*")])
+            // A scope that sits inside a scrolling container scrolls with it, so its ancestors count too.
+            const ancestors: Element[] = [];
+            for (let up = root.parentElement; up; up = up.parentElement) ancestors.push(up);
+            for (const element of [...ancestors.reverse(), root, ...root.querySelectorAll("*")])
               if (
                 !bar.contains(element) &&
                 /auto|scroll|overlay/.test(getComputedStyle(element).overflowY) &&

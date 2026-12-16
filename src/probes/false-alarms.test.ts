@@ -39,7 +39,7 @@ afterAll(async () => {
   await browser.close();
 });
 
-async function runProbe(html: string, submitFirst: boolean, id = "UI-050") {
+async function runProbe(html: string, submitFirst: boolean, id = "UI-050", scopeSelector = "body") {
   const probe = allProbes.find((candidate) => candidate.id === id);
   if (!probe) throw new Error(`${id} probe missing`);
   const page = await browser.newPage();
@@ -49,7 +49,7 @@ async function runProbe(html: string, submitFirst: boolean, id = "UI-050") {
     // Fixture mode: these pages are set as content, and UI-061 reloads the page in page mode.
     return await probe.run({
       page,
-      scope: page.locator("body"),
+      scope: page.locator(scopeSelector),
       mode: "fixture",
       stepped: submitFirst,
     });
@@ -862,6 +862,13 @@ test("UI-281 reads a send button's label, not its submitted value", async () => 
   expect((await runProbe(valued, false, "UI-281")).status).toBe("fail");
 });
 
+test("UI-281 takes a send action's name from its aria-label", async () => {
+  const named = page(
+    `<form style="width:360px"><textarea aria-label="Message" rows="3" style="display:block;width:100%"></textarea><div style="margin-top:48px"><button type="button" aria-label="Send"><svg width="16" height="16"></svg></button></div></form>`,
+  );
+  expect((await runProbe(named, false, "UI-281")).status).toBe("fail");
+});
+
 test("UI-281 counts a field outside the form that names it with the form attribute", async () => {
   const two = page(
     `<form id="composer" style="width:320px"><textarea aria-label="Message" rows="3" style="width:100%"></textarea></form><input form="composer" aria-label="Subject"><button type="submit" form="composer" style="margin-top:48px">Send</button>`,
@@ -1222,6 +1229,13 @@ test("UI-285 ignores content inside a floating toast painted above the bar", asy
   expect((await runProbe(toast, false, "UI-285")).status).not.toBe("fail");
 });
 
+test("UI-285 scrolls a container that holds the scope", async () => {
+  const outerPage = (padding: string) =>
+    `<style>html,body{margin:0;height:100%;overflow:hidden}.shell{height:100vh;overflow-y:auto}ul{list-style:none;margin:0;padding:0 0 ${padding}}</style><div class="shell"><div id="scope"><ul>${Array.from({ length: 30 }, (_, index) => `<li style="padding:10px 0">Row ${index + 1}</li>`).join("")}</ul><div style="position:fixed;left:0;right:0;bottom:0;height:56px;background:#eef;display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:0 16px"><button>Cancel</button><button>Save</button></div></div></div>`;
+  expect(await runProbe(page(outerPage("64px")), false, "UI-285", "#scope")).toEqual({ status: "pass" });
+  expect((await runProbe(page(outerPage("0")), false, "UI-285", "#scope")).status).toBe("fail");
+});
+
 test("UI-285 tests each text fragment, not the box around all of them", async () => {
   const sideBar = page(
     `<main><p style="margin:0;line-height:40px">${"Words that fill every line of the paragraph across the page. ".repeat(60)}<br>End.</p></main><div style="position:fixed;right:0;bottom:0;width:60%;height:56px;background:#eef;display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:0 16px"><button>Cancel</button><button>Save</button></div>`,
@@ -1303,6 +1317,10 @@ test("UI-286 reads hint text inside a display-contents wrapper", async () => {
 
 test("UI-286 does not read a hidden display-contents wrapper inside a visible hint", async () => {
   expect(await runProbe(profile(`<p>Change a value <span style="display:contents;visibility:hidden">to save</span></p>`), false, "UI-286")).toEqual({ status: "pass" });
+});
+
+test("UI-286 takes a save action's name from its aria-label", async () => {
+  expect(await runProbe(profile(`<p>Change a value to save</p><button type="button" aria-label="Save"><svg width="16" height="16"></svg></button>`), false, "UI-286")).toEqual({ status: "pass" });
 });
 
 test("UI-286 leaves other uses of the words alone", async () => {
