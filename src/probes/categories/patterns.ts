@@ -863,13 +863,13 @@ export const probes: Probe[] = [
           [...container.querySelectorAll(field)].some(shown);
         // A control outside the form that names it with the form attribute belongs to it too.
         const actionsOf = (container: Element) => [
-          ...container.querySelectorAll("button, input[type='submit'], [role='button']"),
+          ...container.querySelectorAll("button, input[type='submit'], input[type='button'], [role='button']"),
           ...(container instanceof HTMLFormElement
             ? [...container.elements].filter(
                 (control) =>
                   !container.contains(control) &&
                   (control instanceof HTMLButtonElement ||
-                    (control instanceof HTMLInputElement && control.type === "submit")),
+                    (control instanceof HTMLInputElement && ["submit", "button"].includes(control.type))),
               )
             : []),
         ];
@@ -893,9 +893,27 @@ export const probes: Probe[] = [
         // Only text that renders counts: a hidden fragment inside the hint is not part of what the person reads.
         const visibleText = (element: Element) => {
           let text = "";
+          let previous: Node | null = null;
+          let previousBlock: Element | null = null;
           const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
-          for (let node = walker.nextNode(); node; node = walker.nextNode())
-            if (node.parentElement && shown(node.parentElement)) text += node.textContent ?? "";
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            const owner = node.parentElement;
+            if (!owner || !shown(owner)) continue;
+            // A line break or a block boundary between two pieces of text is a space, as it is on screen.
+            let block: Element | null = owner;
+            while (block && block !== element && getComputedStyle(block).display.startsWith("inline")) block = block.parentElement;
+            let breaks = previous !== null && block !== previousBlock;
+            if (previous && !breaks) {
+              const gap = document.createRange();
+              gap.setStartAfter(previous);
+              gap.setEndBefore(node);
+              breaks = gap.cloneContents().querySelector("br") !== null;
+            }
+            if (breaks) text += " ";
+            text += node.textContent ?? "";
+            previous = node;
+            previousBlock = block;
+          }
           return text.replace(/\s+/g, " ");
         };
         for (const owner of [root, ...root.querySelectorAll("*")]) {

@@ -910,13 +910,13 @@ export const probes: Probe[] = [
         };
         // A control outside the form that names it with the form attribute belongs to it too.
         const buttonsIn = (container: Element) => [
-          ...container.querySelectorAll("button, input[type='submit'], [role='button']"),
+          ...container.querySelectorAll("button, input[type='submit'], input[type='button'], [role='button']"),
           ...(container instanceof HTMLFormElement
             ? [...container.elements].filter(
                 (control) =>
                   !container.contains(control) &&
                   (control instanceof HTMLButtonElement ||
-                    (control instanceof HTMLInputElement && control.type === "submit")),
+                    (control instanceof HTMLInputElement && ["submit", "button"].includes(control.type))),
               )
             : []),
         ];

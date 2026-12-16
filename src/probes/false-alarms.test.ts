@@ -836,6 +836,13 @@ test("UI-281 uses the form a textarea names with the form attribute, not the pag
   expect((await runProbe(outside, false, "UI-281")).status).toBe("fail");
 });
 
+test("UI-281 measures a send action that is an input button", async () => {
+  const input = page(
+    `<form style="width:360px"><textarea aria-label="Message" rows="3" style="width:100%;box-sizing:border-box"></textarea><div style="margin-top:48px"><input type="button" value="Send"></div></form>`,
+  );
+  expect((await runProbe(input, false, "UI-281")).status).toBe("fail");
+});
+
 test("UI-281 passes a button laid over the composer's corner", async () => {
   const overlaid = page(
     `<form style="position:relative;width:360px"><textarea aria-label="Message" rows="3" style="width:100%;box-sizing:border-box"></textarea><button type="submit" style="position:absolute;right:8px;bottom:8px">Send</button></form>`,
@@ -1127,6 +1134,11 @@ test("UI-286 accepts a save button outside the form that names it with the form 
     `<form id="settings" style="width:320px"><label for="n">Display name</label><input id="n" value="Sam"><p>Change a value to save</p></form><button form="settings">Save</button>`,
   );
   expect(await runProbe(outside, false, "UI-286")).toEqual({ status: "pass" });
+});
+
+test("UI-286 reads a hint broken by a line break, and accepts a named input button", async () => {
+  expect((await runProbe(profile(`<p>Change a value<br>to save</p>`), false, "UI-286")).status).toBe("fail");
+  expect(await runProbe(profile(`<p>Change a value to save</p><input type="button" value="Save">`), false, "UI-286")).toEqual({ status: "pass" });
 });
 
 test("UI-286 leaves other uses of the words alone", async () => {
