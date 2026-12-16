@@ -1261,6 +1261,15 @@ test("UI-285 honours clipping by an ancestor outside the scope", async () => {
   expect((await runProbe(clipped, false, "UI-285", "#scope")).status).not.toBe("fail");
 });
 
+test("UI-285 waits for rows that a scroll handler mounts before measuring", async () => {
+  const mounted = (height: string) =>
+    page(
+      `<style>html,body{margin:0;height:100%;overflow:hidden}.list{position:relative;height:100vh;overflow-y:auto}.row{position:absolute;left:0;right:0;height:40px;line-height:40px}</style><div class="list" id="list"><div id="space" style="position:relative;height:${height}"></div></div><div style="position:fixed;left:0;right:0;bottom:0;height:56px;background:#eef;z-index:5;display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:0 16px"><button>Cancel</button><button>Save</button></div><script>const list=document.getElementById("list"),space=document.getElementById("space");const draw=()=>{requestAnimationFrame(()=>{space.innerHTML="";const first=Math.floor(list.scrollTop/40);for(let i=first;i<first+30&&i<40;i++){const row=document.createElement("div");row.className="row";row.style.top=i*40+"px";row.textContent="Row "+(i+1);space.append(row)}})};list.addEventListener("scroll",draw);draw();</script>`,
+    );
+  expect((await runProbe(mounted("1600px"), false, "UI-285")).status).toBe("fail");
+  expect(await runProbe(mounted("1664px"), false, "UI-285")).toEqual({ status: "pass" });
+});
+
 test("UI-285 tests each text fragment, not the box around all of them", async () => {
   const sideBar = page(
     `<main><p style="margin:0;line-height:40px">${"Words that fill every line of the paragraph across the page. ".repeat(60)}<br>End.</p></main><div style="position:fixed;right:0;bottom:0;width:60%;height:56px;background:#eef;display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:0 16px"><button>Cancel</button><button>Save</button></div>`,

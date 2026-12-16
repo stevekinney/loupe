@@ -18777,7 +18777,7 @@ var probes17 = [
     tier: "dom",
     calibration: { representable: true },
     async run({ scope }) {
-      const outcome = await scope.evaluate((root) => {
+      const outcome = await scope.evaluate(async (root) => {
         const name = (element) => `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
         const controls = "button, a[href], input:not([type='hidden']), select, textarea, [role='button']";
         const media = new Set(["IMG", "SVG", "VIDEO", "CANVAS", "PICTURE", "INPUT", "TEXTAREA", "SELECT", "BUTTON"]);
@@ -18828,6 +18828,7 @@ var probes17 = [
           try {
             for (const each of scrollers)
               jump(each, each.scrollHeight);
+            await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
             const dock = bar.getBoundingClientRect();
             for (const element of root.querySelectorAll("*")) {
               if (bar.contains(element) || element.contains(bar))

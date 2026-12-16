@@ -1726,7 +1726,7 @@ export const probes: Probe[] = [
     tier: "dom",
     calibration: { representable: true },
     async run({ scope }) {
-      const outcome = await scope.evaluate((root) => {
+      const outcome = await scope.evaluate(async (root) => {
           const name = (element: Element) =>
             `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
           const controls =
@@ -1807,6 +1807,8 @@ export const probes: Probe[] = [
             document.head.append(lift);
             try {
               for (const each of scrollers) jump(each, each.scrollHeight);
+              // A list that mounts its rows in a scroll handler has only the final rows after the next frames.
+              await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
               const dock = bar.getBoundingClientRect();
               for (const element of root.querySelectorAll("*")) {
                 if (bar.contains(element) || element.contains(bar)) continue;
