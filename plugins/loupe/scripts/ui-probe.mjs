@@ -6046,11 +6046,13 @@ var probes2 = [
           if (!label || !root.contains(label))
             continue;
           const described = (control.getAttribute("aria-describedby") ?? "").split(/\s+/).filter(Boolean).map((id) => document.getElementById(id)).filter((element) => element !== null);
-          if (described.length === 0 && label.nextElementSibling)
-            described.push(label.nextElementSibling);
+          const holdsControl = (element) => element.matches("label, input, select, textarea, button, [role='checkbox'], [role='radio'], [role='switch']") || element.querySelector("input, select, textarea, button, [role='checkbox'], [role='radio'], [role='switch']") !== null;
+          const sibling = label.nextElementSibling;
+          if (described.length === 0 && sibling && !holdsControl(sibling))
+            described.push(sibling);
           if (described.length === 0) {
             for (const child of label.querySelectorAll("*"))
-              if (child !== control && !child.contains(control) && !control.contains(child) && getComputedStyle(child).display !== "inline")
+              if (child !== control && !child.contains(control) && !control.contains(child) && !holdsControl(child) && getComputedStyle(child).display !== "inline")
                 described.push(child);
           }
           const descriptions = described.filter((element) => shown(element) && (element.textContent ?? "").trim() !== "");

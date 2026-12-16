@@ -1540,8 +1540,13 @@ export const probes: Probe[] = [
             .filter(Boolean)
             .map((id) => document.getElementById(id))
             .filter((element): element is HTMLElement => element !== null);
-          if (described.length === 0 && label.nextElementSibling)
-            described.push(label.nextElementSibling as HTMLElement);
+          // Another choice's label, or anything that holds a control, is a neighbour, not this choice's description.
+          const holdsControl = (element: Element) =>
+            element.matches("label, input, select, textarea, button, [role='checkbox'], [role='radio'], [role='switch']") ||
+            element.querySelector("input, select, textarea, button, [role='checkbox'], [role='radio'], [role='switch']") !== null;
+          const sibling = label.nextElementSibling;
+          if (described.length === 0 && sibling && !holdsControl(sibling))
+            described.push(sibling as HTMLElement);
           // A description can sit inside a wrapping label, below its text.
           if (described.length === 0)
             for (const child of label.querySelectorAll("*"))
@@ -1549,6 +1554,7 @@ export const probes: Probe[] = [
                 child !== control &&
                 !child.contains(control) &&
                 !control.contains(child) &&
+                !holdsControl(child) &&
                 getComputedStyle(child).display !== "inline"
               )
                 described.push(child as HTMLElement);

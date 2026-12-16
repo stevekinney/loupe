@@ -802,6 +802,17 @@ test("UI-282 finds a description nested inside a wrapping label", async () => {
   expect(await runProbe(nested("0"), false, "UI-282")).toEqual({ status: "pass" });
 });
 
+test("UI-282 does not take the next checkbox's label for a description", async () => {
+  const stacked = page(
+    `<div style="width:320px"><div><input type="checkbox" id="a"><label for="a">Enable alerts</label></div><div style="margin-left:24px"><input type="checkbox" id="b"><label for="b">Also email me</label></div></div>`,
+  );
+  expect(await runProbe(stacked, false, "UI-282")).toEqual({ status: "not-applicable", reason: "No checkbox, radio or switch has a description under its label." });
+  const siblings = page(
+    `<div style="width:320px"><input type="checkbox" id="a"><label for="a" style="display:block">Enable alerts</label><label style="display:block;margin-left:24px"><input type="checkbox">Also email me</label></div>`,
+  );
+  expect((await runProbe(siblings, false, "UI-282")).status).not.toBe("fail");
+});
+
 const scrolling = (barStyle: string, listStyle = "") =>
   page(
     `<main><ul style="list-style:none;margin:0;padding:0 0 ${listStyle};">${Array.from({ length: 30 }, (_, index) => `<li style="padding:10px 0">Item ${index + 1}</li>`).join("")}</ul></main><div id="bar" style="${barStyle};left:0;right:0;bottom:0;height:56px;background:#eef;border-top:1px solid #ccd;display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:0 16px"><button>Cancel</button><button>Save</button></div>`,
