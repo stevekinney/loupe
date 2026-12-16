@@ -25,12 +25,43 @@ export type ProbeOptions = {
   height: number;
   colorScheme?: "light" | "dark";
   readySelector?: string;
+  /** A canvas board has one width. Probes that resize the viewport to test other widths measure it at this one. */
+  fixedWidth?: boolean;
   /** Run after each load, so probes measure the state the capture shows. */
   steps?: { action: string; step: Step }[];
 };
 
+/** Rotations a fixed-width board refused, counted per page, so a probe that needed one is not passed. */
+const refusedResizes = new WeakMap<Page, number>();
+
+/**
+ * A probe can open a context of its own (a first visit, another locale). On a board that context takes the board's
+ * width, whatever width the probe asked for, until the returned function puts the browser back.
+ */
+function holdContextWidth(browser: Browser, page: Page): () => void {
+  const target = browser as { newContext: Browser["newContext"]; newPage: Browser["newPage"] };
+  const newContext = browser.newContext.bind(browser);
+  const newPage = browser.newPage.bind(browser);
+  const held = () => page.viewportSize() ?? undefined;
+  target.newContext = (contextOptions = {}) => newContext({ ...contextOptions, viewport: held() ?? contextOptions.viewport });
+  target.newPage = (pageOptions = {}) => newPage({ ...pageOptions, viewport: held() ?? pageOptions.viewport });
+  return () => {
+    delete (target as Partial<typeof target>).newContext;
+    delete (target as Partial<typeof target>).newPage;
+  };
+}
+
 /** Loads the page and brings it to the named state; returns why it couldn't, or undefined when it did. */
 async function reachState(page: Page, url: string, options: ProbeOptions): Promise<string | undefined> {
+  if (options.fixedWidth)
+    page.setViewportSize = async (size) => {
+      // A width sweep keeps the height and is measured at the board's own width, which the report says. A rotation
+      // changes the height and flips portrait to landscape, a layout the board cannot show, so a probe that asked
+      // for one has not tested it.
+      const current = page.viewportSize();
+      if (!current || (size.height !== current.height && size.width > size.height !== current.width > current.height))
+        refusedResizes.set(page, (refusedResizes.get(page) ?? 0) + 1);
+    };
   const watch = watchRequests(page);
   try {
     await page.goto(url, { waitUntil: "load" });
@@ -151,6 +182,7 @@ async function runProbe(
           colorScheme: options.colorScheme,
         })
       : shared;
+  const release = options.fixedWidth ? holdContextWidth(browser, page) : undefined;
   try {
     if (page !== shared) {
       const unreached = await reachState(page, url, options);
@@ -169,13 +201,22 @@ async function runProbe(
         reason: `scope ${options.scope} matched ${count} elements; expected one`,
       };
     const scope = matches.first();
-    return await probe.run({ page, scope, mode: "page", stepped: Boolean(options.steps?.length) });
+    const before = refusedResizes.get(page) ?? 0;
+    const result = await probe.run({ page, scope, mode: "page", stepped: Boolean(options.steps?.length) });
+    // A pass that depended on a rotation the board cannot take measured one layout twice, so it proves nothing.
+    if (result.status === "pass" && (refusedResizes.get(page) ?? 0) > before)
+      return {
+        status: "not-verified",
+        reason: `A canvas board has one width (${options.width} px). This check rotates the viewport, so it could not run.`,
+      };
+    return result;
   } catch (error) {
     return {
       status: "not-verified",
       reason: `probe error: ${(error as Error).message.split("\n")[0]}`,
     };
   } finally {
+    release?.();
     if (page !== shared) await page.close();
   }
 }

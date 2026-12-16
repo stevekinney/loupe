@@ -15,6 +15,7 @@ import { arch, platform, release } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { captureCell, captureHeight } from "../verify/capture-cell";
+import { parseBoards, serveBoards } from "../verify/canvas-boards";
 import pluginManifest from "../../plugins/loupe/.claude-plugin/plugin.json";
 import {
   type BoxMap,
@@ -58,6 +59,8 @@ Commands:
              [--require-probe <page>=<ids>] (repeat per page)
              [--same-frame <page>,<page>,...] (repeat per group of pages that must share a main column)
              [--base <git ref>] [--out <folder>]
+             [--board <file>.dc.html@<width>] (repeat per Claude Design canvas board; its own width is its only width)
+             [--board-root <folder>] (the design's folder, default .) [--runtime <support.js>]
   verdict    --record <folder> --cell <id> --result ok|problem --note "<one line>"
   reference  --record <folder> --path <what you are about to open>
   compare    --base <record folder> --candidate <record folder>
@@ -71,6 +74,11 @@ Give the same URL a second --page name for each state, and its own steps.
 
 A page taller than the viewport is also written as viewport-height slices. Read the slices, not only the
 full-page image: a tall image is scaled down when a model reads it.
+
+A canvas board has no URL of its own. --board serves --board-root on a loopback port and captures each board at
+its own width, with its own runtime and styles. The canvas host's support.js is not in the design's files, so
+pass --runtime <a copy of it> unless the folder holds one. Boards take --step, --ready, --rules and --category
+under the board's name, such as --step NarrowBrainDump=click:button.
 
 The record folder defaults to .loupe/verify/<time> and is printed by capture.`;
 
@@ -178,10 +186,13 @@ async function capture(
   values: Record<string, string | string[] | boolean | undefined>,
 ): Promise<number> {
   const pages = parsePages((values.page as string[] | undefined) ?? []);
-  if (pages.length === 0) {
-    console.error("capture needs at least one --page <name>=<url>.");
+  const boards = parseBoards((values.board as string[] | undefined) ?? []);
+  if (pages.length === 0 && boards.length === 0) {
+    console.error("capture needs at least one --page <name>=<url> or --board <file>.dc.html@<width>.");
     return 2;
   }
+  const boardWidths = new Map(boards.map((board) => [board.name, board.widths]));
+  for (const board of boards) pages.push({ name: board.name, url: `board:${board.file}` });
   const names = pages.map((page) => page.name);
   if (new Set(names).size !== names.length)
     throw new Error("Each --page needs a distinct name.");
@@ -207,6 +218,8 @@ async function capture(
       return 2;
     }
   }
+  const boardsOnly = boards.length > 0 && pages.every((page) => boardWidths.has(page.name));
+  const boardRoot = (values["board-root"] as string | undefined) ?? ".";
   const tier = values.tier === "full" ? "full" : "quick";
   const widths = values.widths
     ? String(values.widths).split(",").map(Number)
@@ -285,14 +298,32 @@ async function capture(
   const origins = [
     ...new Set(
       pages
-        .filter((page) => page.url.startsWith("http"))
+        .filter((page) => page.url.startsWith("http") && !boardWidths.has(page.name))
         .map((page) => new URL(page.url).origin),
     ),
   ];
-  const listeners = Object.fromEntries(
+  const listeners: Record<string, Listener> = Object.fromEntries(
     origins.map((origin) => [origin, findListener(origin, checkout)]),
   );
 
+  let boardServer: Awaited<ReturnType<typeof serveBoards>> | undefined;
+  if (boards.length) {
+    boardServer = await serveBoards(boardRoot, values.runtime as string | undefined);
+    for (const page of pages)
+      if (page.url.startsWith("board:")) {
+        const file = page.url.slice("board:".length);
+        if (!existsSync(resolve(boardRoot, file))) {
+          await boardServer.close();
+          throw new Error(`Board ${file} is not in ${boardRoot}.`);
+        }
+        page.url = `${boardServer.origin}/${file.split("/").map(encodeURIComponent).join("/")}`;
+      }
+    origins.push(boardServer.origin);
+    listeners[boardServer.origin] = {
+      checked: false,
+      reason: "the board files are served by this capture itself, from --board-root",
+    };
+  }
   // A page served from a local checkout may be served by the checkout that has Playwright installed.
   const servedDirectories = Object.values(listeners).flatMap((listener) =>
     listener.checked ? [listener.directory] : [],
@@ -308,14 +339,17 @@ async function capture(
     for (const listener of Object.values(listeners))
       if (listener.checked) listener.inCheckout = within(checkout, listener.directory);
   }
-  const { chromium } = loadPlaywright(servedDirectories);
-  const browser = await chromium.launch({ headless: true });
   const cells: Cell[] = [];
   const probeRuns: ProbeRun[] = [];
+  let closeBrowser: (() => Promise<void>) | undefined;
   try {
+    // Loading Playwright and launching the browser are inside the try, so a failure still closes the board server.
+    const { chromium } = loadPlaywright(servedDirectories);
+    const browser = await chromium.launch({ headless: true });
+    closeBrowser = () => browser.close();
     for (const page of pages)
       for (const theme of themes)
-        for (const width of widths) {
+        for (const width of boardWidths.get(page.name) ?? widths) {
           const cell = await captureCell(
             browser,
             folder,
@@ -342,6 +376,7 @@ async function capture(
           colorScheme: cell.theme,
           readySelector: ready.get(cell.page),
           steps: steps.get(cell.page),
+          fixedWidth: boardWidths.has(cell.page),
         });
         const exitCode = probeExitCode(rows);
         probeRuns.push({
@@ -387,7 +422,8 @@ async function capture(
       ...(sameFrame.length ? { sameFrame } : {}),
       weakenedChecks,
       notVerified: coverageGaps({
-        widths,
+        widths: boardsOnly ? [] : widths,
+        boardsOnly,
         themes,
         probesSelected: probeRuns.length > 0,
         defaultProbes: defaultSelection,
@@ -398,7 +434,8 @@ async function capture(
     writeJson(join(folder, "record.json"), record);
     writeJson(join(folder, "ledger.json"), emptyLedger());
   } finally {
-    await browser.close();
+    await closeBrowser?.();
+    await boardServer?.close();
   }
   console.log(folder);
   console.log(
@@ -606,6 +643,9 @@ async function main(): Promise<number> {
     args: rest,
     options: {
       page: { type: "string", multiple: true },
+      board: { type: "string", multiple: true },
+      "board-root": { type: "string" },
+      runtime: { type: "string" },
       tier: { type: "string" },
       widths: { type: "string" },
       themes: { type: "string" },
