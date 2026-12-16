@@ -160,7 +160,9 @@ test("selected probes start at each capture width and color scheme", () => {
   } finally {
     rmSync(matrix, { recursive: true, force: true });
   }
-});
+  // Four cells, each loaded once for the capture and once for the probes, and each load now waits for the network
+  // and the DOM to settle (about a second); the default 5 s limit no longer covers that.
+}, 20_000);
 
 test("declared evidence blocks approval when the named state or required target is absent", () => {
   const fixture = mkdtempSync(join(tmpdir(), "loupe-required-"));
