@@ -1740,7 +1740,7 @@ export const probes: Probe[] = [
               rect.height > 0
             );
           };
-          const scrollerOf = (bar: Element): Element => {
+          const scrollersOf = (bar: Element): Element[] => {
             if (getComputedStyle(bar).position === "sticky") {
               for (
                 let node = bar.parentElement;
@@ -1749,11 +1749,11 @@ export const probes: Probe[] = [
               ) {
                 const overflow = getComputedStyle(node).overflowY;
                 if (/auto|scroll|overlay/.test(overflow))
-                  return node;
+                  return [node];
               }
             }
             // A fixed bar overlays the viewport, so the content it covers may scroll inside a tall container of its own.
-            let container: Element | null = null;
+            const containers: Element[] = [];
             const barRect = bar.getBoundingClientRect();
             for (const element of [root, ...root.querySelectorAll("*")]) {
               if (bar.contains(element) || !/auto|scroll|overlay/.test(getComputedStyle(element).overflowY)) continue;
@@ -1764,9 +1764,12 @@ export const probes: Probe[] = [
                 Math.min(rect.right, barRect.right) > Math.max(rect.left, barRect.left) &&
                 rect.bottom >= barRect.top - 1 &&
                 rect.top < barRect.bottom;
-              if (touches && (!container || element.clientHeight > container.clientHeight)) container = element;
+              if (touches) containers.push(element);
             }
-            return container ?? document.scrollingElement ?? document.documentElement;
+            // Every region the bar overlays is measured at its own end, tallest first.
+            return containers.length
+              ? containers.sort((a, b) => b.clientHeight - a.clientHeight)
+              : [document.scrollingElement ?? document.documentElement];
           };
           const bars = [...root.querySelectorAll("*")].filter((element) => {
             const style = getComputedStyle(element);
@@ -1780,7 +1783,8 @@ export const probes: Probe[] = [
           const findings: { message: string; element: string }[] = [];
           let measured = 0;
           for (const bar of bars) {
-            const scroller = scrollerOf(bar);
+            const scrollers = scrollersOf(bar);
+            const scroller = scrollers[0]!;
             const frame =
               scroller === document.scrollingElement || scroller === document.documentElement
                 ? { width: window.innerWidth, height: window.innerHeight }
@@ -1789,12 +1793,12 @@ export const probes: Probe[] = [
             // A floating button or a side panel is not a bar across the bottom.
             if (barRect.width < frame.width * 0.5 || barRect.height > frame.height * 0.5) continue;
             measured++;
-            const saved = scroller.scrollTop;
+            const saved = scrollers.map((each) => each.scrollTop);
             // An instant jump, so a scroller with `scroll-behavior: smooth` is at the end before measuring.
-            const jump = (top: number) => scroller.scrollTo({ top, behavior: "instant" });
+            const jump = (each: Element, top: number) => each.scrollTo({ top, behavior: "instant" });
             let covered: { element: Element; overlap: number } | null = null;
             try {
-              jump(scroller.scrollHeight);
+              for (const each of scrollers) jump(each, each.scrollHeight);
               const dock = bar.getBoundingClientRect();
               for (const element of root.querySelectorAll("*")) {
                 if (bar.contains(element) || element.contains(bar)) continue;
@@ -1846,7 +1850,7 @@ export const probes: Probe[] = [
                   if (!covered || overlap > covered.overlap) covered = { element, overlap };
               }
             } finally {
-              jump(saved);
+              scrollers.forEach((each, index) => jump(each, saved[index]!));
             }
             if (covered) {
               findings.push({

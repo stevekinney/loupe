@@ -18681,15 +18681,15 @@ var probes17 = [
           const rect = element.getBoundingClientRect();
           return element.checkVisibility({ visibilityProperty: true }) && rect.width > 0 && rect.height > 0;
         };
-        const scrollerOf = (bar) => {
+        const scrollersOf = (bar) => {
           if (getComputedStyle(bar).position === "sticky") {
             for (let node = bar.parentElement;node && node !== document.documentElement && node !== document.body; node = node.parentElement) {
               const overflow = getComputedStyle(node).overflowY;
               if (/auto|scroll|overlay/.test(overflow))
-                return node;
+                return [node];
             }
           }
-          let container = null;
+          const containers = [];
           const barRect = bar.getBoundingClientRect();
           for (const element of [root, ...root.querySelectorAll("*")]) {
             if (bar.contains(element) || !/auto|scroll|overlay/.test(getComputedStyle(element).overflowY))
@@ -18698,10 +18698,10 @@ var probes17 = [
               continue;
             const rect = element.getBoundingClientRect();
             const touches = Math.min(rect.right, barRect.right) > Math.max(rect.left, barRect.left) && rect.bottom >= barRect.top - 1 && rect.top < barRect.bottom;
-            if (touches && (!container || element.clientHeight > container.clientHeight))
-              container = element;
+            if (touches)
+              containers.push(element);
           }
-          return container ?? document.scrollingElement ?? document.documentElement;
+          return containers.length ? containers.sort((a, b) => b.clientHeight - a.clientHeight) : [document.scrollingElement ?? document.documentElement];
         };
         const bars = [...root.querySelectorAll("*")].filter((element) => {
           const style = getComputedStyle(element);
@@ -18710,17 +18710,19 @@ var probes17 = [
         const findings = [];
         let measured = 0;
         for (const bar of bars) {
-          const scroller = scrollerOf(bar);
+          const scrollers = scrollersOf(bar);
+          const scroller = scrollers[0];
           const frame = scroller === document.scrollingElement || scroller === document.documentElement ? { width: window.innerWidth, height: window.innerHeight } : { width: scroller.clientWidth, height: scroller.clientHeight };
           const barRect = bar.getBoundingClientRect();
           if (barRect.width < frame.width * 0.5 || barRect.height > frame.height * 0.5)
             continue;
           measured++;
-          const saved = scroller.scrollTop;
-          const jump = (top) => scroller.scrollTo({ top, behavior: "instant" });
+          const saved = scrollers.map((each) => each.scrollTop);
+          const jump = (each, top) => each.scrollTo({ top, behavior: "instant" });
           let covered = null;
           try {
-            jump(scroller.scrollHeight);
+            for (const each of scrollers)
+              jump(each, each.scrollHeight);
             const dock = bar.getBoundingClientRect();
             for (const element of root.querySelectorAll("*")) {
               if (bar.contains(element) || element.contains(bar))
@@ -18778,7 +18780,7 @@ var probes17 = [
               }
             }
           } finally {
-            jump(saved);
+            scrollers.forEach((each, index) => jump(each, saved[index]));
           }
           if (covered) {
             findings.push({

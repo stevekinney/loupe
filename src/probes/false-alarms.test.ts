@@ -1068,6 +1068,15 @@ test("UI-285 clips a text element against its own overflow", async () => {
   expect(await runProbe(truncated, false, "UI-285")).toEqual({ status: "pass" });
 });
 
+test("UI-285 measures every scroll region the bar overlays at its end", async () => {
+  const panes = (padding: string) =>
+    page(
+      `<style>html,body{height:100%;margin:0;padding:0;overflow:hidden}.pane{height:100vh;overflow-y:auto;width:50%;float:left}ul{list-style:none;margin:0;padding:0 0 ${padding}}</style><div class="pane"><ul>${Array.from({ length: 30 }, (_, index) => `<li style="padding:10px 0">Left ${index + 1}</li>`).join("")}</ul></div><div class="pane"><ul>${Array.from({ length: 30 }, (_, index) => `<li style="padding:10px 0">Right ${index + 1}</li>`).join("")}</ul></div><div style="position:fixed;left:0;right:0;bottom:0;height:56px;background:#eef;display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:0 16px"><button>Cancel</button><button>Save</button></div>`,
+    );
+  expect(await runProbe(panes("64px"), false, "UI-285")).toEqual({ status: "pass" });
+  expect((await runProbe(panes("0"), false, "UI-285")).status).toBe("fail");
+});
+
 test("UI-285 passes a bar that sits in the flow, and a floating button", async () => {
   const inFlow = page(
     `<main><ul style="list-style:none;margin:0;padding:0">${Array.from({ length: 30 }, (_, index) => `<li>Item ${index + 1}</li>`).join("")}</ul></main><div style="position:sticky;bottom:0;height:56px;background:#eef;display:flex;justify-content:flex-end"><button>Save</button></div>`,
