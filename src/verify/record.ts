@@ -140,6 +140,8 @@ export function coverageGaps(options: {
   widths: number[];
   themes: Theme[];
   probesSelected: boolean;
+  /** True when no category or rule was named, so the rendered-measurement probes ran and the scripted ones did not. */
+  defaultProbes?: boolean;
   base: string | null;
   /** Pages captured after scripted steps. */
   steppedPages?: string[];
@@ -172,6 +174,10 @@ export function coverageGaps(options: {
   if (!options.probesSelected)
     gaps.push(
       "Rendered-measurement and interaction rules: no probes were selected (pass --category or --rules).",
+    );
+  if (options.probesSelected && options.defaultProbes)
+    gaps.push(
+      "Scripted-interaction rules were not run: no --category or --rules was given, so only the rendered-measurement probes ran.",
     );
   if (!options.base)
     gaps.push(

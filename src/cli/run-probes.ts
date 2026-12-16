@@ -5,7 +5,7 @@
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import type { Browser, Page } from "playwright";
-import { defects } from "../catalog/load";
+import { categories, defects } from "../catalog/load";
 import { allProbes } from "../probes/all";
 import type { Probe, ProbeResult } from "../probes/types";
 import { waitForExpectedState } from "../verify/page-ready";
@@ -55,6 +55,18 @@ export function loadPlaywright(): typeof import("playwright") {
     );
   }
 }
+
+/** The category keys the catalog defines, in catalog order. */
+export const categoryKeys = () => categories.map((category) => category.key);
+
+/** Keys in a comma-separated `--category` value that no catalog category uses. */
+export function unknownCategories(category?: string): string[] {
+  const valid = categoryKeys();
+  return (category?.split(",").map((key) => key.trim()) ?? []).filter((key) => !valid.includes(key));
+}
+
+/** The probes ui-verify runs when no category or rule is named: every rendered-measurement (dom tier) probe. */
+export const defaultProbes = (): Probe[] => allProbes.filter((probe) => probe.tier === "dom");
 
 export function selectProbes(rules?: string, category?: string): Probe[] {
   const ids = rules?.split(",").map((id) => id.trim().toUpperCase());

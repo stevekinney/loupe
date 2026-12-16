@@ -50,6 +50,8 @@ test("the committed ui-verify.mjs captures, refuses a reference before every cel
     `shop=${page}`,
     "--widths",
     "375",
+    "--rules",
+    "UI-005",
     "--out",
     folder,
   );
@@ -178,7 +180,7 @@ test("declared evidence blocks approval when the named state or required target 
     const capture = verify(
       "capture", "--page", `settled=${url}`, "--page", `restart=${url}`,
       "--ready", "settled=#ready", "--ready", "restart=#pending-restart",
-      "--require-probe", "settled=UI-178", "--require-probe", "restart=UI-178",
+      "--require-probe", "settled=UI-178", "--require-probe", "restart=UI-178", "--rules", "UI-178",
       "--widths", "1280", "--out", output,
     );
     expect({ code: capture.code, error: capture.code === 0 ? "" : capture.error }).toEqual({ code: 0, error: "" });
@@ -218,7 +220,7 @@ test("steps capture a state the URL cannot reach, a failed step blocks, and a ta
       "--step", "broken=click:#missing", "--step", "broken=click:#open",
       "--ready", "open=#confirm[open]",
       "--require-probe", "open=UI-178", "--probe-scope", "open=#confirm",
-      "--require-probe", "broken=UI-178",
+      "--require-probe", "broken=UI-178", "--rules", "UI-178",
       "--widths", "375", "--out", output,
     );
     expect({ code: capture.code, error: capture.code === 0 ? "" : capture.error }).toEqual({ code: 0, error: "" });
@@ -285,6 +287,8 @@ test("pages captured with --same-frame block when their main columns end at diff
         `goals=${goals}`,
         "--widths",
         "375,1280",
+        "--rules",
+        "UI-001",
         "--out",
         join(fixture, out),
         ...extra,
@@ -410,7 +414,7 @@ test("a required probe cannot use a passing control outside the declared scope",
     const capture = verify(
       "capture", "--page", `table=${url}`, "--page", `filter=${url}`,
       "--probe-scope", "table=#table", "--probe-scope", "filter=#filter",
-      "--require-probe", "table=UI-178", "--require-probe", "filter=UI-178",
+      "--require-probe", "table=UI-178", "--require-probe", "filter=UI-178", "--rules", "UI-178",
       "--widths", "320", "--out", output,
     );
     expect({ code: capture.code, error: capture.code === 0 ? "" : capture.error }).toEqual({ code: 0, error: "" });
@@ -430,3 +434,34 @@ test("a required probe cannot use a passing control outside the declared scope",
     rmSync(fixture, { recursive: true, force: true });
   }
 }, 20_000);
+
+test("capture with no --category or --rules runs every rendered-measurement probe", async () => {
+  const { allProbes } = await import("../probes/all");
+  const fixture = mkdtempSync(join(tmpdir(), "loupe-default-probes-"));
+  try {
+    const pagePath = join(fixture, "page.html");
+    writeFileSync(pagePath, `<!doctype html><title>Plain</title><main><h1>Plain page</h1><p>Some text.</p></main>`);
+    const output = join(fixture, "record");
+    const capture = verify("capture", "--page", `plain=file://${pagePath}`, "--widths", "375", "--out", output);
+    expect({ code: capture.code, error: capture.code === 0 ? "" : capture.error }).toEqual({ code: 0, error: "" });
+    const record = JSON.parse(readFileSync(join(output, "record.json"), "utf8"));
+    const expected = allProbes.filter((probe) => probe.tier === "dom").map((probe) => probe.id);
+    expect(record.probes).toHaveLength(1);
+    expect(record.probes[0].rows.map((row: { id: string }) => row.id)).toEqual(expected);
+    // The report names what the default left out, so a clean report is not read as covering scripted interaction.
+    const notVerified: string[] = record.notVerified;
+    expect(notVerified.some((line) => line.includes("Scripted-interaction"))).toBe(true);
+    expect(notVerified.some((line) => line.includes("no probes were selected"))).toBe(false);
+  } finally {
+    rmSync(fixture, { recursive: true, force: true });
+  }
+}, 60_000);
+
+test("capture names an unknown category and lists the valid keys", async () => {
+  const { categories } = await import("../catalog/load");
+  const capture = verify("capture", "--page", `shop=${page}`, "--category", "forms,nonsense", "--out", join(folder, "unknown-category"));
+  expect(capture.code).toBe(2);
+  expect(capture.error).toContain('Unknown category "nonsense"');
+  for (const category of categories) expect(capture.error).toContain(category.key);
+  expect(capture.error).not.toContain("No probes match");
+});

@@ -40,12 +40,11 @@ When a modal dialog (one opened with `showModal()`) or a visible element with `a
 
 ## Probes
 
-- **By area**: `--category forms,focus` runs every browser check in those areas.
+- **Default**: with no `--category` or `--rules`, every rendered-measurement check runs. The scripted-interaction checks do not, and the report lists them under Not verified.
+- **By area**: `--category forms,focus` runs every browser check, scripted ones included, in those areas. A key the catalog does not have is an error that names it and lists the valid keys.
 - **By rule**: `--rules UI-101,UI-142` runs the named rules.
 - **Required**: `--require-probe <page>=<ids>` names rules that must pass on every cell of that page, such as `--require-probe settings=UI-178`. The script runs them even when the category selection leaves them out. Missing, not applicable and not verified all block.
 - **Region**: `--probe-scope <page>=<selector>` limits that page's probes to one container. A selector matching no element or several gives a not verified result. The capture still shows the whole page.
-
-Without a selection, no probes run and the report lists them as a coverage gap.
 
 ## One frame across pages
 

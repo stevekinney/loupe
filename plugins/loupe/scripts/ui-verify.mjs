@@ -124,6 +124,8 @@ function coverageGaps(options) {
   gaps.push("States other than the pages listed (empty, loading, error, very long content) were not captured unless listed as their own page.");
   if (!options.probesSelected)
     gaps.push("Rendered-measurement and interaction rules: no probes were selected (pass --category or --rules).");
+  if (options.probesSelected && options.defaultProbes)
+    gaps.push("Scripted-interaction rules were not run: no --category or --rules was given, so only the rendered-measurement probes ran.");
   if (!options.base)
     gaps.push("Weakened checks: no --base was given, so the diff was not searched for added skip, only, todo, @ts-ignore or eslint-disable.");
   return gaps;
@@ -562,6 +564,136 @@ var plugin_default = {
 // src/cli/run-probes.ts
 import { createRequire } from "node:module";
 import { join as join2 } from "node:path";
+
+// src/catalog/categories.json
+var categories_default = [
+  {
+    key: "overflow",
+    name: "Overflow and clipping",
+    summary: "Content that escapes, gets cut off, or pushes its neighbors around."
+  },
+  {
+    key: "alignment",
+    name: "Alignment and spacing",
+    summary: "Edges, gaps, and rhythm that drift because nothing shared a system."
+  },
+  {
+    key: "type",
+    name: "Typography",
+    summary: "Text that is harder to read than it needs to be."
+  },
+  {
+    key: "color",
+    name: "Color and contrast",
+    summary: "Color that hides information or carries it alone."
+  },
+  {
+    key: "forms",
+    name: "Forms",
+    summary: "Inputs that make people guess, retype, or fail."
+  },
+  {
+    key: "controls",
+    name: "Buttons and controls",
+    summary: "Actions that are hard to find, hit, or trust."
+  },
+  {
+    key: "feedback",
+    name: "Feedback and states",
+    summary: "Empty, loading, saving, and error moments left unhandled."
+  },
+  {
+    key: "navigation",
+    name: "Navigation and layout",
+    summary: "Wayfinding and page chrome that get in the way."
+  },
+  {
+    key: "data",
+    name: "Tables and data",
+    summary: "Numbers, dates, and charts that mislead or slow reading."
+  },
+  {
+    key: "patterns",
+    name: "Anti-patterns",
+    summary: "Designs that work against the person using them."
+  },
+  {
+    key: "modals",
+    name: "Modals and overlays",
+    summary: "Layers that trap people, cover things, or throw away their work."
+  },
+  {
+    key: "a11y",
+    name: "Accessibility",
+    summary: "Interfaces that only work for people who see, point, and move like the designer."
+  },
+  {
+    key: "touch",
+    name: "Touch and mobile",
+    summary: "Desktop assumptions that fall apart on a phone."
+  },
+  {
+    key: "i18n",
+    name: "Internationalization",
+    summary: "Text, names, and numbers that only work in one language or country."
+  },
+  {
+    key: "media",
+    name: "Images and media",
+    summary: "Pictures, video, and icons that crop, blur, blare, or clash."
+  },
+  {
+    key: "copy",
+    name: "Microcopy",
+    summary: "Words in the interface that confuse, blame, or say nothing."
+  },
+  {
+    key: "focus",
+    name: "Keyboard and focus",
+    summary: "Focus that gets clipped, hidden, lost, or sent somewhere the person can't see."
+  },
+  {
+    key: "formmech",
+    name: "Form mechanics",
+    summary: "Form wiring that looks right and behaves wrong: the wrong button submits, the wrong field turns red."
+  },
+  {
+    key: "async",
+    name: "State and timing",
+    summary: "Interfaces that tell the wrong story once requests are slow, fail, or arrive out of order."
+  },
+  {
+    key: "values",
+    name: "Data integrity",
+    summary: "Numbers that are formatted, sorted, or masked into something untrue."
+  },
+  {
+    key: "display",
+    name: "Zoom and display settings",
+    summary: "Layouts that break when people zoom, enlarge text, or turn on high contrast."
+  },
+  {
+    key: "layers",
+    name: "Layers and scrolling",
+    summary: "Stacking, sticking, and scrolling that behave differently from what anyone intended."
+  },
+  {
+    key: "rich",
+    name: "Rich inputs",
+    summary: "Uploads, pickers, and specialty fields that make simple input slow or impossible."
+  },
+  {
+    key: "search",
+    name: "Search and lists",
+    summary: "Finding, filtering, and acting on many items at once."
+  },
+  {
+    key: "prompts",
+    name: "Prompts and notifications",
+    summary: "Interruptions that ask at the wrong time, nag, or never go away."
+  }
+];
+
 // src/catalog/defects.json
 var defects_default = [
   {
@@ -4690,6 +4822,7 @@ var defects_default = [
 ];
 
 // src/catalog/load.ts
+var categories = categories_default;
 var defects = defects_default;
 
 // src/probes/categories/a11y.ts
@@ -24727,13 +24860,19 @@ function loadPlaywright() {
     throw new Error("loupe needs Playwright in this project. Install it with your package manager (for example `bun add -d playwright` or `npm install -D playwright`), then `npx playwright install chromium`.");
   }
 }
+var categoryKeys = () => categories.map((category) => category.key);
+function unknownCategories(category) {
+  const valid = categoryKeys();
+  return (category?.split(",").map((key) => key.trim()) ?? []).filter((key) => !valid.includes(key));
+}
+var defaultProbes = () => allProbes.filter((probe) => probe.tier === "dom");
 function selectProbes(rules, category) {
   const ids = rules?.split(",").map((id) => id.trim().toUpperCase());
-  const categories = category?.split(",").map((key) => key.trim());
+  const categories2 = category?.split(",").map((key) => key.trim());
   return allProbes.filter((probe) => {
     if (ids && !ids.includes(probe.id))
       return false;
-    if (categories && !categories.includes(defects.find((defect) => defect.id === probe.id)?.category ?? ""))
+    if (categories2 && !categories2.includes(defects.find((defect) => defect.id === probe.id)?.category ?? ""))
       return false;
     return true;
   });
@@ -24820,6 +24959,7 @@ var usage = `Usage: ui-verify <command> [options]
 Commands:
   capture    --page <name>=<url> (repeat for each page and state) [--tier quick|full]
              [--widths 375,1280] [--themes light,dark] [--category <keys>] [--rules <ids>]
+             (with neither, every rendered-measurement probe runs)
              [--step <page>=<action>] (repeat; a page's steps run in order before its capture)
              [--ready <page>=<selector>] [--probe-scope <page>=<selector>]
              [--require-probe <page>=<ids>] (repeat per page)
@@ -24945,8 +25085,14 @@ async function capture(values) {
   }
   const rules = values.rules;
   const category = values.category;
-  const probes = rules || category ? selectProbes(rules, category) : [];
-  if ((rules || category) && probes.length === 0) {
+  const unknown = unknownCategories(category);
+  if (unknown.length) {
+    console.error(`Unknown category ${unknown.map((key) => `"${key}"`).join(", ")}. Valid categories: ${categoryKeys().join(", ")}.`);
+    return 2;
+  }
+  const defaultSelection = !rules && !category;
+  const probes = defaultSelection ? defaultProbes() : selectProbes(rules, category);
+  if (probes.length === 0) {
     console.error("No probes match those rules or categories. Run ui-probe --list to see them.");
     return 2;
   }
@@ -25047,6 +25193,7 @@ async function capture(values) {
         widths,
         themes,
         probesSelected: probeRuns.length > 0,
+        defaultProbes: defaultSelection,
         base,
         steppedPages: [...steps.keys()]
       })

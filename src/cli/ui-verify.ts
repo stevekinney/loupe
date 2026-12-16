@@ -38,10 +38,13 @@ import {
 } from "../verify/record";
 import { parseSteps } from "../verify/steps";
 import {
+  categoryKeys,
+  defaultProbes,
   loadPlaywright,
   probeExitCode,
   runProbes,
   selectProbes,
+  unknownCategories,
 } from "./run-probes";
 
 const usage = `Usage: ui-verify <command> [options]
@@ -49,6 +52,7 @@ const usage = `Usage: ui-verify <command> [options]
 Commands:
   capture    --page <name>=<url> (repeat for each page and state) [--tier quick|full]
              [--widths 375,1280] [--themes light,dark] [--category <keys>] [--rules <ids>]
+             (with neither, every rendered-measurement probe runs)
              [--step <page>=<action>] (repeat; a page's steps run in order before its capture)
              [--ready <page>=<selector>] [--probe-scope <page>=<selector>]
              [--require-probe <page>=<ids>] (repeat per page)
@@ -216,8 +220,17 @@ async function capture(
   }
   const rules = values.rules as string | undefined;
   const category = values.category as string | undefined;
-  const probes = rules || category ? selectProbes(rules, category) : [];
-  if ((rules || category) && probes.length === 0) {
+  const unknown = unknownCategories(category);
+  if (unknown.length) {
+    console.error(
+      `Unknown category ${unknown.map((key) => `"${key}"`).join(", ")}. Valid categories: ${categoryKeys().join(", ")}.`,
+    );
+    return 2;
+  }
+  // With no selection, run every rendered-measurement probe: a capture that measures nothing reads as clean.
+  const defaultSelection = !rules && !category;
+  const probes = defaultSelection ? defaultProbes() : selectProbes(rules, category);
+  if (probes.length === 0) {
     console.error(
       "No probes match those rules or categories. Run ui-probe --list to see them.",
     );
@@ -349,6 +362,7 @@ async function capture(
         widths,
         themes,
         probesSelected: probeRuns.length > 0,
+        defaultProbes: defaultSelection,
         base,
         steppedPages: [...steps.keys()],
       }),
