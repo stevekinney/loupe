@@ -102,13 +102,6 @@ Edges, gaps, and rhythm that drift because nothing shared a system. Each rule na
 - **Check** (Rendered measurement): For each group heading (a `th` with scope colgroup or rowgroup in a row of its own, or the first child heading of a `[role=rowgroup]`, `[role=group]` or list item) that has rows beneath it, use `Range.getClientRects` on the first non-space character of the heading and of the first row that has text, and compare their inline-start edges. Run it at 320px as well as at desktop width, since a stacked table changes both insets.
 - **Passes when**: The two edges differ by 2px or less, or by 20px or more (a deliberate indent of a nested level). A difference of more than 2px and less than 20px fails.
 
-### UI-282 A lone toggle beside a heading it doesn't belong to
-
-- **Why it fails**: A segmented toggle shares a row with a heading that wraps to a second line, so the control floats against half of the heading and the row reads as two unrelated things.
-- **Fix**: Give the toggle its own row above or below the heading, or let the heading stay on one line. Keep a control beside text only when the text names what the control changes.
-- **Check** (Rendered measurement): For each flex or grid container with exactly two visible children on one row, where one child is a control group (a tablist, radiogroup or group of two or more buttons, tabs or radios) and the other holds text and no controls, count the rendered lines of the text with Range client rects. Skip a text child that the control group names with aria-labelledby, aria-controls or a label.
-- **Passes when**: The text beside the control group fills one rendered line.
-
 ### UI-283 A bordered box around every row of a list
 
 - **Why it fails**: Every item of one list draws its own border or shadow, so a plain list of rows reads as a stack of separate cards and adds a frame for each item.
