@@ -929,7 +929,14 @@ export const probes: Probe[] = [
         ];
         const fieldsIn = (container: Element) =>
           [
-            ...container.querySelectorAll(anyField),
+            // A field that names a different form with the form attribute belongs to that form, not this one.
+            ...[...container.querySelectorAll(anyField)].filter(
+              (control) =>
+                !(container instanceof HTMLFormElement) ||
+                !("form" in control) ||
+                control.form === null ||
+                control.form === container,
+            ),
             // A field outside the form that names it with the form attribute belongs to it too.
             ...(container instanceof HTMLFormElement
               ? [...container.elements].filter(

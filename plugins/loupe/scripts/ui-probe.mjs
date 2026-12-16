@@ -6090,6 +6090,8 @@ var probes2 = [
             if (color !== undefined && alpha(color) <= 0)
               return false;
             const [x = 0, y = 0, blur = 0, spread = 0] = (shadow.replace(/[a-z-]+\([^)]*\)/, "").match(/-?[\d.]+px/g) ?? []).map(parseFloat);
+            if (blur === 0 && spread === 0)
+              return x !== 0 && y !== 0;
             return x === 0 && y === 0 && blur === 0 ? spread > 0 : blur > 0 || spread > 0;
           });
         };
@@ -13750,7 +13752,7 @@ var probes12 = [
           ...container instanceof HTMLFormElement ? [...container.elements].filter((control) => !container.contains(control) && (control instanceof HTMLButtonElement || control instanceof HTMLInputElement && ["submit", "button"].includes(control.type))) : []
         ];
         const fieldsIn = (container) => [
-          ...container.querySelectorAll(anyField),
+          ...[...container.querySelectorAll(anyField)].filter((control) => !(container instanceof HTMLFormElement) || !("form" in control) || control.form === null || control.form === container),
           ...container instanceof HTMLFormElement ? [...container.elements].filter((control) => !container.contains(control) && control.matches(anyField)) : []
         ].filter((field) => shown(field) && !field.parentElement?.closest(multiline) && !(field.matches("input") && field.closest(multiline)));
         const findings = [];

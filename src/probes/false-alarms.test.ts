@@ -822,6 +822,13 @@ test("UI-281 measures a submit button outside the form that names it with the fo
   expect(await runProbe(outside("8px"), false, "UI-281")).toEqual({ status: "pass" });
 });
 
+test("UI-281 does not count a field inside the form that belongs to another form", async () => {
+  const mixed = page(
+    `<form id="other"></form><form id="composer" style="width:320px"><textarea aria-label="Message" rows="3" style="display:block;width:320px"></textarea><input form="other" aria-label="Unrelated"><button type="submit" style="display:block;margin-top:48px">Send</button></form>`,
+  );
+  expect((await runProbe(mixed, false, "UI-281")).status).toBe("fail");
+});
+
 test("UI-281 counts a field outside the form that names it with the form attribute", async () => {
   const two = page(
     `<form id="composer" style="width:320px"><textarea aria-label="Message" rows="3" style="width:100%"></textarea></form><input form="composer" aria-label="Subject"><button type="submit" form="composer" style="margin-top:48px">Send</button>`,
@@ -920,6 +927,11 @@ test("UI-283 fails a list whose every row draws its own frame, and passes divide
   expect((await runProbe(rows("border:1px solid #d4d9e1;border-radius:6px"), false, "UI-283")).status).toBe("fail");
   expect((await runProbe(rows("box-shadow:0 1px 4px rgba(0,0,0,.2)"), false, "UI-283")).status).toBe("fail");
   expect(await runProbe(rows("border-bottom:1px solid #d4d9e1"), false, "UI-283")).toEqual({ status: "pass" });
+});
+
+test("UI-283 counts a hard offset shadow on both axes as a frame, and one axis as a divider", async () => {
+  expect((await runProbe(rows("box-shadow:2px 2px 0 #000"), false, "UI-283")).status).toBe("fail");
+  expect(await runProbe(rows("box-shadow:0 1px 0 #d4d9e1"), false, "UI-283")).toEqual({ status: "pass" });
 });
 
 test("UI-283 leaves two rows, a grid of cards, tall cards and choice rows alone", async () => {

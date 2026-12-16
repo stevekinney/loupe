@@ -1570,6 +1570,8 @@ export const probes: Probe[] = [
             const [x = 0, y = 0, blur = 0, spread = 0] = (
               shadow.replace(/[a-z-]+\([^)]*\)/, "").match(/-?[\d.]+px/g) ?? []
             ).map(parseFloat);
+            // A hard shadow offset on both axes draws two edges of a frame; one axis is a divider line.
+            if (blur === 0 && spread === 0) return x !== 0 && y !== 0;
             return x === 0 && y === 0 && blur === 0 ? spread > 0 : blur > 0 || spread > 0;
           });
         };
