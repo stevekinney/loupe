@@ -4672,6 +4672,20 @@ var defects_default = [
       question: null,
       alternatives: []
     }
+  },
+  {
+    id: "UI-279",
+    category: "type",
+    title: "Punctuation stranded on a line of its own",
+    why: "When a long token (a URL, a hash, a quoted string) fills the row, the comma, full stop or closing bracket that follows it has nowhere to go and wraps onto a line by itself. A lone comma on a line reads as a rendering glitch, and in a code block it looks like a line of source that is not there.",
+    fix: "Let the long line scroll (white-space: pre with overflow-x: auto) instead of wrapping a code block, or give the token a break opportunity before its last characters so the punctuation travels with a piece of the word. Do not rely on overflow-wrap: anywhere or word-break alone for text that ends in punctuation.",
+    detection: {
+      tier: "dom",
+      check: "In every block of visible text, including pre and code with `white-space: pre-wrap`, find each run of closing punctuation (a comma, full stop, semicolon, colon, closing bracket, brace or parenthesis, or a quote) and use `Range.getClientRects` on its characters and on the visible character before and after it. At 320px as well as at desktop width, fail a run that starts a rendered line and ends it. A run that starts a line because the source put it there (a `}` after a newline in preformatted text, or after a `<br>`) is not a failure.",
+      threshold: "Zero rendered lines whose only visible content is closing punctuation and that the source did not start itself.",
+      question: null,
+      alternatives: []
+    }
   }
 ];
 
@@ -23740,6 +23754,137 @@ var probes24 = [
           reason: "No block of running text in scope."
         };
       return result4(out.findings);
+    }
+  },
+  {
+    id: "UI-279",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ page, scope, mode }) {
+      let seen = 0;
+      const findings = await atWidths(page, mode, [320, 1280], async (width) => {
+        const outcome = await scope.evaluate(async (root) => {
+          await document.fonts.ready;
+          const closing = /[,.;:)\]}"'”’»›]+/g;
+          const problems = [];
+          let blocks = 0;
+          const blockOf = (node) => {
+            for (let element = node.parentElement;element; element = element.parentElement) {
+              if (!/^(inline|contents)/.test(getComputedStyle(element).display))
+                return element;
+            }
+            return document.documentElement;
+          };
+          const pieces = new Map;
+          const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+          for (let node = walker.nextNode();node; node = walker.nextNode()) {
+            const isText = node.nodeType === Node.TEXT_NODE;
+            const parent = isText ? node.parentElement : node;
+            if (!parent || parent.closest("script, style, noscript, template"))
+              continue;
+            if (!isText && !node.matches("br"))
+              continue;
+            const block = blockOf(node);
+            const entry = pieces.get(block) ?? { flat: "", pieces: [] };
+            pieces.set(block, entry);
+            const text = isText ? node.data : `
+`;
+            entry.pieces.push({
+              node: isText ? node : null,
+              start: entry.flat.length
+            });
+            entry.flat += text;
+          }
+          const preserved = (node) => node === null || /^(pre|break-spaces)/.test(getComputedStyle(node.parentElement).whiteSpace);
+          for (const [block, entry] of pieces) {
+            if (entry.flat.trim() === "")
+              continue;
+            const { flat } = entry;
+            const locate = (offset) => {
+              for (let index = entry.pieces.length - 1;index >= 0; index -= 1) {
+                const piece = entry.pieces[index];
+                if (offset >= piece.start)
+                  return { piece, offset: offset - piece.start };
+              }
+              return null;
+            };
+            const rectOf = (offset) => {
+              const at = locate(offset);
+              if (!at?.piece.node)
+                return null;
+              if (at.offset >= at.piece.node.data.length)
+                return null;
+              const range = document.createRange();
+              range.setStart(at.piece.node, at.offset);
+              range.setEnd(at.piece.node, at.offset + 1);
+              return range.getClientRects()[0] ?? null;
+            };
+            const middle = (rect) => rect.top + rect.height / 2;
+            const sameLine = (a, b) => Math.abs(middle(a) - middle(b)) < Math.min(a.height, b.height) / 2;
+            let counted = false;
+            for (const match of flat.matchAll(closing)) {
+              const runStart = match.index;
+              const runEnd = runStart + match[0].length - 1;
+              let before = runStart - 1;
+              let sourceBreak = false;
+              for (;before >= 0 && /\s/.test(flat[before]); before -= 1) {
+                if (flat[before] === `
+` && preserved(locate(before)?.piece.node ?? null))
+                  sourceBreak = true;
+              }
+              if (before < 0)
+                continue;
+              let after = runEnd + 1;
+              while (after < flat.length && /\s/.test(flat[after]))
+                after += 1;
+              const rects = [...Array(runEnd - runStart + 1).keys()].map((index) => rectOf(runStart + index));
+              const last = rects[rects.length - 1];
+              if (!last || rects.some((rect) => !rect))
+                continue;
+              if (!counted) {
+                blocks += 1;
+                counted = true;
+              }
+              let lineStart = rects.length - 1;
+              while (lineStart > 0 && sameLine(rects[lineStart - 1], last))
+                lineStart -= 1;
+              const first = rects[lineStart];
+              const previous = lineStart > 0 ? rects[lineStart - 1] : rectOf(before);
+              if (!previous)
+                continue;
+              if (lineStart === 0 && sourceBreak)
+                continue;
+              if (sameLine(previous, first) || middle(previous) > middle(first))
+                continue;
+              if (after < flat.length) {
+                const next = rectOf(after);
+                if (!next || sameLine(next, last))
+                  continue;
+              }
+              const wordEnd = lineStart > 0 ? runStart + lineStart - 1 : before;
+              const word = flat.slice(Math.max(0, wordEnd - 20), wordEnd + 1).trim();
+              problems.push({
+                message: `"${match[0].slice(lineStart)}" sits alone on a line, wrapped off the end of "…${word}"`,
+                element: `${block.tagName.toLowerCase()}${block.getAttribute("class") ? `.${String(block.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`
+              });
+            }
+            if (!counted)
+              blocks += 1;
+          }
+          return { blocks, problems };
+        });
+        seen = Math.max(seen, outcome.blocks);
+        return outcome.problems.map((problem) => ({
+          ...problem,
+          message: `${problem.message}${width === null ? "" : ` at ${width}px`}`
+        }));
+      });
+      if (seen === 0)
+        return {
+          status: "not-applicable",
+          reason: "No visible text in scope."
+        };
+      return result4(findings);
     }
   }
 ];

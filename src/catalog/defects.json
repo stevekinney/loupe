@@ -4107,5 +4107,19 @@
       "question": null,
       "alternatives": []
     }
+  },
+  {
+    "id": "UI-279",
+    "category": "type",
+    "title": "Punctuation stranded on a line of its own",
+    "why": "When a long token (a URL, a hash, a quoted string) fills the row, the comma, full stop or closing bracket that follows it has nowhere to go and wraps onto a line by itself. A lone comma on a line reads as a rendering glitch, and in a code block it looks like a line of source that is not there.",
+    "fix": "Let the long line scroll (white-space: pre with overflow-x: auto) instead of wrapping a code block, or give the token a break opportunity before its last characters so the punctuation travels with a piece of the word. Do not rely on overflow-wrap: anywhere or word-break alone for text that ends in punctuation.",
+    "detection": {
+      "tier": "dom",
+      "check": "In every block of visible text, including pre and code with `white-space: pre-wrap`, find each run of closing punctuation (a comma, full stop, semicolon, colon, closing bracket, brace or parenthesis, or a quote) and use `Range.getClientRects` on its characters and on the visible character before and after it. At 320px as well as at desktop width, fail a run that starts a rendered line and ends it. A run that starts a line because the source put it there (a `}` after a newline in preformatted text, or after a `<br>`) is not a failure.",
+      "threshold": "Zero rendered lines whose only visible content is closing punctuation and that the source did not start itself.",
+      "question": null,
+      "alternatives": []
+    }
   }
 ]

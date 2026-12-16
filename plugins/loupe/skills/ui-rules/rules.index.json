@@ -1944,5 +1944,12 @@
     "category": "alignment",
     "tier": "dom",
     "card": "references/alignment.md"
+  },
+  {
+    "id": "UI-279",
+    "title": "Punctuation stranded on a line of its own",
+    "category": "type",
+    "tier": "dom",
+    "card": "references/type.md"
   }
 ]

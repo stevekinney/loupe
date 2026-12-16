@@ -711,3 +711,45 @@ test("UI-278 is not applicable to a page with no group headings", async () => {
   const result = await runProbe(`<!doctype html><title>Note</title><body><p>Plain prose.</p></body>`, false, "UI-278");
   expect(result.status).toBe("not-applicable");
 });
+
+// UI-279: a code block's wrapped URL token took the whole row and the JSON comma after it landed alone on the next line.
+const wrapped = (style: string, body: string) =>
+  `<!doctype html><title>Schema</title><body style="margin:0;font:14px monospace"><pre style="margin:0;${style}">${body}</pre></body>`;
+const urlList =
+  '<span style="white-space:nowrap">"https://json-schema.org/draft/2020-12/schema"</span>,\n"https://example.com"';
+
+test("UI-279 fails a comma that wraps onto a line of its own after a URL that filled the row", async () => {
+  const result = await runProbe(wrapped("width:46.5ch;white-space:pre-wrap;overflow-wrap:anywhere", urlList), false, "UI-279");
+  expect(result.status).toBe("fail");
+});
+
+test("UI-279 fails a closing parenthesis and a full stop that wrap alone, in prose as well as code", async () => {
+  const prose = (body: string) =>
+    `<!doctype html><title>Note</title><body style="margin:0;font:14px monospace"><p style="margin:0;width:10.5ch;overflow-wrap:anywhere">${body}</p></body>`;
+  expect((await runProbe(prose("abcdefghij."), false, "UI-279")).status).toBe("fail");
+  expect((await runProbe(prose("abcdefghij)."), false, "UI-279")).status).toBe("fail");
+});
+
+test("UI-279 passes the same block when the long line scrolls instead of wrapping", async () => {
+  const result = await runProbe(wrapped("width:46.5ch;white-space:pre;overflow-x:auto", urlList), false, "UI-279");
+  expect(result).toEqual({ status: "pass" });
+});
+
+test("UI-279 passes a closing brace or parenthesis that is on its own line in the source", async () => {
+  const source = 'run({\n  "name": "build",\n  "target": "browser"\n})\n}';
+  for (const style of ["width:12ch;white-space:pre-wrap", "width:40ch;white-space:pre", "width:12ch;white-space:pre-line"]) {
+    expect(await runProbe(wrapped(style, source), false, "UI-279")).toEqual({ status: "pass" });
+  }
+});
+
+test("UI-279 passes a brace after a line break element, and ordinary prose that wraps", async () => {
+  const withBreak = `<!doctype html><title>Note</title><body style="font:14px sans-serif"><p style="width:120px">Closing<br>}</p></body>`;
+  expect(await runProbe(withBreak, false, "UI-279")).toEqual({ status: "pass" });
+  const prose = `<!doctype html><title>Note</title><body style="font:14px sans-serif"><p style="width:140px">She said: yes, indeed (twice); then left. Nobody (really) minded, so we went on.</p></body>`;
+  expect(await runProbe(prose, false, "UI-279")).toEqual({ status: "pass" });
+});
+
+test("UI-279 is not applicable to a page with no text", async () => {
+  const result = await runProbe(`<!doctype html><title>Empty</title><body><div style="width:10px;height:10px"></div></body>`, false, "UI-279");
+  expect(result.status).toBe("not-applicable");
+});
