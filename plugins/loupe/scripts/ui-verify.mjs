@@ -14496,7 +14496,7 @@ var probes12 = [
           return button.matches("input[type='submit']") || type === "submit" || button instanceof HTMLButtonElement && !type && button.form !== null || submitName.test(text);
         };
         const buttonsIn = (container) => [
-          ...container.querySelectorAll("button, input[type='submit'], input[type='button'], [role='button']"),
+          ...[...container.querySelectorAll("button, input[type='submit'], input[type='button'], [role='button']")].filter((control) => !(container instanceof HTMLFormElement) || !("form" in control) || control.form === null || control.form === container),
           ...container instanceof HTMLFormElement ? [...container.elements].filter((control) => !container.contains(control) && (control instanceof HTMLButtonElement || control instanceof HTMLInputElement && ["submit", "button"].includes(control.type))) : []
         ];
         const fieldsIn = (container) => [
@@ -18690,6 +18690,9 @@ var probes17 = [
             }
           }
           const containers = [];
+          const outer = document.scrollingElement ?? document.documentElement;
+          const outerSaved = outer.scrollTop;
+          outer.scrollTo({ top: outer.scrollHeight, behavior: "instant" });
           const barRect = bar.getBoundingClientRect();
           for (const element of [root, ...root.querySelectorAll("*")]) {
             if (bar.contains(element) || !/auto|scroll|overlay/.test(getComputedStyle(element).overflowY))
@@ -18701,7 +18704,8 @@ var probes17 = [
             if (touches)
               containers.push(element);
           }
-          const page = document.scrollingElement ?? document.documentElement;
+          outer.scrollTo({ top: outerSaved, behavior: "instant" });
+          const page = outer;
           if (!containers.length || page.scrollHeight > page.clientHeight + 1)
             containers.push(page);
           return containers.sort((a, b) => b.clientHeight - a.clientHeight);
@@ -20410,7 +20414,7 @@ var probes19 = [
         const shown = (element) => element.checkVisibility({ visibilityProperty: true });
         const hasField = (container) => [...container.querySelectorAll(field)].some(shown);
         const actionsOf = (container) => [
-          ...container.querySelectorAll("button, input[type='submit'], input[type='button'], [role='button']"),
+          ...[...container.querySelectorAll("button, input[type='submit'], input[type='button'], [role='button']")].filter((control) => !(container instanceof HTMLFormElement) || !("form" in control) || control.form === null || control.form === container),
           ...container instanceof HTMLFormElement ? [...container.elements].filter((control) => !container.contains(control) && (control instanceof HTMLButtonElement || control instanceof HTMLInputElement && ["submit", "button"].includes(control.type))) : []
         ];
         const hasAction = (container) => actionsOf(container).some((button) => shown(button) && (button.matches("input[type='submit'], button[type='submit']") || button instanceof HTMLButtonElement && button.type === "submit" && button.form !== null || actionName.test((button.value || button.textContent || "").trim())));

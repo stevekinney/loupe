@@ -1100,6 +1100,15 @@ test("UI-285 measures the document too when it scrolls beside a pane", async () 
   expect((await runProbe(mixed("0"), false, "UI-285")).status).toBe("fail");
 });
 
+test("UI-285 finds a pane that starts below the fold", async () => {
+  const lower = (padding: string) =>
+    page(
+      `<style>body{margin:0}.pane{height:100vh;overflow-y:auto}ul{list-style:none;margin:0;padding:0 0 ${padding}}</style><div style="height:150vh">Intro</div><div class="pane"><ul>${Array.from({ length: 30 }, (_, index) => `<li style="padding:10px 0">Row ${index + 1}</li>`).join("")}</ul></div><div style="position:fixed;left:0;right:0;bottom:0;height:56px;background:#eef;display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:0 16px"><button>Cancel</button><button>Save</button></div>`,
+    );
+  expect(await runProbe(lower("64px"), false, "UI-285")).toEqual({ status: "pass" });
+  expect((await runProbe(lower("0"), false, "UI-285")).status).toBe("fail");
+});
+
 test("UI-285 tests each text fragment, not the box around all of them", async () => {
   const sideBar = page(
     `<main><p style="margin:0;line-height:40px">${"Words that fill every line of the paragraph across the page. ".repeat(60)}<br>End.</p></main><div style="position:fixed;right:0;bottom:0;width:60%;height:56px;background:#eef;display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:0 16px"><button>Cancel</button><button>Save</button></div>`,
@@ -1162,6 +1171,13 @@ test("UI-286 accepts a save button outside the form that names it with the form 
 test("UI-286 reads a hint broken by a line break, and accepts a named input button", async () => {
   expect((await runProbe(profile(`<p>Change a value<br>to save</p>`), false, "UI-286")).status).toBe("fail");
   expect(await runProbe(profile(`<p>Change a value to save</p><input type="button" value="Save">`), false, "UI-286")).toEqual({ status: "pass" });
+});
+
+test("UI-286 ignores a button that submits a different form", async () => {
+  const other = page(
+    `<form id="other"></form><form style="width:320px"><label for="n">Display name</label><input id="n" value="Sam"><p>Change a value to save</p><button type="submit" form="other">Save</button></form>`,
+  );
+  expect((await runProbe(other, false, "UI-286")).status).toBe("fail");
 });
 
 test("UI-286 leaves other uses of the words alone", async () => {

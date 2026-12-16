@@ -910,7 +910,14 @@ export const probes: Probe[] = [
         };
         // A control outside the form that names it with the form attribute belongs to it too.
         const buttonsIn = (container: Element) => [
-          ...container.querySelectorAll("button, input[type='submit'], input[type='button'], [role='button']"),
+          // A button that names a different form with the form attribute belongs to that form, not this one.
+          ...[...container.querySelectorAll("button, input[type='submit'], input[type='button'], [role='button']")].filter(
+            (control) =>
+              !(container instanceof HTMLFormElement) ||
+              !("form" in control) ||
+              control.form === null ||
+              control.form === container,
+          ),
           ...(container instanceof HTMLFormElement
             ? [...container.elements].filter(
                 (control) =>
