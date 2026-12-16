@@ -941,7 +941,9 @@ export const probes: Probe[] = [
         let measured = 0;
         for (const field of root.querySelectorAll(multiline)) {
           if (!shown(field) || field.parentElement?.closest(multiline)) continue;
-          let container: Element | null = field.closest("form");
+          // A field outside its form that names it with the form attribute belongs to that form, not to the page around it.
+          let container: Element | null =
+            (field instanceof HTMLTextAreaElement ? field.form : null) ?? field.closest("form");
           for (
             let node: Element | null = field.parentElement;
             !container && node;

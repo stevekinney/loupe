@@ -1669,7 +1669,14 @@ export const probes: Probe[] = [
           const label =
             (control as HTMLInputElement).labels?.[0] ??
             control.closest("label") ??
-            (control.id ? document.querySelector(`label[for="${CSS.escape(control.id)}"]`) : null);
+            (control.id ? document.querySelector(`label[for="${CSS.escape(control.id)}"]`) : null) ??
+            // A custom choice names its label with aria-labelledby.
+            (control.getAttribute("aria-labelledby") ?? "")
+              .split(/\s+/)
+              .filter(Boolean)
+              .map((id) => document.getElementById(id))
+              .find((element): element is HTMLElement => element !== null) ??
+            null;
           if (!label || !root.contains(label)) continue;
           const described = (control.getAttribute("aria-describedby") ?? "")
             .split(/\s+/)

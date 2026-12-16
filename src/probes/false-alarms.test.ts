@@ -829,6 +829,13 @@ test("UI-281 counts a field outside the form that names it with the form attribu
   expect(await runProbe(two, false, "UI-281")).toEqual({ status: "not-applicable", reason: "No container holds one multi-line field and one submit button." });
 });
 
+test("UI-281 uses the form a textarea names with the form attribute, not the page around it", async () => {
+  const outside = page(
+    `<input aria-label="Search"><form id="composer" style="width:320px"></form><textarea form="composer" aria-label="Message" rows="3" style="display:block;width:320px"></textarea><button type="submit" form="composer" style="display:block;margin-top:48px">Send</button>`,
+  );
+  expect((await runProbe(outside, false, "UI-281")).status).toBe("fail");
+});
+
 test("UI-281 passes a button laid over the composer's corner", async () => {
   const overlaid = page(
     `<form style="position:relative;width:360px"><textarea aria-label="Message" rows="3" style="width:100%;box-sizing:border-box"></textarea><button type="submit" style="position:absolute;right:8px;bottom:8px">Send</button></form>`,
@@ -959,6 +966,14 @@ test("UI-284 finds a description in a wrapping label whose own text is a block t
       `<label style="display:block;width:320px"><input type="checkbox"><span style="display:block">Weekly digest</span><span style="display:block;margin-left:${indent}">Every Monday</span></label>`,
     );
   expect((await runProbe(blocks("24px"), false, "UI-284")).status).toBe("fail");
+});
+
+test("UI-284 measures a custom switch labelled and described by ARIA references", async () => {
+  const custom = (indent: string) =>
+    page(
+      `<div style="width:320px"><div role="switch" aria-checked="false" aria-labelledby="n" aria-describedby="d" tabindex="0" style="display:inline-block;width:32px;height:18px;vertical-align:top"></div><span id="n">Weekly digest</span><div id="d" style="margin-left:${indent}">Every Monday</div></div>`,
+    );
+  expect((await runProbe(custom("40px"), false, "UI-284")).status).toBe("fail");
 });
 
 test("UI-284 does not take the next checkbox's label for a description", async () => {

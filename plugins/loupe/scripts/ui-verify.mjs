@@ -6922,7 +6922,7 @@ var probes2 = [
         let measured = 0;
         const choices = root.querySelectorAll("input[type='checkbox'], input[type='radio'], [role='checkbox'], [role='radio'], [role='switch']");
         for (const control of choices) {
-          const label = control.labels?.[0] ?? control.closest("label") ?? (control.id ? document.querySelector(`label[for="${CSS.escape(control.id)}"]`) : null);
+          const label = control.labels?.[0] ?? control.closest("label") ?? (control.id ? document.querySelector(`label[for="${CSS.escape(control.id)}"]`) : null) ?? (control.getAttribute("aria-labelledby") ?? "").split(/\s+/).filter(Boolean).map((id) => document.getElementById(id)).find((element) => element !== null) ?? null;
           if (!label || !root.contains(label))
             continue;
           const described = (control.getAttribute("aria-describedby") ?? "").split(/\s+/).filter(Boolean).map((id) => document.getElementById(id)).filter((element) => element !== null);
@@ -14509,7 +14509,7 @@ var probes12 = [
         for (const field of root.querySelectorAll(multiline)) {
           if (!shown(field) || field.parentElement?.closest(multiline))
             continue;
-          let container = field.closest("form");
+          let container = (field instanceof HTMLTextAreaElement ? field.form : null) ?? field.closest("form");
           for (let node = field.parentElement;!container && node; node = node.parentElement) {
             if (buttonsIn(node).some(isSubmit))
               container = node;
