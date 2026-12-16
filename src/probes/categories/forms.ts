@@ -904,10 +904,22 @@ export const probes: Probe[] = [
           return (
             button.matches("input[type='submit']") ||
             type === "submit" ||
-            (button.matches("button") && !type && !!button.closest("form")) ||
+            (button instanceof HTMLButtonElement && !type && button.form !== null) ||
             submitName.test(text)
           );
         };
+        // A control outside the form that names it with the form attribute belongs to it too.
+        const buttonsIn = (container: Element) => [
+          ...container.querySelectorAll("button, input[type='submit'], [role='button']"),
+          ...(container instanceof HTMLFormElement
+            ? [...container.elements].filter(
+                (control) =>
+                  !container.contains(control) &&
+                  (control instanceof HTMLButtonElement ||
+                    (control instanceof HTMLInputElement && control.type === "submit")),
+              )
+            : []),
+        ];
         const fieldsIn = (container: Element) =>
           [...container.querySelectorAll(anyField)].filter(
             (field) =>
@@ -928,9 +940,7 @@ export const probes: Probe[] = [
             node = node.parentElement
           ) {
             if (
-              [...node.querySelectorAll("button, input[type='submit'], [role='button']")].some(
-                isSubmit,
-              )
+              buttonsIn(node).some(isSubmit)
             )
               container = node;
             if (node === root) break;
@@ -938,11 +948,7 @@ export const probes: Probe[] = [
           if (!container || seen.has(container)) continue;
           seen.add(container);
           const fields = fieldsIn(container);
-          const buttons = [
-            ...container.querySelectorAll(
-              "button, input[type='submit'], [role='button']",
-            ),
-          ].filter(isSubmit);
+          const buttons = buttonsIn(container).filter(isSubmit);
           if (fields.length !== 1 || fields[0] !== field || buttons.length !== 1)
             continue;
           measured++;

@@ -14468,8 +14468,12 @@ var probes12 = [
             return false;
           const type = button.getAttribute("type")?.toLowerCase();
           const text = (button.value || button.textContent || "").trim();
-          return button.matches("input[type='submit']") || type === "submit" || button.matches("button") && !type && !!button.closest("form") || submitName.test(text);
+          return button.matches("input[type='submit']") || type === "submit" || button instanceof HTMLButtonElement && !type && button.form !== null || submitName.test(text);
         };
+        const buttonsIn = (container) => [
+          ...container.querySelectorAll("button, input[type='submit'], [role='button']"),
+          ...container instanceof HTMLFormElement ? [...container.elements].filter((control) => !container.contains(control) && (control instanceof HTMLButtonElement || control instanceof HTMLInputElement && control.type === "submit")) : []
+        ];
         const fieldsIn = (container) => [...container.querySelectorAll(anyField)].filter((field) => shown(field) && !field.parentElement?.closest(multiline) && !(field.matches("input") && field.closest(multiline)));
         const findings = [];
         const seen = new Set;
@@ -14479,7 +14483,7 @@ var probes12 = [
             continue;
           let container = field.closest("form");
           for (let node = field.parentElement;!container && node; node = node.parentElement) {
-            if ([...node.querySelectorAll("button, input[type='submit'], [role='button']")].some(isSubmit))
+            if (buttonsIn(node).some(isSubmit))
               container = node;
             if (node === root)
               break;
@@ -14488,9 +14492,7 @@ var probes12 = [
             continue;
           seen.add(container);
           const fields = fieldsIn(container);
-          const buttons = [
-            ...container.querySelectorAll("button, input[type='submit'], [role='button']")
-          ].filter(isSubmit);
+          const buttons = buttonsIn(container).filter(isSubmit);
           if (fields.length !== 1 || fields[0] !== field || buttons.length !== 1)
             continue;
           measured++;

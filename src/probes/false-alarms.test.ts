@@ -804,6 +804,15 @@ test("UI-281 fails a send button far below its composer and passes one attached 
   expect(await runProbe(composer("12px"), false, "UI-281")).toEqual({ status: "pass" });
 });
 
+test("UI-281 measures a submit button outside the form that names it with the form attribute", async () => {
+  const outside = (gap: string) =>
+    page(
+      `<form id="composer" style="width:320px"><textarea aria-label="Message" rows="3" style="width:100%"></textarea></form><button type="submit" form="composer" style="margin-top:${gap}">Send</button>`,
+    );
+  expect((await runProbe(outside("48px"), false, "UI-281")).status).toBe("fail");
+  expect(await runProbe(outside("8px"), false, "UI-281")).toEqual({ status: "pass" });
+});
+
 test("UI-281 passes a button laid over the composer's corner", async () => {
   const overlaid = page(
     `<form style="position:relative;width:360px"><textarea aria-label="Message" rows="3" style="width:100%;box-sizing:border-box"></textarea><button type="submit" style="position:absolute;right:8px;bottom:8px">Send</button></form>`,
