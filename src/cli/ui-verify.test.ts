@@ -1,5 +1,5 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { repositoryRoot } from "../generate/generate";
@@ -464,4 +464,105 @@ test("capture names an unknown category and lists the valid keys", async () => {
   expect(capture.error).toContain('Unknown category "nonsense"');
   for (const category of categories) expect(capture.error).toContain(category.key);
   expect(capture.error).not.toContain("No probes match");
+});
+
+// Capture run from a folder that is not the checkout serving the page. The server's folder is what lsof reports, so
+// these tests serve from a real temporary git repository.
+describe("the commit of a served page", () => {
+  const git = (directory: string, ...args: string[]) =>
+    Bun.spawnSync(["git", "-c", "commit.gpgsign=false", "-c", "user.name=Loupe Test", "-c", "user.email=test@example.com", ...args], {
+      cwd: directory,
+    }).stdout.toString().trim();
+  const repository = (parent: string, name: string, content: string) => {
+    const directory = join(parent, name);
+    mkdirSync(directory);
+    git(directory, "init", "-q");
+    writeFileSync(join(directory, "page.html"), `<!doctype html><title>${content}</title><main><h1>${content}</h1></main>`);
+    git(directory, "add", "page.html");
+    git(directory, "commit", "-q", "-m", content);
+    return { directory: realpathSync(directory), sha: git(directory, "rev-parse", "HEAD") };
+  };
+  /** A folder with this checkout's node_modules linked in, so Playwright resolves from it. */
+  const workingFolder = (parent: string, name: string) => {
+    const directory = join(parent, name);
+    mkdirSync(directory);
+    symlinkSync(join(repositoryRoot, "node_modules"), join(directory, "node_modules"));
+    return directory;
+  };
+  const serve = async (directory: string) => {
+    const server = Bun.spawn(
+      ["node", "-e", "const s=require('http').createServer((q,r)=>{r.setHeader('content-type','text/html');r.end(require('fs').readFileSync('page.html'))}).listen(0,'127.0.0.1',()=>console.log(s.address().port))"],
+      { cwd: directory, stdout: "pipe" },
+    );
+    const reader = server.stdout.getReader();
+    const port = Number(new TextDecoder().decode((await reader.read()).value).trim());
+    return { port, stop: () => server.kill() };
+  };
+  const captureFrom = (cwd: string, port: number, out: string) => {
+    const result = Bun.spawnSync(
+      ["node", script, "capture", "--page", `served=http://127.0.0.1:${port}/page.html`, "--widths", "375", "--rules", "UI-178", "--out", out],
+      { cwd },
+    );
+    expect({ code: result.exitCode, error: result.exitCode === 0 ? "" : result.stderr.toString() }).toEqual({ code: 0, error: "" });
+    const read = Bun.spawnSync(["node", script, "verdict", "--record", out, "--cell", "served@375-light", "--result", "ok", "--note", "seen"], { cwd });
+    expect(read.exitCode).toBe(0);
+    return JSON.parse(readFileSync(join(out, "record.json"), "utf8"));
+  };
+  const check = (cwd: string, out: string) => {
+    const result = Bun.spawnSync(["node", script, "check", "--record", out], { cwd });
+    return { code: result.exitCode, out: result.stdout.toString() };
+  };
+
+  test("is read from the served checkout when capture runs outside any git checkout", async () => {
+    const parent = mkdtempSync(join(tmpdir(), "loupe-served-"));
+    const served = repository(parent, "served", "Served");
+    const server = await serve(served.directory);
+    try {
+      const cwd = workingFolder(parent, "outside");
+      const record = captureFrom(cwd, server.port, join(parent, "record"));
+      expect(record.commit?.sha).toBe(served.sha);
+      expect(record.checkout).toBe(served.directory);
+      const report = check(cwd, join(parent, "record"));
+      expect(report.out).not.toContain("not from this checkout");
+    } finally {
+      server.stop();
+      rmSync(parent, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  test("still blocks when capture ran in another checkout at a different commit", async () => {
+    const parent = mkdtempSync(join(tmpdir(), "loupe-served-"));
+    const served = repository(parent, "served", "Served");
+    const other = repository(parent, "other", "Other");
+    const server = await serve(served.directory);
+    try {
+      symlinkSync(join(repositoryRoot, "node_modules"), join(other.directory, "node_modules"));
+      const record = captureFrom(other.directory, server.port, join(parent, "record"));
+      expect(record.commit?.sha).toBe(other.sha);
+      const report = check(other.directory, join(parent, "record"));
+      expect(report.code).toBe(1);
+      expect(report.out).toContain("not from this checkout");
+    } finally {
+      server.stop();
+      rmSync(parent, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  test("does not block when capture ran in another checkout at the same commit", async () => {
+    const parent = mkdtempSync(join(tmpdir(), "loupe-served-"));
+    const served = repository(parent, "served", "Served");
+    const clone = join(parent, "clone");
+    git(parent, "clone", "-q", served.directory, clone);
+    const server = await serve(served.directory);
+    try {
+      symlinkSync(join(repositoryRoot, "node_modules"), join(clone, "node_modules"));
+      captureFrom(clone, server.port, join(parent, "record"));
+      const report = check(clone, join(parent, "record"));
+      expect(report.out).not.toContain("not from this checkout");
+      expect(report.out).toContain("same commit");
+    } finally {
+      server.stop();
+      rmSync(parent, { recursive: true, force: true });
+    }
+  }, 30_000);
 });

@@ -54,7 +54,7 @@ Pages outside any group that place their column differently are listed under Not
 
 ## The served tree
 
-For a page on this machine, the script finds the process listening on the port and records the folder it runs from. A server started from another checkout or worktree is a blocker: you would be judging code that isn't yours. When the listener can't be read, the report lists it under Not verified.
+For a page on this machine, the script finds the process listening on the port and records the folder it runs from. A server started from another checkout or worktree at a different commit is a blocker: you would be judging code that isn't yours. A different checkout at the same commit, or a folder that isn't a git checkout, can't be compared, so the report lists it under Not verified. Run from a folder that isn't a git checkout, the record takes its commit and checkout from the folder serving the page. When the listener can't be read, the report lists that under Not verified too.
 
 ## A fix: compare against the base
 

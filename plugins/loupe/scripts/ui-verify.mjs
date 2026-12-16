@@ -130,6 +130,15 @@ function coverageGaps(options) {
     gaps.push("Weakened checks: no --base was given, so the diff was not searched for added skip, only, todo, @ts-ignore or eslint-disable.");
   return gaps;
 }
+function servedFromElsewhere(record, listener) {
+  if (listener.inCheckout)
+    return "same";
+  if (listener.commit === undefined)
+    return "blocker";
+  if (listener.commit && record.commit && listener.commit !== record.commit.sha)
+    return "blocker";
+  return "unverified";
+}
 function assessReadiness(record, ledger) {
   const blockers = [];
   if (!record.cells.length)
@@ -179,8 +188,8 @@ function assessReadiness(record, ledger) {
       if (row.status === "fail")
         blockers.push(`${row.id} failed on ${run.cell ?? run.page}: ${row.detail}`);
   for (const [origin, listener] of Object.entries(record.environment.listeners))
-    if (listener.checked && !listener.inCheckout)
-      blockers.push(`${origin} is served from ${listener.directory}, not from this checkout (${record.checkout}).`);
+    if (listener.checked && servedFromElsewhere(record, listener) === "blocker")
+      blockers.push(`${origin} is served from ${listener.directory}${listener.commit ? ` (a checkout at ${listener.commit.slice(0, 12)})` : ""}, not from this checkout (${record.checkout}${record.commit ? ` at ${record.commit.sha.slice(0, 12)}` : ""}).`);
   for (const hit of record.weakenedChecks ?? [])
     blockers.push(`${hit.file} adds a weakened check: ${hit.line} (remove it, or state why it is needed).`);
   const firstReference = ledger.references.map((reference) => reference.at).sort()[0];
@@ -190,9 +199,12 @@ function assessReadiness(record, ledger) {
     for (const row of run.rows)
       if (row.status === "not-verified")
         notVerified.push(`${row.id} on ${run.cell ?? run.page}: ${row.detail}`);
-  for (const [origin, listener] of Object.entries(record.environment.listeners))
+  for (const [origin, listener] of Object.entries(record.environment.listeners)) {
     if (!listener.checked)
       notVerified.push(`Which checkout serves ${origin}: ${listener.reason}`);
+    else if (servedFromElsewhere(record, listener) === "unverified")
+      notVerified.push(listener.commit && record.commit?.sha === listener.commit ? `${origin} is served from ${listener.directory}, a different checkout at the same commit as this one (${record.checkout}); uncommitted changes in either were not compared.` : `${origin} is served from ${listener.directory}, not the folder capture ran in (${record.checkout}), and one of them is not a git checkout, so whether the page shows this code was not compared.`);
+  }
   for (const cell of record.cells) {
     if (cell.unsettled)
       notVerified.push(`${cell.id}: the DOM was still changing when it was captured.`);
@@ -25004,6 +25016,15 @@ var run = (command, args) => {
 var readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
 var writeJson = (path, value) => writeFileSync2(path, `${JSON.stringify(value, null, 2)}
 `);
+function checkoutAt(directory) {
+  const root = run("git", ["-C", directory, "rev-parse", "--show-toplevel"]);
+  const sha = root ? run("git", ["-C", directory, "rev-parse", "HEAD"]) : null;
+  return root && sha ? { root, sha } : null;
+}
+var within = (checkout, directory) => {
+  const inside = relative(checkout, directory);
+  return inside === "" || !inside.startsWith("..") && !inside.startsWith("/");
+};
 function findListener(origin, checkout) {
   const url = new URL(origin);
   if (!["localhost", "127.0.0.1", "[::1]", "0.0.0.0"].includes(url.hostname))
@@ -25031,12 +25052,14 @@ function findListener(origin, checkout) {
       checked: false,
       reason: `could not read the working folder of process ${pid}`
     };
-  const inside = relative(checkout, directory);
+  const served = checkoutAt(directory);
   return {
     checked: true,
     pid: Number(pid),
     directory,
-    inCheckout: inside === "" || !inside.startsWith("..") && !inside.startsWith("/")
+    inCheckout: within(checkout, directory),
+    checkout: served?.root ?? null,
+    commit: served?.sha ?? null
   };
 }
 function parsePages(entries) {
@@ -25113,9 +25136,10 @@ async function capture(values) {
     console.error("No probes match those rules or categories. Run ui-probe --list to see them.");
     return 2;
   }
-  const checkout = run("git", ["rev-parse", "--show-toplevel"]) ?? process.cwd();
-  const sha = run("git", ["rev-parse", "HEAD"]);
-  const initialStatus = run("git", ["status", "--porcelain"]);
+  const workingCheckout = run("git", ["rev-parse", "--show-toplevel"]);
+  let checkout = workingCheckout ?? process.cwd();
+  let sha = run("git", ["rev-parse", "HEAD"]);
+  let initialStatus = run("git", ["status", "--porcelain"]);
   const base = values.base ?? null;
   let weakenedChecks = null;
   if (base) {
@@ -25140,6 +25164,15 @@ async function capture(values) {
   ];
   const listeners = Object.fromEntries(origins.map((origin) => [origin, findListener(origin, checkout)]));
   const servedDirectories = Object.values(listeners).flatMap((listener) => listener.checked ? [listener.directory] : []);
+  const servedCheckout = Object.values(listeners).find((listener) => listener.checked && listener.checkout && listener.commit);
+  if (!workingCheckout && servedCheckout?.checked && servedCheckout.checkout && servedCheckout.commit) {
+    checkout = servedCheckout.checkout;
+    sha = servedCheckout.commit;
+    initialStatus = run("git", ["-C", checkout, "status", "--porcelain"]);
+    for (const listener of Object.values(listeners))
+      if (listener.checked)
+        listener.inCheckout = within(checkout, listener.directory);
+  }
   const { chromium } = loadPlaywright(servedDirectories);
   const browser = await chromium.launch({ headless: true });
   const cells = [];
@@ -25188,7 +25221,7 @@ async function capture(values) {
       createdAt,
       commit: sha ? {
         sha,
-        dirty: initialStatus !== "" || run("git", ["rev-parse", "HEAD"]) !== sha || run("git", ["status", "--porcelain"]) !== ""
+        dirty: initialStatus !== "" || run("git", ["-C", checkout, "rev-parse", "HEAD"]) !== sha || run("git", ["-C", checkout, "status", "--porcelain"]) !== ""
       } : null,
       checkout,
       base,
