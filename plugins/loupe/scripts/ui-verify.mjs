@@ -24852,13 +24852,30 @@ async function reachState(page, url, options) {
   return;
 }
 var titleOf = (id) => defects.find((defect) => defect.id === id)?.title ?? "";
-function loadPlaywright() {
-  const requireFromProject = createRequire(join2(process.cwd(), "package.json"));
-  try {
-    return requireFromProject("playwright");
-  } catch {
-    throw new Error("loupe needs Playwright in this project. Install it with your package manager (for example `bun add -d playwright` or `npm install -D playwright`), then `npx playwright install chromium`.");
+function resolveFrom(directory) {
+  const requireFrom = createRequire(join2(directory, "package.json"));
+  const beside = (entry) => () => createRequire(requireFrom.resolve(entry))("playwright");
+  const attempts = [
+    () => requireFrom("playwright"),
+    beside("@playwright/test/package.json"),
+    beside("@playwright/test"),
+    () => requireFrom("playwright-core")
+  ];
+  for (const attempt of attempts) {
+    try {
+      return attempt();
+    } catch {}
   }
+  return;
+}
+function loadPlaywright(servedDirectories = [], projectDirectory = process.cwd()) {
+  const searched = [...new Set([projectDirectory, ...servedDirectories])];
+  for (const directory of searched) {
+    const found = resolveFrom(directory);
+    if (found)
+      return found;
+  }
+  throw new Error(`loupe needs Playwright in this project. It looked for playwright, then playwright beside @playwright/test, then playwright-core, from: ${searched.join(", ")}. Install it with your package manager (for example \`bun add -d playwright\` or \`npm install -D playwright\`), then \`npx playwright install chromium\`.`);
 }
 var categoryKeys = () => categories.map((category) => category.key);
 function unknownCategories(category) {
@@ -25122,7 +25139,8 @@ async function capture(values) {
     ...new Set(pages.filter((page) => page.url.startsWith("http")).map((page) => new URL(page.url).origin))
   ];
   const listeners = Object.fromEntries(origins.map((origin) => [origin, findListener(origin, checkout)]));
-  const { chromium } = loadPlaywright();
+  const servedDirectories = Object.values(listeners).flatMap((listener) => listener.checked ? [listener.directory] : []);
+  const { chromium } = loadPlaywright(servedDirectories);
   const browser = await chromium.launch({ headless: true });
   const cells = [];
   const probeRuns = [];

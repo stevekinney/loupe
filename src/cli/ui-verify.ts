@@ -280,7 +280,11 @@ async function capture(
     origins.map((origin) => [origin, findListener(origin, checkout)]),
   );
 
-  const { chromium } = loadPlaywright();
+  // A page served from a local checkout may be served by the checkout that has Playwright installed.
+  const servedDirectories = Object.values(listeners).flatMap((listener) =>
+    listener.checked ? [listener.directory] : [],
+  );
+  const { chromium } = loadPlaywright(servedDirectories);
   const browser = await chromium.launch({ headless: true });
   const cells: Cell[] = [];
   const probeRuns: ProbeRun[] = [];

@@ -44,16 +44,50 @@ async function reachState(page: Page, url: string, options: ProbeOptions): Promi
 const titleOf = (id: string) =>
   defects.find((defect) => defect.id === id)?.title ?? "";
 
-/** Playwright from the project being checked, never a copy bundled with the plugin. */
-export function loadPlaywright(): typeof import("playwright") {
-  const requireFromProject = createRequire(join(process.cwd(), "package.json"));
-  try {
-    return requireFromProject("playwright");
-  } catch {
-    throw new Error(
-      "loupe needs Playwright in this project. Install it with your package manager (for example `bun add -d playwright` or `npm install -D playwright`), then `npx playwright install chromium`.",
-    );
+type Playwright = typeof import("playwright");
+
+/**
+ * Playwright as one folder can reach it: its own `playwright`, then the `playwright` that sits beside its
+ * `@playwright/test` (a Bun or pnpm monorepo that depends only on `@playwright/test` keeps `playwright` in that
+ * package's own store folder, out of the root's reach), then `playwright-core`.
+ */
+function resolveFrom(directory: string): Playwright | undefined {
+  const requireFrom = createRequire(join(directory, "package.json"));
+  const beside = (entry: string) => () =>
+    createRequire(requireFrom.resolve(entry))("playwright");
+  const attempts = [
+    () => requireFrom("playwright"),
+    beside("@playwright/test/package.json"),
+    beside("@playwright/test"),
+    () => requireFrom("playwright-core"),
+  ];
+  for (const attempt of attempts) {
+    try {
+      return attempt() as Playwright;
+    } catch {
+      // Not reachable from here; try the next place.
+    }
   }
+  return undefined;
+}
+
+/**
+ * Playwright from the project being checked, never a copy bundled with the plugin. It looks in the working folder
+ * first, then in each folder a local page is served from, since the checkout serving the page may be the one that
+ * has Playwright installed.
+ */
+export function loadPlaywright(
+  servedDirectories: string[] = [],
+  projectDirectory = process.cwd(),
+): Playwright {
+  const searched = [...new Set([projectDirectory, ...servedDirectories])];
+  for (const directory of searched) {
+    const found = resolveFrom(directory);
+    if (found) return found;
+  }
+  throw new Error(
+    `loupe needs Playwright in this project. It looked for playwright, then playwright beside @playwright/test, then playwright-core, from: ${searched.join(", ")}. Install it with your package manager (for example \`bun add -d playwright\` or \`npm install -D playwright\`), then \`npx playwright install chromium\`.`,
+  );
 }
 
 /** The category keys the catalog defines, in catalog order. */
