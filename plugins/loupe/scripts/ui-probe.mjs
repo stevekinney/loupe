@@ -24149,22 +24149,52 @@ var allProbes = [
 ].sort((a, b) => a.id.localeCompare(b.id));
 
 // src/verify/page-ready.ts
-async function settleDom(page) {
-  await page.waitForLoadState("networkidle", { timeout: 3000 }).catch(() => {
-    return;
+var openEnded = new Set(["eventsource", "websocket", "media", "ping"]);
+function watchRequests(page) {
+  const inflight = new Set;
+  let waiters = [];
+  const done = (request) => {
+    inflight.delete(request);
+    if (inflight.size === 0) {
+      const ready = waiters;
+      waiters = [];
+      for (const resolve of ready)
+        resolve();
+    }
+  };
+  const started = (request) => {
+    if (!openEnded.has(request.resourceType()))
+      inflight.add(request);
+  };
+  page.on("request", started);
+  page.on("requestfinished", done);
+  page.on("requestfailed", done);
+  const idle = () => inflight.size === 0 ? Promise.resolve() : new Promise((resolve) => waiters.push(resolve));
+  const paint = () => page.evaluate(async () => {
+    await document.fonts.ready;
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
   });
-  return page.waitForFunction(() => new Promise((done) => {
-    let timer = setTimeout(() => done(true), 500);
-    new MutationObserver(() => {
-      clearTimeout(timer);
-      timer = setTimeout(() => done(true), 500);
-    }).observe(document.documentElement, {
-      subtree: true,
-      childList: true,
-      attributes: true,
-      characterData: true
-    });
-  }), undefined, { timeout: 5000 }).then(() => true).catch(() => false);
+  const settle = async () => {
+    do {
+      await idle();
+      await paint();
+    } while (inflight.size > 0);
+    return true;
+  };
+  return {
+    settled: () => {
+      let timer;
+      const bound = new Promise((resolve) => {
+        timer = setTimeout(() => resolve(false), 5000);
+      });
+      return Promise.race([settle().catch(() => false), bound]).finally(() => clearTimeout(timer));
+    },
+    stop: () => {
+      page.off("request", started);
+      page.off("requestfinished", done);
+      page.off("requestfailed", done);
+    }
+  };
 }
 async function waitForExpectedState(page, selector) {
   return page.locator(selector).first().waitFor({ state: "visible", timeout: 5000 }).then(() => true, () => false);
@@ -24204,16 +24234,21 @@ async function runSteps(page, steps) {
 
 // src/cli/run-probes.ts
 async function reachState(page, url, options) {
-  await page.goto(url, { waitUntil: "load" });
-  if (options.steps?.length) {
-    const failed = (await runSteps(page, options.steps)).find((outcome) => !outcome.ok);
-    if (failed)
-      return `step "${failed.action}" failed: ${failed.error ?? "no detail"}`;
+  const watch = watchRequests(page);
+  try {
+    await page.goto(url, { waitUntil: "load" });
+    if (options.steps?.length) {
+      const failed = (await runSteps(page, options.steps)).find((outcome) => !outcome.ok);
+      if (failed)
+        return `step "${failed.action}" failed: ${failed.error ?? "no detail"}`;
+    }
+    if (options.readySelector && !await waitForExpectedState(page, options.readySelector))
+      return `expected state never became visible (${options.readySelector})`;
+    await watch.settled();
+    return;
+  } finally {
+    watch.stop();
   }
-  if (options.readySelector && !await waitForExpectedState(page, options.readySelector))
-    return `expected state never became visible (${options.readySelector})`;
-  await settleDom(page);
-  return;
 }
 var titleOf = (id) => defects.find((defect) => defect.id === id)?.title ?? "";
 function resolveFrom(directory) {
