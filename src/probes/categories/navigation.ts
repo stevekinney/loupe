@@ -1822,8 +1822,8 @@ export const probes: Probe[] = [
                     }
                   }
                 if (!rect) continue;
-                // Content an ancestor clips is not on screen, so only the part inside every clipping ancestor counts.
-                for (let ancestor = element.parentElement; rect && ancestor && ancestor !== root.parentElement; ancestor = ancestor.parentElement) {
+                // Content the element or an ancestor clips is not on screen, so only the part inside every clipping box counts.
+                for (let ancestor: Element | null = element; rect && ancestor && ancestor !== root.parentElement; ancestor = ancestor.parentElement) {
                   const style = getComputedStyle(ancestor);
                   const clipsX = style.overflowX !== "visible";
                   const clipsY = style.overflowY !== "visible";

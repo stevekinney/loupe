@@ -1006,6 +1006,13 @@ test("UI-285 scrolls the scope itself when it is the container", async () => {
   }
 });
 
+test("UI-285 clips a text element against its own overflow", async () => {
+  const truncated = page(
+    `<main><ul style="list-style:none;margin:0;padding:0">${Array.from({ length: 30 }, (_, index) => `<li style="padding:10px 0">Item ${index + 1}</li>`).join("")}</ul><p style="margin:0 0 64px;height:40px;overflow:hidden">${"A long closing note that is cut off by its own height. ".repeat(40)}</p></main><div style="position:fixed;left:0;right:0;bottom:0;height:56px;background:#eef;display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:0 16px"><button>Cancel</button><button>Save</button></div>`,
+  );
+  expect(await runProbe(truncated, false, "UI-285")).toEqual({ status: "pass" });
+});
+
 test("UI-285 passes a bar that sits in the flow, and a floating button", async () => {
   const inFlow = page(
     `<main><ul style="list-style:none;margin:0;padding:0">${Array.from({ length: 30 }, (_, index) => `<li>Item ${index + 1}</li>`).join("")}</ul></main><div style="position:sticky;bottom:0;height:56px;background:#eef;display:flex;justify-content:flex-end"><button>Save</button></div>`,
@@ -1049,6 +1056,13 @@ test("UI-286 ignores a hidden fragment of the hint, and accepts a native submit 
   expect(await runProbe(profile(`<p>Change a value <span hidden>to save</span> to preview it.</p>`), false, "UI-286")).toEqual({ status: "pass" });
   expect(await runProbe(profile(`<p>Change a value to submit</p><button>Publish</button>`), false, "UI-286")).toEqual({ status: "pass" });
   expect((await runProbe(profile(`<p>Change a value to submit</p><button type="button">Publish</button>`), false, "UI-286")).status).toBe("fail");
+});
+
+test("UI-286 accepts a save button outside the form that names it with the form attribute", async () => {
+  const outside = page(
+    `<form id="settings" style="width:320px"><label for="n">Display name</label><input id="n" value="Sam"><p>Change a value to save</p></form><button form="settings">Save</button>`,
+  );
+  expect(await runProbe(outside, false, "UI-286")).toEqual({ status: "pass" });
 });
 
 test("UI-286 leaves other uses of the words alone", async () => {

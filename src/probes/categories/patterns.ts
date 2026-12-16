@@ -861,8 +861,20 @@ export const probes: Probe[] = [
           element.checkVisibility({ visibilityProperty: true });
         const hasField = (container: Element) =>
           [...container.querySelectorAll(field)].some(shown);
+        // A control outside the form that names it with the form attribute belongs to it too.
+        const actionsOf = (container: Element) => [
+          ...container.querySelectorAll("button, input[type='submit'], [role='button']"),
+          ...(container instanceof HTMLFormElement
+            ? [...container.elements].filter(
+                (control) =>
+                  !container.contains(control) &&
+                  (control instanceof HTMLButtonElement ||
+                    (control instanceof HTMLInputElement && control.type === "submit")),
+              )
+            : []),
+        ];
         const hasAction = (container: Element) =>
-          [...container.querySelectorAll("button, input[type='submit'], [role='button']")].some(
+          actionsOf(container).some(
             (button) =>
               shown(button) &&
               // A <button> with no type is a submit button when it belongs to a form.

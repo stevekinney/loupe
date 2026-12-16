@@ -18722,7 +18722,7 @@ var probes17 = [
                 }
               if (!rect)
                 continue;
-              for (let ancestor = element.parentElement;rect && ancestor && ancestor !== root.parentElement; ancestor = ancestor.parentElement) {
+              for (let ancestor = element;rect && ancestor && ancestor !== root.parentElement; ancestor = ancestor.parentElement) {
                 const style = getComputedStyle(ancestor);
                 const clipsX = style.overflowX !== "visible";
                 const clipsY = style.overflowY !== "visible";
@@ -20375,7 +20375,11 @@ var probes19 = [
         const actionName = /^(save|submit|apply|update|continue|done|confirm)\b/i;
         const shown = (element) => element.checkVisibility({ visibilityProperty: true });
         const hasField = (container) => [...container.querySelectorAll(field)].some(shown);
-        const hasAction = (container) => [...container.querySelectorAll("button, input[type='submit'], [role='button']")].some((button) => shown(button) && (button.matches("input[type='submit'], button[type='submit']") || button instanceof HTMLButtonElement && button.type === "submit" && button.form !== null || actionName.test((button.value || button.textContent || "").trim())));
+        const actionsOf = (container) => [
+          ...container.querySelectorAll("button, input[type='submit'], [role='button']"),
+          ...container instanceof HTMLFormElement ? [...container.elements].filter((control) => !container.contains(control) && (control instanceof HTMLButtonElement || control instanceof HTMLInputElement && control.type === "submit")) : []
+        ];
+        const hasAction = (container) => actionsOf(container).some((button) => shown(button) && (button.matches("input[type='submit'], button[type='submit']") || button instanceof HTMLButtonElement && button.type === "submit" && button.form !== null || actionName.test((button.value || button.textContent || "").trim())));
         const containers = new Set;
         for (const form of root.querySelectorAll("form"))
           if (hasField(form))
