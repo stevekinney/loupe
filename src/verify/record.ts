@@ -146,6 +146,8 @@ export function findWeakenedChecks(diff: string): WeakenedCheck[] {
 /** What the capture did not cover, from the options it ran with. */
 export function coverageGaps(options: {
   widths: number[];
+  /** Every page is a canvas board, captured at its own width only. */
+  boardsOnly?: boolean;
   themes: Theme[];
   probesSelected: boolean;
   /** True when no category or rule was named, so the rendered-measurement probes ran and the scripted ones did not. */
@@ -158,7 +160,11 @@ export function coverageGaps(options: {
   const missingWidths = fullWidths.filter(
     (width) => !options.widths.includes(width),
   );
-  if (missingWidths.length)
+  if (options.boardsOnly)
+    gaps.push(
+      "Each canvas board was captured at its own width only; its layout at other widths is not part of the board.",
+    );
+  else if (missingWidths.length)
     gaps.push(
       `Widths ${missingWidths.join(", ")} px were not captured (quick tier).`,
     );

@@ -1,9 +1,9 @@
 // src/cli/ui-verify.ts
 import { spawnSync } from "node:child_process";
 import { createHash as createHash2 } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync as writeFileSync2 } from "node:fs";
+import { existsSync as existsSync2, mkdirSync, readdirSync, readFileSync as readFileSync2, statSync as statSync2, writeFileSync as writeFileSync2 } from "node:fs";
 import { arch, platform, release } from "node:os";
-import { join as join3, relative, resolve } from "node:path";
+import { join as join4, relative, resolve as resolve2 } from "node:path";
 import { parseArgs } from "node:util";
 
 // src/verify/capture-cell.ts
@@ -158,7 +158,9 @@ function findWeakenedChecks(diff) {
 function coverageGaps(options) {
   const gaps = [];
   const missingWidths = fullWidths.filter((width) => !options.widths.includes(width));
-  if (missingWidths.length)
+  if (options.boardsOnly)
+    gaps.push("Each canvas board was captured at its own width only; its layout at other widths is not part of the board.");
+  else if (missingWidths.length)
     gaps.push(`Widths ${missingWidths.join(", ")} px were not captured (quick tier).`);
   if (!options.themes.includes("dark"))
     gaps.push("The dark theme was not captured.");
@@ -606,6 +608,74 @@ async function captureCell(browser, folder, page, width, theme) {
     await context.close();
   }
 }
+
+// src/verify/canvas-boards.ts
+import { createServer } from "node:http";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { basename, extname, join as join2, resolve, sep } from "node:path";
+var boardSuffix = /\.dc\.html$/;
+function parseBoards(entries) {
+  const boards = entries.map((entry) => {
+    const split = entry.lastIndexOf("@");
+    const file = split < 0 ? entry : entry.slice(0, split);
+    const widths = (split < 0 ? "" : entry.slice(split + 1)).split(",").map(Number);
+    if (!boardSuffix.test(file) || widths.some((width) => !Number.isInteger(width) || width < 200))
+      throw new Error(`--board needs <file>.dc.html@<width> with a whole pixel width of at least 200, got "${entry}"`);
+    const name = basename(file).replace(boardSuffix, "");
+    if (!/^[\w.-]+$/.test(name))
+      throw new Error(`board names use letters, digits, dots and dashes: "${name}"`);
+    return { name, file, widths };
+  });
+  if (new Set(boards.map((board) => board.name)).size !== boards.length)
+    throw new Error("Each --board needs a distinct file name.");
+  return boards;
+}
+var types = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".woff2": "font/woff2"
+};
+async function serveBoards(root, runtime) {
+  const folder = resolve(root);
+  if (!statSync(folder, { throwIfNoEntry: false })?.isDirectory())
+    throw new Error(`--board-root ${root} is not a folder.`);
+  const runtimeFile = runtime ? resolve(runtime) : join2(folder, "support.js");
+  if (!existsSync(runtimeFile))
+    throw new Error(`No canvas runtime at ${runtimeFile}. The canvas host serves support.js and it is not in the design's files: pass --runtime <path to a copy of support.js>.`);
+  const server = createServer((request, response) => {
+    let path;
+    try {
+      path = decodeURIComponent(new URL(request.url ?? "/", "http://127.0.0.1").pathname);
+    } catch {
+      response.statusCode = 400;
+      response.end();
+      return;
+    }
+    const own = resolve(join2(folder, path));
+    const asksForRuntime = path === "/support.js" || basename(path) === "support.js" && (runtime !== undefined || !statSync(own, { throwIfNoEntry: false })?.isFile());
+    const file = asksForRuntime ? runtimeFile : own;
+    const inside = file === runtimeFile || file.startsWith(folder + sep);
+    if (!inside || !statSync(file, { throwIfNoEntry: false })?.isFile()) {
+      response.statusCode = 404;
+      response.end();
+      return;
+    }
+    response.setHeader("content-type", types[extname(file)] ?? "application/octet-stream");
+    response.end(readFileSync(file));
+  });
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const address = server.address();
+  const port = typeof address === "object" && address ? address.port : 0;
+  return {
+    origin: `http://127.0.0.1:${port}`,
+    close: () => new Promise((done) => server.close(() => done()))
+  };
+}
 // plugins/loupe/.claude-plugin/plugin.json
 var plugin_default = {
   name: "loupe",
@@ -622,7 +692,7 @@ var plugin_default = {
 
 // src/cli/run-probes.ts
 import { createRequire } from "node:module";
-import { join as join2 } from "node:path";
+import { join as join3 } from "node:path";
 
 // src/catalog/categories.json
 var categories_default = [
@@ -25662,7 +25732,26 @@ var allProbes = [
 ].sort((a, b) => a.id.localeCompare(b.id));
 
 // src/cli/run-probes.ts
+var refusedResizes = new WeakMap;
+function holdContextWidth(browser, page) {
+  const target = browser;
+  const newContext = browser.newContext.bind(browser);
+  const newPage = browser.newPage.bind(browser);
+  const held = () => page.viewportSize() ?? undefined;
+  target.newContext = (contextOptions = {}) => newContext({ ...contextOptions, viewport: held() ?? contextOptions.viewport });
+  target.newPage = (pageOptions = {}) => newPage({ ...pageOptions, viewport: held() ?? pageOptions.viewport });
+  return () => {
+    delete target.newContext;
+    delete target.newPage;
+  };
+}
 async function reachState(page, url, options) {
+  if (options.fixedWidth)
+    page.setViewportSize = async (size) => {
+      const current = page.viewportSize();
+      if (!current || size.height !== current.height && size.width > size.height !== current.width > current.height)
+        refusedResizes.set(page, (refusedResizes.get(page) ?? 0) + 1);
+    };
   const watch = watchRequests(page);
   try {
     await page.goto(url, { waitUntil: "load" });
@@ -25681,7 +25770,7 @@ async function reachState(page, url, options) {
 }
 var titleOf = (id) => defects.find((defect) => defect.id === id)?.title ?? "";
 function resolveFrom(directory) {
-  const requireFrom = createRequire(join2(directory, "package.json"));
+  const requireFrom = createRequire(join3(directory, "package.json"));
   const beside = (entry) => () => createRequire(requireFrom.resolve(entry))("playwright");
   const attempts = [
     () => requireFrom("playwright"),
@@ -25734,6 +25823,7 @@ async function runProbe(browser, shared, probe, url, options) {
     viewport: { width: options.width, height: options.height },
     colorScheme: options.colorScheme
   }) : shared;
+  const release = options.fixedWidth ? holdContextWidth(browser, page) : undefined;
   try {
     if (page !== shared) {
       const unreached = await reachState(page, url, options);
@@ -25753,7 +25843,14 @@ async function runProbe(browser, shared, probe, url, options) {
         reason: `scope ${options.scope} matched ${count} elements; expected one`
       };
     const scope = matches.first();
-    return await probe.run({ page, scope, mode: "page", stepped: Boolean(options.steps?.length) });
+    const before = refusedResizes.get(page) ?? 0;
+    const result = await probe.run({ page, scope, mode: "page", stepped: Boolean(options.steps?.length) });
+    if (result.status === "pass" && (refusedResizes.get(page) ?? 0) > before)
+      return {
+        status: "not-verified",
+        reason: `A canvas board has one width (${options.width} px). This check rotates the viewport, so it could not run.`
+      };
+    return result;
   } catch (error) {
     return {
       status: "not-verified",
@@ -25761,6 +25858,7 @@ async function runProbe(browser, shared, probe, url, options) {
 `)[0]}`
     };
   } finally {
+    release?.();
     if (page !== shared)
       await page.close();
   }
@@ -25810,6 +25908,8 @@ Commands:
              [--require-probe <page>=<ids>] (repeat per page)
              [--same-frame <page>,<page>,...] (repeat per group of pages that must share a main column)
              [--base <git ref>] [--out <folder>]
+             [--board <file>.dc.html@<width>] (repeat per Claude Design canvas board; its own width is its only width)
+             [--board-root <folder>] (the design's folder, default .) [--runtime <support.js>]
   verdict    --record <folder> --cell <id> --result ok|problem --note "<one line>"
   reference  --record <folder> --path <what you are about to open>
   compare    --base <record folder> --candidate <record folder>
@@ -25824,12 +25924,17 @@ Give the same URL a second --page name for each state, and its own steps.
 A page taller than the viewport is also written as viewport-height slices. Read the slices, not only the
 full-page image: a tall image is scaled down when a model reads it.
 
+A canvas board has no URL of its own. --board serves --board-root on a loopback port and captures each board at
+its own width, with its own runtime and styles. The canvas host's support.js is not in the design's files, so
+pass --runtime <a copy of it> unless the folder holds one. Boards take --step, --ready, --rules and --category
+under the board's name, such as --step NarrowBrainDump=click:button.
+
 The record folder defaults to .loupe/verify/<time> and is printed by capture.`;
 var run = (command, args) => {
   const result = spawnSync(command, args, { encoding: "utf8" });
   return result.status === 0 ? result.stdout.trim() : null;
 };
-var readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
+var readJson = (path) => JSON.parse(readFileSync2(path, "utf8"));
 var writeJson = (path, value) => writeFileSync2(path, `${JSON.stringify(value, null, 2)}
 `);
 function checkoutAt(directory) {
@@ -25913,10 +26018,14 @@ function parseRequiredProbes(entries, names) {
 }
 async function capture(values) {
   const pages = parsePages(values.page ?? []);
-  if (pages.length === 0) {
-    console.error("capture needs at least one --page <name>=<url>.");
+  const boards = parseBoards(values.board ?? []);
+  if (pages.length === 0 && boards.length === 0) {
+    console.error("capture needs at least one --page <name>=<url> or --board <file>.dc.html@<width>.");
     return 2;
   }
+  const boardWidths = new Map(boards.map((board) => [board.name, board.widths]));
+  for (const board of boards)
+    pages.push({ name: board.name, url: `board:${board.file}` });
   const names = pages.map((page) => page.name);
   if (new Set(names).size !== names.length)
     throw new Error("Each --page needs a distinct name.");
@@ -25932,6 +26041,8 @@ async function capture(values) {
       return 2;
     }
   }
+  const boardsOnly = boards.length > 0 && pages.every((page) => boardWidths.has(page.name));
+  const boardRoot = values["board-root"] ?? ".";
   const tier = values.tier === "full" ? "full" : "quick";
   const widths = values.widths ? String(values.widths).split(",").map(Number) : tier === "full" ? fullWidths : quickWidths;
   const themes = (values.themes ? String(values.themes) : tier === "full" ? "light,dark" : "light").split(",").map((theme) => theme.trim());
@@ -25967,18 +26078,36 @@ async function capture(values) {
     weakenedChecks = findWeakenedChecks(diff);
   }
   const createdAt = new Date().toISOString();
-  const folder = resolve(values.out ?? join3(".loupe", "verify", createdAt.replaceAll(":", "-")));
+  const folder = resolve2(values.out ?? join4(".loupe", "verify", createdAt.replaceAll(":", "-")));
   mkdirSync(folder, { recursive: true });
   if (readdirSync(folder).length !== 0) {
     console.error("Choose a new or empty output folder. Each capture needs its own record and verdicts.");
     return 2;
   }
-  mkdirSync(join3(folder, "captures"));
-  mkdirSync(join3(folder, "boxes"));
+  mkdirSync(join4(folder, "captures"));
+  mkdirSync(join4(folder, "boxes"));
   const origins = [
-    ...new Set(pages.filter((page) => page.url.startsWith("http")).map((page) => new URL(page.url).origin))
+    ...new Set(pages.filter((page) => page.url.startsWith("http") && !boardWidths.has(page.name)).map((page) => new URL(page.url).origin))
   ];
   const listeners = Object.fromEntries(origins.map((origin) => [origin, findListener(origin, checkout)]));
+  let boardServer;
+  if (boards.length) {
+    boardServer = await serveBoards(boardRoot, values.runtime);
+    for (const page of pages)
+      if (page.url.startsWith("board:")) {
+        const file = page.url.slice("board:".length);
+        if (!existsSync2(resolve2(boardRoot, file))) {
+          await boardServer.close();
+          throw new Error(`Board ${file} is not in ${boardRoot}.`);
+        }
+        page.url = `${boardServer.origin}/${file.split("/").map(encodeURIComponent).join("/")}`;
+      }
+    origins.push(boardServer.origin);
+    listeners[boardServer.origin] = {
+      checked: false,
+      reason: "the board files are served by this capture itself, from --board-root"
+    };
+  }
   const servedDirectories = Object.values(listeners).flatMap((listener) => listener.checked ? [listener.directory] : []);
   const servedCheckout = Object.values(listeners).find((listener) => listener.checked && listener.checkout && listener.commit);
   if (!workingCheckout && servedCheckout?.checked && servedCheckout.checkout && servedCheckout.commit) {
@@ -25989,14 +26118,16 @@ async function capture(values) {
       if (listener.checked)
         listener.inCheckout = within(checkout, listener.directory);
   }
-  const { chromium } = loadPlaywright(servedDirectories);
-  const browser = await chromium.launch({ headless: true });
   const cells = [];
   const probeRuns = [];
+  let closeBrowser;
   try {
+    const { chromium } = loadPlaywright(servedDirectories);
+    const browser = await chromium.launch({ headless: true });
+    closeBrowser = () => browser.close();
     for (const page of pages)
       for (const theme of themes)
-        for (const width of widths) {
+        for (const width of boardWidths.get(page.name) ?? widths) {
           const cell = await captureCell(browser, folder, { ...page, readySelector: ready.get(page.name), steps: steps.get(page.name) }, width, theme);
           cells.push(cell);
           console.error(`captured ${cell.id}`);
@@ -26017,7 +26148,8 @@ async function capture(values) {
         height: captureHeight,
         colorScheme: cell.theme,
         readySelector: ready.get(cell.page),
-        steps: steps.get(cell.page)
+        steps: steps.get(cell.page),
+        fixedWidth: boardWidths.has(cell.page)
       });
       const exitCode = probeExitCode(rows);
       probeRuns.push({
@@ -26057,7 +26189,8 @@ async function capture(values) {
       ...sameFrame.length ? { sameFrame } : {},
       weakenedChecks,
       notVerified: coverageGaps({
-        widths,
+        widths: boardsOnly ? [] : widths,
+        boardsOnly,
         themes,
         probesSelected: probeRuns.length > 0,
         defaultProbes: defaultSelection,
@@ -26065,18 +26198,19 @@ async function capture(values) {
         steppedPages: [...steps.keys()]
       })
     };
-    writeJson(join3(folder, "record.json"), record);
-    writeJson(join3(folder, "ledger.json"), emptyLedger());
+    writeJson(join4(folder, "record.json"), record);
+    writeJson(join4(folder, "ledger.json"), emptyLedger());
   } finally {
-    await browser.close();
+    await closeBrowser?.();
+    await boardServer?.close();
   }
   console.log(folder);
   console.log(`
 Cells to judge cold, one verdict each, before opening any reference:`);
   for (const cell of cells) {
-    console.log(`  ${cell.id}  ${join3(folder, cell.capture)}`);
+    console.log(`  ${cell.id}  ${join4(folder, cell.capture)}`);
     for (const slice of cell.slices ?? [])
-      console.log(`    slice at ${slice.top} px  ${join3(folder, slice.capture)}`);
+      console.log(`    slice at ${slice.top} px  ${join4(folder, slice.capture)}`);
     for (const step of cell.steps ?? [])
       if (!step.ok)
         console.log(`    step failed: ${step.action}: ${step.error}`);
@@ -26087,13 +26221,13 @@ Read every slice of a cell before its verdict. The full-page image shows the lay
   return 0;
 }
 function loadRecord(folder) {
-  const recordPath = join3(folder, "record.json");
-  if (!existsSync(recordPath))
+  const recordPath = join4(folder, "record.json");
+  if (!existsSync2(recordPath))
     throw new Error(`No record.json in ${folder}. Run capture first.`);
-  const ledgerPath = join3(folder, "ledger.json");
+  const ledgerPath = join4(folder, "ledger.json");
   return {
     record: readJson(recordPath),
-    ledger: existsSync(ledgerPath) ? readJson(ledgerPath) : emptyLedger()
+    ledger: existsSync2(ledgerPath) ? readJson(ledgerPath) : emptyLedger()
   };
 }
 function verdict14(values) {
@@ -26112,7 +26246,7 @@ function verdict14(values) {
     return 2;
   }
   ledger.verdicts[cell] = { result, note, at: new Date().toISOString() };
-  writeJson(join3(folder, "ledger.json"), ledger);
+  writeJson(join4(folder, "ledger.json"), ledger);
   const left = record.cells.filter((candidate) => !ledger.verdicts[candidate.id]).length;
   console.log(`${cell}: ${result}. ${left} cell${left === 1 ? "" : "s"} left to judge.`);
   return 0;
@@ -26131,7 +26265,7 @@ function reference(values) {
     return 1;
   }
   ledger.references.push({ path, at: new Date().toISOString() });
-  writeJson(join3(folder, "ledger.json"), ledger);
+  writeJson(join4(folder, "ledger.json"), ledger);
   console.log(`Recorded. Open ${path} now.`);
   return 0;
 }
@@ -26151,7 +26285,7 @@ function compare(values) {
       lines.push(`- ${cell.id}: identical to the base.`);
       continue;
     }
-    const read = (folder) => readJson(join3(folder, "boxes", `${cell.id}.json`)).boxes;
+    const read = (folder) => readJson(join4(folder, "boxes", `${cell.id}.json`)).boxes;
     const changes = diffBoxes(read(baseFolder), read(candidateFolder));
     lines.push(`- ${cell.id}: pixels differ; ${changes.length} box${changes.length === 1 ? "" : "es"} changed.`);
     for (const change of changes.slice(0, 40))
@@ -26159,7 +26293,7 @@ function compare(values) {
     if (changes.length > 40)
       lines.push(`  - and ${changes.length - 40} more (see the box maps).`);
   }
-  writeFileSync2(join3(candidateFolder, "comparison.md"), `${lines.join(`
+  writeFileSync2(join4(candidateFolder, "comparison.md"), `${lines.join(`
 `)}
 `);
   console.log(lines.join(`
@@ -26192,32 +26326,32 @@ function check(values) {
     readiness.blockers.push("Capture again from a clean checkout at a stable revision for an exact-revision report.");
   }
   for (const cell of record.cells) {
-    const expected = join3("captures", `${cell.id}.png`);
+    const expected = join4("captures", `${cell.id}.png`);
     if (!/^[\w.@-]+$/.test(cell.id) || cell.capture !== expected) {
       readiness.blockers.push(`${cell.id}: invalid capture path.`);
       continue;
     }
-    const path = join3(folder, expected);
-    if (!statSync(path, { throwIfNoEntry: false })?.isFile()) {
+    const path = join4(folder, expected);
+    if (!statSync2(path, { throwIfNoEntry: false })?.isFile()) {
       readiness.blockers.push(`${cell.id}: capture is missing.`);
-    } else if (createHash2("sha256").update(readFileSync(path)).digest("hex") !== cell.sha256) {
+    } else if (createHash2("sha256").update(readFileSync2(path)).digest("hex") !== cell.sha256) {
       readiness.blockers.push(`${cell.id}: capture changed after it was recorded.`);
     }
     for (const [index, slice] of (cell.slices ?? []).entries()) {
-      const slicePath = join3("captures", `${cell.id}.slice-${String(index + 1).padStart(2, "0")}.png`);
-      const file = join3(folder, slicePath);
-      if (slice.capture !== slicePath || !statSync(file, { throwIfNoEntry: false })?.isFile())
+      const slicePath = join4("captures", `${cell.id}.slice-${String(index + 1).padStart(2, "0")}.png`);
+      const file = join4(folder, slicePath);
+      if (slice.capture !== slicePath || !statSync2(file, { throwIfNoEntry: false })?.isFile())
         readiness.blockers.push(`${cell.id}: slice ${index + 1} is missing.`);
-      else if (createHash2("sha256").update(readFileSync(file)).digest("hex") !== slice.sha256)
+      else if (createHash2("sha256").update(readFileSync2(file)).digest("hex") !== slice.sha256)
         readiness.blockers.push(`${cell.id}: slice ${index + 1} changed after it was recorded.`);
     }
   }
   readiness.ready = readiness.blockers.length === 0;
-  const comparisonPath = join3(folder, "comparison.md");
-  const comparisons = existsSync(comparisonPath) ? readFileSync(comparisonPath, "utf8").trimEnd().split(`
+  const comparisonPath = join4(folder, "comparison.md");
+  const comparisons = existsSync2(comparisonPath) ? readFileSync2(comparisonPath, "utf8").trimEnd().split(`
 `) : [];
   const report = renderReport(record, readiness, ledger, comparisons);
-  writeFileSync2(join3(folder, "report.md"), report);
+  writeFileSync2(join4(folder, "report.md"), report);
   console.log(report);
   return readiness.ready ? 0 : 1;
 }
@@ -26227,6 +26361,9 @@ async function main() {
     args: rest,
     options: {
       page: { type: "string", multiple: true },
+      board: { type: "string", multiple: true },
+      "board-root": { type: "string" },
+      runtime: { type: "string" },
       tier: { type: "string" },
       widths: { type: "string" },
       themes: { type: "string" },
