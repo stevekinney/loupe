@@ -7015,7 +7015,7 @@ var probes2 = [
           const described = (control.getAttribute("aria-describedby") ?? "").split(/\s+/).filter(Boolean).map((id) => document.getElementById(id)).filter((element) => element !== null);
           const holdsControl = (element) => element.matches("label, input, select, textarea, button, [role='checkbox'], [role='radio'], [role='switch']") || element.querySelector("input, select, textarea, button, [role='checkbox'], [role='radio'], [role='switch']") !== null;
           const sibling = label.nextElementSibling;
-          if (described.length === 0 && sibling && !holdsControl(sibling) && shown(sibling) && (sibling.textContent ?? "").trim() !== "")
+          if (described.length === 0 && sibling && !holdsControl(sibling) && renders(sibling) && (sibling.textContent ?? "").trim() !== "")
             described.push(sibling);
           if (described.length === 0) {
             const primary = firstLine(label, [control]);
@@ -7026,7 +7026,7 @@ var probes2 = [
                   described.push(child);
               }
           }
-          const descriptions = described.filter((element) => shown(element) && (element.textContent ?? "").trim() !== "");
+          const descriptions = described.filter((element) => renders(element) && (element.textContent ?? "").trim() !== "");
           const labelLine = firstLine(label, [control, ...descriptions]);
           if (!labelLine)
             continue;
@@ -18814,9 +18814,11 @@ var probes17 = [
           if (barRect.width < frame.width * 0.5 || barRect.height > frame.height * 0.5)
             continue;
           const frameTop = scroller === document.scrollingElement || scroller === document.documentElement || getComputedStyle(bar).position === "fixed" ? 0 : scroller.getBoundingClientRect().top;
-          if (barRect.top + barRect.height / 2 - frameTop < frame.height / 2)
+          const dockedLow = () => bar.getBoundingClientRect().top + bar.getBoundingClientRect().height / 2 - frameTop >= frame.height / 2;
+          if (!dockedLow())
             continue;
           measured++;
+          let stillLow = true;
           const saved = scrollers.map((each) => each.scrollTop);
           const jump = (each, top) => each.scrollTo({ top, behavior: "instant" });
           let covered = null;
@@ -18828,7 +18830,8 @@ var probes17 = [
               jump(each, each.scrollHeight);
             await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
             const dock = bar.getBoundingClientRect();
-            for (const element of root.querySelectorAll("*")) {
+            stillLow = dockedLow();
+            for (const element of stillLow ? root.querySelectorAll("*") : []) {
               if (bar.contains(element) || element.contains(bar))
                 continue;
               const style = getComputedStyle(element);
@@ -18897,6 +18900,8 @@ var probes17 = [
             lift.remove();
             scrollers.forEach((each, index) => jump(each, saved[index]));
           }
+          if (!stillLow)
+            measured--;
           if (covered) {
             findings.push({
               message: `at the end of the scroll the bar covers ${covered.overlap.toFixed(0)}px of ${name(covered.element)}; limit: content ends at or above the bar's top edge, within 1px`,

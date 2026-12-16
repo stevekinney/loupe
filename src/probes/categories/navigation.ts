@@ -1793,8 +1793,10 @@ export const probes: Probe[] = [
               scroller === document.scrollingElement || scroller === document.documentElement || getComputedStyle(bar).position === "fixed"
                 ? 0
                 : scroller.getBoundingClientRect().top;
-            if (barRect.top + barRect.height / 2 - frameTop < frame.height / 2) continue;
+            const dockedLow = () => bar.getBoundingClientRect().top + bar.getBoundingClientRect().height / 2 - frameTop >= frame.height / 2;
+            if (!dockedLow()) continue;
             measured++;
+            let stillLow = true;
             const saved = scrollers.map((each) => each.scrollTop);
             // An instant jump, so a scroller with `scroll-behavior: smooth` is at the end before measuring.
             const jump = (each: Element, top: number) => each.scrollTo({ top, behavior: "instant" });
@@ -1808,7 +1810,9 @@ export const probes: Probe[] = [
               // A list that mounts its rows in a scroll handler has only the final rows after the next frames.
               await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
               const dock = bar.getBoundingClientRect();
-              for (const element of root.querySelectorAll("*")) {
+              // A header can start low and stick to the top once the content has scrolled, so docking is judged here too.
+              stillLow = dockedLow();
+              for (const element of stillLow ? root.querySelectorAll("*") : []) {
                 if (bar.contains(element) || element.contains(bar)) continue;
                 const style = getComputedStyle(element);
                 // A fixed element does not scroll with the content, so it is not content the bar could strand.
@@ -1876,6 +1880,7 @@ export const probes: Probe[] = [
               lift.remove();
               scrollers.forEach((each, index) => jump(each, saved[index]!));
             }
+            if (!stillLow) measured--;
             if (covered) {
               findings.push({
                 message: `at the end of the scroll the bar covers ${covered.overlap.toFixed(0)}px of ${name(covered.element)}; limit: content ends at or above the bar's top edge, within 1px`,

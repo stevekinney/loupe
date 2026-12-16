@@ -1078,6 +1078,13 @@ test("UI-284 still finds a nested description when a line break follows the labe
   expect((await runProbe(withBreak, false, "UI-284")).status).toBe("fail");
 });
 
+test("UI-284 reads a description held by a display-contents wrapper named by aria-describedby", async () => {
+  const wrapped = page(
+    `<div style="width:320px"><label for="w" style="display:block"><input id="w" type="checkbox" aria-describedby="d">Weekly digest</label><div id="d" style="display:contents"><p style="margin:0 0 0 24px">Every Monday</p></div></div>`,
+  );
+  expect((await runProbe(wrapped, false, "UI-284")).status).toBe("fail");
+});
+
 test("UI-284 does not take the next checkbox's label for a description", async () => {
   const stacked = page(
     `<div style="width:320px"><div><input type="checkbox" id="a"><label for="a">Enable alerts</label></div><div style="margin-left:24px"><input type="checkbox" id="b"><label for="b">Also email me</label></div></div>`,
@@ -1277,6 +1284,13 @@ test("UI-285 takes a pane inside a sticky bar's scroller to its end", async () =
     );
   expect(await runProbe(sticky("64px"), false, "UI-285")).toEqual({ status: "pass" });
   expect((await runProbe(sticky("0"), false, "UI-285")).status).toBe("fail");
+});
+
+test("UI-285 leaves a sticky header that docks to the top only after scrolling", async () => {
+  const late = page(
+    `<style>body{margin:0}</style><div style="height:60vh">Opening section</div><header style="position:sticky;top:0;bottom:0;height:56px;background:#eef;display:flex;gap:8px;align-items:center;padding:0 16px"><button>Menu</button><button>Search</button></header><main>${Array.from({ length: 60 }, (_, index) => `<p style="margin:0;padding:10px 16px">Line ${index + 1}</p>`).join("")}</main>`,
+  );
+  expect((await runProbe(late, false, "UI-285")).status).not.toBe("fail");
 });
 
 test("UI-285 tests each text fragment, not the box around all of them", async () => {

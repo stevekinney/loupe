@@ -1737,7 +1737,7 @@ export const probes: Probe[] = [
             described.length === 0 &&
             sibling &&
             !holdsControl(sibling) &&
-            shown(sibling) &&
+            renders(sibling) &&
             (sibling.textContent ?? "").trim() !== ""
           )
             described.push(sibling as HTMLElement);
@@ -1759,7 +1759,7 @@ export const probes: Probe[] = [
               }
           }
           const descriptions = described.filter(
-            (element) => shown(element) && (element.textContent ?? "").trim() !== "",
+            (element) => renders(element) && (element.textContent ?? "").trim() !== "",
           );
           const labelLine = firstLine(label, [control, ...descriptions]);
           if (!labelLine) continue;
