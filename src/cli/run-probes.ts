@@ -8,7 +8,7 @@ import type { Browser, Page } from "playwright";
 import { categories, defects } from "../catalog/load";
 import { allProbes } from "../probes/all";
 import type { Probe, ProbeResult } from "../probes/types";
-import { waitForExpectedState } from "../verify/page-ready";
+import { settleDom, waitForExpectedState } from "../verify/page-ready";
 import { type Step, runSteps } from "../verify/steps";
 
 export type ProbeRow = {
@@ -38,6 +38,8 @@ async function reachState(page: Page, url: string, options: ProbeOptions): Promi
   }
   if (options.readySelector && !(await waitForExpectedState(page, options.readySelector)))
     return `expected state never became visible (${options.readySelector})`;
+  // The capture waits for the DOM to settle before it reads the page; probes read the same settled page.
+  await settleDom(page);
   return undefined;
 }
 

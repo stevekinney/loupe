@@ -134,3 +134,42 @@ describe("loadPlaywright", () => {
     expect(message).toContain("bun add -d playwright");
   });
 });
+
+describe("runProbes on a page that fills in after load", () => {
+  // A single-page app is empty at the load event and renders from a fetch. Probes that read it then report "not
+  // applicable" for content the capture's own screenshot shows, and a later probe sees a different page than an
+  // earlier one. The probes read the page once it has settled, as the capture does.
+  test("measures the content that a fetch delivers after the load event", async () => {
+    const { chromium } = await import("playwright");
+    const { runProbes, selectProbes } = await import("./run-probes");
+    const server = Bun.serve({
+      port: 0,
+      async fetch(request) {
+        if (new URL(request.url).pathname === "/data") {
+          await Bun.sleep(900);
+          return new Response("Opens at 9:00 AM");
+        }
+        return new Response(
+          `<!doctype html><title>Late</title><main id="app"></main><script>
+            fetch("/data").then((response) => response.text()).then((text) => {
+              document.getElementById("app").innerHTML = '<p style="width:60px">' + text + "</p>";
+            });
+          </script>`,
+          { headers: { "content-type": "text/html" } },
+        );
+      },
+    });
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const rows = await runProbes(browser, `http://127.0.0.1:${server.port}/`, selectProbes("UI-206"), {
+        scope: "body",
+        width: 375,
+        height: 800,
+      });
+      expect(rows.map((row) => [row.id, row.status])).toEqual([["UI-206", "pass"]]);
+    } finally {
+      await browser.close();
+      await server.stop(true);
+    }
+  }, 20_000);
+});

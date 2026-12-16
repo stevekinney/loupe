@@ -84,6 +84,23 @@ function describeChange(change) {
 }
 
 // src/verify/page-ready.ts
+async function settleDom(page) {
+  await page.waitForLoadState("networkidle", { timeout: 3000 }).catch(() => {
+    return;
+  });
+  return page.waitForFunction(() => new Promise((done) => {
+    let timer = setTimeout(() => done(true), 500);
+    new MutationObserver(() => {
+      clearTimeout(timer);
+      timer = setTimeout(() => done(true), 500);
+    }).observe(document.documentElement, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      characterData: true
+    });
+  }), undefined, { timeout: 5000 }).then(() => true).catch(() => false);
+}
 async function waitForExpectedState(page, selector) {
   return page.locator(selector).first().waitFor({ state: "visible", timeout: 5000 }).then(() => true, () => false);
 }
@@ -487,18 +504,7 @@ async function captureCell(browser, folder, page, width, theme) {
     await tab.evaluate(() => document.fonts.ready.then(() => {
       return;
     }));
-    const settled = await tab.waitForFunction(() => new Promise((done) => {
-      let timer = setTimeout(() => done(true), 500);
-      new MutationObserver(() => {
-        clearTimeout(timer);
-        timer = setTimeout(() => done(true), 500);
-      }).observe(document.documentElement, {
-        subtree: true,
-        childList: true,
-        attributes: true,
-        characterData: true
-      });
-    }), undefined, { timeout: 5000 }).then(() => true).catch(() => false);
+    const settled = await settleDom(tab);
     const modalOpen = await isModalOpen(tab);
     const image = await tab.screenshot({
       fullPage: !modalOpen,
@@ -564,8 +570,8 @@ var plugin_default = {
   name: "loupe",
   displayName: "Loupe",
   icon: "./assets/icon.png",
-  version: "0.10.0",
-  description: "Design guidance, interface rules and visual verification for coding agents: a design step before building, 277 known UI defects each with its fix and check, and screenshots of every state reviewed before the work is called done.",
+  version: "0.11.0",
+  description: "Design guidance, interface rules and visual verification for coding agents: a design step before building, 279 known UI defects each with its fix and check, and screenshots of every state reviewed before the work is called done.",
   author: { name: "Lost Gradient", url: "https://github.com/stevekinney" },
   homepage: "https://github.com/stevekinney/loupe",
   repository: "https://github.com/stevekinney/loupe",
@@ -24861,6 +24867,7 @@ async function reachState(page, url, options) {
   }
   if (options.readySelector && !await waitForExpectedState(page, options.readySelector))
     return `expected state never became visible (${options.readySelector})`;
+  await settleDom(page);
   return;
 }
 var titleOf = (id) => defects.find((defect) => defect.id === id)?.title ?? "";

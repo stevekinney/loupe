@@ -24149,6 +24149,23 @@ var allProbes = [
 ].sort((a, b) => a.id.localeCompare(b.id));
 
 // src/verify/page-ready.ts
+async function settleDom(page) {
+  await page.waitForLoadState("networkidle", { timeout: 3000 }).catch(() => {
+    return;
+  });
+  return page.waitForFunction(() => new Promise((done) => {
+    let timer = setTimeout(() => done(true), 500);
+    new MutationObserver(() => {
+      clearTimeout(timer);
+      timer = setTimeout(() => done(true), 500);
+    }).observe(document.documentElement, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      characterData: true
+    });
+  }), undefined, { timeout: 5000 }).then(() => true).catch(() => false);
+}
 async function waitForExpectedState(page, selector) {
   return page.locator(selector).first().waitFor({ state: "visible", timeout: 5000 }).then(() => true, () => false);
 }
@@ -24195,6 +24212,7 @@ async function reachState(page, url, options) {
   }
   if (options.readySelector && !await waitForExpectedState(page, options.readySelector))
     return `expected state never became visible (${options.readySelector})`;
+  await settleDom(page);
   return;
 }
 var titleOf = (id) => defects.find((defect) => defect.id === id)?.title ?? "";
