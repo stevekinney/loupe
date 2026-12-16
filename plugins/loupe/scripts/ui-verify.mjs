@@ -14567,7 +14567,7 @@ var probes12 = [
     async run({ scope }) {
       const outcome = await scope.evaluate((root) => {
         const name = (element) => `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
-        const multiline = "textarea, [contenteditable=''], [contenteditable='true'], [role='textbox']";
+        const multiline = "textarea, [contenteditable=''], [contenteditable='true'], [contenteditable='plaintext-only'], [role='textbox']";
         const anyField = `${multiline}, input:not([type='hidden']):not([type='checkbox']):not([type='radio']):not([type='submit']):not([type='button']):not([type='reset']):not([type='image']):not([type='file']):not([type='range']):not([type='color']), select`;
         const submitName = /^(send|post|reply|comment|submit|add|ask|save)\b/i;
         const shown = (element) => element.checkVisibility({ visibilityProperty: true }) && element.getBoundingClientRect().width > 0;
@@ -18790,6 +18790,9 @@ var probes17 = [
           const frame = scroller === document.scrollingElement || scroller === document.documentElement || getComputedStyle(bar).position === "fixed" ? { width: window.innerWidth, height: window.innerHeight } : { width: scroller.clientWidth, height: scroller.clientHeight };
           const barRect = bar.getBoundingClientRect();
           if (barRect.width < frame.width * 0.5 || barRect.height > frame.height * 0.5)
+            continue;
+          const frameTop = scroller === document.scrollingElement || scroller === document.documentElement || getComputedStyle(bar).position === "fixed" ? 0 : scroller.getBoundingClientRect().top;
+          if (barRect.top + barRect.height / 2 - frameTop < frame.height / 2)
             continue;
           measured++;
           const saved = scrollers.map((each) => each.scrollTop);

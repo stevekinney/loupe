@@ -887,7 +887,7 @@ export const probes: Probe[] = [
         const name = (element: Element) =>
           `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
         const multiline =
-          "textarea, [contenteditable=''], [contenteditable='true'], [role='textbox']";
+          "textarea, [contenteditable=''], [contenteditable='true'], [contenteditable='plaintext-only'], [role='textbox']";
         const anyField = `${multiline}, input:not([type='hidden']):not([type='checkbox']):not([type='radio']):not([type='submit']):not([type='button']):not([type='reset']):not([type='image']):not([type='file']):not([type='range']):not([type='color']), select`;
         const submitName = /^(send|post|reply|comment|submit|add|ask|save)\b/i;
         const shown = (element: Element) =>

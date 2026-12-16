@@ -841,6 +841,13 @@ test("UI-281 does not count a field inside the form that belongs to another form
   expect((await runProbe(mixed, false, "UI-281")).status).toBe("fail");
 });
 
+test("UI-281 treats a plaintext-only editable composer as a multi-line field", async () => {
+  const editable = page(
+    `<form style="width:360px"><div contenteditable="plaintext-only" aria-label="Message" style="min-height:72px;border:1px solid #ccc"></div><div style="margin-top:48px"><button type="submit">Send</button></div></form>`,
+  );
+  expect((await runProbe(editable, false, "UI-281")).status).toBe("fail");
+});
+
 test("UI-281 counts a field outside the form that names it with the form attribute", async () => {
   const two = page(
     `<form id="composer" style="width:320px"><textarea aria-label="Message" rows="3" style="width:100%"></textarea></form><input form="composer" aria-label="Subject"><button type="submit" form="composer" style="margin-top:48px">Send</button>`,
@@ -1164,6 +1171,13 @@ test("UI-285 measures a pane nested at the end of another scrolling pane", async
     );
   expect(await runProbe(nested("64px"), false, "UI-285")).toEqual({ status: "pass" });
   expect((await runProbe(nested("0"), false, "UI-285")).status).toBe("fail");
+});
+
+test("UI-285 leaves a sticky header that sets bottom alone", async () => {
+  const header = page(
+    `<style>body{margin:0}</style><header style="position:sticky;top:0;bottom:0;height:56px;background:#eef;display:flex;gap:8px;align-items:center;padding:0 16px"><button>Menu</button><button>Search</button></header><main>${Array.from({ length: 60 }, (_, index) => `<p style="margin:0;padding:10px 16px">Line ${index + 1}</p>`).join("")}</main>`,
+  );
+  expect((await runProbe(header, false, "UI-285")).status).not.toBe("fail");
 });
 
 test("UI-285 tests each text fragment, not the box around all of them", async () => {

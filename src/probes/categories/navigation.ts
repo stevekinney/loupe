@@ -1787,6 +1787,12 @@ export const probes: Probe[] = [
             const barRect = bar.getBoundingClientRect();
             // A floating button or a side panel is not a bar across the bottom.
             if (barRect.width < frame.width * 0.5 || barRect.height > frame.height * 0.5) continue;
+            // A header that happens to set `bottom` is docked to the top, not the bottom, of its frame.
+            const frameTop =
+              scroller === document.scrollingElement || scroller === document.documentElement || getComputedStyle(bar).position === "fixed"
+                ? 0
+                : scroller.getBoundingClientRect().top;
+            if (barRect.top + barRect.height / 2 - frameTop < frame.height / 2) continue;
             measured++;
             const saved = scrollers.map((each) => each.scrollTop);
             // An instant jump, so a scroller with `scroll-behavior: smooth` is at the end before measuring.
