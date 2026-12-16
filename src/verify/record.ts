@@ -53,7 +53,15 @@ export type Cell = {
 export type Column = { left: number; right: number; heading: string };
 
 export type Listener =
-  | { checked: true; pid: number; directory: string; inCheckout: boolean }
+  | {
+      checked: true;
+      pid: number;
+      directory: string;
+      inCheckout: boolean;
+      /** The git checkout the serving folder is in, and its commit; null when it is not in one. Absent in older records. */
+      checkout?: string | null;
+      commit?: string | null;
+    }
   | { checked: false; reason: string };
 
 export type ProbeRun = {
@@ -142,6 +150,8 @@ export function coverageGaps(options: {
   boardsOnly?: boolean;
   themes: Theme[];
   probesSelected: boolean;
+  /** True when no category or rule was named, so the rendered-measurement probes ran and the scripted ones did not. */
+  defaultProbes?: boolean;
   base: string | null;
   /** Pages captured after scripted steps. */
   steppedPages?: string[];
@@ -179,6 +189,10 @@ export function coverageGaps(options: {
     gaps.push(
       "Rendered-measurement and interaction rules: no probes were selected (pass --category or --rules).",
     );
+  if (options.probesSelected && options.defaultProbes)
+    gaps.push(
+      "Scripted-interaction rules were not run: no --category or --rules was given, so only the rendered-measurement probes ran.",
+    );
   if (!options.base)
     gaps.push(
       "Weakened checks: no --base was given, so the diff was not searched for added skip, only, todo, @ts-ignore or eslint-disable.",
@@ -193,6 +207,23 @@ export type Readiness = {
   warmVerdicts: string[];
   notVerified: string[];
 };
+
+/**
+ * Whether a page served from outside the checkout capture ran in is a problem. It is only when both folders are git
+ * checkouts at different commits, since then the page shows code the record's commit does not name. A different
+ * checkout at the same commit, or a folder that is not a checkout, cannot be compared and is listed instead. A record
+ * written before listeners carried a commit keeps the old rule.
+ */
+function servedFromElsewhere(
+  record: VerificationRecord,
+  listener: Extract<Listener, { checked: true }>,
+): "same" | "blocker" | "unverified" {
+  if (listener.inCheckout) return "same";
+  if (listener.commit === undefined) return "blocker";
+  if (listener.commit && record.commit && listener.commit !== record.commit.sha)
+    return "blocker";
+  return "unverified";
+}
 
 /** Ready means every cell was captured cleanly and judged ok, nothing failed, and the page came from this checkout. */
 export function assessReadiness(
@@ -244,9 +275,9 @@ export function assessReadiness(
       if (row.status === "fail")
         blockers.push(`${row.id} failed on ${run.cell ?? run.page}: ${row.detail}`);
   for (const [origin, listener] of Object.entries(record.environment.listeners))
-    if (listener.checked && !listener.inCheckout)
+    if (listener.checked && servedFromElsewhere(record, listener) === "blocker")
       blockers.push(
-        `${origin} is served from ${listener.directory}, not from this checkout (${record.checkout}).`,
+        `${origin} is served from ${listener.directory}${listener.commit ? ` (a checkout at ${listener.commit.slice(0, 12)})` : ""}, not from this checkout (${record.checkout}${record.commit ? ` at ${record.commit.sha.slice(0, 12)}` : ""}).`,
       );
   for (const hit of record.weakenedChecks ?? [])
     blockers.push(
@@ -265,9 +296,16 @@ export function assessReadiness(
     for (const row of run.rows)
       if (row.status === "not-verified")
         notVerified.push(`${row.id} on ${run.cell ?? run.page}: ${row.detail}`);
-  for (const [origin, listener] of Object.entries(record.environment.listeners))
+  for (const [origin, listener] of Object.entries(record.environment.listeners)) {
     if (!listener.checked)
       notVerified.push(`Which checkout serves ${origin}: ${listener.reason}`);
+    else if (servedFromElsewhere(record, listener) === "unverified")
+      notVerified.push(
+        listener.commit && record.commit?.sha === listener.commit
+          ? `${origin} is served from ${listener.directory}, a different checkout at the same commit as this one (${record.checkout}); uncommitted changes in either were not compared.`
+          : `${origin} is served from ${listener.directory}, not the folder capture ran in (${record.checkout}), and one of them is not a git checkout, so whether the page shows this code was not compared.`,
+      );
+  }
   for (const cell of record.cells) {
     if (cell.unsettled)
       notVerified.push(

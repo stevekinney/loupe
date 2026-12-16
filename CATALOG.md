@@ -1,6 +1,6 @@
 # The Loupe catalog
 
-Every defect Loupe looks for: 277 rules in 25 areas. Each rule names the defect, why it fails the person using the screen, and the fix, with a picture of the defect on the left and the fixed version on the right. This page is generated from `src/catalog/defects.json`; don't edit it by hand.
+Every defect Loupe looks for: 279 rules in 25 areas. Each rule names the defect, why it fails the person using the screen, and the fix, with a picture of the defect on the left and the fixed version on the right. This page is generated from `src/catalog/defects.json`; don't edit it by hand.
 
 The pictures are screenshots of `fixtures/specimens.html`, which holds every rule as a planted defect beside its fixed control. Open it from a checkout to try the ones that respond to hover, focus or typing. A still can't show a defect that only appears on interaction, at another width, or over time, so some pairs look alike.
 
@@ -9,7 +9,7 @@ The pictures are screenshots of `fixtures/specimens.html`, which holds every rul
 | Check | Rules |
 | :-- | --: |
 | Source pattern | 15 |
-| Rendered measurement | 103 |
+| Rendered measurement | 105 |
 | Accessibility engine | 11 |
 | Scripted interaction | 116 |
 | Human judgment | 32 |
@@ -21,8 +21,8 @@ A source pattern is a search over the changed files. A rendered measurement read
 | Area | Rules | Covers |
 | :-- | --: | :-- |
 | [Overflow and clipping](#overflow-and-clipping) | 12 | Content that escapes, gets cut off, or pushes its neighbors around. |
-| [Alignment and spacing](#alignment-and-spacing) | 13 | Edges, gaps, and rhythm that drift because nothing shared a system. |
-| [Typography](#typography) | 12 | Text that is harder to read than it needs to be. |
+| [Alignment and spacing](#alignment-and-spacing) | 14 | Edges, gaps, and rhythm that drift because nothing shared a system. |
+| [Typography](#typography) | 13 | Text that is harder to read than it needs to be. |
 | [Color and contrast](#color-and-contrast) | 11 | Color that hides information or carries it alone. |
 | [Forms](#forms) | 10 | Inputs that make people guess, retype, or fail. |
 | [Buttons and controls](#buttons-and-controls) | 10 | Actions that are hard to find, hit, or trust. |
@@ -204,6 +204,12 @@ The inner panel draws its own border, corner and shadow a few pixels inside the 
 
 ![A card inside a card: the defect on the left, the fix on the right](fixtures/catalog/UI-277.png)
 
+### UI-278 A group heading off its rows' text edge
+
+The rows took an inset and the heading above them did not, or the other way round, so the heading's first letter starts a few pixels left or right of the text it names. The near miss reads as a mistake: too small to be an indent, too large to be rounding. It shows up when a grouped table stacks into cards on a phone. The fix: Give the heading and its rows the same inline padding, from one shared value, so their text starts on one edge. Indent a nested level by a full step (20px or more), never by a few pixels. Checked by: rendered measurement.
+
+![A group heading off its rows' text edge: the defect on the left, the fix on the right](fixtures/catalog/UI-278.png)
+
 ## Typography
 
 Text that is harder to read than it needs to be. The checks and pass conditions are in the [Typography card](plugins/loupe/skills/ui-rules/references/type.md).
@@ -279,6 +285,12 @@ The label column is narrower than its longest word, so “Organization” is cut
 A wide button takes most of the row, so the sentence beside it is squeezed into a strip that fits one word on each line. The fix: Give the text the width: stack the row, let the neighbour drop below, or set a min-width on the text so it wraps before it is squeezed. Checked by: rendered measurement.
 
 ![A column so narrow it fits one word a line: the defect on the left, the fix on the right](fixtures/catalog/UI-275.png)
+
+### UI-279 Punctuation stranded on a line of its own
+
+When a long token (a URL, a hash, a quoted string) fills the row, the comma, full stop or closing bracket that follows it has nowhere to go and wraps onto a line by itself. A lone comma on a line reads as a rendering glitch, and in a code block it looks like a line of source that is not there. The fix: Let the long line scroll (white-space: pre with overflow-x: auto) instead of wrapping a code block, or give the token a break opportunity before its last characters so the punctuation travels with a piece of the word. Do not rely on overflow-wrap: anywhere or word-break alone for text that ends in punctuation. Checked by: rendered measurement.
+
+![Punctuation stranded on a line of its own: the defect on the left, the fix on the right](fixtures/catalog/UI-279.png)
 
 ## Color and contrast
 

@@ -1,5 +1,5 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { repositoryRoot } from "../generate/generate";
@@ -50,6 +50,8 @@ test("the committed ui-verify.mjs captures, refuses a reference before every cel
     `shop=${page}`,
     "--widths",
     "375",
+    "--rules",
+    "UI-005",
     "--out",
     folder,
   );
@@ -178,7 +180,7 @@ test("declared evidence blocks approval when the named state or required target 
     const capture = verify(
       "capture", "--page", `settled=${url}`, "--page", `restart=${url}`,
       "--ready", "settled=#ready", "--ready", "restart=#pending-restart",
-      "--require-probe", "settled=UI-178", "--require-probe", "restart=UI-178",
+      "--require-probe", "settled=UI-178", "--require-probe", "restart=UI-178", "--rules", "UI-178",
       "--widths", "1280", "--out", output,
     );
     expect({ code: capture.code, error: capture.code === 0 ? "" : capture.error }).toEqual({ code: 0, error: "" });
@@ -218,7 +220,7 @@ test("steps capture a state the URL cannot reach, a failed step blocks, and a ta
       "--step", "broken=click:#missing", "--step", "broken=click:#open",
       "--ready", "open=#confirm[open]",
       "--require-probe", "open=UI-178", "--probe-scope", "open=#confirm",
-      "--require-probe", "broken=UI-178",
+      "--require-probe", "broken=UI-178", "--rules", "UI-178",
       "--widths", "375", "--out", output,
     );
     expect({ code: capture.code, error: capture.code === 0 ? "" : capture.error }).toEqual({ code: 0, error: "" });
@@ -285,6 +287,8 @@ test("pages captured with --same-frame block when their main columns end at diff
         `goals=${goals}`,
         "--widths",
         "375,1280",
+        "--rules",
+        "UI-001",
         "--out",
         join(fixture, out),
         ...extra,
@@ -410,7 +414,7 @@ test("a required probe cannot use a passing control outside the declared scope",
     const capture = verify(
       "capture", "--page", `table=${url}`, "--page", `filter=${url}`,
       "--probe-scope", "table=#table", "--probe-scope", "filter=#filter",
-      "--require-probe", "table=UI-178", "--require-probe", "filter=UI-178",
+      "--require-probe", "table=UI-178", "--require-probe", "filter=UI-178", "--rules", "UI-178",
       "--widths", "320", "--out", output,
     );
     expect({ code: capture.code, error: capture.code === 0 ? "" : capture.error }).toEqual({ code: 0, error: "" });
@@ -525,3 +529,135 @@ test("a board without a canvas runtime, a bad width, or a missing file is refuse
     rmSync(empty, { recursive: true, force: true });
   }
 }, 30_000);
+
+test("capture with no --category or --rules runs every rendered-measurement probe", async () => {
+  const { allProbes } = await import("../probes/all");
+  const fixture = mkdtempSync(join(tmpdir(), "loupe-default-probes-"));
+  try {
+    const pagePath = join(fixture, "page.html");
+    writeFileSync(pagePath, `<!doctype html><title>Plain</title><main><h1>Plain page</h1><p>Some text.</p></main>`);
+    const output = join(fixture, "record");
+    const capture = verify("capture", "--page", `plain=file://${pagePath}`, "--widths", "375", "--out", output);
+    expect({ code: capture.code, error: capture.code === 0 ? "" : capture.error }).toEqual({ code: 0, error: "" });
+    const record = JSON.parse(readFileSync(join(output, "record.json"), "utf8"));
+    const expected = allProbes.filter((probe) => probe.tier === "dom").map((probe) => probe.id);
+    expect(record.probes).toHaveLength(1);
+    expect(record.probes[0].rows.map((row: { id: string }) => row.id)).toEqual(expected);
+    // The report names what the default left out, so a clean report is not read as covering scripted interaction.
+    const notVerified: string[] = record.notVerified;
+    expect(notVerified.some((line) => line.includes("Scripted-interaction"))).toBe(true);
+    expect(notVerified.some((line) => line.includes("no probes were selected"))).toBe(false);
+  } finally {
+    rmSync(fixture, { recursive: true, force: true });
+  }
+}, 60_000);
+
+test("capture names an unknown category and lists the valid keys", async () => {
+  const { categories } = await import("../catalog/load");
+  const capture = verify("capture", "--page", `shop=${page}`, "--category", "forms,nonsense", "--out", join(folder, "unknown-category"));
+  expect(capture.code).toBe(2);
+  expect(capture.error).toContain('Unknown category "nonsense"');
+  for (const category of categories) expect(capture.error).toContain(category.key);
+  expect(capture.error).not.toContain("No probes match");
+});
+
+// Capture run from a folder that is not the checkout serving the page. The server's folder is what lsof reports, so
+// these tests serve from a real temporary git repository.
+describe("the commit of a served page", () => {
+  const git = (directory: string, ...args: string[]) =>
+    Bun.spawnSync(["git", "-c", "commit.gpgsign=false", "-c", "user.name=Loupe Test", "-c", "user.email=test@example.com", ...args], {
+      cwd: directory,
+    }).stdout.toString().trim();
+  const repository = (parent: string, name: string, content: string) => {
+    const directory = join(parent, name);
+    mkdirSync(directory);
+    git(directory, "init", "-q");
+    writeFileSync(join(directory, "page.html"), `<!doctype html><title>${content}</title><main><h1>${content}</h1></main>`);
+    git(directory, "add", "page.html");
+    git(directory, "commit", "-q", "-m", content);
+    return { directory: realpathSync(directory), sha: git(directory, "rev-parse", "HEAD") };
+  };
+  /** A folder with this checkout's node_modules linked in, so Playwright resolves from it. */
+  const workingFolder = (parent: string, name: string) => {
+    const directory = join(parent, name);
+    mkdirSync(directory);
+    symlinkSync(join(repositoryRoot, "node_modules"), join(directory, "node_modules"));
+    return directory;
+  };
+  const serve = async (directory: string) => {
+    const server = Bun.spawn(
+      ["node", "-e", "const s=require('http').createServer((q,r)=>{r.setHeader('content-type','text/html');r.end(require('fs').readFileSync('page.html'))}).listen(0,'127.0.0.1',()=>console.log(s.address().port))"],
+      { cwd: directory, stdout: "pipe" },
+    );
+    const reader = server.stdout.getReader();
+    const port = Number(new TextDecoder().decode((await reader.read()).value).trim());
+    return { port, stop: () => server.kill() };
+  };
+  const captureFrom = (cwd: string, port: number, out: string) => {
+    const result = Bun.spawnSync(
+      ["node", script, "capture", "--page", `served=http://127.0.0.1:${port}/page.html`, "--widths", "375", "--rules", "UI-178", "--out", out],
+      { cwd },
+    );
+    expect({ code: result.exitCode, error: result.exitCode === 0 ? "" : result.stderr.toString() }).toEqual({ code: 0, error: "" });
+    const read = Bun.spawnSync(["node", script, "verdict", "--record", out, "--cell", "served@375-light", "--result", "ok", "--note", "seen"], { cwd });
+    expect(read.exitCode).toBe(0);
+    return JSON.parse(readFileSync(join(out, "record.json"), "utf8"));
+  };
+  const check = (cwd: string, out: string) => {
+    const result = Bun.spawnSync(["node", script, "check", "--record", out], { cwd });
+    return { code: result.exitCode, out: result.stdout.toString() };
+  };
+
+  test("is read from the served checkout when capture runs outside any git checkout", async () => {
+    const parent = mkdtempSync(join(tmpdir(), "loupe-served-"));
+    const served = repository(parent, "served", "Served");
+    const server = await serve(served.directory);
+    try {
+      const cwd = workingFolder(parent, "outside");
+      const record = captureFrom(cwd, server.port, join(parent, "record"));
+      expect(record.commit?.sha).toBe(served.sha);
+      expect(record.checkout).toBe(served.directory);
+      const report = check(cwd, join(parent, "record"));
+      expect(report.out).not.toContain("not from this checkout");
+    } finally {
+      server.stop();
+      rmSync(parent, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  test("still blocks when capture ran in another checkout at a different commit", async () => {
+    const parent = mkdtempSync(join(tmpdir(), "loupe-served-"));
+    const served = repository(parent, "served", "Served");
+    const other = repository(parent, "other", "Other");
+    const server = await serve(served.directory);
+    try {
+      symlinkSync(join(repositoryRoot, "node_modules"), join(other.directory, "node_modules"));
+      const record = captureFrom(other.directory, server.port, join(parent, "record"));
+      expect(record.commit?.sha).toBe(other.sha);
+      const report = check(other.directory, join(parent, "record"));
+      expect(report.code).toBe(1);
+      expect(report.out).toContain("not from this checkout");
+    } finally {
+      server.stop();
+      rmSync(parent, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  test("does not block when capture ran in another checkout at the same commit", async () => {
+    const parent = mkdtempSync(join(tmpdir(), "loupe-served-"));
+    const served = repository(parent, "served", "Served");
+    const clone = join(parent, "clone");
+    git(parent, "clone", "-q", served.directory, clone);
+    const server = await serve(served.directory);
+    try {
+      symlinkSync(join(repositoryRoot, "node_modules"), join(clone, "node_modules"));
+      captureFrom(clone, server.port, join(parent, "record"));
+      const report = check(clone, join(parent, "record"));
+      expect(report.out).not.toContain("not from this checkout");
+      expect(report.out).toContain("same commit");
+    } finally {
+      server.stop();
+      rmSync(parent, { recursive: true, force: true });
+    }
+  }, 30_000);
+});

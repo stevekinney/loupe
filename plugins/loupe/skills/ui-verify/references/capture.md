@@ -63,12 +63,11 @@ When a modal dialog (one opened with `showModal()`) or a visible element with `a
 
 ## Probes
 
-- **By area**: `--category forms,focus` runs every browser check in those areas.
+- **Default**: with no `--category` or `--rules`, every rendered-measurement check runs. The scripted-interaction checks do not, and the report lists them under Not verified.
+- **By area**: `--category forms,focus` runs every browser check, scripted ones included, in those areas. A key the catalog does not have is an error that names it and lists the valid keys.
 - **By rule**: `--rules UI-101,UI-142` runs the named rules.
 - **Required**: `--require-probe <page>=<ids>` names rules that must pass on every cell of that page, such as `--require-probe settings=UI-178`. The script runs them even when the category selection leaves them out. Missing, not applicable and not verified all block.
 - **Region**: `--probe-scope <page>=<selector>` limits that page's probes to one container. A selector matching no element or several gives a not verified result. The capture still shows the whole page.
-
-Without a selection, no probes run and the report lists them as a coverage gap.
 
 ## One frame across pages
 
@@ -78,7 +77,7 @@ Pages outside any group that place their column differently are listed under Not
 
 ## The served tree
 
-For a page on this machine, the script finds the process listening on the port and records the folder it runs from. A server started from another checkout or worktree is a blocker: you would be judging code that isn't yours. When the listener can't be read, the report lists it under Not verified.
+For a page on this machine, the script finds the process listening on the port and records the folder it runs from. A server started from another checkout or worktree at a different commit is a blocker: you would be judging code that isn't yours. A different checkout at the same commit, or a folder that isn't a git checkout, can't be compared, so the report lists it under Not verified. Run from a folder that isn't a git checkout, the record takes its commit and checkout from the folder serving the page. When the listener can't be read, the report lists that under Not verified too.
 
 ## A fix: compare against the base
 
