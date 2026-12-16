@@ -1842,7 +1842,8 @@ export const probes: Probe[] = [
                     bottom: part.bottom,
                   };
                   // Content the element or an ancestor clips is not on screen, so only the part inside every clipping box counts.
-                  for (let ancestor: Element | null = element; rect && ancestor && ancestor !== root.parentElement; ancestor = ancestor.parentElement) {
+                  // Clipping ancestors outside the scope hide content too, so the walk runs to the top of the document.
+                  for (let ancestor: Element | null = element; rect && ancestor; ancestor = ancestor.parentElement) {
                     const style = getComputedStyle(ancestor);
                     const clipsX = style.overflowX !== "visible";
                     const clipsY = style.overflowY !== "visible";

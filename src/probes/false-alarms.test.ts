@@ -1254,6 +1254,13 @@ test("UI-285 counts a bar that ignores pointer events as covering what is under 
   expect(await runProbe(passThrough("80px"), false, "UI-285")).toEqual({ status: "pass" });
 });
 
+test("UI-285 honours clipping by an ancestor outside the scope", async () => {
+  const clipped = page(
+    `<style>body{margin:0}</style><div style="height:300px;overflow:hidden"><section id="scope">${Array.from({ length: 40 }, (_, index) => `<p style="margin:0;padding:10px 16px">Line ${index + 1}</p>`).join("")}<div style="position:fixed;left:0;right:0;bottom:0;height:56px;background:#eef;display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:0 16px"><button>Cancel</button><button>Save</button></div></section></div>`,
+  );
+  expect((await runProbe(clipped, false, "UI-285", "#scope")).status).not.toBe("fail");
+});
+
 test("UI-285 tests each text fragment, not the box around all of them", async () => {
   const sideBar = page(
     `<main><p style="margin:0;line-height:40px">${"Words that fill every line of the paragraph across the page. ".repeat(60)}<br>End.</p></main><div style="position:fixed;right:0;bottom:0;width:60%;height:56px;background:#eef;display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:0 16px"><button>Cancel</button><button>Save</button></div>`,
@@ -1339,6 +1346,11 @@ test("UI-286 does not read a hidden display-contents wrapper inside a visible hi
 
 test("UI-286 takes a save action's name from its aria-label", async () => {
   expect(await runProbe(profile(`<p>Change a value to save</p><button type="button" aria-label="Save"><svg width="16" height="16"></svg></button>`), false, "UI-286")).toEqual({ status: "pass" });
+});
+
+test("UI-286 reads a hint held entirely by a display-contents element", async () => {
+  const whole = page(`<form style="width:320px"><label for="n">Display name</label><input id="n" value="Sam"><span style="display:contents">Change a value to save</span></form>`);
+  expect((await runProbe(whole, false, "UI-286")).status).toBe("fail");
 });
 
 test("UI-286 leaves other uses of the words alone", async () => {

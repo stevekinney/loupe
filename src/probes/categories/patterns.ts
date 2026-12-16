@@ -952,7 +952,7 @@ export const probes: Probe[] = [
           if (
             !hint.test(text) ||
             [...owner.children].some((child) => hint.test(visibleText(child))) ||
-            !shown(owner) ||
+            !renders(owner) ||
             owner.closest("button, a, label, option, script, style, [role='button']")
           )
             continue;

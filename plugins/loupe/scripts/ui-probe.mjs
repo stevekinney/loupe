@@ -18043,7 +18043,7 @@ var probes17 = [
                   top: part.top,
                   bottom: part.bottom
                 };
-                for (let ancestor = element;rect && ancestor && ancestor !== root.parentElement; ancestor = ancestor.parentElement) {
+                for (let ancestor = element;rect && ancestor; ancestor = ancestor.parentElement) {
                   const style = getComputedStyle(ancestor);
                   const clipsX = style.overflowX !== "visible";
                   const clipsY = style.overflowY !== "visible";
@@ -19749,7 +19749,7 @@ var probes19 = [
         };
         for (const owner of [root, ...root.querySelectorAll("*")]) {
           const text = visibleText(owner);
-          if (!hint.test(text) || [...owner.children].some((child) => hint.test(visibleText(child))) || !shown(owner) || owner.closest("button, a, label, option, script, style, [role='button']"))
+          if (!hint.test(text) || [...owner.children].some((child) => hint.test(visibleText(child))) || !renders(owner) || owner.closest("button, a, label, option, script, style, [role='button']"))
             continue;
           let container = owner.closest("form");
           for (let ancestor = owner.parentElement;!container && ancestor; ancestor = ancestor.parentElement) {
