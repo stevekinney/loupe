@@ -1245,6 +1245,15 @@ test("UI-285 measures absolutely positioned rows that scroll beneath the bar", a
   expect((await runProbe(virtual("1200px"), false, "UI-285")).status).toBe("fail");
 });
 
+test("UI-285 counts a bar that ignores pointer events as covering what is under it", async () => {
+  const passThrough = (padding: string) =>
+    page(
+      `<style>body{margin:0}main{padding-bottom:${padding}}</style><main>${Array.from({ length: 40 }, (_, index) => `<p style="margin:0;padding:10px 16px">Line ${index + 1}</p>`).join("")}</main><div style="position:fixed;left:0;right:0;bottom:0;height:56px;background:#eef;pointer-events:none;display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:0 16px"><button style="pointer-events:auto">Cancel</button><button style="pointer-events:auto">Save</button></div>`,
+    );
+  expect((await runProbe(passThrough("0"), false, "UI-285")).status).toBe("fail");
+  expect(await runProbe(passThrough("80px"), false, "UI-285")).toEqual({ status: "pass" });
+});
+
 test("UI-285 tests each text fragment, not the box around all of them", async () => {
   const sideBar = page(
     `<main><p style="margin:0;line-height:40px">${"Words that fill every line of the paragraph across the page. ".repeat(60)}<br>End.</p></main><div style="position:fixed;right:0;bottom:0;width:60%;height:56px;background:#eef;display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:0 16px"><button>Cancel</button><button>Save</button></div>`,

@@ -18822,6 +18822,9 @@ var probes17 = [
           const saved = scrollers.map((each) => each.scrollTop);
           const jump = (each, top) => each.scrollTo({ top, behavior: "instant" });
           let covered = null;
+          const lift = document.createElement("style");
+          lift.textContent = "*{pointer-events:auto !important}";
+          document.head.append(lift);
           try {
             for (const each of scrollers)
               jump(each, each.scrollHeight);
@@ -18892,6 +18895,7 @@ var probes17 = [
               }
             }
           } finally {
+            lift.remove();
             scrollers.forEach((each, index) => jump(each, saved[index]));
           }
           if (covered) {

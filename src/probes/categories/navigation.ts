@@ -1801,6 +1801,10 @@ export const probes: Probe[] = [
             // An instant jump, so a scroller with `scroll-behavior: smooth` is at the end before measuring.
             const jump = (each: Element, top: number) => each.scrollTo({ top, behavior: "instant" });
             let covered: { element: Element; overlap: number } | null = null;
+            // Hit testing follows paint order only when every box can be hit, so pointer-events is lifted while measuring.
+            const lift = document.createElement("style");
+            lift.textContent = "*{pointer-events:auto !important}";
+            document.head.append(lift);
             try {
               for (const each of scrollers) jump(each, each.scrollHeight);
               const dock = bar.getBoundingClientRect();
@@ -1868,6 +1872,7 @@ export const probes: Probe[] = [
                 }
               }
             } finally {
+              lift.remove();
               scrollers.forEach((each, index) => jump(each, saved[index]!));
             }
             if (covered) {
