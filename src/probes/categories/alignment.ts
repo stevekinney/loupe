@@ -1454,6 +1454,7 @@ export const probes: Probe[] = [
           for (let node = walker.nextNode(); node; node = walker.nextNode())
             if (
               node.textContent?.trim() &&
+              renders(node.parentElement) &&
               !node.parentElement?.closest(controls) &&
               // The words of a native radio sit in its label, beside the input and not inside it.
               !node.parentElement?.closest("label")?.querySelector(controls)

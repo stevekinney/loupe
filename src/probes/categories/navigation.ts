@@ -1805,6 +1805,16 @@ export const probes: Probe[] = [
                 if (bar.contains(element) || element.contains(bar)) continue;
                 const style = getComputedStyle(element);
                 if (["fixed", "absolute", "sticky"].includes(style.position)) continue;
+                // Whatever sits inside a floating overlay is painted above the bar, not under it, unless the overlay
+                // is itself a scrolling region or holds one.
+                let floating = false;
+                for (let up = element.parentElement; up && up !== root.parentElement && !floating; up = up.parentElement)
+                  if (
+                    ["fixed", "absolute", "sticky"].includes(getComputedStyle(up).position) &&
+                    !scrollers.some((region) => region === up || up.contains(region))
+                  )
+                    floating = true;
+                if (floating) continue;
                 // A display:contents wrapper has no box, but its text renders where its parent's does.
                 if (getComputedStyle(element).display === "contents" ? !element.parentElement || !shown(element.parentElement) || getComputedStyle(element).visibility !== "visible" : !shown(element)) continue;
                 // Text is measured by where each rendered fragment is, so padding that reserves room for the bar is not

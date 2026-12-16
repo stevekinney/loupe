@@ -5979,7 +5979,7 @@ var probes2 = [
             return true;
           const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
           for (let node = walker.nextNode();node; node = walker.nextNode())
-            if (node.textContent?.trim() && !node.parentElement?.closest(controls) && !node.parentElement?.closest("label")?.querySelector(controls))
+            if (node.textContent?.trim() && renders(node.parentElement) && !node.parentElement?.closest(controls) && !node.parentElement?.closest("label")?.querySelector(controls))
               return false;
           return true;
         };
@@ -18008,6 +18008,12 @@ var probes17 = [
                 continue;
               const style = getComputedStyle(element);
               if (["fixed", "absolute", "sticky"].includes(style.position))
+                continue;
+              let floating = false;
+              for (let up = element.parentElement;up && up !== root.parentElement && !floating; up = up.parentElement)
+                if (["fixed", "absolute", "sticky"].includes(getComputedStyle(up).position) && !scrollers.some((region) => region === up || up.contains(region)))
+                  floating = true;
+              if (floating)
                 continue;
               if (getComputedStyle(element).display === "contents" ? !element.parentElement || !shown(element.parentElement) || getComputedStyle(element).visibility !== "visible" : !shown(element))
                 continue;

@@ -927,6 +927,13 @@ test("UI-282 treats native radios in labels as the control group", async () => {
   expect((await runProbe(radios, false, "UI-282")).status).toBe("fail");
 });
 
+test("UI-282 ignores hidden text when it classifies a control group", async () => {
+  const hiddenText = page(
+    `<div style="display:flex;gap:12px;align-items:center;width:340px">${longHeading}<div style="flex:none"><span hidden>Choose view</span><button>Table</button><button>Chart</button></div></div>`,
+  );
+  expect((await runProbe(hiddenText, false, "UI-282")).status).toBe("fail");
+});
+
 test("UI-282 counts only controls that render in the group", async () => {
   const hidden = page(
     `<div style="display:flex;gap:12px;align-items:center;width:340px">${longHeading}<div><button>Options</button><button hidden>Chart</button></div></div>`,
@@ -1206,6 +1213,13 @@ test("UI-285 leaves a sticky header that sets bottom alone", async () => {
     `<style>body{margin:0}</style><header style="position:sticky;top:0;bottom:0;height:56px;background:#eef;display:flex;gap:8px;align-items:center;padding:0 16px"><button>Menu</button><button>Search</button></header><main>${Array.from({ length: 60 }, (_, index) => `<p style="margin:0;padding:10px 16px">Line ${index + 1}</p>`).join("")}</main>`,
   );
   expect((await runProbe(header, false, "UI-285")).status).not.toBe("fail");
+});
+
+test("UI-285 ignores content inside a floating toast painted above the bar", async () => {
+  const toast = page(
+    `<style>body{margin:0}main{padding-bottom:80px}</style><main>${Array.from({ length: 5 }, (_, index) => `<p style="margin:0;padding:10px 16px">Line ${index + 1}</p>`).join("")}</main><div style="position:fixed;right:16px;bottom:8px;z-index:20;background:#fff;border:1px solid #ccc"><p style="margin:0;padding:8px">Saved</p></div><div style="position:fixed;left:0;right:0;bottom:0;height:56px;background:#eef;display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:0 16px"><button>Cancel</button><button>Save</button></div>`,
+  );
+  expect((await runProbe(toast, false, "UI-285")).status).not.toBe("fail");
 });
 
 test("UI-285 tests each text fragment, not the box around all of them", async () => {
