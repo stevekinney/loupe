@@ -18786,12 +18786,11 @@ var probes17 = [
           return element.checkVisibility({ visibilityProperty: true }) && rect.width > 0 && rect.height > 0;
         };
         const scrollersOf = (bar) => {
+          let stuckTo = null;
           if (getComputedStyle(bar).position === "sticky") {
-            for (let node = bar.parentElement;node && node !== document.documentElement && node !== document.body; node = node.parentElement) {
-              const overflow = getComputedStyle(node).overflowY;
-              if (/auto|scroll|overlay/.test(overflow))
-                return [node];
-            }
+            for (let node = bar.parentElement;node && node !== document.documentElement && node !== document.body && !stuckTo; node = node.parentElement)
+              if (/auto|scroll|overlay/.test(getComputedStyle(node).overflowY))
+                stuckTo = node;
           }
           const regions = [document.scrollingElement ?? document.documentElement];
           const ancestors = [];
@@ -18800,7 +18799,7 @@ var probes17 = [
           for (const element of [...ancestors.reverse(), root, ...root.querySelectorAll("*")])
             if (!bar.contains(element) && /auto|scroll|overlay/.test(getComputedStyle(element).overflowY) && element.scrollHeight > element.clientHeight + 1 && !regions.includes(element))
               regions.push(element);
-          return regions;
+          return { regions, frame: stuckTo ?? regions[0] };
         };
         const bars = [...root.querySelectorAll("*")].filter((element) => {
           const style = getComputedStyle(element);
@@ -18809,8 +18808,7 @@ var probes17 = [
         const findings = [];
         let measured = 0;
         for (const bar of bars) {
-          const scrollers = scrollersOf(bar);
-          const scroller = scrollers[0];
+          const { regions: scrollers, frame: scroller } = scrollersOf(bar);
           const frame = scroller === document.scrollingElement || scroller === document.documentElement || getComputedStyle(bar).position === "fixed" ? { width: window.innerWidth, height: window.innerHeight } : { width: scroller.clientWidth, height: scroller.clientHeight };
           const barRect = bar.getBoundingClientRect();
           if (barRect.width < frame.width * 0.5 || barRect.height > frame.height * 0.5)

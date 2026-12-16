@@ -1740,17 +1740,16 @@ export const probes: Probe[] = [
               rect.height > 0
             );
           };
-          const scrollersOf = (bar: Element): Element[] => {
+          const scrollersOf = (bar: Element): { regions: Element[]; frame: Element } => {
+            // A sticky bar sticks inside its nearest scrolling ancestor, which is the frame it docks to.
+            let stuckTo: Element | null = null;
             if (getComputedStyle(bar).position === "sticky") {
               for (
                 let node = bar.parentElement;
-                node && node !== document.documentElement && node !== document.body;
+                node && node !== document.documentElement && node !== document.body && !stuckTo;
                 node = node.parentElement
-              ) {
-                const overflow = getComputedStyle(node).overflowY;
-                if (/auto|scroll|overlay/.test(overflow))
-                  return [node];
-              }
+              )
+                if (/auto|scroll|overlay/.test(getComputedStyle(node).overflowY)) stuckTo = node;
             }
             // A fixed bar overlays the viewport, so what it covers may sit in the document or in any scrolling region.
             // Every region is taken to its end, outer before inner, so a region that only reaches the bar once its
@@ -1767,7 +1766,7 @@ export const probes: Probe[] = [
                 !regions.includes(element)
               )
                 regions.push(element);
-            return regions;
+            return { regions, frame: stuckTo ?? regions[0]! };
           };
           const bars = [...root.querySelectorAll("*")].filter((element) => {
             const style = getComputedStyle(element);
@@ -1781,8 +1780,7 @@ export const probes: Probe[] = [
           const findings: { message: string; element: string }[] = [];
           let measured = 0;
           for (const bar of bars) {
-            const scrollers = scrollersOf(bar);
-            const scroller = scrollers[0]!;
+            const { regions: scrollers, frame: scroller } = scrollersOf(bar);
             const frame =
               scroller === document.scrollingElement || scroller === document.documentElement || getComputedStyle(bar).position === "fixed"
                 ? { width: window.innerWidth, height: window.innerHeight }

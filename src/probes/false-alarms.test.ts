@@ -1270,6 +1270,15 @@ test("UI-285 waits for rows that a scroll handler mounts before measuring", asyn
   expect(await runProbe(mounted("1664px"), false, "UI-285")).toEqual({ status: "pass" });
 });
 
+test("UI-285 takes a pane inside a sticky bar's scroller to its end", async () => {
+  const sticky = (padding: string) =>
+    page(
+      `<style>html,body{margin:0;height:100%;overflow:hidden}.shell{height:100vh;overflow-y:auto}.pane{height:100vh;overflow-y:auto}ul{list-style:none;margin:0;padding:0 0 ${padding}}</style><div class="shell"><div style="height:120vh">Intro</div><div class="pane"><ul>${Array.from({ length: 30 }, (_, index) => `<li style="padding:10px 0">Row ${index + 1}</li>`).join("")}</ul></div><div style="position:sticky;bottom:0;margin-top:-56px;height:56px;background:#eef;display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:0 16px"><button>Cancel</button><button>Save</button></div></div>`,
+    );
+  expect(await runProbe(sticky("64px"), false, "UI-285")).toEqual({ status: "pass" });
+  expect((await runProbe(sticky("0"), false, "UI-285")).status).toBe("fail");
+});
+
 test("UI-285 tests each text fragment, not the box around all of them", async () => {
   const sideBar = page(
     `<main><p style="margin:0;line-height:40px">${"Words that fill every line of the paragraph across the page. ".repeat(60)}<br>End.</p></main><div style="position:fixed;right:0;bottom:0;width:60%;height:56px;background:#eef;display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:0 16px"><button>Cancel</button><button>Save</button></div>`,
