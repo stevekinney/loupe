@@ -6,7 +6,7 @@
 import type { Page } from "playwright";
 
 export type Step =
-  | { kind: "click" | "hover" | "focus" | "wait"; selector: string }
+  | { kind: "click" | "hover" | "focus" | "wait" | "scroll"; selector: string }
   | { kind: "fill"; selector: string; value: string }
   | { kind: "press"; key: string };
 
@@ -16,9 +16,25 @@ export type StepOutcome = {
   ok: boolean;
   /** First line of the browser's error when the step failed. */
   error?: string;
+  /** Why the step was not applied, when it could not apply in this cell. The step is not a failure. */
+  skipped?: string;
 };
 
-export const stepKinds = ["click", "hover", "focus", "fill", "press", "wait"];
+export const touchHoverReason =
+  "a touch device has no hover, so this step was not applied in a touch cell";
+
+export const touchWaitReason =
+  "this waits for what a hover shows, and a touch cell skipped that hover";
+
+export const stepKinds = [
+  "click",
+  "hover",
+  "focus",
+  "fill",
+  "press",
+  "wait",
+  "scroll",
+];
 
 const stepTimeout = 5_000;
 
@@ -42,7 +58,7 @@ function selectorEnd(rest: string): number {
   return -1;
 }
 
-/** Parses `click:<selector>`, `hover:<selector>`, `focus:<selector>`, `fill:<selector>=<value>`, `press:<key>`, `wait:<selector>`. */
+/** Parses `click:<selector>`, `hover:<selector>`, `focus:<selector>`, `fill:<selector>=<value>`, `press:<key>`, `wait:<selector>`, `scroll:top` or `scroll:<selector>`. */
 export function parseStep(action: string): Step {
   const split = action.indexOf(":");
   const kind = action.slice(0, split);
@@ -62,7 +78,10 @@ export function parseStep(action: string): Step {
       value: rest.slice(equals + 1),
     };
   }
-  return { kind: kind as "click" | "hover" | "focus" | "wait", selector: rest };
+  return {
+    kind: kind as "click" | "hover" | "focus" | "wait" | "scroll",
+    selector: rest,
+  };
 }
 
 /** Groups repeated `<page>=<action>` entries by page, keeping each page's steps in the order given. */
@@ -104,6 +123,14 @@ async function runStep(page: Page, step: Step): Promise<void> {
       return target.fill(step.value, { timeout: stepTimeout });
     case "wait":
       return target.waitFor({ state: "visible", timeout: stepTimeout });
+    case "scroll":
+      // `scroll:top` puts the page back at its top, where a sticky or fixed element sits as it does on load; any
+      // other target is brought to the middle of the window.
+      if (step.selector === "top")
+        return page.evaluate(() => window.scrollTo(0, 0));
+      return target.evaluate((element) =>
+        element.scrollIntoView({ block: "center", behavior: "instant" }),
+      );
   }
 }
 
@@ -111,14 +138,31 @@ async function runStep(page: Page, step: Step): Promise<void> {
 export async function runSteps(
   page: Page,
   steps: { action: string; step: Step }[],
+  options: { touch?: boolean } = {},
 ): Promise<StepOutcome[]> {
   const outcomes: StepOutcome[] = [];
+  let hoverSkipped = false;
   for (const { action, step } of steps) {
+    // A phone has no pointer to hover with. Hovering would show a state it cannot reach, so the step is left out
+    // and the outcome says so; later steps still run.
+    if (step.kind === "hover" && options.touch) {
+      hoverSkipped = true;
+      outcomes.push({ action, ok: true, skipped: touchHoverReason });
+      continue;
+    }
     const error = await runStep(page, step).then(
       () => null,
       (failure: Error) => failure.message.split("\n")[0] ?? "failed",
     );
-    outcomes.push(error === null ? { action, ok: true } : { action, ok: false, error });
+    // A wait that follows a skipped hover is waiting for what the hover would have shown. It cannot come true here,
+    // so it is skipped too, with the reason, instead of failing the cell for a state a phone does not have.
+    if (error !== null && step.kind === "wait" && hoverSkipped) {
+      outcomes.push({ action, ok: true, skipped: touchWaitReason });
+      continue;
+    }
+    outcomes.push(
+      error === null ? { action, ok: true } : { action, ok: false, error },
+    );
     if (error !== null) break;
   }
   return outcomes;

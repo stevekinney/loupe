@@ -119,14 +119,47 @@ async function documentScrollFindings(
     scrollWidth: document.documentElement.scrollWidth,
     innerWidth: window.innerWidth,
   }));
-  return metrics.scrollWidth > metrics.innerWidth
-    ? [
-        {
-          message: `document scrollWidth ${metrics.scrollWidth} > innerWidth ${metrics.innerWidth} at ${label}`,
-          element: "html",
-        },
-      ]
-    : [];
+  if (metrics.scrollWidth <= metrics.innerWidth) return [];
+  // Name what reaches past the window, so the finding can be traced: the visible elements whose right edge is farthest
+  // out and that no clipping ancestor holds in.
+  const reaching = await page.evaluate(() => {
+    const out: { name: string; right: number }[] = [];
+    for (const element of document.body.querySelectorAll<Element>("*")) {
+      const box = element.getBoundingClientRect();
+      if (box.width === 0 || box.height === 0) continue;
+      if (box.right <= window.innerWidth + 1) continue;
+      let held = false;
+      for (
+        let ancestor = element.parentElement;
+        ancestor && ancestor !== document.documentElement;
+        ancestor = ancestor.parentElement
+      ) {
+        const style = getComputedStyle(ancestor);
+        if (style.overflowX !== "visible") {
+          held =
+            ancestor.getBoundingClientRect().right <= window.innerWidth + 1;
+          if (held || style.overflowX !== "clip") break;
+        }
+      }
+      const style = getComputedStyle(element);
+      if (held || style.visibility === "hidden" || style.display === "none")
+        continue;
+      out.push({
+        name: `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`,
+        right: Math.round(box.right),
+      });
+    }
+    return out.sort((a, b) => b.right - a.right).slice(0, 3);
+  });
+  const culprits = reaching.length
+    ? `; reached by ${reaching.map((entry) => `${entry.name} to x=${entry.right}`).join(", ")}`
+    : "";
+  return [
+    {
+      message: `document scrollWidth ${metrics.scrollWidth} > innerWidth ${metrics.innerWidth} at ${label}${culprits}`,
+      element: "html",
+    },
+  ];
 }
 
 const fixtureViewportReason =
@@ -150,13 +183,21 @@ const probeList: Probe[] = [
             /** The right edge of the content that flows inside `element`, ignoring out-of-flow children such as badges and menus. */
             const contentRight = (element: HTMLElement) => {
               let max = -Infinity;
+              // What reaches farthest, so a finding names the culprit and not only the boxes that contain it.
+              let by = "";
+              const reach = (right: number, source: Element | null) => {
+                if (right > max) {
+                  max = right;
+                  by = source ? name(source) : "text";
+                }
+              };
               const visit = (node: Node) => {
                 if (node.nodeType === Node.TEXT_NODE) {
                   if (!node.textContent?.trim()) return;
                   const range = document.createRange();
                   range.selectNodeContents(node);
                   for (const line of range.getClientRects())
-                    if (line.width > 0) max = Math.max(max, line.right);
+                    if (line.width > 0) reach(line.right, node.parentElement);
                   return;
                 }
                 if (!(
@@ -171,13 +212,34 @@ const probeList: Probe[] = [
                 )
                   return;
                 const rect = node.getBoundingClientRect();
-                if (rect.width > 0) max = Math.max(max, rect.right);
+                // Padding and border that paint nothing are room kept for a focus ring or a hit area (often pulled
+                // back by a negative margin), not content: count such a box by its content edge. What it holds is
+                // visited below, so text and drawn children still count.
+                const edgeWidth =
+                  (parseFloat(style.paddingRight) || 0) +
+                  (parseFloat(style.borderRightWidth) || 0);
+                const paintsItsBox =
+                  node instanceof SVGElement ||
+                  /^(?:IMG|VIDEO|CANVAS|IFRAME|INPUT|SELECT|TEXTAREA|PICTURE)$/.test(
+                    node.tagName,
+                  ) ||
+                  !/^rgba\(\d+, \d+, \d+, 0\)$|^transparent$/.test(
+                    style.backgroundColor,
+                  ) ||
+                  style.backgroundImage !== "none" ||
+                  style.boxShadow !== "none" ||
+                  (parseFloat(style.borderRightWidth) > 0 &&
+                    style.borderRightStyle !== "none");
+                const right = paintsItsBox
+                  ? rect.right
+                  : rect.right - edgeWidth;
+                if (rect.width > 0) reach(right, node);
                 // A child that clips or scrolls its own overflow contains it.
                 if (style.overflowX !== "visible") return;
                 for (const child of node.childNodes) visit(child);
               };
               for (const child of element.childNodes) visit(child);
-              return max;
+              return { right: max, by };
             };
             // Visually hidden text (a box of 2px or less that clips, or one clipped away by clip or clip-path) lays out
             // at full width past its box on purpose, such as a table's header row kept for screen readers.
@@ -230,10 +292,10 @@ const probeList: Probe[] = [
               if (element.scrollWidth <= element.clientWidth + 1) continue;
               const limit =
                 rect.left + element.clientLeft + element.clientWidth;
-              const right = contentRight(element);
+              const { right, by } = contentRight(element);
               if (right > limit + 1 && !visuallyHidden(element)) {
                 findings.push({
-                  message: `scrollWidth ${element.scrollWidth} > clientWidth ${element.clientWidth} + 1: content reaches x=${Math.round(right)}, past the box edge at x=${Math.round(limit)}`,
+                  message: `scrollWidth ${element.scrollWidth} > clientWidth ${element.clientWidth} + 1: content reaches x=${Math.round(right)} (${by}), past the box edge at x=${Math.round(limit)}`,
                   element: name(element),
                 });
               }
@@ -596,6 +658,23 @@ const probeList: Probe[] = [
           probe.remove();
           return height;
         };
+        // A viewport that a looping animation carries its content through (a vertical marquee, a ticker) is longer
+        // than its box on purpose: every line passes the window in turn, and the loop's copy adds to the height.
+        const carriedPastByAnimation = (element: HTMLElement) =>
+          element.getAnimations({ subtree: true }).some((animation) => {
+            const effect = animation.effect as KeyframeEffect | null;
+            const target = effect?.target;
+            if (!effect || !target || target === element) return false;
+            if (!element.contains(target)) return false;
+            if (effect.getComputedTiming().iterations !== Infinity)
+              return false;
+            return effect
+              .getKeyframes()
+              .some(
+                (keyframe) =>
+                  "transform" in keyframe || "translate" in keyframe,
+              );
+          });
         documentElement.style.fontSize = "200%";
         try {
           for (const element of containers) {
@@ -620,7 +699,7 @@ const probeList: Probe[] = [
                   element: name(element),
                 });
               }
-            } else if (cut) {
+            } else if (cut && !carriedPastByAnimation(element)) {
               findings.push({
                 message: `scrollHeight ${element.scrollHeight} > clientHeight ${element.clientHeight} + 1 at 200% text size`,
                 element: name(element),
@@ -1148,9 +1227,64 @@ const probeList: Probe[] = [
         });
         if (rows.length === 0) return { applicable: false, findings: [] };
         const findings: { message: string; element: string }[] = [];
+        // The right edge of what a box paints. Padding and border that paint nothing are room kept for a focus ring or
+        // a hit area, often pulled back by a negative margin, so an unpainted box counts by its content edge.
+        const paintedRight = (node: HTMLElement | SVGElement) => {
+          const style = getComputedStyle(node);
+          const rect = node.getBoundingClientRect();
+          const paints =
+            node instanceof SVGElement ||
+            /^(?:IMG|VIDEO|CANVAS|IFRAME|INPUT|SELECT|TEXTAREA|PICTURE)$/.test(
+              node.tagName,
+            ) ||
+            !/^rgba\(\d+, \d+, \d+, 0\)$|^transparent$/.test(
+              style.backgroundColor,
+            ) ||
+            style.backgroundImage !== "none" ||
+            style.boxShadow !== "none" ||
+            (parseFloat(style.borderRightWidth) > 0 &&
+              style.borderRightStyle !== "none");
+          return paints
+            ? rect.right
+            : rect.right -
+                (parseFloat(style.paddingRight) || 0) -
+                (parseFloat(style.borderRightWidth) || 0);
+        };
+        const paintedExtent = (element: HTMLElement) => {
+          let max = -Infinity;
+          const visit = (node: Node) => {
+            if (node.nodeType === Node.TEXT_NODE) {
+              if (!node.textContent?.trim()) return;
+              const range = document.createRange();
+              range.selectNodeContents(node);
+              for (const line of range.getClientRects())
+                if (line.width > 0) max = Math.max(max, line.right);
+              return;
+            }
+            if (!(node instanceof HTMLElement || node instanceof SVGElement))
+              return;
+            const style = getComputedStyle(node);
+            if (
+              style.display === "none" ||
+              style.position === "absolute" ||
+              style.position === "fixed"
+            )
+              return;
+            if (node.getBoundingClientRect().width > 0)
+              max = Math.max(max, paintedRight(node));
+            if (style.overflowX !== "visible") return;
+            for (const child of node.childNodes) visit(child);
+          };
+          for (const child of element.childNodes) visit(child);
+          return max;
+        };
         const measure = (row: HTMLElement, condition: string) => {
           const rowRect = row.getBoundingClientRect();
-          if (row.scrollWidth > row.clientWidth + 1) {
+          const limit = rowRect.left + row.clientLeft + row.clientWidth;
+          if (
+            row.scrollWidth > row.clientWidth + 1 &&
+            paintedExtent(row) > limit + 1
+          ) {
             findings.push({
               message: `row scrollWidth ${row.scrollWidth} > clientWidth ${row.clientWidth} + 1 ${condition}`,
               element: name(row),
@@ -1159,7 +1293,8 @@ const probeList: Probe[] = [
           for (const child of row.children) {
             if (!inFlow(child)) continue;
             const rect = child.getBoundingClientRect();
-            if (rect.right > rowRect.right + 1) {
+            const childRight = paintedRight(child as HTMLElement);
+            if (childRight > rowRect.right + 1) {
               findings.push({
                 message: `child right edge ${Math.round(rect.right)} > row right edge ${Math.round(rowRect.right)} + 1 ${condition}`,
                 element: name(child),

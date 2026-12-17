@@ -23,6 +23,7 @@ Options:
   --ready <selector>   Wait for this page state before running checks
   --width <px>         Viewport width (default 1280)
   --height <px>        Viewport height (default 900)
+  --touch              Emulate a touch device (pointer: coarse); touch-only rules such as UI-125 run only with it
   --json               Print results as JSON
   --list               List the available rule IDs and exit
   --help               Show this help`;
@@ -38,6 +39,7 @@ async function main(): Promise<number> {
       width: { type: "string", default: "1280" },
       height: { type: "string", default: "900" },
       json: { type: "boolean", default: false },
+      touch: { type: "boolean", default: false },
       list: { type: "boolean", default: false },
       help: { type: "boolean", default: false },
     },
@@ -71,6 +73,7 @@ async function main(): Promise<number> {
       ...(values.ready === undefined ? {} : { readySelector: values.ready }),
       width: Number(values.width),
       height: Number(values.height),
+      touch: values.touch,
     });
   } finally {
     await browser.close();

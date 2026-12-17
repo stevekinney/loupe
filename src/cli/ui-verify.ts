@@ -7,21 +7,25 @@
  *   reference  records that a reference (design, prototype, base capture) is about to be opened
  *   compare    lists every box that moved between a base record and a candidate record
  *   check      prints the report and exits 0 when ready, 1 when not
+ *   decisions  validates ui.decisions.json and prints the entries a judge needs
  */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { arch, platform, release } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { captureCell, captureHeight } from "../verify/capture-cell";
 import { parseBoards, serveBoards } from "../verify/canvas-boards";
 import pluginManifest from "../../plugins/loupe/.claude-plugin/plugin.json";
-import {
-  type BoxMap,
-  describeChange,
-  diffBoxes,
-} from "../verify/boxes";
+import { type BoxMap, describeChange, diffBoxes } from "../verify/boxes";
 import {
   type Cell,
   type Ledger,
@@ -33,10 +37,16 @@ import {
   coverageGaps,
   emptyLedger,
   findWeakenedChecks,
+  defaultTouchBelow,
   fullWidths,
   quickWidths,
   renderReport,
 } from "../verify/record";
+import {
+  type Decision,
+  formatDecisions,
+  validateDecisions,
+} from "../verify/decisions";
 import { parseSteps } from "../verify/steps";
 import {
   categoryKeys,
@@ -52,24 +62,28 @@ const usage = `Usage: ui-verify <command> [options]
 
 Commands:
   capture    --page <name>=<url> (repeat for each page and state) [--tier quick|full]
-             [--widths 375,1280] [--themes light,dark] [--category <keys>] [--rules <ids>]
-             (with neither, every rendered-measurement probe runs)
+             [--widths 375,1280] [--themes light,dark] [--touch-below 600] (cells this wide or narrower emulate a
+             touch device, so pointer: coarse and hover: none match; 0 turns it off) [--category <keys>] [--rules <ids>]
+             (with neither, every rendered-measurement probe runs) [--scrollbars] (keep the browser's scrollbars, which
+             headless Chromium hides, so a persistent scrollbar cue can be seen)
              [--step <page>=<action>] (repeat; a page's steps run in order before its capture)
              [--ready <page>=<selector>] [--probe-scope <page>=<selector>]
              [--require-probe <page>=<ids>] (repeat per page)
              [--same-frame <page>,<page>,...] (repeat per group of pages that must share a main column)
-             [--base <git ref>] [--out <folder>]
+             [--base <git ref>] [--out <folder>] [--decisions <ui.decisions.json>] (check defaults to it)
              [--board <file>.dc.html@<width>] (repeat per Claude Design canvas board; its own width is its only width)
              [--board-root <folder>] (the design's folder, default .) [--runtime <support.js>]
   verdict    --record <folder> --cell <id> --result ok|problem --note "<one line>"
   reference  --record <folder> --path <what you are about to open>
   compare    --base <record folder> --candidate <record folder>
   check      --record <folder> [--revision <full commit SHA>] [--require-probe <page>=<ids>]
-             [--probe-scope <page>=<selector>]
+             [--probe-scope <page>=<selector>] [--decisions <ui.decisions.json>]
+  decisions  --file <ui.decisions.json> [--record <folder>] (validate, then print the recorded decisions;
+             with --record, only those that apply to its pages)
 
 Steps put a page into a state its URL can't reach. Each is one action:
   click:<selector>  hover:<selector>  focus:<selector>  wait:<selector>
-  fill:<selector>=<value>  press:<key>
+  fill:<selector>=<value>  press:<key>  scroll:top|<selector>
 Give the same URL a second --page name for each state, and its own steps.
 
 A page taller than the viewport is also written as viewport-height slices. Read the slices, not only the
@@ -158,25 +172,38 @@ function parsePages(entries: string[]): { name: string; url: string }[] {
   });
 }
 
-function pageOptions(entries: string[], option: string, pageNames: string[]): Map<string, string> {
+function pageOptions(
+  entries: string[],
+  option: string,
+  pageNames: string[],
+): Map<string, string> {
   const parsed = new Map<string, string>();
   for (const entry of entries) {
     const split = entry.indexOf("=");
     const name = entry.slice(0, split);
     const value = entry.slice(split + 1).trim();
     if (split < 1 || !pageNames.includes(name) || !value || parsed.has(name))
-      throw new Error(`--${option} needs <page>=<value> once per named page, got "${entry}"`);
+      throw new Error(
+        `--${option} needs <page>=<value> once per named page, got "${entry}"`,
+      );
     parsed.set(name, value);
   }
   return parsed;
 }
 
-function parseRequiredProbes(entries: string[], names: string[]): Map<string, string[]> {
+function parseRequiredProbes(
+  entries: string[],
+  names: string[],
+): Map<string, string[]> {
   const required = new Map<string, string[]>();
   for (const [page, value] of pageOptions(entries, "require-probe", names)) {
-    const ids = [...new Set(value.split(",").map((id) => id.trim().toUpperCase()))];
+    const ids = [
+      ...new Set(value.split(",").map((id) => id.trim().toUpperCase())),
+    ];
     if (selectProbes(ids.join(",")).length !== ids.length)
-      throw new Error(`--require-probe ${page} names an unknown or non-runnable probe. Run ui-probe --list.`);
+      throw new Error(
+        `--require-probe ${page} names an unknown or non-runnable probe. Run ui-probe --list.`,
+      );
     required.set(page, ids);
   }
   return required;
@@ -188,24 +215,45 @@ async function capture(
   const pages = parsePages((values.page as string[] | undefined) ?? []);
   const boards = parseBoards((values.board as string[] | undefined) ?? []);
   if (pages.length === 0 && boards.length === 0) {
-    console.error("capture needs at least one --page <name>=<url> or --board <file>.dc.html@<width>.");
+    console.error(
+      "capture needs at least one --page <name>=<url> or --board <file>.dc.html@<width>.",
+    );
     return 2;
   }
-  const boardWidths = new Map(boards.map((board) => [board.name, board.widths]));
-  for (const board of boards) pages.push({ name: board.name, url: `board:${board.file}` });
+  const decisionsPath =
+    values.decisions === undefined
+      ? undefined
+      : resolve(String(values.decisions));
+  if (decisionsPath) readDecisions(decisionsPath);
+  const boardWidths = new Map(
+    boards.map((board) => [board.name, board.widths]),
+  );
+  for (const board of boards)
+    pages.push({ name: board.name, url: `board:${board.file}` });
   const names = pages.map((page) => page.name);
   if (new Set(names).size !== names.length)
     throw new Error("Each --page needs a distinct name.");
-  const ready = pageOptions((values.ready as string[] | undefined) ?? [], "ready", names);
+  const ready = pageOptions(
+    (values.ready as string[] | undefined) ?? [],
+    "ready",
+    names,
+  );
   const steps = parseSteps((values.step as string[] | undefined) ?? [], names);
   const probeScopes = pageOptions(
-    (values["probe-scope"] as string[] | undefined) ?? [], "probe-scope", names,
+    (values["probe-scope"] as string[] | undefined) ?? [],
+    "probe-scope",
+    names,
   );
   const requiredProbes = parseRequiredProbes(
-    (values["require-probe"] as string[] | undefined) ?? [], names,
+    (values["require-probe"] as string[] | undefined) ?? [],
+    names,
   );
-  const sameFrame = ((values["same-frame"] as string[] | undefined) ?? []).map((entry) =>
-    entry.split(",").map((name) => name.trim()).filter(Boolean),
+  const sameFrame = ((values["same-frame"] as string[] | undefined) ?? []).map(
+    (entry) =>
+      entry
+        .split(",")
+        .map((name) => name.trim())
+        .filter(Boolean),
   );
   for (const group of sameFrame) {
     const unknown = group.filter((name) => !names.includes(name));
@@ -218,7 +266,8 @@ async function capture(
       return 2;
     }
   }
-  const boardsOnly = boards.length > 0 && pages.every((page) => boardWidths.has(page.name));
+  const boardsOnly =
+    boards.length > 0 && pages.every((page) => boardWidths.has(page.name));
   const boardRoot = (values["board-root"] as string | undefined) ?? ".";
   const tier = values.tier === "full" ? "full" : "quick";
   const widths = values.widths
@@ -226,6 +275,16 @@ async function capture(
     : tier === "full"
       ? fullWidths
       : quickWidths;
+  const touchBelow =
+    values["touch-below"] === undefined
+      ? defaultTouchBelow
+      : Number(values["touch-below"]);
+  if (!Number.isInteger(touchBelow) || touchBelow < 0) {
+    console.error(
+      "--touch-below needs a whole number of pixels, or 0 to turn it off.",
+    );
+    return 2;
+  }
   const themes = (
     values.themes
       ? String(values.themes)
@@ -255,7 +314,9 @@ async function capture(
   }
   // With no selection, run every rendered-measurement probe: a capture that measures nothing reads as clean.
   const defaultSelection = !rules && !category;
-  const probes = defaultSelection ? defaultProbes() : selectProbes(rules, category);
+  const probes = defaultSelection
+    ? defaultProbes()
+    : selectProbes(rules, category);
   if (probes.length === 0) {
     console.error(
       "No probes match those rules or categories. Run ui-probe --list to see them.",
@@ -281,15 +342,13 @@ async function capture(
   const createdAt = new Date().toISOString();
   const folder = resolve(
     (values.out as string | undefined) ??
-      join(
-        ".loupe",
-        "verify",
-        createdAt.replaceAll(":", "-"),
-      ),
+      join(".loupe", "verify", createdAt.replaceAll(":", "-")),
   );
   mkdirSync(folder, { recursive: true });
   if (readdirSync(folder).length !== 0) {
-    console.error("Choose a new or empty output folder. Each capture needs its own record and verdicts.");
+    console.error(
+      "Choose a new or empty output folder. Each capture needs its own record and verdicts.",
+    );
     return 2;
   }
   mkdirSync(join(folder, "captures"));
@@ -298,7 +357,9 @@ async function capture(
   const origins = [
     ...new Set(
       pages
-        .filter((page) => page.url.startsWith("http") && !boardWidths.has(page.name))
+        .filter(
+          (page) => page.url.startsWith("http") && !boardWidths.has(page.name),
+        )
         .map((page) => new URL(page.url).origin),
     ),
   ];
@@ -308,7 +369,10 @@ async function capture(
 
   let boardServer: Awaited<ReturnType<typeof serveBoards>> | undefined;
   if (boards.length) {
-    boardServer = await serveBoards(boardRoot, values.runtime as string | undefined);
+    boardServer = await serveBoards(
+      boardRoot,
+      values.runtime as string | undefined,
+    );
     for (const page of pages)
       if (page.url.startsWith("board:")) {
         const file = page.url.slice("board:".length);
@@ -321,7 +385,8 @@ async function capture(
     origins.push(boardServer.origin);
     listeners[boardServer.origin] = {
       checked: false,
-      reason: "the board files are served by this capture itself, from --board-root",
+      reason:
+        "the board files are served by this capture itself, from --board-root",
     };
   }
   // A page served from a local checkout may be served by the checkout that has Playwright installed.
@@ -332,12 +397,18 @@ async function capture(
   const servedCheckout = Object.values(listeners).find(
     (listener) => listener.checked && listener.checkout && listener.commit,
   );
-  if (!workingCheckout && servedCheckout?.checked && servedCheckout.checkout && servedCheckout.commit) {
+  if (
+    !workingCheckout &&
+    servedCheckout?.checked &&
+    servedCheckout.checkout &&
+    servedCheckout.commit
+  ) {
     checkout = servedCheckout.checkout;
     sha = servedCheckout.commit;
     initialStatus = run("git", ["-C", checkout, "status", "--porcelain"]);
     for (const listener of Object.values(listeners))
-      if (listener.checked) listener.inCheckout = within(checkout, listener.directory);
+      if (listener.checked)
+        listener.inCheckout = within(checkout, listener.directory);
   }
   const cells: Cell[] = [];
   const probeRuns: ProbeRun[] = [];
@@ -345,7 +416,14 @@ async function capture(
   try {
     // Loading Playwright and launching the browser are inside the try, so a failure still closes the board server.
     const { chromium } = loadPlaywright(servedDirectories);
-    const browser = await chromium.launch({ headless: true });
+    // Headless Chromium hides scrollbars by default. A page that draws a persistent bar as the cue that its content
+    // scrolls (a code block's long lines) shows nothing to judge, so --scrollbars keeps the real ones.
+    const browser = await chromium.launch({
+      headless: true,
+      ...(values.scrollbars
+        ? { ignoreDefaultArgs: ["--hide-scrollbars"] }
+        : {}),
+    });
     closeBrowser = () => browser.close();
     for (const page of pages)
       for (const theme of themes)
@@ -353,43 +431,56 @@ async function capture(
           const cell = await captureCell(
             browser,
             folder,
-            { ...page, readySelector: ready.get(page.name), steps: steps.get(page.name) },
+            {
+              ...page,
+              readySelector: ready.get(page.name),
+              steps: steps.get(page.name),
+            },
             width,
             theme,
+            width <= touchBelow,
           );
           cells.push(cell);
           console.error(`captured ${cell.id}`);
         }
     for (const cell of cells) {
-        const required = requiredProbes.get(cell.page);
-        const selected = required === undefined ? probes : [
-          ...new Map([...probes, ...selectProbes(required.join(","))].map((probe) => [probe.id, probe])).values(),
-        ];
-        if (!selected.length) continue;
-        const declaredScope = probeScopes.get(cell.page);
-        const scope = declaredScope ?? "body";
-        const rows = await runProbes(browser, cell.url, selected, {
-          scope,
-          strictScope: declaredScope !== undefined,
-          width: cell.width,
-          height: captureHeight,
-          colorScheme: cell.theme,
-          readySelector: ready.get(cell.page),
-          steps: steps.get(cell.page),
-          fixedWidth: boardWidths.has(cell.page),
-        });
-        const exitCode = probeExitCode(rows);
-        probeRuns.push({
-          cell: cell.id,
-          page: cell.page,
-          url: cell.url,
-          width: cell.width,
-          theme: cell.theme,
-          scope,
-          exitCode,
-          rows,
-        });
-        console.error(`probed ${cell.id}: exit ${exitCode}`);
+      const required = requiredProbes.get(cell.page);
+      const selected =
+        required === undefined
+          ? probes
+          : [
+              ...new Map(
+                [...probes, ...selectProbes(required.join(","))].map(
+                  (probe) => [probe.id, probe],
+                ),
+              ).values(),
+            ];
+      if (!selected.length) continue;
+      const declaredScope = probeScopes.get(cell.page);
+      const scope = declaredScope ?? "body";
+      const rows = await runProbes(browser, cell.url, selected, {
+        scope,
+        strictScope: declaredScope !== undefined,
+        width: cell.width,
+        height: captureHeight,
+        colorScheme: cell.theme,
+        readySelector: ready.get(cell.page),
+        steps: steps.get(cell.page),
+        fixedWidth: boardWidths.has(cell.page),
+        touch: cell.touchRequested === true,
+      });
+      const exitCode = probeExitCode(rows);
+      probeRuns.push({
+        cell: cell.id,
+        page: cell.page,
+        url: cell.url,
+        width: cell.width,
+        theme: cell.theme,
+        scope,
+        exitCode,
+        rows,
+      });
+      console.error(`probed ${cell.id}: exit ${exitCode}`);
     }
     const record: VerificationRecord = {
       tool: `loupe ${pluginManifest.version}`,
@@ -397,7 +488,8 @@ async function capture(
       commit: sha
         ? {
             sha,
-            dirty: initialStatus !== "" ||
+            dirty:
+              initialStatus !== "" ||
               run("git", ["-C", checkout, "rev-parse", "HEAD"]) !== sha ||
               run("git", ["-C", checkout, "status", "--porcelain"]) !== "",
           }
@@ -420,6 +512,8 @@ async function capture(
       requiredProbes: Object.fromEntries(requiredProbes),
       probeScopes: Object.fromEntries(probeScopes),
       ...(sameFrame.length ? { sameFrame } : {}),
+      ...(decisionsPath ? { decisions: decisionsPath } : {}),
+      touchBelow,
       weakenedChecks,
       notVerified: coverageGaps({
         widths: boardsOnly ? [] : widths,
@@ -444,14 +538,57 @@ async function capture(
   for (const cell of cells) {
     console.log(`  ${cell.id}  ${join(folder, cell.capture)}`);
     for (const slice of cell.slices ?? [])
-      console.log(`    slice at ${slice.top} px  ${join(folder, slice.capture)}`);
+      console.log(
+        `    slice at ${slice.top} px  ${join(folder, slice.capture)}`,
+      );
     for (const step of cell.steps ?? [])
-      if (!step.ok) console.log(`    step failed: ${step.action}: ${step.error}`);
+      if (!step.ok)
+        console.log(`    step failed: ${step.action}: ${step.error}`);
   }
   if (cells.some((cell) => cell.slices?.length))
     console.log(
       `\nRead every slice of a cell before its verdict. The full-page image shows the layout; the slices show the detail.`,
     );
+  return 0;
+}
+
+/** Reads and validates a decisions file; throws a message naming the file and every problem. */
+function readDecisions(path: string): Decision[] {
+  if (!existsSync(path)) throw new Error(`No decisions file at ${path}.`);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(path, "utf8"));
+  } catch (error) {
+    throw new Error(`${path} is not valid JSON: ${(error as Error).message}`);
+  }
+  const result = validateDecisions(parsed);
+  if (!result.ok)
+    throw new Error(
+      `${path} is not a valid decisions file:\n${result.problems.map((problem) => `- ${problem}`).join("\n")}`,
+    );
+  return result.file.decisions;
+}
+
+function decisionsCommand(
+  values: Record<string, string | string[] | boolean | undefined>,
+): number {
+  const folder =
+    values.record === undefined ? undefined : String(values.record);
+  const record = folder ? loadRecord(folder).record : undefined;
+  const file = values.file ?? record?.decisions;
+  if (file === undefined) {
+    console.error(
+      "decisions needs --file <path> (or a --record that was captured with --decisions).",
+    );
+    return 2;
+  }
+  const decisions = readDecisions(resolve(String(file)));
+  console.log(
+    formatDecisions(
+      decisions,
+      record ? [...new Set(record.cells.map((cell) => cell.page))] : undefined,
+    ),
+  );
   return 0;
 }
 
@@ -576,7 +713,10 @@ function check(
 ): number {
   const folder = String(values.record ?? "");
   const revision = values.revision;
-  if (revision !== undefined && !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(String(revision))) {
+  if (
+    revision !== undefined &&
+    !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(String(revision))
+  ) {
     console.error("--revision needs a full commit SHA.");
     return 2;
   }
@@ -589,7 +729,12 @@ function check(
   for (const [page, ids] of additional)
     required.set(page, [...new Set([...(required.get(page) ?? []), ...ids])]);
   record.requiredProbes = Object.fromEntries(required);
-  const readiness = assessReadiness(record, ledger);
+  const decisionsPath = values.decisions ?? record.decisions;
+  const decisions =
+    decisionsPath === undefined
+      ? undefined
+      : readDecisions(resolve(String(decisionsPath)));
+  const readiness = assessReadiness(record, ledger, { decisions });
   const expectedScopes = pageOptions(
     (values["probe-scope"] as string[] | undefined) ?? [],
     "probe-scope",
@@ -598,12 +743,18 @@ function check(
   for (const [page, scope] of expectedScopes) {
     const declared = record.probeScopes?.[page];
     if (declared !== scope)
-      readiness.blockers.push(`${page}: expected probe scope ${scope}; capture declared ${declared ?? "none"}.`);
+      readiness.blockers.push(
+        `${page}: expected probe scope ${scope}; capture declared ${declared ?? "none"}.`,
+      );
   }
   if (revision !== undefined && record.commit?.sha !== revision) {
-    readiness.blockers.push(`Captured revision ${record.commit?.sha ?? "unknown"} differs from expected revision ${revision}.`);
+    readiness.blockers.push(
+      `Captured revision ${record.commit?.sha ?? "unknown"} differs from expected revision ${revision}.`,
+    );
   } else if (revision !== undefined && record.commit?.dirty) {
-    readiness.blockers.push("Capture again from a clean checkout at a stable revision for an exact-revision report.");
+    readiness.blockers.push(
+      "Capture again from a clean checkout at a stable revision for an exact-revision report.",
+    );
   }
   for (const cell of record.cells) {
     const expected = join("captures", `${cell.id}.png`);
@@ -614,16 +765,32 @@ function check(
     const path = join(folder, expected);
     if (!statSync(path, { throwIfNoEntry: false })?.isFile()) {
       readiness.blockers.push(`${cell.id}: capture is missing.`);
-    } else if (createHash("sha256").update(readFileSync(path)).digest("hex") !== cell.sha256) {
-      readiness.blockers.push(`${cell.id}: capture changed after it was recorded.`);
+    } else if (
+      createHash("sha256").update(readFileSync(path)).digest("hex") !==
+      cell.sha256
+    ) {
+      readiness.blockers.push(
+        `${cell.id}: capture changed after it was recorded.`,
+      );
     }
     for (const [index, slice] of (cell.slices ?? []).entries()) {
-      const slicePath = join("captures", `${cell.id}.slice-${String(index + 1).padStart(2, "0")}.png`);
+      const slicePath = join(
+        "captures",
+        `${cell.id}.slice-${String(index + 1).padStart(2, "0")}.png`,
+      );
       const file = join(folder, slicePath);
-      if (slice.capture !== slicePath || !statSync(file, { throwIfNoEntry: false })?.isFile())
+      if (
+        slice.capture !== slicePath ||
+        !statSync(file, { throwIfNoEntry: false })?.isFile()
+      )
         readiness.blockers.push(`${cell.id}: slice ${index + 1} is missing.`);
-      else if (createHash("sha256").update(readFileSync(file)).digest("hex") !== slice.sha256)
-        readiness.blockers.push(`${cell.id}: slice ${index + 1} changed after it was recorded.`);
+      else if (
+        createHash("sha256").update(readFileSync(file)).digest("hex") !==
+        slice.sha256
+      )
+        readiness.blockers.push(
+          `${cell.id}: slice ${index + 1} changed after it was recorded.`,
+        );
     }
   }
   readiness.ready = readiness.blockers.length === 0;
@@ -665,6 +832,10 @@ async function main(): Promise<number> {
       path: { type: "string" },
       candidate: { type: "string" },
       revision: { type: "string" },
+      decisions: { type: "string" },
+      "touch-below": { type: "string" },
+      scrollbars: { type: "boolean", default: false },
+      file: { type: "string" },
       help: { type: "boolean", default: false },
     },
   });
@@ -683,6 +854,8 @@ async function main(): Promise<number> {
       return compare(values);
     case "check":
       return check(values);
+    case "decisions":
+      return decisionsCommand(values);
     default:
       console.error(usage);
       return 2;

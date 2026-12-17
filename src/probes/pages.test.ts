@@ -10,6 +10,7 @@ import { join, normalize } from "node:path";
 import { type Browser, chromium } from "playwright";
 import { fixturesPath, repositoryRoot } from "../generate/generate";
 import { loadCategoryProbes } from "./registry";
+import { touchOnlyRules } from "./touch-only";
 import type { Probe, ProbeResult } from "./types";
 
 const fixturesDirectory = join(repositoryRoot, fixturesPath);
@@ -63,6 +64,8 @@ async function runOnPage(
     browser = await chromium.launch({ headless: true });
   const page = await browser.newPage({
     viewport: { width: 1280, height: 900 },
+    // A touch-only rule is judged in a touch context; on a fine pointer it is not applicable.
+    hasTouch: touchOnlyRules.includes(probe.id),
   });
   try {
     await page.goto(

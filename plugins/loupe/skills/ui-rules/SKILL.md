@@ -33,13 +33,13 @@ While writing, apply the fix for every rule in those cards that the change could
 
 Before saying the work is done, load the `ui-verify` skill. It captures every page and state the change touched, has you judge each capture, and sends the captures to a reviewer who hasn't seen your work. The rule checks below are part of that, not a replacement for it. Check the rules you touched, using each rule's tier:
 
-| Tier                 | How to run it                                                                                         |
-| :------------------- | :---------------------------------------------------------------------------------------------------- |
-| Source pattern       | Search the changed files for the pattern the check names                                              |
-| Rendered measurement | Pass the card's area to `ui-verify` capture as `--category`; its probe measures the rendered page         |
-| Accessibility engine | Run axe-core with the rule the check names                                                            |
-| Scripted interaction | The same `--category` run drives the page with keyboard, pointer, network, or clock, then asserts      |
-| Human judgment       | Look at the rendered screen and answer the reviewer's question with yes or no                         |
+| Tier                 | How to run it                                                                                     |
+| :------------------- | :------------------------------------------------------------------------------------------------ |
+| Source pattern       | Search the changed files for the pattern the check names                                          |
+| Rendered measurement | Pass the card's area to `ui-verify` capture as `--category`; its probe measures the rendered page |
+| Accessibility engine | Run axe-core with the rule the check names                                                        |
+| Scripted interaction | The same `--category` run drives the page with keyboard, pointer, network, or clock, then asserts |
+| Human judgment       | Look at the rendered screen and answer the reviewer's question with yes or no                     |
 
 An area's key for `--category` is its card's file name without `.md`, such as `forms` or `focus`. A rule with no probe is one you check by hand as its card describes.
 
@@ -97,4 +97,4 @@ A project that wants different taste values or has accepted debt adds `ui.rules.
 - UI-118 in the legacy billing pages: replaced in the billing redesign; reviewed when that ships
 ```
 
-Each accepted-debt entry names the rule ID, where the exception applies, and when it will be reviewed.
+Keep `ui.rules.md` for prose conventions. A decision that code and reviewers must honor (accepted debt, a design choice, a finding already reviewed and kept) belongs in `ui.decisions.json`, the form Loupe reads: each entry has an `id`, the `decision`, its `kind`, a `source`, `decidedAt`, and, for a rule, `where` it applies (`pages`, `elements`, or `everywhere: true` on purpose) and when to look again (`reviewAt`). Only the project's owner or an independent review records one.

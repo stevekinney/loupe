@@ -1,7 +1,14 @@
 // src/cli/ui-verify.ts
 import { spawnSync } from "node:child_process";
 import { createHash as createHash2 } from "node:crypto";
-import { existsSync as existsSync2, mkdirSync, readdirSync, readFileSync as readFileSync2, statSync as statSync2, writeFileSync as writeFileSync2 } from "node:fs";
+import {
+  existsSync as existsSync2,
+  mkdirSync,
+  readdirSync,
+  readFileSync as readFileSync2,
+  statSync as statSync2,
+  writeFileSync as writeFileSync2
+} from "node:fs";
 import { arch, platform, release } from "node:os";
 import { join as join4, relative, resolve as resolve2 } from "node:path";
 import { parseArgs } from "node:util";
@@ -135,8 +142,183 @@ async function waitForExpectedState(page, selector) {
   return page.locator(selector).first().waitFor({ state: "visible", timeout: 5000 }).then(() => true, () => false);
 }
 
+// src/probes/touch-only.ts
+var touchOnlyRules = ["UI-125"];
+var noTouchReason = "This defect exists only on touch devices and this page has no coarse pointer. Capture it at a phone width (--touch-below) or pass --touch to ui-probe.";
+
+// src/verify/decisions.ts
+var decisionKinds = [
+  "owner",
+  "design",
+  "accepted-debt",
+  "reviewed"
+];
+var topLevelKeys = new Set(["version", "decisions"]);
+var entryKeys = new Set([
+  "id",
+  "decision",
+  "kind",
+  "source",
+  "decidedBy",
+  "decidedAt",
+  "reviewAt",
+  "rules",
+  "where",
+  "conditions",
+  "subject",
+  "meta"
+]);
+var whereKeys = new Set(["pages", "elements", "everywhere"]);
+var datePattern = /^\d{4}-\d{2}-\d{2}$/;
+var isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+var filled = (value) => typeof value === "string" && value.trim() !== "";
+function stringList(value) {
+  if (!Array.isArray(value) || value.length === 0 || !value.every(filled))
+    return;
+  return value;
+}
+function entryProblems(entry, index) {
+  if (!isRecord(entry))
+    return [`decisions[${index}]: must be an object.`];
+  const name = filled(entry.id) ? `decision "${entry.id}"` : `decisions[${index}]`;
+  const problems = [];
+  for (const key of Object.keys(entry))
+    if (!entryKeys.has(key))
+      problems.push(`${name}: unknown key "${key}".`);
+  for (const key of ["id", "decision", "kind", "source", "decidedAt"])
+    if (!filled(entry[key]))
+      problems.push(`${name}: "${key}" is required and must be non-empty text.`);
+  if (filled(entry.kind) && !decisionKinds.includes(entry.kind))
+    problems.push(`${name}: unknown kind "${entry.kind}" (use ${decisionKinds.join(", ")}).`);
+  for (const key of ["decidedAt", "reviewAt"])
+    if (entry[key] !== undefined && !(typeof entry[key] === "string" && datePattern.test(entry[key])))
+      problems.push(`${name}: "${key}" must be a date written YYYY-MM-DD.`);
+  if (entry.meta !== undefined && !isRecord(entry.meta))
+    problems.push(`${name}: "meta" must be an object.`);
+  for (const key of ["decidedBy", "subject"])
+    if (entry[key] !== undefined && !filled(entry[key]))
+      problems.push(`${name}: "${key}" must be non-empty text when given.`);
+  for (const key of ["rules", "conditions"])
+    if (entry[key] !== undefined && !stringList(entry[key]))
+      problems.push(`${name}: "${key}" must be a non-empty list of non-empty text.`);
+  let where = {};
+  if (entry.where !== undefined) {
+    if (!isRecord(entry.where))
+      problems.push(`${name}: "where" must be an object.`);
+    else {
+      where = entry.where;
+      for (const key of Object.keys(where))
+        if (!whereKeys.has(key))
+          problems.push(`${name}: unknown key "where.${key}".`);
+      for (const key of ["pages", "elements"])
+        if (where[key] !== undefined && !stringList(where[key]))
+          problems.push(`${name}: "where.${key}" must be a non-empty list of non-empty text.`);
+      if (where.everywhere !== undefined && typeof where.everywhere !== "boolean")
+        problems.push(`${name}: "where.everywhere" must be true or false.`);
+      if (where.everywhere === true && (where.pages !== undefined || where.elements !== undefined))
+        problems.push(`${name}: "where.everywhere" cannot be combined with pages or elements; name one or the other.`);
+    }
+  }
+  if (entry.rules !== undefined && where.pages === undefined && where.elements === undefined && where.everywhere !== true)
+    problems.push(`${name}: names rules but not where. Name where.pages or where.elements, or set where.everywhere to true to waive the rule everywhere on purpose.`);
+  return problems;
+}
+function validateDecisions(input) {
+  if (!isRecord(input))
+    return {
+      ok: false,
+      problems: ["The decisions file must be a JSON object."]
+    };
+  const problems = [];
+  for (const key of Object.keys(input))
+    if (!topLevelKeys.has(key))
+      problems.push(`Unknown top-level key "${key}".`);
+  if (input.version !== 1)
+    problems.push(`"version" must be 1.`);
+  if (!Array.isArray(input.decisions))
+    problems.push(`"decisions" must be a list.`);
+  else {
+    const seen = new Set;
+    input.decisions.forEach((entry, index) => {
+      problems.push(...entryProblems(entry, index));
+      const id = isRecord(entry) ? entry.id : undefined;
+      if (filled(id)) {
+        if (seen.has(id))
+          problems.push(`decision "${id}": the id is used more than once.`);
+        seen.add(id);
+      }
+    });
+  }
+  return problems.length ? { ok: false, problems } : { ok: true, file: input };
+}
+function globMatches(pattern, name) {
+  const source = [...pattern].map((character) => character === "*" ? ".*" : character === "?" ? "." : character.replace(/[.+^${}()|[\]\\]/g, "\\$&")).join("");
+  return new RegExp(`^${source}$`, "s").test(name);
+}
+var upper = (id) => id.trim().toUpperCase();
+function coversPage(decision, page) {
+  const pages = decision.where?.pages;
+  return !pages || pages.some((pattern) => globMatches(pattern, page));
+}
+function decisionCovers(decision, rule, page, finding) {
+  if (!decision.rules?.some((id) => upper(id) === upper(rule)))
+    return false;
+  if (!coversPage(decision, page))
+    return false;
+  const elements = decision.where?.elements;
+  if (!elements)
+    return true;
+  return finding.element !== undefined && elements.some((part) => finding.element?.includes(part));
+}
+function findDecision(decisions, rule, page, finding) {
+  return decisions.find((decision) => decisionCovers(decision, rule, page, finding));
+}
+var reviewIsDue = (decision, today) => decision.reviewAt !== undefined && decision.reviewAt < today;
+var describeWhere = (decision) => {
+  const where = decision.where;
+  if (!where)
+    return "anywhere";
+  if (where.everywhere)
+    return "everywhere";
+  return [
+    where.pages ? `pages ${where.pages.join(", ")}` : "",
+    where.elements ? `elements ${where.elements.join(", ")}` : ""
+  ].filter(Boolean).join("; ");
+};
+function formatDecisions(decisions, pages) {
+  const shown = decisions.filter((decision) => !pages || !decision.where?.pages || pages.some((page) => coversPage(decision, page)));
+  if (!shown.length)
+    return "No recorded decisions apply.";
+  return shown.map((decision) => [
+    `${decision.id} [${decision.kind}]${decision.rules ? ` ${decision.rules.join(", ")}` : ""}`,
+    `  ${decision.decision}`,
+    `  source: ${decision.source}`,
+    `  where: ${describeWhere(decision)}`,
+    ...decision.conditions ? [`  conditions: ${decision.conditions.join("; ")}`] : []
+  ].join(`
+`)).join(`
+`);
+}
+
 // src/verify/record.ts
 var emptyLedger = () => ({ verdicts: {}, references: [] });
+var defaultTouchBelow = 600;
+function touchGaps(record) {
+  const gaps = [];
+  const ran = record.probes.some((run) => run.rows.some((row) => touchOnlyRules.includes(row.id)));
+  if (ran && !record.cells.some((cell) => cell.touch))
+    gaps.push(`Touch-only rules (${touchOnlyRules.join(", ")}) were not exercised: no cell emulated a touch device. Capture a phone width, or raise --touch-below.`);
+  for (const cell of record.cells) {
+    if (cell.touchRequested && !cell.touch)
+      gaps.push(`${cell.id}: touch emulation was requested but the browser did not match (pointer: coarse), so this cell is not a touch cell.`);
+    for (const step of cell.steps ?? [])
+      if (step.skipped)
+        gaps.push(`${cell.id}: step "${step.action}" was not applied: ${step.skipped}.`);
+    if (cell.readiness && !cell.readiness.visible && (cell.steps ?? []).some((step) => step.skipped))
+      gaps.push(`${cell.id}: the expected state (${cell.readiness.selector}) was not reached, because a step this cell cannot apply is what shows it. Capture it at a width above the touch limit.`);
+  }
+  return gaps;
+}
 var quickWidths = [375, 1280];
 var fullWidths = [320, 375, 768, 1280, 1920];
 var cellId = (page, width, theme) => `${page}@${width}-${theme}`;
@@ -188,14 +370,18 @@ function servedFromElsewhere(record, listener) {
     return "blocker";
   return "unverified";
 }
-function assessReadiness(record, ledger) {
+function assessReadiness(record, ledger, options = {}) {
   const blockers = [];
+  const decisions = options.decisions;
+  const today = options.today ?? new Date().toISOString().slice(0, 10);
+  const covered = new Map;
   if (!record.cells.length)
     blockers.push("No captures in this record.");
   for (const cell of record.cells) {
     if (cell.blank)
       blockers.push(`${cell.id}: the capture is blank.`);
-    if (cell.readiness && !cell.readiness.visible)
+    const skippedStep = (cell.steps ?? []).some((step) => step.skipped);
+    if (cell.readiness && !cell.readiness.visible && !skippedStep)
       blockers.push(`${cell.id}: expected state never became visible (${cell.readiness.selector}).`);
     for (const step of cell.steps ?? [])
       if (!step.ok)
@@ -234,8 +420,19 @@ function assessReadiness(record, ledger) {
   blockers.push(...frameMismatches(record));
   for (const run of record.probes)
     for (const row of run.rows)
-      if (row.status === "fail")
-        blockers.push(`${row.id} failed on ${run.cell ?? run.page}: ${row.detail}`);
+      if (row.status === "fail") {
+        const cell = run.cell ?? run.page;
+        const split = decisions && row.findings?.length ? splitDecided(decisions, row, run.page) : undefined;
+        for (const [decision, count] of split?.decided ?? []) {
+          const cells = covered.get(decision.id) ?? new Map;
+          cells.set(cell, (cells.get(cell) ?? 0) + count);
+          covered.set(decision.id, cells);
+        }
+        if (!split?.decided.size)
+          blockers.push(`${row.id} failed on ${cell}: ${row.detail}`);
+        else if (split.remaining.length)
+          blockers.push(`${row.id} failed on ${cell}: ${describeFindings(split.remaining)} (${(row.findings?.length ?? 0) - split.remaining.length} more covered by ${[...split.decided.keys()].map((decision) => decision.id).join(", ")})`);
+      }
   for (const [origin, listener] of Object.entries(record.environment.listeners))
     if (listener.checked && servedFromElsewhere(record, listener) === "blocker")
       blockers.push(`${origin} is served from ${listener.directory}${listener.commit ? ` (a checkout at ${listener.commit.slice(0, 12)})` : ""}, not from this checkout (${record.checkout}${record.commit ? ` at ${record.commit.sha.slice(0, 12)}` : ""}).`);
@@ -263,12 +460,80 @@ function assessReadiness(record, ledger) {
       notVerified.push(`${cell.id}: the page runs past the last slice; the rest is only in the scaled-down full-page capture.`);
   }
   notVerified.push(...frameDifferences(record));
+  notVerified.push(...touchGaps(record));
   return {
     ready: blockers.length === 0,
     blockers,
     warmVerdicts,
-    notVerified
+    notVerified,
+    ...decisions ? { decisions: summarizeDecisions(record, decisions, covered, today) } : {}
   };
+}
+var describeFindings = (findings) => findings.map((finding) => `${finding.element ? `${finding.element}: ` : ""}${finding.message}`).join("; ");
+function splitDecided(decisions, row, page) {
+  const decided = new Map;
+  const remaining = [];
+  for (const finding of row.findings ?? []) {
+    const decision = findDecision(decisions, row.id, page, finding);
+    if (decision)
+      decided.set(decision, (decided.get(decision) ?? 0) + 1);
+    else
+      remaining.push(finding);
+  }
+  return { decided, remaining };
+}
+function summarizeDecisions(record, decisions, covered, today) {
+  const ran = new Set(record.probes.flatMap((run) => run.rows.filter((row) => row.status === "pass" || row.status === "fail").map((row) => row.id.toUpperCase())));
+  return {
+    decided: decisions.flatMap((decision) => {
+      const cells = covered.get(decision.id);
+      if (!cells)
+        return [];
+      const count = [...cells.values()].reduce((total, each) => total + each, 0);
+      return [
+        {
+          id: decision.id,
+          decision: decision.decision,
+          source: decision.source,
+          count,
+          cells: [...cells].map(([cell, each]) => ({ cell, count: each })),
+          due: reviewIsDue(decision, today)
+        }
+      ];
+    }),
+    unmatched: decisions.flatMap((decision) => decision.rules && !covered.has(decision.id) && decision.rules.some((id) => ran.has(id.trim().toUpperCase())) ? [
+      {
+        id: decision.id,
+        decision: decision.decision,
+        rules: decision.rules
+      }
+    ] : []),
+    due: decisions.flatMap((decision) => reviewIsDue(decision, today) ? [{ id: decision.id, reviewAt: decision.reviewAt }] : [])
+  };
+}
+function decisionLines(outcome) {
+  if (!outcome)
+    return [];
+  const lines = [];
+  if (outcome.decided.length) {
+    lines.push("## Decided", "", "Findings a recorded decision covers. They do not block; they are listed so they stay visible.", "");
+    for (const entry of outcome.decided)
+      lines.push(`- ${entry.id}: ${entry.decision} (source: ${entry.source}) covered ${entry.count} finding${entry.count === 1 ? "" : "s"} in ${entry.cells.map((cell) => `${cell.cell} (${cell.count})`).join(", ")}${entry.due ? "; review is due" : ""}`);
+    lines.push("");
+  }
+  if (outcome.unmatched.length) {
+    lines.push("## Decisions that matched nothing", "", "Their rule ran in this record and no finding matched. Remove an entry that is no longer needed.", "");
+    for (const entry of outcome.unmatched)
+      lines.push(`- ${entry.id} (${entry.rules.join(", ")}): ${entry.decision}`);
+    lines.push("");
+  }
+  if (outcome.due.length) {
+    lines.push("## Decisions due for review", "", "They still apply.", "");
+    for (const entry of outcome.due)
+      lines.push(`- ${entry.id}: review was due ${entry.reviewAt}`);
+    lines.push("");
+  }
+  return lines;
 }
 var frameTolerance = 1;
 var viewOf = (cell) => `${cell.width}-${cell.theme}`;
@@ -304,7 +569,11 @@ function frameDifferences(record) {
       const column = cell.column;
       const key = [...edges.keys()].find((other) => {
         const [left, right] = other.split("–").map(Number);
-        return sameEdges(column, { left: left ?? 0, right: right ?? 0, heading: "" });
+        return sameEdges(column, {
+          left: left ?? 0,
+          right: right ?? 0,
+          heading: ""
+        });
       }) ?? edgesOf(column);
       edges.set(key, [...edges.get(key) ?? [], cell.page]);
     }
@@ -317,7 +586,9 @@ function environmentLine(record) {
   const { environment, commit } = record;
   const revision = commit ? `${commit.sha.slice(0, 12)}${commit.dirty ? " with uncommitted changes" : ""}` : "no git commit";
   const served = Object.entries(environment.listeners).map(([origin, listener]) => listener.checked ? `${origin} served from ${listener.directory}` : `${origin} (serving checkout not verified)`).join("; ");
-  return `${revision}; ${environment.platform} ${environment.architecture}; ${environment.runtime}; ${environment.browser}; ${served}; ${record.tier} tier`;
+  const touchCells = record.cells.filter((cell) => cell.touch);
+  const touch = touchCells.length ? `; touch device emulated (pointer: coarse, hover: none) in ${touchCells.map((cell) => cell.id).join(", ")}` : "";
+  return `${revision}; ${environment.platform} ${environment.architecture}; ${environment.runtime}; ${environment.browser}; ${served}; ${record.tier} tier${touch}`;
 }
 function renderReport(record, readiness, ledger, comparisons = []) {
   const lines = [
@@ -340,7 +611,7 @@ function renderReport(record, readiness, ledger, comparisons = []) {
   if (stepped.length) {
     lines.push("## Steps", "");
     for (const cell of stepped)
-      lines.push(`- ${cell.id}: ${(cell.steps ?? []).map((step) => `\`${step.action}\`${step.ok ? "" : " (failed)"}`).join(", then ")}`);
+      lines.push(`- ${cell.id}: ${(cell.steps ?? []).map((step) => `\`${step.action}\`${step.ok ? step.skipped ? " (not applied)" : "" : " (failed)"}`).join(", then ")}`);
     lines.push("");
   }
   if (Object.keys(record.requiredProbes ?? {}).length) {
@@ -363,6 +634,7 @@ function renderReport(record, readiness, ledger, comparisons = []) {
     lines.push("## Against the base", "", ...comparisons, "");
   lines.push("## Blockers", "");
   lines.push(...readiness.blockers.length ? readiness.blockers.map((blocker) => `- ${blocker}`) : ["None."], "");
+  lines.push(...decisionLines(readiness.decisions));
   if (readiness.warmVerdicts.length)
     lines.push("## Verdicts written after a reference was opened", "", ...readiness.warmVerdicts.map((id) => `- ${id}`), "");
   lines.push("## Not verified", "");
@@ -372,7 +644,17 @@ function renderReport(record, readiness, ledger, comparisons = []) {
 }
 
 // src/verify/steps.ts
-var stepKinds = ["click", "hover", "focus", "fill", "press", "wait"];
+var touchHoverReason = "a touch device has no hover, so this step was not applied in a touch cell";
+var touchWaitReason = "this waits for what a hover shows, and a touch cell skipped that hover";
+var stepKinds = [
+  "click",
+  "hover",
+  "focus",
+  "fill",
+  "press",
+  "wait",
+  "scroll"
+];
 var stepTimeout = 5000;
 function selectorEnd(rest) {
   let depth = 0;
@@ -413,7 +695,10 @@ function parseStep(action) {
       value: rest.slice(equals + 1)
     };
   }
-  return { kind, selector: rest };
+  return {
+    kind,
+    selector: rest
+  };
 }
 function parseSteps(entries, pageNames) {
   const steps = new Map;
@@ -446,13 +731,27 @@ async function runStep(page, step) {
       return target.fill(step.value, { timeout: stepTimeout });
     case "wait":
       return target.waitFor({ state: "visible", timeout: stepTimeout });
+    case "scroll":
+      if (step.selector === "top")
+        return page.evaluate(() => window.scrollTo(0, 0));
+      return target.evaluate((element) => element.scrollIntoView({ block: "center", behavior: "instant" }));
   }
 }
-async function runSteps(page, steps) {
+async function runSteps(page, steps, options = {}) {
   const outcomes = [];
+  let hoverSkipped = false;
   for (const { action, step } of steps) {
+    if (step.kind === "hover" && options.touch) {
+      hoverSkipped = true;
+      outcomes.push({ action, ok: true, skipped: touchHoverReason });
+      continue;
+    }
     const error = await runStep(page, step).then(() => null, (failure) => failure.message.split(`
 `)[0] ?? "failed");
+    if (error !== null && step.kind === "wait" && hoverSkipped) {
+      outcomes.push({ action, ok: true, skipped: touchWaitReason });
+      continue;
+    }
     outcomes.push(error === null ? { action, ok: true } : { action, ok: false, error });
     if (error !== null)
       break;
@@ -465,9 +764,14 @@ var captureHeight = 900;
 var sliceOverlap = 100;
 var maximumSlices = 12;
 async function isModalOpen(tab) {
-  return tab.evaluate(() => [...document.querySelectorAll('dialog:modal, [aria-modal="true"]')].some((element) => {
+  return tab.evaluate(() => [
+    ...document.querySelectorAll('dialog:modal, [aria-modal="true"], [role="dialog"], [role="alertdialog"]')
+  ].some((element) => {
     const rect = element.getBoundingClientRect();
-    return rect.width > 0 && rect.height > 0 && getComputedStyle(element).visibility !== "hidden";
+    const style = getComputedStyle(element);
+    if (rect.width <= 0 || rect.height <= 0 || style.visibility === "hidden")
+      return false;
+    return element.matches('dialog:modal, [aria-modal="true"]') || style.position === "fixed";
   }));
 }
 function sliceTops(pageHeight) {
@@ -493,7 +797,11 @@ function measureColumn() {
     const rect = element.getBoundingClientRect();
     const style = getComputedStyle(element);
     const inset = (side) => parseFloat(style[`border${side}Width`]) + parseFloat(style[`padding${side}`]);
-    return { left: rect.left + inset("Left"), right: rect.right - inset("Right"), empty: rect.width === 0 && rect.height === 0 };
+    return {
+      left: rect.left + inset("Left"),
+      right: rect.right - inset("Right"),
+      empty: rect.width === 0 && rect.height === 0
+    };
   };
   const start = heading.getBoundingClientRect().left;
   let column = contentBox(heading);
@@ -511,11 +819,13 @@ function measureColumn() {
     heading: (heading.textContent ?? "").trim().replace(/\s+/g, " ").slice(0, 60)
   };
 }
-async function captureCell(browser, folder, page, width, theme) {
+var nextFrames = (tab) => tab.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+async function captureCell(browser, folder, page, width, theme, touch = false) {
   const id = cellId(page.name, width, theme);
   const context = await browser.newContext({
     viewport: { width, height: captureHeight },
-    colorScheme: theme
+    colorScheme: theme,
+    hasTouch: touch
   });
   const tab = await context.newPage();
   const pageErrors = [];
@@ -528,7 +838,8 @@ async function captureCell(browser, folder, page, width, theme) {
   });
   try {
     const response = await tab.goto(page.url, { waitUntil: "load" });
-    const steps = page.steps?.length ? await runSteps(tab, page.steps) : undefined;
+    const steps = page.steps?.length ? await runSteps(tab, page.steps, { touch }) : undefined;
+    const coarse = touch ? await tab.evaluate(() => matchMedia("(pointer: coarse)").matches) : false;
     const readiness = page.readySelector === undefined ? undefined : {
       selector: page.readySelector,
       visible: await waitForExpectedState(tab, page.readySelector)
@@ -549,6 +860,7 @@ async function captureCell(browser, folder, page, width, theme) {
       });
     }), undefined, { timeout: 5000 }).then(() => true).catch(() => false);
     const modalOpen = await isModalOpen(tab);
+    await nextFrames(tab);
     const image = await tab.screenshot({
       fullPage: !modalOpen,
       animations: "disabled",
@@ -560,6 +872,7 @@ async function captureCell(browser, folder, page, width, theme) {
     const tops = modalOpen ? [] : sliceTops(pageHeight);
     const slices = [];
     for (const [index, top] of tops.slice(0, maximumSlices).entries()) {
+      await nextFrames(tab);
       const slice = await tab.screenshot({
         fullPage: true,
         clip: { x: 0, y: top, width, height: captureHeight },
@@ -568,7 +881,11 @@ async function captureCell(browser, folder, page, width, theme) {
       });
       const path = join("captures", `${id}.slice-${String(index + 1).padStart(2, "0")}.png`);
       writeFileSync(join(folder, path), slice);
-      slices.push({ capture: path, top, sha256: createHash("sha256").update(slice).digest("hex") });
+      slices.push({
+        capture: path,
+        top,
+        sha256: createHash("sha256").update(slice).digest("hex")
+      });
     }
     const blank = await tab.evaluate(() => {
       const visible = (element) => {
@@ -599,6 +916,7 @@ async function captureCell(browser, folder, page, width, theme) {
       unsettled: !settled,
       ...readiness === undefined ? {} : { readiness },
       ...steps === undefined ? {} : { steps },
+      ...touch ? { touch: coarse, touchRequested: true } : {},
       ...modalOpen ? { viewportOnly: true } : {},
       ...slices.length ? { slices } : {},
       ...tops.length > maximumSlices ? { slicesTruncated: true } : {},
@@ -5134,6 +5452,12 @@ var probes = [
           const focusable = element.tabIndex >= 0 || element.tabIndex === -1 && element.hasAttribute("tabindex") && rovingRoles.has(role);
           if (interactiveRoles.has(role) && focusable)
             continue;
+          const rovingRow = element.hasAttribute("tabindex") && (element.tagName === "TR" || role === "row");
+          if (rovingRow)
+            continue;
+          const presentational = role === "none" || role === "presentation";
+          if (presentational && element.querySelector(`${native}, ${[...interactiveRoles].map((name) => `[role~="${name}"]`).join(", ")}`))
+            continue;
           findings.push({
             message: `cursor: pointer on a non-interactive element (role "${role || "none"}", tabIndex ${element.tabIndex}); needs tabIndex >= 0 and a role of button, link, tab, menuitem, checkbox or switch`,
             element: `${element.tagName.toLowerCase()}${element.id ? `#${element.id}` : ""}`
@@ -6549,7 +6873,7 @@ var probes2 = [
           const style = getComputedStyle(element);
           const bordered = sides.filter((side) => {
             const record = style;
-            return parseFloat(record[`border${side}Width`]) > 0 && !["none", "hidden"].includes(record[`border${side}Style`]) && alpha(record[`border${side}Color`]) > 0;
+            return parseFloat(record[`border${side}Width`]) > 0 && !["none", "hidden", "dashed", "dotted"].includes(record[`border${side}Style`]) && alpha(record[`border${side}Color`]) > 0;
           }).length;
           if (bordered >= 3)
             return true;
@@ -6779,7 +7103,9 @@ var probes2 = [
           return element.checkVisibility({ visibilityProperty: true }) && rect.width > 0 && rect.height > 0 && position !== "absolute" && position !== "fixed";
         };
         const choiceSelector = "input[type='checkbox'], input[type='radio'], [role='checkbox'], [role='radio'], [role='option']";
-        const isRow = (element) => !element.matches("tr, td, th, label") && element.getBoundingClientRect().height <= 96 && !element.matches(choiceSelector) && !element.querySelector(choiceSelector) && ![...element.querySelectorAll("img, picture, video, canvas, svg")].some((media) => {
+        const isRow = (element) => !element.matches("tr, td, th, label") && element.getBoundingClientRect().height <= 96 && !element.matches(choiceSelector) && !element.querySelector(choiceSelector) && ![
+          ...element.querySelectorAll("img, picture, video, canvas, svg")
+        ].some((media) => {
           const rect = media.getBoundingClientRect();
           return rect.width > 48 || rect.height > 48;
         });
@@ -8424,7 +8750,14 @@ var probes4 = [
           if (key)
             colors.set(key, (colors.get(key) ?? 0) + 1);
         }
-        return { seen, colors: [...colors.keys()] };
+        const kept = [];
+        for (const key of colors.keys()) {
+          const channels = (/rgb\((\d+),(\d+),(\d+)\)/.exec(key) ?? []).slice(1).map(Number);
+          const near = channels.length === 3 && kept.some((other) => other.channels.length === 3 && other.channels.every((value, index) => Math.abs(value - channels[index]) <= 6));
+          if (!near)
+            kept.push({ key, channels });
+        }
+        return { seen, colors: kept.map((entry) => entry.key) };
       });
       if (out.seen === 0)
         return {
@@ -8712,7 +9045,10 @@ var probes4 = [
           const paints = [];
           for (const side of ["Top", "Right", "Bottom", "Left"]) {
             if (parseFloat(style[`border${side}Width`]) > 0 && !["none", "hidden"].includes(style[`border${side}Style`]))
-              paints.push({ color: style[`border${side}Color`], over: underBorder });
+              paints.push({
+                color: style[`border${side}Color`],
+                over: underBorder
+              });
           }
           if (parseFloat(style.outlineWidth) > 0 && style.outlineStyle !== "none")
             paints.push({ color: style.outlineColor, over: surface });
@@ -8723,7 +9059,9 @@ var probes4 = [
             const parsed = parse(color);
             if (!parsed || parsed.alpha === 0)
               return [];
-            return [contrast(blend({ rgb: blend(parsed, over), alpha: opacity }, surface), surface)];
+            return [
+              contrast(blend({ rgb: blend(parsed, over), alpha: opacity }, surface), surface)
+            ];
           });
         };
         const fieldSelector = "input:not([type=hidden], [type=checkbox], [type=radio], [type=range], [type=file], [type=color], [type=submit], [type=button], [type=reset], [type=image]), select, textarea, [role=textbox], [role=combobox], [role=checkbox], [role=radio], [role=switch]";
@@ -9139,7 +9477,25 @@ var probes5 = [
         const snapshot = () => button.evaluate(styleSnapshot);
         await page.mouse.move(0, 0);
         await settle2(page);
+        const ownerSnapshot = () => button.evaluate((element) => {
+          const own = getComputedStyle(element);
+          const overlay = (own.position === "absolute" || own.position === "fixed") && /^rgba\(\d+, \d+, \d+, 0\)$|^transparent$/.test(own.backgroundColor) && own.boxShadow === "none" && !(parseFloat(own.borderTopWidth) > 0 && own.borderTopStyle !== "none");
+          const owner = overlay ? element.offsetParent : null;
+          if (!owner || owner === document.body || owner === document.documentElement)
+            return null;
+          const style = getComputedStyle(owner);
+          return {
+            backgroundColor: style.backgroundColor,
+            color: style.color,
+            boxShadow: style.boxShadow,
+            borderColor: style.borderTopColor,
+            transform: style.transform,
+            textDecoration: style.textDecorationLine
+          };
+        });
+        const ownerChanged = (before, after) => before !== null && after !== null && changed(before, after, keys).length > 0;
         const rest = await snapshot();
+        const restOwner = await ownerSnapshot();
         try {
           await button.hover({ timeout: 1500 });
         } catch {
@@ -9147,8 +9503,9 @@ var probes5 = [
         }
         await settle2(page);
         const hovered = await snapshot();
+        const hoveredOwner = await ownerSnapshot();
         const hoverDiff = changed(rest, hovered, keys);
-        if (hoverDiff.length === 0)
+        if (hoverDiff.length === 0 && !ownerChanged(restOwner, hoveredOwner))
           findings.push({
             message: "no hover change in background-color, color, box-shadow, border-color or transform",
             element: label
@@ -9156,9 +9513,10 @@ var probes5 = [
         await page.mouse.down();
         await settle2(page);
         const pressed = await snapshot();
+        const pressedOwner = await ownerSnapshot();
         await page.mouse.move(0, 0);
         await page.mouse.up();
-        if (changed(rest, pressed, keys).length === 0)
+        if (changed(rest, pressed, keys).length === 0 && !ownerChanged(restOwner, pressedOwner))
           findings.push({
             message: "pressed state is identical to the rest state in background-color, color, box-shadow, border-color and transform",
             element: label
@@ -10797,7 +11155,7 @@ var probes7 = [
 
 // src/probes/categories/display.ts
 var done2 = (findings) => findings.length > 0 ? { status: "fail", findings } : { status: "pass" };
-var nextFrames = (page) => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+var nextFrames2 = (page) => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
 var probes8 = [
   {
     id: "UI-214",
@@ -10815,7 +11173,7 @@ var probes8 = [
         };
       await page.setViewportSize({ width: 640, height: 800 });
       try {
-        await nextFrames(page);
+        await nextFrames2(page);
         const result = await scope.evaluate((root) => {
           const bars = Array.from(root.querySelectorAll('header, nav, [role="banner"], [role="navigation"], [role="toolbar"], [role="menubar"]')).filter((bar) => bar.checkVisibility() && (bar.textContent ?? "").trim().length > 0);
           const declaredHeight = (element) => {
@@ -10867,9 +11225,12 @@ var probes8 = [
               const box = child.getBoundingClientRect();
               if (box.width === 0 || box.height === 0)
                 continue;
-              if (box.bottom > rect.bottom + 1) {
+              const childStyle = getComputedStyle(child);
+              const paints = child instanceof SVGElement || /^(?:IMG|VIDEO|CANVAS|IFRAME|INPUT|SELECT|TEXTAREA|PICTURE)$/.test(child.tagName) || !/^rgba\(\d+, \d+, \d+, 0\)$|^transparent$/.test(childStyle.backgroundColor) || childStyle.backgroundImage !== "none" || childStyle.boxShadow !== "none" || parseFloat(childStyle.borderBottomWidth) > 0 && childStyle.borderBottomStyle !== "none";
+              const bottom = paints ? box.bottom : box.bottom - (parseFloat(childStyle.paddingBottom) || 0) - (parseFloat(childStyle.borderBottomWidth) || 0);
+              if (bottom > rect.bottom + 1) {
                 findings.push({
-                  message: `descendant bottom ${Math.round(box.bottom)} > bar bottom ${Math.round(rect.bottom)} + 1`,
+                  message: `descendant bottom ${Math.round(bottom)} > bar bottom ${Math.round(rect.bottom)} + 1`,
                   element: `${name} > ${child.tagName.toLowerCase()}`
                 });
                 break;
@@ -11028,10 +11389,13 @@ var probes8 = [
         let focused = 0;
         for (let press = 0;press < 80; press += 1) {
           await page.keyboard.press("Tab");
-          const info = await scope.evaluate((root) => {
+          const info = await scope.evaluate(async (root) => {
             const active = document.activeElement;
             if (!active || !root.contains(active) || active === root)
               return null;
+            for (const animation of active.getAnimations())
+              if (animation instanceof CSSTransition)
+                animation.finish();
             const style = getComputedStyle(active);
             const path = `${active.tagName.toLowerCase()}${active.id ? `#${active.id}` : ""}:${Array.from(active.parentElement?.children ?? []).indexOf(active)}:${(active.textContent ?? "").trim().slice(0, 20)}`;
             const visited = window.__loupeFocusSeen ??= new WeakSet;
@@ -11093,21 +11457,31 @@ var probes8 = [
           if ((node.textContent ?? "").trim() && parent && !parent.closest("script, style, noscript") && parent.checkVisibility())
             runs.push(node);
         }
-        const onScreen = (box, node) => {
+        const visiblePart = (box, node) => {
+          const part = {
+            left: box.left,
+            right: box.right,
+            top: box.top,
+            bottom: box.bottom
+          };
           for (let ancestor = node.parentElement;ancestor && ancestor !== root.parentElement; ancestor = ancestor.parentElement) {
             const style = getComputedStyle(ancestor);
             if (style.overflowX === "visible" && style.overflowY === "visible")
               continue;
             const bounds = ancestor.getBoundingClientRect();
-            if (box.right <= bounds.left || box.left >= bounds.right || box.bottom <= bounds.top || box.top >= bounds.bottom)
-              return false;
+            part.left = Math.max(part.left, bounds.left);
+            part.right = Math.min(part.right, bounds.right);
+            part.top = Math.max(part.top, bounds.top);
+            part.bottom = Math.min(part.bottom, bounds.bottom);
+            if (part.right <= part.left || part.bottom <= part.top)
+              return null;
           }
-          return true;
+          return part;
         };
         const lineBoxes = (node) => {
           const range = document.createRange();
           range.selectNodeContents(node);
-          return Array.from(range.getClientRects()).filter((box) => box.width > 0 && box.height > 0 && onScreen(box, node));
+          return Array.from(range.getClientRects()).filter((box) => box.width > 0 && box.height > 0).map((box) => visiblePart(box, node)).filter((part) => part !== null);
         };
         const overlapping = () => {
           const result = new Map;
@@ -11117,7 +11491,7 @@ var probes8 = [
             for (const first of previous) {
               const hit = current.find((second) => Math.min(first.right, second.right) - Math.max(first.left, second.left) > 2 && Math.min(first.bottom, second.bottom) - Math.max(first.top, second.top) > 2);
               if (hit) {
-                result.set(index, `${Math.round(hit.width)}x${Math.round(hit.height)}`);
+                result.set(index, `${Math.round(hit.right - hit.left)}x${Math.round(hit.bottom - hit.top)}`);
                 break;
               }
             }
@@ -11217,7 +11591,7 @@ var probes8 = [
           reason: "No viewport size to restore after rotating"
         };
       const measure = async () => {
-        await nextFrames(page);
+        await nextFrames2(page);
         return scope.evaluate((root) => {
           const main = document.querySelector('main, [role="main"]');
           const rect = main?.getBoundingClientRect();
@@ -11284,7 +11658,7 @@ var probes8 = [
         };
       await page.setViewportSize({ width: 320, height: 640 });
       try {
-        await nextFrames(page);
+        await nextFrames2(page);
         const result = await scope.evaluate((root) => {
           const doc = document.documentElement;
           const wide = doc.scrollWidth > doc.clientWidth;
@@ -11330,7 +11704,7 @@ var probes8 = [
     async run({ page }) {
       await page.emulateMedia({ colorScheme: "dark" });
       try {
-        await nextFrames(page);
+        await nextFrames2(page);
         const result = await page.evaluate(() => {
           const parse = (value) => {
             const match = value.match(/rgba?\(([^)]+)\)/);
@@ -12329,6 +12703,12 @@ async function clearRevealMarks(page) {
     delete window.__loupeSeen;
   });
 }
+async function clearOpenerMark(page) {
+  await page.evaluate(() => {
+    for (const element of document.querySelectorAll("[data-loupe-opener]"))
+      element.removeAttribute("data-loupe-opener");
+  });
+}
 async function openerIndexes(scope) {
   return scope.evaluate((root, args) => {
     const pattern = new RegExp(args.destructive, "i");
@@ -12400,7 +12780,8 @@ var probeList = [
           const style = getComputedStyle(element);
           const outlineStyle = style.outlineStyle;
           let outline = 0;
-          if (outlineStyle !== "none" && outlineStyle !== "hidden") {
+          const outlinePaints = !/transparent|(?:,|\/)\s*0\)$/.test(style.outlineColor);
+          if (outlinePaints && outlineStyle !== "none" && outlineStyle !== "hidden") {
             const width = outlineStyle === "auto" ? Math.max(parseFloat(style.outlineWidth), 2) : parseFloat(style.outlineWidth);
             outline = width + parseFloat(style.outlineOffset || "0");
           }
@@ -12411,8 +12792,11 @@ var probeList = [
             top: Math.max(outline, shadow.top, 0),
             bottom: Math.max(outline, shadow.bottom, 0)
           };
-          if (!ring.left && !ring.right && !ring.top && !ring.bottom)
+          if (!ring.left && !ring.right && !ring.top && !ring.bottom) {
+            if (style.boxShadow !== restingShadow && /inset/.test(style.boxShadow))
+              rings++;
             continue;
+          }
           rings++;
           for (let ancestor = element.parentElement;ancestor && ancestor !== document.body && ancestor !== document.documentElement; ancestor = ancestor.parentElement) {
             const ancestorStyle = getComputedStyle(ancestor);
@@ -12557,17 +12941,20 @@ var probeList = [
             return false;
         }
         return true;
-      }).catch(() => false);
+      }, undefined, { timeout: 500 }).catch(() => false);
       try {
         for (const index of indexes) {
-          const opener = openers.nth(index);
+          await clearOpenerMark(page);
+          await openers.nth(index).evaluate((element) => element.setAttribute("data-loupe-opener", ""));
+          const opener = page.locator("[data-loupe-opener]").first();
           let { revealed, region } = await openWithEnter(page, opener);
           if (!revealed) {
             await clearRevealMarks(page);
+            await clearOpenerMark(page);
             continue;
           }
           opened = true;
-          const label = (await opener.textContent())?.trim().slice(0, 30) ?? "";
+          const label = await opener.evaluate((element) => (element.getAttribute("aria-label") || element.textContent || "").trim().slice(0, 30));
           const isOpenerFocused = () => opener.evaluate((element) => document.activeElement === element);
           const describeFocus = () => page.evaluate(() => {
             const active = document.activeElement;
@@ -12602,6 +12989,7 @@ var probeList = [
         }
       } finally {
         await clearRevealMarks(page);
+        await clearOpenerMark(page);
       }
       if (!opened)
         return {
@@ -12808,6 +13196,8 @@ var probeList = [
                 continue;
               if (element.contains(focused))
                 continue;
+              if (focused.contains(element))
+                continue;
               if (style.visibility === "hidden" || Number(style.opacity) === 0 || style.pointerEvents === "none")
                 continue;
               const other = element.getBoundingClientRect();
@@ -12859,6 +13249,8 @@ var probeList = [
       for (let index = 0;index < total; index++) {
         const trigger = triggers.nth(index);
         if (!await trigger.isVisible())
+          continue;
+        if (await trigger.evaluate((element) => element.disabled || element.getAttribute("aria-disabled") === "true" || element.closest("fieldset:disabled, [inert]") !== null))
           continue;
         exercised++;
         const label = (await trigger.getAttribute("aria-label") ?? await trigger.textContent() ?? "dropdown").trim().slice(0, 30);
@@ -14285,6 +14677,27 @@ var probes12 = [
             width: rect.width,
             height: rect.height
           } : null;
+          let target = union;
+          if (target && (target.width < 24 || target.height < 24)) {
+            const reach = (x, y, dx, dy) => {
+              let steps = 0;
+              while (steps < 24 && hit(x + dx * (steps + 0.5), y + dy * (steps + 0.5)))
+                steps += 1;
+              return steps;
+            };
+            const middleX = target.x + target.width / 2;
+            const middleY = target.y + target.height / 2;
+            const right = reach(target.x + target.width, middleY, 1, 0);
+            const left = reach(target.x, middleY, -1, 0);
+            const below = reach(middleX, target.y + target.height, 0, 1);
+            const above = reach(middleX, target.y, 0, -1);
+            target = {
+              x: target.x - left,
+              y: target.y - above,
+              width: target.width + left + right,
+              height: target.height + above + below
+            };
+          }
           const edge = rect ? { x: rect.x + 2, y: rect.y + rect.height / 2 } : null;
           const center = rect ? { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 } : null;
           const points = [
@@ -14294,7 +14707,7 @@ var probes12 = [
           return {
             hasLabel: !!label,
             visible: !input.disabled && (own.width > 0 && own.height > 0 || !!rect && rect.width > 0 && rect.height > 0),
-            rect: union,
+            rect: target,
             points,
             type: input.type,
             checked: input.checked,
@@ -14452,7 +14865,9 @@ var probes12 = [
           return button.matches("input[type='submit']") || type === "submit" || button instanceof HTMLButtonElement && !type && button.form !== null || submitName.test(text);
         };
         const buttonsIn = (container) => [
-          ...[...container.querySelectorAll("button, input[type='submit'], input[type='button'], [role='button']")].filter((control) => !(container instanceof HTMLFormElement) || !("form" in control) || control.form === null || control.form === container),
+          ...[
+            ...container.querySelectorAll("button, input[type='submit'], input[type='button'], [role='button']")
+          ].filter((control) => !(container instanceof HTMLFormElement) || !("form" in control) || control.form === null || control.form === container),
           ...container instanceof HTMLFormElement ? [...container.elements].filter((control) => !container.contains(control) && (control instanceof HTMLButtonElement || control instanceof HTMLInputElement && ["submit", "button"].includes(control.type))) : []
         ];
         const fieldsIn = (container) => [
@@ -15469,8 +15884,11 @@ var probes14 = [
           const label = `${sticky.tagName.toLowerCase()}${sticky.id ? `#${sticky.id}` : ""}`;
           const between = [];
           let scroller = null;
+          const horizontalOnly = style.top === "auto" && style.bottom === "auto" && (style.left !== "auto" || style.right !== "auto");
           for (let ancestor = sticky.parentElement;ancestor && ancestor !== document.body && ancestor !== document.documentElement; ancestor = ancestor.parentElement) {
             const ancestorStyle = getComputedStyle(ancestor);
+            if (horizontalOnly && /auto|scroll|overlay/.test(ancestorStyle.overflowX) && ancestor.scrollWidth > ancestor.clientWidth + 1)
+              break;
             const scrolls = /auto|scroll|overlay/.test(ancestorStyle.overflowY) && ancestor.scrollHeight > ancestor.clientHeight + 1;
             if (scrolls) {
               scroller = ancestor;
@@ -15797,16 +16215,23 @@ var probes14 = [
             const hittable = document.createElement("style");
             hittable.textContent = "[data-loupe-tipbox], [data-loupe-tipbox] * { pointer-events: auto !important; }";
             document.head.append(hittable);
+            const radius = Math.max(...[
+              "borderTopLeftRadius",
+              "borderTopRightRadius",
+              "borderBottomLeftRadius",
+              "borderBottomRightRadius"
+            ].map((corner) => parseFloat(getComputedStyle(tooltip)[corner])), 0);
+            const inset = Math.min(2 + radius * 0.3, rect.width / 2, rect.height / 2);
             const points = [
               [
                 rect.left + rect.width / 2,
                 rect.top + rect.height / 2,
                 "center"
               ],
-              [rect.left + 2, rect.top + 2, "top-left corner"],
-              [rect.right - 2, rect.top + 2, "top-right corner"],
-              [rect.left + 2, rect.bottom - 2, "bottom-left corner"],
-              [rect.right - 2, rect.bottom - 2, "bottom-right corner"]
+              [rect.left + inset, rect.top + inset, "top-left corner"],
+              [rect.right - inset, rect.top + inset, "top-right corner"],
+              [rect.left + inset, rect.bottom - inset, "bottom-left corner"],
+              [rect.right - inset, rect.bottom - inset, "bottom-right corner"]
             ];
             const bad = [];
             let checked = 0;
@@ -18687,12 +19112,42 @@ async function documentScrollFindings(page, label) {
     scrollWidth: document.documentElement.scrollWidth,
     innerWidth: window.innerWidth
   }));
-  return metrics.scrollWidth > metrics.innerWidth ? [
+  if (metrics.scrollWidth <= metrics.innerWidth)
+    return [];
+  const reaching = await page.evaluate(() => {
+    const out = [];
+    for (const element of document.body.querySelectorAll("*")) {
+      const box = element.getBoundingClientRect();
+      if (box.width === 0 || box.height === 0)
+        continue;
+      if (box.right <= window.innerWidth + 1)
+        continue;
+      let held = false;
+      for (let ancestor = element.parentElement;ancestor && ancestor !== document.documentElement; ancestor = ancestor.parentElement) {
+        const style = getComputedStyle(ancestor);
+        if (style.overflowX !== "visible") {
+          held = ancestor.getBoundingClientRect().right <= window.innerWidth + 1;
+          if (held || style.overflowX !== "clip")
+            break;
+        }
+      }
+      const style = getComputedStyle(element);
+      if (held || style.visibility === "hidden" || style.display === "none")
+        continue;
+      out.push({
+        name: `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`,
+        right: Math.round(box.right)
+      });
+    }
+    return out.sort((a, b) => b.right - a.right).slice(0, 3);
+  });
+  const culprits = reaching.length ? `; reached by ${reaching.map((entry) => `${entry.name} to x=${entry.right}`).join(", ")}` : "";
+  return [
     {
-      message: `document scrollWidth ${metrics.scrollWidth} > innerWidth ${metrics.innerWidth} at ${label}`,
+      message: `document scrollWidth ${metrics.scrollWidth} > innerWidth ${metrics.innerWidth} at ${label}${culprits}`,
       element: "html"
     }
-  ] : [];
+  ];
 }
 var fixtureViewportReason = "This rule is measured at a phone-sized viewport, and a specimen stage cannot resize the viewport it sits in. Run it in page mode.";
 var probeList3 = [
@@ -18707,6 +19162,13 @@ var probeList3 = [
           const name = (element) => `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
           const contentRight = (element) => {
             let max = -Infinity;
+            let by = "";
+            const reach = (right, source) => {
+              if (right > max) {
+                max = right;
+                by = source ? name(source) : "text";
+              }
+            };
             const visit = (node) => {
               if (node.nodeType === Node.TEXT_NODE) {
                 if (!node.textContent?.trim())
@@ -18715,7 +19177,7 @@ var probeList3 = [
                 range.selectNodeContents(node);
                 for (const line of range.getClientRects())
                   if (line.width > 0)
-                    max = Math.max(max, line.right);
+                    reach(line.right, node.parentElement);
                 return;
               }
               if (!(node instanceof HTMLElement || node instanceof SVGElement))
@@ -18724,8 +19186,11 @@ var probeList3 = [
               if (style.display === "none" || style.position === "absolute" || style.position === "fixed")
                 return;
               const rect = node.getBoundingClientRect();
+              const edgeWidth = (parseFloat(style.paddingRight) || 0) + (parseFloat(style.borderRightWidth) || 0);
+              const paintsItsBox = node instanceof SVGElement || /^(?:IMG|VIDEO|CANVAS|IFRAME|INPUT|SELECT|TEXTAREA|PICTURE)$/.test(node.tagName) || !/^rgba\(\d+, \d+, \d+, 0\)$|^transparent$/.test(style.backgroundColor) || style.backgroundImage !== "none" || style.boxShadow !== "none" || parseFloat(style.borderRightWidth) > 0 && style.borderRightStyle !== "none";
+              const right = paintsItsBox ? rect.right : rect.right - edgeWidth;
               if (rect.width > 0)
-                max = Math.max(max, rect.right);
+                reach(right, node);
               if (style.overflowX !== "visible")
                 return;
               for (const child of node.childNodes)
@@ -18733,7 +19198,7 @@ var probeList3 = [
             };
             for (const child of element.childNodes)
               visit(child);
-            return max;
+            return { right: max, by };
           };
           const visuallyHidden = (start) => {
             for (let element = start;element && element !== document.body; element = element.parentElement) {
@@ -18770,10 +19235,10 @@ var probeList3 = [
             if (element.scrollWidth <= element.clientWidth + 1)
               continue;
             const limit = rect.left + element.clientLeft + element.clientWidth;
-            const right = contentRight(element);
+            const { right, by } = contentRight(element);
             if (right > limit + 1 && !visuallyHidden(element)) {
               findings.push({
-                message: `scrollWidth ${element.scrollWidth} > clientWidth ${element.clientWidth} + 1: content reaches x=${Math.round(right)}, past the box edge at x=${Math.round(limit)}`,
+                message: `scrollWidth ${element.scrollWidth} > clientWidth ${element.clientWidth} + 1: content reaches x=${Math.round(right)} (${by}), past the box edge at x=${Math.round(limit)}`,
                 element: name(element)
               });
             }
@@ -19082,6 +19547,17 @@ var probeList3 = [
           probe.remove();
           return height;
         };
+        const carriedPastByAnimation = (element) => element.getAnimations({ subtree: true }).some((animation) => {
+          const effect = animation.effect;
+          const target = effect?.target;
+          if (!effect || !target || target === element)
+            return false;
+          if (!element.contains(target))
+            return false;
+          if (effect.getComputedTiming().iterations !== Infinity)
+            return false;
+          return effect.getKeyframes().some((keyframe) => ("transform" in keyframe) || ("translate" in keyframe));
+        });
         documentElement.style.fontSize = "200%";
         try {
           for (const element of containers) {
@@ -19101,7 +19577,7 @@ var probeList3 = [
                   element: name(element)
                 });
               }
-            } else if (cut) {
+            } else if (cut && !carriedPastByAnimation(element)) {
               findings.push({
                 message: `scrollHeight ${element.scrollHeight} > clientHeight ${element.clientHeight} + 1 at 200% text size`,
                 element: name(element)
@@ -19492,9 +19968,45 @@ ${"x".repeat(200)}`);
         if (rows.length === 0)
           return { applicable: false, findings: [] };
         const findings = [];
+        const paintedRight = (node) => {
+          const style = getComputedStyle(node);
+          const rect = node.getBoundingClientRect();
+          const paints = node instanceof SVGElement || /^(?:IMG|VIDEO|CANVAS|IFRAME|INPUT|SELECT|TEXTAREA|PICTURE)$/.test(node.tagName) || !/^rgba\(\d+, \d+, \d+, 0\)$|^transparent$/.test(style.backgroundColor) || style.backgroundImage !== "none" || style.boxShadow !== "none" || parseFloat(style.borderRightWidth) > 0 && style.borderRightStyle !== "none";
+          return paints ? rect.right : rect.right - (parseFloat(style.paddingRight) || 0) - (parseFloat(style.borderRightWidth) || 0);
+        };
+        const paintedExtent = (element) => {
+          let max = -Infinity;
+          const visit = (node) => {
+            if (node.nodeType === Node.TEXT_NODE) {
+              if (!node.textContent?.trim())
+                return;
+              const range = document.createRange();
+              range.selectNodeContents(node);
+              for (const line of range.getClientRects())
+                if (line.width > 0)
+                  max = Math.max(max, line.right);
+              return;
+            }
+            if (!(node instanceof HTMLElement || node instanceof SVGElement))
+              return;
+            const style = getComputedStyle(node);
+            if (style.display === "none" || style.position === "absolute" || style.position === "fixed")
+              return;
+            if (node.getBoundingClientRect().width > 0)
+              max = Math.max(max, paintedRight(node));
+            if (style.overflowX !== "visible")
+              return;
+            for (const child of node.childNodes)
+              visit(child);
+          };
+          for (const child of element.childNodes)
+            visit(child);
+          return max;
+        };
         const measure = (row, condition) => {
           const rowRect = row.getBoundingClientRect();
-          if (row.scrollWidth > row.clientWidth + 1) {
+          const limit = rowRect.left + row.clientLeft + row.clientWidth;
+          if (row.scrollWidth > row.clientWidth + 1 && paintedExtent(row) > limit + 1) {
             findings.push({
               message: `row scrollWidth ${row.scrollWidth} > clientWidth ${row.clientWidth} + 1 ${condition}`,
               element: name(row)
@@ -19504,7 +20016,8 @@ ${"x".repeat(200)}`);
             if (!inFlow(child))
               continue;
             const rect = child.getBoundingClientRect();
-            if (rect.right > rowRect.right + 1) {
+            const childRight = paintedRight(child);
+            if (childRight > rowRect.right + 1) {
               findings.push({
                 message: `child right edge ${Math.round(rect.right)} > row right edge ${Math.round(rowRect.right)} + 1 ${condition}`,
                 element: name(child)
@@ -23640,6 +24153,8 @@ var probes23 = [
       reason: "The specimen's fields are divs, not input elements, and the defect is a transform: scale() zoom inside a drawn phone, so no control has a computed font-size to read."
     },
     async run({ page, scope }) {
+      if (!await page.evaluate(() => matchMedia("(pointer: coarse)").matches))
+        return { status: "not-applicable", reason: noTouchReason };
       const outcome = await atViewport2(page, { width: 390, height: 844 }, () => scope.evaluate((root) => {
         const controls = root.querySelectorAll("input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=hidden]):not([type=button]):not([type=submit]):not([type=reset]):not([type=image]):not([type=color]), select, textarea");
         const findings = [];
@@ -25543,7 +26058,10 @@ function holdContextWidth(browser, page) {
   const newContext = browser.newContext.bind(browser);
   const newPage = browser.newPage.bind(browser);
   const held = () => page.viewportSize() ?? undefined;
-  target.newContext = (contextOptions = {}) => newContext({ ...contextOptions, viewport: held() ?? contextOptions.viewport });
+  target.newContext = (contextOptions = {}) => newContext({
+    ...contextOptions,
+    viewport: held() ?? contextOptions.viewport
+  });
   target.newPage = (pageOptions = {}) => newPage({ ...pageOptions, viewport: held() ?? pageOptions.viewport });
   return () => {
     delete target.newContext;
@@ -25561,7 +26079,7 @@ async function reachState(page, url, options) {
   try {
     await page.goto(url, { waitUntil: "load" });
     if (options.steps?.length) {
-      const failed = (await runSteps(page, options.steps)).find((outcome) => !outcome.ok);
+      const failed = (await runSteps(page, options.steps, { touch: options.touch })).find((outcome) => !outcome.ok);
       if (failed)
         return `step "${failed.action}" failed: ${failed.error ?? "no detail"}`;
     }
@@ -25626,7 +26144,8 @@ function describe(result) {
 async function runProbe(browser, shared, probe, url, options) {
   const page = probe.tier === "behavior" ? await browser.newPage({
     viewport: { width: options.width, height: options.height },
-    colorScheme: options.colorScheme
+    colorScheme: options.colorScheme,
+    hasTouch: options.touch === true
   }) : shared;
   const release = options.fixedWidth ? holdContextWidth(browser, page) : undefined;
   try {
@@ -25649,7 +26168,12 @@ async function runProbe(browser, shared, probe, url, options) {
       };
     const scope = matches.first();
     const before = refusedResizes.get(page) ?? 0;
-    const result = await probe.run({ page, scope, mode: "page", stepped: Boolean(options.steps?.length) });
+    const result = await probe.run({
+      page,
+      scope,
+      mode: "page",
+      stepped: Boolean(options.steps?.length)
+    });
     if (result.status === "pass" && (refusedResizes.get(page) ?? 0) > before)
       return {
         status: "not-verified",
@@ -25671,7 +26195,8 @@ async function runProbe(browser, shared, probe, url, options) {
 async function runProbes(browser, url, probes, options) {
   const shared = await browser.newPage({
     viewport: { width: options.width, height: options.height },
-    colorScheme: options.colorScheme
+    colorScheme: options.colorScheme,
+    hasTouch: options.touch === true
   });
   const rows = [];
   try {
@@ -25680,12 +26205,16 @@ async function runProbes(browser, url, probes, options) {
       if (options.colorScheme && probe.tier !== "behavior") {
         await shared.emulateMedia({ colorScheme: options.colorScheme });
       }
-      const result = missingState === undefined ? await runProbe(browser, shared, probe, url, options) : { status: "not-verified", reason: missingState };
+      const result = missingState === undefined ? await runProbe(browser, shared, probe, url, options) : {
+        status: "not-verified",
+        reason: missingState
+      };
       rows.push({
         id: probe.id,
         title: titleOf(probe.id),
         status: result.status,
-        detail: describe(result)
+        detail: describe(result),
+        ...result.status === "fail" ? { findings: result.findings } : {}
       });
     }
   } finally {
@@ -25706,24 +26235,28 @@ var usage = `Usage: ui-verify <command> [options]
 
 Commands:
   capture    --page <name>=<url> (repeat for each page and state) [--tier quick|full]
-             [--widths 375,1280] [--themes light,dark] [--category <keys>] [--rules <ids>]
-             (with neither, every rendered-measurement probe runs)
+             [--widths 375,1280] [--themes light,dark] [--touch-below 600] (cells this wide or narrower emulate a
+             touch device, so pointer: coarse and hover: none match; 0 turns it off) [--category <keys>] [--rules <ids>]
+             (with neither, every rendered-measurement probe runs) [--scrollbars] (keep the browser's scrollbars, which
+             headless Chromium hides, so a persistent scrollbar cue can be seen)
              [--step <page>=<action>] (repeat; a page's steps run in order before its capture)
              [--ready <page>=<selector>] [--probe-scope <page>=<selector>]
              [--require-probe <page>=<ids>] (repeat per page)
              [--same-frame <page>,<page>,...] (repeat per group of pages that must share a main column)
-             [--base <git ref>] [--out <folder>]
+             [--base <git ref>] [--out <folder>] [--decisions <ui.decisions.json>] (check defaults to it)
              [--board <file>.dc.html@<width>] (repeat per Claude Design canvas board; its own width is its only width)
              [--board-root <folder>] (the design's folder, default .) [--runtime <support.js>]
   verdict    --record <folder> --cell <id> --result ok|problem --note "<one line>"
   reference  --record <folder> --path <what you are about to open>
   compare    --base <record folder> --candidate <record folder>
   check      --record <folder> [--revision <full commit SHA>] [--require-probe <page>=<ids>]
-             [--probe-scope <page>=<selector>]
+             [--probe-scope <page>=<selector>] [--decisions <ui.decisions.json>]
+  decisions  --file <ui.decisions.json> [--record <folder>] (validate, then print the recorded decisions;
+             with --record, only those that apply to its pages)
 
 Steps put a page into a state its URL can't reach. Each is one action:
   click:<selector>  hover:<selector>  focus:<selector>  wait:<selector>
-  fill:<selector>=<value>  press:<key>
+  fill:<selector>=<value>  press:<key>  scroll:top|<selector>
 Give the same URL a second --page name for each state, and its own steps.
 
 A page taller than the viewport is also written as viewport-height slices. Read the slices, not only the
@@ -25814,7 +26347,9 @@ function pageOptions(entries, option, pageNames) {
 function parseRequiredProbes(entries, names) {
   const required = new Map;
   for (const [page, value] of pageOptions(entries, "require-probe", names)) {
-    const ids = [...new Set(value.split(",").map((id) => id.trim().toUpperCase()))];
+    const ids = [
+      ...new Set(value.split(",").map((id) => id.trim().toUpperCase()))
+    ];
     if (selectProbes(ids.join(",")).length !== ids.length)
       throw new Error(`--require-probe ${page} names an unknown or non-runnable probe. Run ui-probe --list.`);
     required.set(page, ids);
@@ -25828,6 +26363,9 @@ async function capture(values) {
     console.error("capture needs at least one --page <name>=<url> or --board <file>.dc.html@<width>.");
     return 2;
   }
+  const decisionsPath = values.decisions === undefined ? undefined : resolve2(String(values.decisions));
+  if (decisionsPath)
+    readDecisions(decisionsPath);
   const boardWidths = new Map(boards.map((board) => [board.name, board.widths]));
   for (const board of boards)
     pages.push({ name: board.name, url: `board:${board.file}` });
@@ -25850,6 +26388,11 @@ async function capture(values) {
   const boardRoot = values["board-root"] ?? ".";
   const tier = values.tier === "full" ? "full" : "quick";
   const widths = values.widths ? String(values.widths).split(",").map(Number) : tier === "full" ? fullWidths : quickWidths;
+  const touchBelow = values["touch-below"] === undefined ? defaultTouchBelow : Number(values["touch-below"]);
+  if (!Number.isInteger(touchBelow) || touchBelow < 0) {
+    console.error("--touch-below needs a whole number of pixels, or 0 to turn it off.");
+    return 2;
+  }
   const themes = (values.themes ? String(values.themes) : tier === "full" ? "light,dark" : "light").split(",").map((theme) => theme.trim());
   if (widths.some((width) => !Number.isInteger(width) || width < 200) || themes.some((theme) => theme !== "light" && theme !== "dark")) {
     console.error("--widths takes whole pixel widths of at least 200; --themes takes light and dark.");
@@ -25928,12 +26471,19 @@ async function capture(values) {
   let closeBrowser;
   try {
     const { chromium } = loadPlaywright(servedDirectories);
-    const browser = await chromium.launch({ headless: true });
+    const browser = await chromium.launch({
+      headless: true,
+      ...values.scrollbars ? { ignoreDefaultArgs: ["--hide-scrollbars"] } : {}
+    });
     closeBrowser = () => browser.close();
     for (const page of pages)
       for (const theme of themes)
         for (const width of boardWidths.get(page.name) ?? widths) {
-          const cell = await captureCell(browser, folder, { ...page, readySelector: ready.get(page.name), steps: steps.get(page.name) }, width, theme);
+          const cell = await captureCell(browser, folder, {
+            ...page,
+            readySelector: ready.get(page.name),
+            steps: steps.get(page.name)
+          }, width, theme, width <= touchBelow);
           cells.push(cell);
           console.error(`captured ${cell.id}`);
         }
@@ -25954,7 +26504,8 @@ async function capture(values) {
         colorScheme: cell.theme,
         readySelector: ready.get(cell.page),
         steps: steps.get(cell.page),
-        fixedWidth: boardWidths.has(cell.page)
+        fixedWidth: boardWidths.has(cell.page),
+        touch: cell.touchRequested === true
       });
       const exitCode = probeExitCode(rows);
       probeRuns.push({
@@ -25992,6 +26543,8 @@ async function capture(values) {
       requiredProbes: Object.fromEntries(requiredProbes),
       probeScopes: Object.fromEntries(probeScopes),
       ...sameFrame.length ? { sameFrame } : {},
+      ...decisionsPath ? { decisions: decisionsPath } : {},
+      touchBelow,
       weakenedChecks,
       notVerified: coverageGaps({
         widths: boardsOnly ? [] : widths,
@@ -26023,6 +26576,34 @@ Cells to judge cold, one verdict each, before opening any reference:`);
   if (cells.some((cell) => cell.slices?.length))
     console.log(`
 Read every slice of a cell before its verdict. The full-page image shows the layout; the slices show the detail.`);
+  return 0;
+}
+function readDecisions(path) {
+  if (!existsSync2(path))
+    throw new Error(`No decisions file at ${path}.`);
+  let parsed;
+  try {
+    parsed = JSON.parse(readFileSync2(path, "utf8"));
+  } catch (error) {
+    throw new Error(`${path} is not valid JSON: ${error.message}`);
+  }
+  const result = validateDecisions(parsed);
+  if (!result.ok)
+    throw new Error(`${path} is not a valid decisions file:
+${result.problems.map((problem) => `- ${problem}`).join(`
+`)}`);
+  return result.file.decisions;
+}
+function decisionsCommand(values) {
+  const folder = values.record === undefined ? undefined : String(values.record);
+  const record = folder ? loadRecord(folder).record : undefined;
+  const file = values.file ?? record?.decisions;
+  if (file === undefined) {
+    console.error("decisions needs --file <path> (or a --record that was captured with --decisions).");
+    return 2;
+  }
+  const decisions = readDecisions(resolve2(String(file)));
+  console.log(formatDecisions(decisions, record ? [...new Set(record.cells.map((cell) => cell.page))] : undefined));
   return 0;
 }
 function loadRecord(folder) {
@@ -26118,7 +26699,9 @@ function check(values) {
   for (const [page, ids] of additional)
     required.set(page, [...new Set([...required.get(page) ?? [], ...ids])]);
   record.requiredProbes = Object.fromEntries(required);
-  const readiness = assessReadiness(record, ledger);
+  const decisionsPath = values.decisions ?? record.decisions;
+  const decisions = decisionsPath === undefined ? undefined : readDecisions(resolve2(String(decisionsPath)));
+  const readiness = assessReadiness(record, ledger, { decisions });
   const expectedScopes = pageOptions(values["probe-scope"] ?? [], "probe-scope", record.cells.map((cell) => cell.page));
   for (const [page, scope] of expectedScopes) {
     const declared = record.probeScopes?.[page];
@@ -26188,6 +26771,10 @@ async function main() {
       path: { type: "string" },
       candidate: { type: "string" },
       revision: { type: "string" },
+      decisions: { type: "string" },
+      "touch-below": { type: "string" },
+      scrollbars: { type: "boolean", default: false },
+      file: { type: "string" },
       help: { type: "boolean", default: false }
     }
   });
@@ -26206,6 +26793,8 @@ async function main() {
       return compare(values);
     case "check":
       return check(values);
+    case "decisions":
+      return decisionsCommand(values);
     default:
       console.error(usage);
       return 2;

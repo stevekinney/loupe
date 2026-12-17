@@ -671,6 +671,32 @@ export const probes: Probe[] = [
                     height: rect.height,
                   }
                 : null;
+          // A pseudo-element (::before or ::after) can enlarge the label's hit area without changing its box. Walk
+          // outward from each edge of a small target while the point still hits the label or control, up to 24px.
+          let target = union;
+          if (target && (target.width < 24 || target.height < 24)) {
+            const reach = (x: number, y: number, dx: number, dy: number) => {
+              let steps = 0;
+              while (
+                steps < 24 &&
+                hit(x + dx * (steps + 0.5), y + dy * (steps + 0.5))
+              )
+                steps += 1;
+              return steps;
+            };
+            const middleX = target.x + target.width / 2;
+            const middleY = target.y + target.height / 2;
+            const right = reach(target.x + target.width, middleY, 1, 0);
+            const left = reach(target.x, middleY, -1, 0);
+            const below = reach(middleX, target.y + target.height, 0, 1);
+            const above = reach(middleX, target.y, 0, -1);
+            target = {
+              x: target.x - left,
+              y: target.y - above,
+              width: target.width + left + right,
+              height: target.height + above + below,
+            };
+          }
           const edge = rect
             ? { x: rect.x + 2, y: rect.y + rect.height / 2 }
             : null;
@@ -689,7 +715,7 @@ export const probes: Probe[] = [
               !input.disabled &&
               ((own.width > 0 && own.height > 0) ||
                 (!!rect && rect.width > 0 && rect.height > 0)),
-            rect: union,
+            rect: target,
             points,
             type: input.type,
             checked: input.checked,
@@ -912,14 +938,20 @@ export const probes: Probe[] = [
           return (
             button.matches("input[type='submit']") ||
             type === "submit" ||
-            (button instanceof HTMLButtonElement && !type && button.form !== null) ||
+            (button instanceof HTMLButtonElement &&
+              !type &&
+              button.form !== null) ||
             submitName.test(text)
           );
         };
         // A control outside the form that names it with the form attribute belongs to it too.
         const buttonsIn = (container: Element) => [
           // A button that names a different form with the form attribute belongs to that form, not this one.
-          ...[...container.querySelectorAll("button, input[type='submit'], input[type='button'], [role='button']")].filter(
+          ...[
+            ...container.querySelectorAll(
+              "button, input[type='submit'], input[type='button'], [role='button']",
+            ),
+          ].filter(
             (control) =>
               !(container instanceof HTMLFormElement) ||
               !("form" in control) ||
@@ -931,7 +963,8 @@ export const probes: Probe[] = [
                 (control) =>
                   !container.contains(control) &&
                   (control instanceof HTMLButtonElement ||
-                    (control instanceof HTMLInputElement && ["submit", "button"].includes(control.type))),
+                    (control instanceof HTMLInputElement &&
+                      ["submit", "button"].includes(control.type))),
               )
             : []),
         ];
@@ -948,7 +981,8 @@ export const probes: Probe[] = [
             // A field outside the form that names it with the form attribute belongs to it too.
             ...(container instanceof HTMLFormElement
               ? [...container.elements].filter(
-                  (control) => !container.contains(control) && control.matches(anyField),
+                  (control) =>
+                    !container.contains(control) && control.matches(anyField),
                 )
               : []),
           ].filter(
@@ -962,26 +996,29 @@ export const probes: Probe[] = [
         const seen = new Set<Element>();
         let measured = 0;
         for (const field of root.querySelectorAll(multiline)) {
-          if (!shown(field) || field.parentElement?.closest(multiline)) continue;
+          if (!shown(field) || field.parentElement?.closest(multiline))
+            continue;
           // A field outside its form that names it with the form attribute belongs to that form, not to the page around it.
           let container: Element | null =
-            (field instanceof HTMLTextAreaElement ? field.form : null) ?? field.closest("form");
+            (field instanceof HTMLTextAreaElement ? field.form : null) ??
+            field.closest("form");
           for (
             let node: Element | null = field.parentElement;
             !container && node;
             node = node.parentElement
           ) {
-            if (
-              buttonsIn(node).some(isSubmit)
-            )
-              container = node;
+            if (buttonsIn(node).some(isSubmit)) container = node;
             if (node === root) break;
           }
           if (!container || seen.has(container)) continue;
           seen.add(container);
           const fields = fieldsIn(container);
           const buttons = buttonsIn(container).filter(isSubmit);
-          if (fields.length !== 1 || fields[0] !== field || buttons.length !== 1)
+          if (
+            fields.length !== 1 ||
+            fields[0] !== field ||
+            buttons.length !== 1
+          )
             continue;
           measured++;
           const a = field.getBoundingClientRect();

@@ -1,12 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import { diffBoxes } from "./boxes";
+import type { Decision } from "./decisions";
 import {
   type Cell,
   type Ledger,
   type VerificationRecord,
   assessReadiness,
   coverageGaps,
+  environmentLine,
   findWeakenedChecks,
+  renderReport,
 } from "./record";
 
 const cell = (id: string, overrides: Partial<Cell> = {}): Cell => ({
@@ -171,15 +174,32 @@ describe("assessReadiness", () => {
       const inputs = record({
         requiredProbes: { home: ["UI-178"] },
         probes: [
-          { cell: "home@1280-dark", page: "home", width: 1280, url: "", exitCode: 0,
-            rows: [{ id: "UI-178", title: "", status: "pass", detail: "" }] },
-          { cell: "home@375-light", page: "home", width: 375, url: "", exitCode: 0,
-            rows: result === "missing" ? [] : [{ id: "UI-178", title: "", status: result, detail: "" }] },
+          {
+            cell: "home@1280-dark",
+            page: "home",
+            width: 1280,
+            url: "",
+            exitCode: 0,
+            rows: [{ id: "UI-178", title: "", status: "pass", detail: "" }],
+          },
+          {
+            cell: "home@375-light",
+            page: "home",
+            width: 375,
+            url: "",
+            exitCode: 0,
+            rows:
+              result === "missing"
+                ? []
+                : [{ id: "UI-178", title: "", status: result, detail: "" }],
+          },
         ],
       });
       const readiness = assessReadiness(inputs, judged());
       expect(readiness.ready).toBe(false);
-      expect(readiness.blockers).toContain(`home@375-light: required probe UI-178 did not pass (${result}).`);
+      expect(readiness.blockers).toContain(
+        `home@375-light: required probe UI-178 did not pass (${result}).`,
+      );
     },
   );
 
@@ -201,13 +221,23 @@ test("a failed step blocks, because the capture is not the state it is named for
       cell("dialog@375-light", {
         steps: [
           { action: "click:#open", ok: true },
-          { action: "click:#confirm", ok: false, error: "Timeout 5000ms exceeded." },
+          {
+            action: "click:#confirm",
+            ok: false,
+            error: "Timeout 5000ms exceeded.",
+          },
         ],
       }),
     ],
   });
   const ledger: Ledger = {
-    verdicts: { "dialog@375-light": { result: "ok", note: "x", at: "2026-12-02T00:00:01.000Z" } },
+    verdicts: {
+      "dialog@375-light": {
+        result: "ok",
+        note: "x",
+        at: "2026-12-02T00:00:01.000Z",
+      },
+    },
     references: [],
   };
   const readiness = assessReadiness(stepped, ledger);
@@ -289,10 +319,12 @@ describe("pages that should share one frame", () => {
 });
 
 test("a page that runs past its last slice is listed as not verified", () => {
-  const long = record({ cells: [cell("feed@375-light", { slicesTruncated: true })] });
+  const long = record({
+    cells: [cell("feed@375-light", { slicesTruncated: true })],
+  });
   expect(
-    assessReadiness(long, { verdicts: {}, references: [] }).notVerified.some((item) =>
-      item.includes("runs past the last slice"),
+    assessReadiness(long, { verdicts: {}, references: [] }).notVerified.some(
+      (item) => item.includes("runs past the last slice"),
     ),
   ).toBe(true);
 });
@@ -329,7 +361,9 @@ test("coverageGaps names what the quick tier leaves out", () => {
     true,
   );
   expect(gaps.some((gap) => gap.includes("no --base"))).toBe(true);
-  expect(gaps.some((gap) => gap.includes("no page was given a --step"))).toBe(true);
+  expect(gaps.some((gap) => gap.includes("no page was given a --step"))).toBe(
+    true,
+  );
 });
 
 test("coverageGaps says which pages had steps and that probes measured them before the steps", () => {
@@ -340,8 +374,12 @@ test("coverageGaps says which pages had steps and that probes measured them befo
     base: "origin/main",
     steppedPages: ["dialog"],
   });
-  expect(gaps.some((gap) => gap.includes("only for the pages with steps: dialog"))).toBe(true);
-  expect(gaps.some((gap) => gap.includes("probes ran after the page's steps"))).toBe(true);
+  expect(
+    gaps.some((gap) => gap.includes("only for the pages with steps: dialog")),
+  ).toBe(true);
+  expect(
+    gaps.some((gap) => gap.includes("probes ran after the page's steps")),
+  ).toBe(true);
 });
 
 test("diffBoxes separates moved, resized, added and removed boxes and ignores sub-pixel jitter", () => {
@@ -396,17 +434,256 @@ describe("a page served from a different folder than the one capture ran in", ()
   });
 
   test("lists, and does not block, a served folder that is not a checkout", () => {
-    const readiness = assessReadiness(servedFrom({ checkout: null, commit: null }), judged());
+    const readiness = assessReadiness(
+      servedFrom({ checkout: null, commit: null }),
+      judged(),
+    );
     expect(readiness.ready).toBe(true);
     expect(readiness.notVerified.join("\n")).toContain("not a git checkout");
   });
 
   test("lists, and does not block, a capture that ran outside any checkout against a served checkout", () => {
     const readiness = assessReadiness(
-      { ...servedFrom({ checkout: "/work/other-worktree", commit: "b".repeat(40) }), commit: null },
+      {
+        ...servedFrom({
+          checkout: "/work/other-worktree",
+          commit: "b".repeat(40),
+        }),
+        commit: null,
+      },
       judged(),
     );
     expect(readiness.ready).toBe(true);
     expect(readiness.notVerified.join("\n")).toContain("not a git checkout");
+  });
+});
+
+describe("recorded decisions", () => {
+  const failing = (findings: { element?: string; message: string }[]) =>
+    record({
+      probes: [
+        {
+          cell: "home@375-light",
+          page: "home",
+          url: "http://localhost:3000/",
+          width: 375,
+          exitCode: 1,
+          rows: [
+            {
+              id: "UI-125",
+              title: "Field text",
+              status: "fail",
+              detail: findings
+                .map(
+                  (finding) =>
+                    `${finding.element ? `${finding.element}: ` : ""}${finding.message}`,
+                )
+                .join("; "),
+              findings,
+            },
+          ],
+        },
+      ],
+    });
+  const decision = (overrides: Partial<Decision> = {}): Decision => ({
+    id: "field-text-floor",
+    decision: "Fields keep 14px text.",
+    kind: "owner",
+    source: "COR-1",
+    decidedAt: "2026-12-17",
+    rules: ["UI-125"],
+    where: { elements: [".cinder-input"] },
+    ...overrides,
+  });
+  const today = "2026-12-17";
+
+  test("without decisions the row blocks and the report has no decision sections", () => {
+    const run = failing([{ element: "input.cinder-input", message: "14px" }]);
+    const readiness = assessReadiness(run, judged());
+    expect(readiness.blockers).toEqual([
+      "UI-125 failed on home@375-light: input.cinder-input: 14px",
+    ]);
+    expect(renderReport(run, readiness, judged())).not.toContain("Decided");
+  });
+
+  test("a covered finding does not block, and the report lists it", () => {
+    const run = failing([{ element: "input.cinder-input", message: "14px" }]);
+    const readiness = assessReadiness(run, judged(), {
+      decisions: [decision()],
+      today,
+    });
+    expect(readiness.ready).toBe(true);
+    const report = renderReport(run, readiness, judged());
+    expect(report).toContain("## Decided");
+    expect(report).toContain(
+      "field-text-floor: Fields keep 14px text. (source: COR-1) covered 1 finding in home@375-light (1)",
+    );
+  });
+
+  test("a row with findings the decision does not cover still blocks on those", () => {
+    const run = failing([
+      { element: "input.cinder-input", message: "14px" },
+      { element: "input.cinder-input", message: "13px" },
+      { element: "select.native", message: "12px" },
+    ]);
+    const readiness = assessReadiness(run, judged(), {
+      decisions: [decision()],
+      today,
+    });
+    expect(readiness.blockers).toEqual([
+      "UI-125 failed on home@375-light: select.native: 12px (2 more covered by field-text-floor)",
+    ]);
+    expect(readiness.decisions?.decided[0]?.count).toBe(2);
+  });
+
+  test("a row from an older record without findings blocks even when a decision names its rule", () => {
+    const run = failing([{ element: "input.cinder-input", message: "14px" }]);
+    delete run.probes[0]?.rows[0]?.findings;
+    const readiness = assessReadiness(run, judged(), {
+      decisions: [decision({ where: { everywhere: true } })],
+      today,
+    });
+    expect(readiness.ready).toBe(false);
+  });
+
+  test("an entry whose rule ran and covered nothing is listed as matching nothing; a rule that did not run is not", () => {
+    const run = failing([{ element: "select.native", message: "12px" }]);
+    const readiness = assessReadiness(run, judged(), {
+      decisions: [
+        decision(),
+        decision({ id: "other-rule", rules: ["UI-001"] }),
+      ],
+      today,
+    });
+    expect(readiness.decisions?.unmatched.map((entry) => entry.id)).toEqual([
+      "field-text-floor",
+    ]);
+    expect(renderReport(run, readiness, judged())).toContain(
+      "## Decisions that matched nothing",
+    );
+  });
+
+  test("a decision past its review date still applies and is listed as due", () => {
+    const run = failing([{ element: "input.cinder-input", message: "14px" }]);
+    const readiness = assessReadiness(run, judged(), {
+      decisions: [decision({ reviewAt: "2026-12-01" })],
+      today,
+    });
+    expect(readiness.ready).toBe(true);
+    const report = renderReport(run, readiness, judged());
+    expect(report).toContain("review is due");
+    expect(report).toContain("## Decisions due for review");
+  });
+});
+
+describe("touch cells", () => {
+  const withRow = (cells: Cell[]) =>
+    record({
+      cells,
+      probes: [
+        {
+          cell: cells[0]?.id,
+          page: "home",
+          url: "http://localhost:3000/",
+          width: 375,
+          exitCode: 0,
+          rows: [
+            {
+              id: "UI-125",
+              title: "Field text",
+              status: "not-applicable",
+              detail: "no coarse pointer",
+            },
+          ],
+        },
+      ],
+    });
+  const gaps = (cells: Cell[]) =>
+    assessReadiness(withRow(cells), judged()).notVerified.filter((line) =>
+      line.includes("ouch"),
+    );
+
+  test("a record with a touch-only rule and no touch cell says so once", () => {
+    const lines = gaps([
+      cell("home@375-light"),
+      cell("home@1280-light", { width: 1280 }),
+    ]);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("UI-125");
+  });
+
+  test("a touch cell clears that line, and the environment line names the cell", () => {
+    const touched = [
+      cell("home@375-light", { touch: true, touchRequested: true }),
+    ];
+    expect(gaps(touched)).toEqual([]);
+    expect(environmentLine(withRow(touched))).toContain(
+      "touch device emulated (pointer: coarse, hover: none) in home@375-light",
+    );
+    expect(environmentLine(record())).not.toContain("touch");
+  });
+
+  test("a cell whose emulation did not match a coarse pointer is not counted as a touch cell", () => {
+    const lines = gaps([
+      cell("home@375-light", { touch: false, touchRequested: true }),
+    ]);
+    expect(lines.some((line) => line.includes("did not match"))).toBe(true);
+    expect(lines.some((line) => line.includes("were not exercised"))).toBe(
+      true,
+    );
+  });
+
+  test("a step a touch cell did not apply is listed, and does not block", () => {
+    const touched = cell("home@375-light", {
+      touch: true,
+      touchRequested: true,
+      steps: [
+        {
+          action: "hover:#row",
+          ok: true,
+          skipped: "a touch device has no hover",
+        },
+      ],
+    });
+    const readiness = assessReadiness(withRow([touched]), judged());
+    expect(readiness.blockers).toEqual([]);
+    expect(
+      readiness.notVerified.some((line) =>
+        line.includes('step "hover:#row" was not applied'),
+      ),
+    ).toBe(true);
+  });
+
+  test("a state only a skipped hover shows is a gap in a touch cell, and still a blocker where the hover ran", () => {
+    const tooltip = { selector: '[role="tooltip"]', visible: false };
+    const touched = cell("home@375-light", {
+      touch: true,
+      touchRequested: true,
+      readiness: tooltip,
+      steps: [
+        {
+          action: "hover:#row",
+          ok: true,
+          skipped: "a touch device has no hover",
+        },
+      ],
+    });
+    const skipped = assessReadiness(withRow([touched]), judged());
+    expect(skipped.blockers).toEqual([]);
+    expect(
+      skipped.notVerified.some((line) =>
+        line.includes('the expected state ([role="tooltip"]) was not reached'),
+      ),
+    ).toBe(true);
+    const pointer = cell("home@1280-light", {
+      width: 1280,
+      readiness: tooltip,
+      steps: [{ action: "hover:#row", ok: true }],
+    });
+    expect(
+      assessReadiness(withRow([pointer]), judged()).blockers.some((line) =>
+        line.includes("expected state never became visible"),
+      ),
+    ).toBe(true);
   });
 });

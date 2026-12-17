@@ -35,13 +35,13 @@ flowchart TD
 
 A check has one of five tiers, which says how it runs:
 
-| Tier | How it runs | Rules |
-| :-- | :-- | --: |
-| Source pattern | A search over the changed files | 15 |
-| Rendered measurement | Values read from the page in a real browser, such as `scrollWidth` or computed styles | 109 |
-| Accessibility engine | A named axe-core rule | 11 |
-| Scripted interaction | Keyboard, pointer, network or clock driven through Playwright, then asserted | 116 |
-| Human judgment | A yes-or-no question a reviewer answers from the rendered screen | 32 |
+| Tier                 | How it runs                                                                           | Rules |
+| :------------------- | :------------------------------------------------------------------------------------ | ----: |
+| Source pattern       | A search over the changed files                                                       |    15 |
+| Rendered measurement | Values read from the page in a real browser, such as `scrollWidth` or computed styles |   109 |
+| Accessibility engine | A named axe-core rule                                                                 |    11 |
+| Scripted interaction | Keyboard, pointer, network or clock driven through Playwright, then asserted          |   116 |
+| Human judgment       | A yes-or-no question a reviewer answers from the rendered screen                      |    32 |
 
 A measured check has an exact pass condition. A judgment check has a question in place of one.
 
@@ -81,15 +81,16 @@ The skill's [capture reference](../plugins/loupe/skills/ui-verify/references/cap
 
 ## The ui-verify.mjs script
 
-The script is what makes the record trustworthy: the agent doesn't write the evidence, the script does. It has five commands.
+The script is what makes the record trustworthy: the agent doesn't write the evidence, the script does. It has six commands.
 
-| Command | What it does |
-| :-- | :-- |
-| `capture` | Screenshots every named page at each width and theme, runs the steps and the selected probes, and writes `record.json` |
-| `verdict` | Stamps one verdict, `ok` or `problem`, with a note and the time |
-| `reference` | Records that a design or base capture is about to be opened, and refuses while any capture is unjudged |
-| `compare` | Lists every box that moved, resized, appeared or disappeared against a base record |
-| `check` | Prints the report and exits 0 only when nothing blocks |
+| Command     | What it does                                                                                                           |
+| :---------- | :--------------------------------------------------------------------------------------------------------------------- |
+| `capture`   | Screenshots every named page at each width and theme, runs the steps and the selected probes, and writes `record.json` |
+| `verdict`   | Stamps one verdict, `ok` or `problem`, with a note and the time                                                        |
+| `reference` | Records that a design or base capture is about to be opened, and refuses while any capture is unjudged                 |
+| `compare`   | Lists every box that moved, resized, appeared or disappeared against a base record                                     |
+| `check`     | Prints the report and exits 0 only when nothing blocks                                                                 |
+| `decisions` | Validates `ui.decisions.json` and prints the entries a judge needs                                                     |
 
 Four things in `capture` exist because of a specific way mistakes get through:
 
@@ -97,6 +98,10 @@ Four things in `capture` exist because of a specific way mistakes get through:
 - **Slices**: a model reading a tall full-page screenshot sees it scaled down to fit its image-size limit, which hides small text and few-pixel misalignments. A page taller than the viewport is also written as viewport-height slices, which are read at the size they were rendered.
 - **The served tree**: the script records which folder the page's server runs from, and blocks when it is another checkout, so the agent can't judge code that isn't the change.
 - **Weakened checks**: with `--base`, the script searches the diff for added `.skip`, `.only`, `@ts-ignore` and lint-disable comments, and each one blocks.
+
+A failing probe row keeps its structured findings (`element` and `message`) next to the text, so a project's `ui.decisions.json` can match a rule on a page and an element. `decisions.ts` owns the schema and is pure, like `record.ts`. `where.pages` are globs on the whole page name (`*` any run, `?` one character, case matters); `where.elements` are substrings of a finding's element, and a finding without an element matches no entry that names elements. A covered finding is not a blocker but is always listed under Decided; an entry with `rules` and no page, element or `everywhere: true`, or with no `source`, is refused. Judges read the file only after their cold verdicts, and a reviewer may challenge an entry only with evidence it did not consider.
+
+Cells at or below `--touch-below` (default 600 px) are captured with Playwright's `hasTouch`, so a page's `(pointer: coarse)` rules render as on a phone. The capture asks the page whether the media query matched and records that as the cell's `touch`; the probes for that cell run in the same kind of context. A rule whose defect exists only on touch devices (`src/probes/touch-only.ts`) is not applicable in any other cell.
 
 `check` blocks on a failed probe, a `problem` verdict, an unjudged capture, a blank page, a page error, a failed step, a missing required probe, and a screenshot changed after capture. Its report always ends with a Not verified list, built from what the capture did not cover.
 
@@ -181,4 +186,3 @@ After changing a specimen, run `bun run catalog:images` to redraw the pictures i
 The routing evals spend real model usage, so they stay out of `check`. Run them with `bun run eval:routing`, which caps the cost at eight US dollars. `bun run calibrate:reviewer` scores `ui-reviewer` on the 30 judgment rules' specimens. It reads `ANTHROPIC_API_KEY` from the environment (run it under `with-anthropic-credentials` or export the key yourself), calls the API directly with the agent's prompt and Read, Grep and Glob tools over the plugin folder, and stops starting captures after 8 million tokens (set `LOUPE_CALIBRATION_BUDGET_TOKENS` to change it). Set `LOUPE_CALIBRATION_MODEL=codex` to score with Codex instead, which writes `calibration/ui-reviewer.codex.json`. The specimens are cropped so no label shows. It measures recall (planted defects found) and false alarms (fixed controls flagged for the same defect) on a held-out two thirds of the rules.
 
 Tested with Claude Code 2.1.333.
-

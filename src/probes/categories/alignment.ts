@@ -1162,31 +1162,31 @@ export const probes: Probe[] = [
           const style = getComputedStyle(element);
           const bordered = sides.filter((side) => {
             const record = style as unknown as Record<string, string>;
+            // A dashed or dotted edge marks a placeholder or a drop zone, not a card drawn inside a card.
             return (
               parseFloat(record[`border${side}Width`]!) > 0 &&
-              !["none", "hidden"].includes(record[`border${side}Style`]!) &&
+              !["none", "hidden", "dashed", "dotted"].includes(
+                record[`border${side}Style`]!,
+              ) &&
               alpha(record[`border${side}Color`]!) > 0
             );
           }).length;
           if (bordered >= 3) return true;
           if (style.boxShadow === "none") return false;
           // Split the computed list on the commas between shadows, not those inside rgb().
-          return style.boxShadow
-            .split(/,(?![^(]*\))/)
-            .some((shadow) => {
-              if (/\binset\b/.test(shadow)) return false;
-              const color = shadow.match(/[a-z-]+\([^)]*\)|transparent/)?.[0];
-              if (color !== undefined && alpha(color) <= 0) return false;
-              const [x = 0, y = 0, blur = 0, spread = 0] = (
-                shadow.replace(/[a-z-]+\([^)]*\)/, "").match(/-?[\d.]+px/g) ??
-                []
-              ).map(parseFloat);
-              // A ring with no blur and no offset is a focus ring when the element has focus, and a border when it doesn't.
-              if (blur === 0 && x === 0 && y === 0)
-                return spread > 0 && !focused(element);
-              // A hard offset with no blur or spread is a one-sided line, a divider.
-              return blur > 0 || spread > 0;
-            });
+          return style.boxShadow.split(/,(?![^(]*\))/).some((shadow) => {
+            if (/\binset\b/.test(shadow)) return false;
+            const color = shadow.match(/[a-z-]+\([^)]*\)|transparent/)?.[0];
+            if (color !== undefined && alpha(color) <= 0) return false;
+            const [x = 0, y = 0, blur = 0, spread = 0] = (
+              shadow.replace(/[a-z-]+\([^)]*\)/, "").match(/-?[\d.]+px/g) ?? []
+            ).map(parseFloat);
+            // A ring with no blur and no offset is a focus ring when the element has focus, and a border when it doesn't.
+            if (blur === 0 && x === 0 && y === 0)
+              return spread > 0 && !focused(element);
+            // A hard offset with no blur or spread is a one-sided line, a divider.
+            return blur > 0 || spread > 0;
+          });
         };
         // A box faded to nothing by its own opacity or an ancestor's draws no frame.
         const transparent = (element: Element) => {
@@ -1457,7 +1457,9 @@ export const probes: Probe[] = [
             ).map(parseFloat);
             // A hard shadow offset on both axes draws two edges of a frame; one axis is a divider line.
             if (blur === 0 && spread === 0) return x !== 0 && y !== 0;
-            return x === 0 && y === 0 && blur === 0 ? spread > 0 : blur > 0 || spread > 0;
+            return x === 0 && y === 0 && blur === 0
+              ? spread > 0
+              : blur > 0 || spread > 0;
           });
         };
         const shown = (element: Element) => {
@@ -1479,7 +1481,9 @@ export const probes: Probe[] = [
           element.getBoundingClientRect().height <= 96 &&
           !element.matches(choiceSelector) &&
           !element.querySelector(choiceSelector) &&
-          ![...element.querySelectorAll("img, picture, video, canvas, svg")].some((media) => {
+          ![
+            ...element.querySelectorAll("img, picture, video, canvas, svg"),
+          ].some((media) => {
             const rect = media.getBoundingClientRect();
             return rect.width > 48 || rect.height > 48;
           });
@@ -1488,12 +1492,19 @@ export const probes: Probe[] = [
         for (const parent of [root, ...root.querySelectorAll("*")]) {
           if (parent.matches("table, thead, tbody, tfoot, tr")) continue;
           // A parent whose children sit side by side is a grid, whatever classes the columns carry.
-          const kids = [...parent.children].filter(shown).map((child) => child.getBoundingClientRect());
+          const kids = [...parent.children]
+            .filter(shown)
+            .map((child) => child.getBoundingClientRect());
           if (
             kids.some((a, index) =>
-              kids.slice(index + 1).some(
-                (b) => Math.abs(a.left - b.left) > 2 && a.top < b.bottom - 1 && b.top < a.bottom - 1,
-              ),
+              kids
+                .slice(index + 1)
+                .some(
+                  (b) =>
+                    Math.abs(a.left - b.left) > 2 &&
+                    a.top < b.bottom - 1 &&
+                    b.top < a.bottom - 1,
+                ),
             )
           )
             continue;
@@ -1546,7 +1557,12 @@ export const probes: Probe[] = [
         const renders = (element: Element | null) => {
           // A display:contents wrapper has no box, so its text renders when the nearest ancestor with a box does.
           let boxed: Element | null = element;
-          while (boxed && boxed.parentElement && getComputedStyle(boxed).display === "contents") boxed = boxed.parentElement;
+          while (
+            boxed &&
+            boxed.parentElement &&
+            getComputedStyle(boxed).display === "contents"
+          )
+            boxed = boxed.parentElement;
           // The wrapper's own visibility still applies to its text, so it is read from the element itself.
           return (
             boxed !== null &&
@@ -1557,14 +1573,19 @@ export const probes: Probe[] = [
         };
         /** The left edge and bottom of the first rendered line of text under `element`, skipping `skip`. */
         const firstLine = (element: Element, skip: Element[]) => {
-          const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+          const walker = document.createTreeWalker(
+            element,
+            NodeFilter.SHOW_TEXT,
+          );
           for (let node = walker.nextNode(); node; node = walker.nextNode()) {
             if (!node.textContent?.trim()) continue;
             if (!renders(node.parentElement)) continue;
             if (skip.some((other) => other.contains(node))) continue;
             const range = document.createRange();
             range.selectNodeContents(node);
-            const rect = [...range.getClientRects()].find((candidate) => candidate.width > 0);
+            const rect = [...range.getClientRects()].find(
+              (candidate) => candidate.width > 0,
+            );
             if (rect) return { left: rect.left, bottom: rect.bottom };
           }
           return null;
@@ -1578,7 +1599,9 @@ export const probes: Probe[] = [
           const label =
             (control as HTMLInputElement).labels?.[0] ??
             control.closest("label") ??
-            (control.id ? document.querySelector(`label[for="${CSS.escape(control.id)}"]`) : null) ??
+            (control.id
+              ? document.querySelector(`label[for="${CSS.escape(control.id)}"]`)
+              : null) ??
             // A custom choice names its label with aria-labelledby.
             (control.getAttribute("aria-labelledby") ?? "")
               .split(/\s+/)
@@ -1594,8 +1617,12 @@ export const probes: Probe[] = [
             .filter((element): element is HTMLElement => element !== null);
           // Another choice's label, or anything that holds a control, is a neighbour, not this choice's description.
           const holdsControl = (element: Element) =>
-            element.matches("label, input, select, textarea, button, [role='checkbox'], [role='radio'], [role='switch']") ||
-            element.querySelector("input, select, textarea, button, [role='checkbox'], [role='radio'], [role='switch']") !== null;
+            element.matches(
+              "label, input, select, textarea, button, [role='checkbox'], [role='radio'], [role='switch']",
+            ) ||
+            element.querySelector(
+              "input, select, textarea, button, [role='checkbox'], [role='radio'], [role='switch']",
+            ) !== null;
           const sibling = label.nextElementSibling;
           if (
             described.length === 0 &&
@@ -1623,7 +1650,8 @@ export const probes: Probe[] = [
               }
           }
           const descriptions = described.filter(
-            (element) => renders(element) && (element.textContent ?? "").trim() !== "",
+            (element) =>
+              renders(element) && (element.textContent ?? "").trim() !== "",
           );
           const labelLine = firstLine(label, [control, ...descriptions]);
           if (!labelLine) continue;
@@ -1645,7 +1673,8 @@ export const probes: Probe[] = [
       if (outcome.measured === 0)
         return {
           status: "not-applicable",
-          reason: "No checkbox, radio or switch has a description under its label.",
+          reason:
+            "No checkbox, radio or switch has a description under its label.",
         };
       return verdict(outcome.findings);
     },

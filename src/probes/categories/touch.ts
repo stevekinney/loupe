@@ -1,4 +1,5 @@
 import type { Locator, Page } from "playwright";
+import { noTouchReason } from "../touch-only";
 import type { Finding, Probe, ProbeResult } from "../types";
 
 function verdict(findings: Finding[]): ProbeResult {
@@ -355,6 +356,10 @@ export const probes: Probe[] = [
         "The specimen's fields are divs, not input elements, and the defect is a transform: scale() zoom inside a drawn phone, so no control has a computed font-size to read.",
     },
     async run({ page, scope }) {
+      // Pages put the 16px floor under @media (pointer: coarse), because iOS zooms only on touch. Read where the
+      // floor applies: a fine pointer shows the desktop size on purpose, and the zoom cannot happen there.
+      if (!(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)))
+        return { status: "not-applicable", reason: noTouchReason };
       const outcome = await atViewport(page, { width: 390, height: 844 }, () =>
         scope.evaluate((root) => {
           const controls = root.querySelectorAll<HTMLElement>(

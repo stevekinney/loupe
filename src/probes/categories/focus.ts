@@ -240,6 +240,14 @@ async function clearRevealMarks(page: Page): Promise<void> {
   });
 }
 
+/** UI-171 marks the control it is exercising; the mark ends with the exercise. */
+async function clearOpenerMark(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    for (const element of document.querySelectorAll("[data-loupe-opener]"))
+      element.removeAttribute("data-loupe-opener");
+  });
+}
+
 /** Indexes of visible, enabled opener candidates in scope. */
 async function openerIndexes(scope: Locator): Promise<number[]> {
   return scope.evaluate(
@@ -346,7 +354,16 @@ const probeList: Probe[] = [
           const style = getComputedStyle(element);
           const outlineStyle = style.outlineStyle;
           let outline = 0;
-          if (outlineStyle !== "none" && outlineStyle !== "hidden") {
+          // A transparent outline paints nothing outside the box: it is the placeholder that keeps the forced-colors
+          // outline channel while the drawn ring is an inset shadow, so a clipping ancestor cannot cut it.
+          const outlinePaints = !/transparent|(?:,|\/)\s*0\)$/.test(
+            style.outlineColor,
+          );
+          if (
+            outlinePaints &&
+            outlineStyle !== "none" &&
+            outlineStyle !== "hidden"
+          ) {
             const width =
               outlineStyle === "auto"
                 ? Math.max(parseFloat(style.outlineWidth), 2)
@@ -363,7 +380,16 @@ const probeList: Probe[] = [
             top: Math.max(outline, shadow.top, 0),
             bottom: Math.max(outline, shadow.bottom, 0),
           };
-          if (!ring.left && !ring.right && !ring.top && !ring.bottom) continue;
+          if (!ring.left && !ring.right && !ring.top && !ring.bottom) {
+            // An inset shadow that focus adds is a ring inside the box, so nothing can clip it: it counts as a ring
+            // that was seen, and it passes.
+            if (
+              style.boxShadow !== restingShadow &&
+              /inset/.test(style.boxShadow)
+            )
+              rings++;
+            continue;
+          }
           rings++;
           for (
             let ancestor = element.parentElement;
@@ -529,36 +555,55 @@ const probeList: Probe[] = [
       const stillOpen = (region: Locator) =>
         region
           .first()
-          .evaluate((element) => {
-            const box = element.getBoundingClientRect();
-            if (box.width <= 0 || box.height <= 0) return false;
-            if (element.closest("[hidden], [inert]")) return false;
-            for (
-              let node: Element | null = element;
-              node && node !== document.documentElement;
-              node = node.parentElement
-            ) {
-              const style = getComputedStyle(node);
-              if (
-                style.visibility === "hidden" ||
-                style.display === "none" ||
-                Number(style.opacity) === 0
-              )
-                return false;
-            }
-            return true;
-          })
+          .evaluate(
+            (element) => {
+              const box = element.getBoundingClientRect();
+              if (box.width <= 0 || box.height <= 0) return false;
+              if (element.closest("[hidden], [inert]")) return false;
+              for (
+                let node: Element | null = element;
+                node && node !== document.documentElement;
+                node = node.parentElement
+              ) {
+                const style = getComputedStyle(node);
+                if (
+                  style.visibility === "hidden" ||
+                  style.display === "none" ||
+                  Number(style.opacity) === 0
+                )
+                  return false;
+              }
+              return true;
+            },
+            undefined,
+            { timeout: 500 },
+          )
+          // A panel that removes itself on close takes the marked region with it. The locator would wait for it to
+          // come back, so the wait is short, and a region that is gone is closed.
           .catch(() => false);
       try {
         for (const index of indexes) {
-          const opener = openers.nth(index);
+          // The opener is marked before it is used. A panel opening adds elements in front of it, so an index into the
+          // scope's openers would name a different element once the panel is open.
+          await clearOpenerMark(page);
+          await openers
+            .nth(index)
+            .evaluate((element) =>
+              element.setAttribute("data-loupe-opener", ""),
+            );
+          const opener = page.locator("[data-loupe-opener]").first();
           let { revealed, region } = await openWithEnter(page, opener);
           if (!revealed) {
             await clearRevealMarks(page);
+            await clearOpenerMark(page);
             continue;
           }
           opened = true;
-          const label = (await opener.textContent())?.trim().slice(0, 30) ?? "";
+          const label = await opener.evaluate((element) =>
+            (element.getAttribute("aria-label") || element.textContent || "")
+              .trim()
+              .slice(0, 30),
+          );
           const isOpenerFocused = () =>
             opener.evaluate((element) => document.activeElement === element);
           const describeFocus = () =>
@@ -602,6 +647,7 @@ const probeList: Probe[] = [
         }
       } finally {
         await clearRevealMarks(page);
+        await clearOpenerMark(page);
       }
       if (!opened)
         return {
@@ -883,6 +929,8 @@ const probeList: Probe[] = [
               const position = style.position;
               if (position !== "fixed" && position !== "sticky") continue;
               if (element.contains(focused)) continue;
+              // A sticky header inside the focused element (a scroll region made focusable) is part of it.
+              if (focused.contains(element)) continue;
               // A layer that is invisible or lets clicks through does not cover what is under it.
               if (
                 style.visibility === "hidden" ||
@@ -958,6 +1006,16 @@ const probeList: Probe[] = [
       for (let index = 0; index < total; index++) {
         const trigger = triggers.nth(index);
         if (!(await trigger.isVisible())) continue;
+        // A disabled trigger cannot open; leaving it closed is correct, not a missing keyboard handler.
+        if (
+          await trigger.evaluate(
+            (element) =>
+              (element as HTMLButtonElement).disabled ||
+              element.getAttribute("aria-disabled") === "true" ||
+              element.closest("fieldset:disabled, [inert]") !== null,
+          )
+        )
+          continue;
         exercised++;
         const label = (
           (await trigger.getAttribute("aria-label")) ??
