@@ -1967,6 +1967,13 @@
     "card": "references/forms.md"
   },
   {
+    "id": "UI-282",
+    "title": "A lone toggle beside a heading it doesn't belong to",
+    "category": "alignment",
+    "tier": "dom",
+    "card": "references/alignment.md"
+  },
+  {
     "id": "UI-283",
     "title": "A bordered box around every row of a list",
     "category": "alignment",
@@ -1979,5 +1986,19 @@
     "category": "alignment",
     "tier": "dom",
     "card": "references/alignment.md"
+  },
+  {
+    "id": "UI-285",
+    "title": "A docked bar that covers the end of the content",
+    "category": "navigation",
+    "tier": "dom",
+    "card": "references/navigation.md"
+  },
+  {
+    "id": "UI-286",
+    "title": "A hint where the action should be",
+    "category": "patterns",
+    "tier": "dom",
+    "card": "references/patterns.md"
   }
 ]

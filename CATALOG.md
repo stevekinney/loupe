@@ -1,6 +1,6 @@
 # The Loupe catalog
 
-Every defect Loupe looks for: 283 rules in 25 areas. Each rule names the defect, why it fails the person using the screen, and the fix, with a picture of the defect on the left and the fixed version on the right. This page is generated from `src/catalog/defects.json`; don't edit it by hand.
+Every defect Loupe looks for: 286 rules in 25 areas. Each rule names the defect, why it fails the person using the screen, and the fix, with a picture of the defect on the left and the fixed version on the right. This page is generated from `src/catalog/defects.json`; don't edit it by hand.
 
 The pictures are screenshots of `fixtures/specimens.html`, which holds every rule as a planted defect beside its fixed control. Open it from a checkout to try the ones that respond to hover, focus or typing. A still can't show a defect that only appears on interaction, at another width, or over time, so some pairs look alike.
 
@@ -9,7 +9,7 @@ The pictures are screenshots of `fixtures/specimens.html`, which holds every rul
 | Check | Rules |
 | :-- | --: |
 | Source pattern | 15 |
-| Rendered measurement | 109 |
+| Rendered measurement | 112 |
 | Accessibility engine | 11 |
 | Scripted interaction | 116 |
 | Human judgment | 32 |
@@ -21,15 +21,15 @@ A source pattern is a search over the changed files. A rendered measurement read
 | Area | Rules | Covers |
 | :-- | --: | :-- |
 | [Overflow and clipping](#overflow-and-clipping) | 12 | Content that escapes, gets cut off, or pushes its neighbors around. |
-| [Alignment and spacing](#alignment-and-spacing) | 16 | Edges, gaps, and rhythm that drift because nothing shared a system. |
+| [Alignment and spacing](#alignment-and-spacing) | 17 | Edges, gaps, and rhythm that drift because nothing shared a system. |
 | [Typography](#typography) | 13 | Text that is harder to read than it needs to be. |
 | [Color and contrast](#color-and-contrast) | 11 | Color that hides information or carries it alone. |
 | [Forms](#forms) | 11 | Inputs that make people guess, retype, or fail. |
 | [Buttons and controls](#buttons-and-controls) | 11 | Actions that are hard to find, hit, or trust. |
 | [Feedback and states](#feedback-and-states) | 10 | Empty, loading, saving, and error moments left unhandled. |
-| [Navigation and layout](#navigation-and-layout) | 15 | Wayfinding and page chrome that get in the way. |
+| [Navigation and layout](#navigation-and-layout) | 16 | Wayfinding and page chrome that get in the way. |
 | [Tables and data](#tables-and-data) | 15 | Numbers, dates, and charts that mislead or slow reading. |
-| [Anti-patterns](#anti-patterns) | 10 | Designs that work against the person using them. |
+| [Anti-patterns](#anti-patterns) | 11 | Designs that work against the person using them. |
 | [Modals and overlays](#modals-and-overlays) | 10 | Layers that trap people, cover things, or throw away their work. |
 | [Accessibility](#accessibility) | 12 | Interfaces that only work for people who see, point, and move like the designer. |
 | [Touch and mobile](#touch-and-mobile) | 11 | Desktop assumptions that fall apart on a phone. |
@@ -209,6 +209,12 @@ The inner panel draws its own border, corner and shadow a few pixels inside the 
 The rows took an inset and the heading above them did not, or the other way round, so the heading's first letter starts a few pixels left or right of the text it names. The near miss reads as a mistake: too small to be an indent, too large to be rounding. It shows up when a grouped table stacks into cards on a phone. The fix: Give the heading and its rows the same inline padding, from one shared value, so their text starts on one edge. Indent a nested level by a full step (20px or more), never by a few pixels. Checked by: rendered measurement.
 
 ![A group heading off its rows' text edge: the defect on the left, the fix on the right](fixtures/catalog/UI-278.png)
+
+### UI-282 A lone toggle beside a heading it doesn't belong to
+
+A segmented toggle shares a row with a heading that wraps to a second line, so the control floats against half of the heading and the row reads as two unrelated things. The fix: Give the toggle its own row above or below the heading, or let the heading stay on one line. Keep a control beside text only when the text names what the control changes. Checked by: rendered measurement.
+
+![A lone toggle beside a heading it doesn't belong to: the defect on the left, the fix on the right](fixtures/catalog/UI-282.png)
 
 ### UI-283 A bordered box around every row of a list
 
@@ -672,6 +678,12 @@ The report opens in a new tab with no warning, so the Back button stops working 
 
 ![A jump link that lands under the sticky header: the defect on the left, the fix on the right](fixtures/catalog/UI-168.png)
 
+### UI-285 A docked bar that covers the end of the content
+
+A fixed or sticky action bar sits over the bottom of the scrolling content, so at the end of the scroll the last item stays behind the bar and can't be read or reached. The fix: Reserve the bar's height: pad the scrolling content at the bottom by the bar's height (or scroll-padding-bottom), or keep the bar in flow at the end of the content. Checked by: rendered measurement.
+
+![A docked bar that covers the end of the content: the defect on the left, the fix on the right](fixtures/catalog/UI-285.png)
+
 ## Tables and data
 
 Numbers, dates, and charts that mislead or slow reading. The checks and pass conditions are in the [Tables and data card](plugins/loupe/skills/ui-rules/references/data.md).
@@ -829,6 +841,12 @@ The listing says $29, and three steps later the total is $41.75. The fix: Show t
 Blocking paste breaks password managers and pushes people toward short passwords they can type. Try pasting. The fix: Allow paste, and offer a way to show the password. Checked by: scripted interaction.
 
 ![Blocking paste in password fields: the defect on the left, the fix on the right](fixtures/catalog/UI-100.png)
+
+### UI-286 A hint where the action should be
+
+A line such as “Change a value to save” stands where a Save button belongs, so the person is told how to reach an action that isn't there and can't tell whether the page saves itself. The fix: Show the action. Put a Save button in the form and keep it enabled (see UI-097), or save on change and say so with a status line such as “Saved”. Checked by: rendered measurement.
+
+![A hint where the action should be: the defect on the left, the fix on the right](fixtures/catalog/UI-286.png)
 
 ## Modals and overlays
 
