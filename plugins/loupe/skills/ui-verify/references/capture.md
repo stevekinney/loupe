@@ -48,6 +48,7 @@ A fixture of two boards and a stand-in runtime is in `fixtures/canvas/` in the L
 | `press:<key>`             | Presses a key, such as `Tab`, `Enter`, `Escape` or `ArrowDown`                                                                                                                          |
 | `fill:<selector>=<value>` | Types a value into a field. The selector is CSS, and the value is everything after the first equals sign outside its brackets and quotes, so the value may hold equals signs of its own |
 | `wait:<selector>`         | Waits until the element is visible                                                                                                                                                      |
+| `scroll:top`              | Puts the page back at its top, so a sticky or fixed element sits as it does on load; `scroll:<selector>` brings an element to the middle of the window instead                          |
 
 Selectors are Playwright selectors, so `text=Delete account` and `[role="dialog"]` both work. Each action waits up to five seconds. The first failed step stops that page's remaining steps, is recorded with the browser's error, and blocks the check, because the capture is not the state it is named for.
 

@@ -147,3 +147,30 @@ describe("a wait after a hover a touch cell skipped", () => {
     expect(outcomes[0]?.ok).toBe(false);
   });
 });
+
+describe("the scroll step", () => {
+  test("parses scroll:top and scroll:<selector>", () => {
+    expect(parseStep("scroll:top")).toEqual({ kind: "scroll", selector: "top" });
+    expect(parseStep("scroll:#footer")).toEqual({
+      kind: "scroll",
+      selector: "#footer",
+    });
+  });
+
+  test("scroll:top puts the window at its top, and a selector is brought to the middle", async () => {
+    const calls: string[] = [];
+    const page = {
+      keyboard: { press: async () => undefined },
+      evaluate: async () => void calls.push("window"),
+      locator: () => ({
+        first: () => ({ evaluate: async () => void calls.push("element") }),
+      }),
+    } as unknown as Page;
+    const outcomes = await runSteps(
+      page,
+      parseSteps(["p=scroll:top", "p=scroll:#footer"], ["p"]).get("p") ?? [],
+    );
+    expect(outcomes.map((outcome) => outcome.ok)).toEqual([true, true]);
+    expect(calls).toEqual(["window", "element"]);
+  });
+});

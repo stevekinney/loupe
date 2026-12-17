@@ -83,7 +83,7 @@ Commands:
 
 Steps put a page into a state its URL can't reach. Each is one action:
   click:<selector>  hover:<selector>  focus:<selector>  wait:<selector>
-  fill:<selector>=<value>  press:<key>
+  fill:<selector>=<value>  press:<key>  scroll:top|<selector>
 Give the same URL a second --page name for each state, and its own steps.
 
 A page taller than the viewport is also written as viewport-height slices. Read the slices, not only the

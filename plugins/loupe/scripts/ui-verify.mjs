@@ -646,7 +646,15 @@ function renderReport(record, readiness, ledger, comparisons = []) {
 // src/verify/steps.ts
 var touchHoverReason = "a touch device has no hover, so this step was not applied in a touch cell";
 var touchWaitReason = "this waits for what a hover shows, and a touch cell skipped that hover";
-var stepKinds = ["click", "hover", "focus", "fill", "press", "wait"];
+var stepKinds = [
+  "click",
+  "hover",
+  "focus",
+  "fill",
+  "press",
+  "wait",
+  "scroll"
+];
 var stepTimeout = 5000;
 function selectorEnd(rest) {
   let depth = 0;
@@ -687,7 +695,10 @@ function parseStep(action) {
       value: rest.slice(equals + 1)
     };
   }
-  return { kind, selector: rest };
+  return {
+    kind,
+    selector: rest
+  };
 }
 function parseSteps(entries, pageNames) {
   const steps = new Map;
@@ -720,6 +731,10 @@ async function runStep(page, step) {
       return target.fill(step.value, { timeout: stepTimeout });
     case "wait":
       return target.waitFor({ state: "visible", timeout: stepTimeout });
+    case "scroll":
+      if (step.selector === "top")
+        return page.evaluate(() => window.scrollTo(0, 0));
+      return target.evaluate((element) => element.scrollIntoView({ block: "center", behavior: "instant" }));
   }
 }
 async function runSteps(page, steps, options = {}) {
@@ -26238,7 +26253,7 @@ Commands:
 
 Steps put a page into a state its URL can't reach. Each is one action:
   click:<selector>  hover:<selector>  focus:<selector>  wait:<selector>
-  fill:<selector>=<value>  press:<key>
+  fill:<selector>=<value>  press:<key>  scroll:top|<selector>
 Give the same URL a second --page name for each state, and its own steps.
 
 A page taller than the viewport is also written as viewport-height slices. Read the slices, not only the

@@ -6,7 +6,7 @@
 import type { Page } from "playwright";
 
 export type Step =
-  | { kind: "click" | "hover" | "focus" | "wait"; selector: string }
+  | { kind: "click" | "hover" | "focus" | "wait" | "scroll"; selector: string }
   | { kind: "fill"; selector: string; value: string }
   | { kind: "press"; key: string };
 
@@ -26,7 +26,15 @@ export const touchHoverReason =
 export const touchWaitReason =
   "this waits for what a hover shows, and a touch cell skipped that hover";
 
-export const stepKinds = ["click", "hover", "focus", "fill", "press", "wait"];
+export const stepKinds = [
+  "click",
+  "hover",
+  "focus",
+  "fill",
+  "press",
+  "wait",
+  "scroll",
+];
 
 const stepTimeout = 5_000;
 
@@ -50,7 +58,7 @@ function selectorEnd(rest: string): number {
   return -1;
 }
 
-/** Parses `click:<selector>`, `hover:<selector>`, `focus:<selector>`, `fill:<selector>=<value>`, `press:<key>`, `wait:<selector>`. */
+/** Parses `click:<selector>`, `hover:<selector>`, `focus:<selector>`, `fill:<selector>=<value>`, `press:<key>`, `wait:<selector>`, `scroll:top` or `scroll:<selector>`. */
 export function parseStep(action: string): Step {
   const split = action.indexOf(":");
   const kind = action.slice(0, split);
@@ -70,7 +78,10 @@ export function parseStep(action: string): Step {
       value: rest.slice(equals + 1),
     };
   }
-  return { kind: kind as "click" | "hover" | "focus" | "wait", selector: rest };
+  return {
+    kind: kind as "click" | "hover" | "focus" | "wait" | "scroll",
+    selector: rest,
+  };
 }
 
 /** Groups repeated `<page>=<action>` entries by page, keeping each page's steps in the order given. */
@@ -112,6 +123,14 @@ async function runStep(page: Page, step: Step): Promise<void> {
       return target.fill(step.value, { timeout: stepTimeout });
     case "wait":
       return target.waitFor({ state: "visible", timeout: stepTimeout });
+    case "scroll":
+      // `scroll:top` puts the page back at its top, where a sticky or fixed element sits as it does on load; any
+      // other target is brought to the middle of the window.
+      if (step.selector === "top")
+        return page.evaluate(() => window.scrollTo(0, 0));
+      return target.evaluate((element) =>
+        element.scrollIntoView({ block: "center", behavior: "instant" }),
+      );
   }
 }
 

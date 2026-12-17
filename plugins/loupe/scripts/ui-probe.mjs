@@ -24985,6 +24985,10 @@ async function runStep(page, step) {
       return target.fill(step.value, { timeout: stepTimeout });
     case "wait":
       return target.waitFor({ state: "visible", timeout: stepTimeout });
+    case "scroll":
+      if (step.selector === "top")
+        return page.evaluate(() => window.scrollTo(0, 0));
+      return target.evaluate((element) => element.scrollIntoView({ block: "center", behavior: "instant" }));
   }
 }
 async function runSteps(page, steps, options = {}) {
