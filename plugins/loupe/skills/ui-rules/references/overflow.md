@@ -82,7 +82,7 @@ Content that escapes, gets cut off, or pushes its neighbors around. Each rule na
 
 - **Why it fails**: The “New” badge is absolutely positioned at a fixed offset, so a longer title runs underneath it.
 - **Fix**: Put the badge in the flow beside the title and let the row wrap, so neither covers the other.
-- **Check** (Rendered measurement): At 320px, render each card with a very long title and the badge, then compute the intersection of the badge rect and each title line Range rect.
+- **Check** (Rendered measurement): At 320px, render each card with a very long title and the badge, then compute the intersection of the badge rect and each title line Range rect. Count it only where both are painted: the badge and the title are in the hit stack at the intersection's centre with no other surface, such as a sheet or a sticky bar, between them. Skip visually hidden titles.
 - **Passes when**: Intersection area is 0 px squared for every title line.
 
 ### UI-276 A file path cut in the middle of a name
