@@ -115,7 +115,7 @@ When your project has looked at a finding and is keeping it, say so in `ui.decis
 
 Pass it with `--decisions` to `capture` (the record remembers it) or `check`. A failing finding the file covers no longer blocks, but it is never hidden: the report's Decided section lists each decision, its source and where it applied, and a row with other findings still blocks on those. The report also lists entries that matched nothing, so the file shrinks, and entries whose `reviewAt` has passed, which still apply. `ui-verify decisions --file ui.decisions.json --record <folder>` validates the file and prints what applies to a record.
 
-Loupe refuses a file in which an entry names `rules` but no `where.pages`, `where.elements` or `where.everywhere: true` (a rule-wide waiver must be deliberate), an entry with no `source`, an unknown `kind`, a duplicate `id`, or an unknown key. An entry without `rules` is a judgment decision, kept for the judges to cite. Only the project's owner or an independent review adds an entry; the agent that would fix a finding never does.
+Loupe refuses a file in which an entry names `rules` but no `where.pages`, `where.elements` or `where.everywhere: true` (a rule-wide waiver must be deliberate), an entry with no `source`, an unknown `kind`, a duplicate `id`, or an unknown key. An entry without `rules` is a judgment decision, kept for the judges to cite. An entry may carry a `meta` object of the project's own fields (for example which component option satisfies a rule); Loupe checks only that it is an object and otherwise ignores it. Only the project's owner or an independent review adds an entry; the agent that would fix a finding never does.
 
 ## Run the scripts yourself
 

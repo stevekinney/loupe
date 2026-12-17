@@ -143,7 +143,12 @@ async function waitForExpectedState(page, selector) {
 }
 
 // src/verify/decisions.ts
-var decisionKinds = ["owner", "design", "accepted-debt", "reviewed"];
+var decisionKinds = [
+  "owner",
+  "design",
+  "accepted-debt",
+  "reviewed"
+];
 var topLevelKeys = new Set(["version", "decisions"]);
 var entryKeys = new Set([
   "id",
@@ -156,7 +161,8 @@ var entryKeys = new Set([
   "rules",
   "where",
   "conditions",
-  "subject"
+  "subject",
+  "meta"
 ]);
 var whereKeys = new Set(["pages", "elements", "everywhere"]);
 var datePattern = /^\d{4}-\d{2}-\d{2}$/;
@@ -183,6 +189,8 @@ function entryProblems(entry, index) {
   for (const key of ["decidedAt", "reviewAt"])
     if (entry[key] !== undefined && !(typeof entry[key] === "string" && datePattern.test(entry[key])))
       problems.push(`${name}: "${key}" must be a date written YYYY-MM-DD.`);
+  if (entry.meta !== undefined && !isRecord(entry.meta))
+    problems.push(`${name}: "meta" must be an object.`);
   for (const key of ["decidedBy", "subject"])
     if (entry[key] !== undefined && !filled(entry[key]))
       problems.push(`${name}: "${key}" must be non-empty text when given.`);
@@ -213,7 +221,10 @@ function entryProblems(entry, index) {
 }
 function validateDecisions(input) {
   if (!isRecord(input))
-    return { ok: false, problems: ["The decisions file must be a JSON object."] };
+    return {
+      ok: false,
+      problems: ["The decisions file must be a JSON object."]
+    };
   const problems = [];
   for (const key of Object.keys(input))
     if (!topLevelKeys.has(key))

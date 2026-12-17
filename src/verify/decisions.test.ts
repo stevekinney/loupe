@@ -152,3 +152,9 @@ test("reviewIsDue compares dates, and formatDecisions filters by page", () => {
     /^scoped \[/m,
   );
 });
+
+test("meta may hold any JSON object and must be an object", () => {
+  expect(validateDecisions(file(entry({ meta: { option: "compact", n: [1, { a: null }] } }))).ok).toBe(true);
+  expect(problemsOf(file(entry({ meta: "x" })))).toHaveLength(1);
+  expect(problemsOf(file(entry({ meta: [] })))).toHaveLength(1);
+});
