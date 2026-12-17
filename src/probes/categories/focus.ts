@@ -380,7 +380,16 @@ const probeList: Probe[] = [
             top: Math.max(outline, shadow.top, 0),
             bottom: Math.max(outline, shadow.bottom, 0),
           };
-          if (!ring.left && !ring.right && !ring.top && !ring.bottom) continue;
+          if (!ring.left && !ring.right && !ring.top && !ring.bottom) {
+            // An inset shadow that focus adds is a ring inside the box, so nothing can clip it: it counts as a ring
+            // that was seen, and it passes.
+            if (
+              style.boxShadow !== restingShadow &&
+              /inset/.test(style.boxShadow)
+            )
+              rings++;
+            continue;
+          }
           rings++;
           for (
             let ancestor = element.parentElement;
