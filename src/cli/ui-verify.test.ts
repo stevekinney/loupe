@@ -661,3 +661,35 @@ describe("the commit of a served page", () => {
     }
   }, 30_000);
 });
+
+test("capture hides the browser's scrollbars unless --scrollbars keeps them", () => {
+  const fixture = mkdtempSync(join(tmpdir(), "loupe-scrollbars-"));
+  try {
+    const pagePath = join(fixture, "code.html");
+    // The page marks itself only when a scroll box takes layout space for its scrollbar, which headless Chromium
+    // does not do unless it is launched without --hide-scrollbars.
+    writeFileSync(pagePath, `<!doctype html><main><div id="box" style="width:100px;height:60px;overflow:scroll"><div style="height:200px;width:300px">Code</div></div></main>
+      <script>
+        document.addEventListener("DOMContentLoaded", () => {
+          const box = document.getElementById("box");
+          if (box.offsetWidth - box.clientWidth > 0)
+            document.querySelector("main").insertAdjacentHTML("beforeend", '<p id="bar">Scrollbar</p>');
+        });
+      </script>`);
+    const url = new URL(`file://${pagePath}`).href;
+    const run = (name: string, extra: string[]) => {
+      const output = join(fixture, name);
+      const capture = verify(
+        "capture", "--page", `code=${url}`, "--ready", "code=#bar", "--rules", "UI-178",
+        "--widths", "1280", "--themes", "light", ...extra, "--out", output,
+      );
+      expect({ code: capture.code, error: capture.code === 0 ? "" : capture.error }).toEqual({ code: 0, error: "" });
+      expect(verify("verdict", "--record", output, "--cell", "code@1280-light", "--result", "ok", "--note", "Code rendered.").code).toBe(0);
+      return verify("check", "--record", output).out;
+    };
+    expect(run("hidden", [])).toContain("code@1280-light: expected state never became visible");
+    expect(run("kept", ["--scrollbars"])).not.toContain("expected state never became visible");
+  } finally {
+    rmSync(fixture, { recursive: true, force: true });
+  }
+}, 30_000);

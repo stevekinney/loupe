@@ -11654,8 +11654,11 @@ var probeList = [
             top: Math.max(outline, shadow.top, 0),
             bottom: Math.max(outline, shadow.bottom, 0)
           };
-          if (!ring.left && !ring.right && !ring.top && !ring.bottom)
+          if (!ring.left && !ring.right && !ring.top && !ring.bottom) {
+            if (style.boxShadow !== restingShadow && /inset/.test(style.boxShadow))
+              rings++;
             continue;
+          }
           rings++;
           for (let ancestor = element.parentElement;ancestor && ancestor !== document.body && ancestor !== document.documentElement; ancestor = ancestor.parentElement) {
             const ancestorStyle = getComputedStyle(ancestor);
@@ -11800,7 +11803,7 @@ var probeList = [
             return false;
         }
         return true;
-      }).catch(() => false);
+      }, undefined, { timeout: 500 }).catch(() => false);
       try {
         for (const index of indexes) {
           await clearOpenerMark(page);
