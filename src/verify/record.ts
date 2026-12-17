@@ -155,6 +155,14 @@ export function touchGaps(record: VerificationRecord): string[] {
         gaps.push(
           `${cell.id}: step "${step.action}" was not applied: ${step.skipped}.`,
         );
+    if (
+      cell.readiness &&
+      !cell.readiness.visible &&
+      (cell.steps ?? []).some((step) => step.skipped)
+    )
+      gaps.push(
+        `${cell.id}: the expected state (${cell.readiness.selector}) was not reached, because a step this cell cannot apply is what shows it. Capture it at a width above the touch limit.`,
+      );
   }
   return gaps;
 }
@@ -304,7 +312,10 @@ export function assessReadiness(
   if (!record.cells.length) blockers.push("No captures in this record.");
   for (const cell of record.cells) {
     if (cell.blank) blockers.push(`${cell.id}: the capture is blank.`);
-    if (cell.readiness && !cell.readiness.visible)
+    // A touch cell that skipped a step (a hover a phone has no pointer for) cannot reach the state that step shows.
+    // That is a gap the record names under what was not verified, not a capture that went wrong.
+    const skippedStep = (cell.steps ?? []).some((step) => step.skipped);
+    if (cell.readiness && !cell.readiness.visible && !skippedStep)
       blockers.push(
         `${cell.id}: expected state never became visible (${cell.readiness.selector}).`,
       );

@@ -21,20 +21,27 @@ export const maximumSlices = 12;
 
 /**
  * True when a modal covers the viewport: a native dialog opened with showModal(), or a visible aria-modal element.
- * A dialog opened with show() or the open attribute is not modal, and the page around it is still in use.
+ * A dialog opened with show() or the open attribute is not modal, and the page around it is still in use, unless it is
+ * fixed to the viewport, which it is then captured against.
  */
 export async function isModalOpen(tab: Page): Promise<boolean> {
   return tab.evaluate(() =>
-    [...document.querySelectorAll('dialog:modal, [aria-modal="true"]')].some(
-      (element) => {
-        const rect = element.getBoundingClientRect();
-        return (
-          rect.width > 0 &&
-          rect.height > 0 &&
-          getComputedStyle(element).visibility !== "hidden"
-        );
-      },
-    ),
+    [
+      ...document.querySelectorAll(
+        'dialog:modal, [aria-modal="true"], [role="dialog"], [role="alertdialog"]',
+      ),
+    ].some((element) => {
+      const rect = element.getBoundingClientRect();
+      const style = getComputedStyle(element);
+      if (rect.width <= 0 || rect.height <= 0 || style.visibility === "hidden")
+        return false;
+      // A dialog that is not modal still belongs to the viewport when it is fixed to it (a phone's docked sheet): in
+      // a full-page image it lands at the foot of the page, far from the control that opened it.
+      return (
+        element.matches('dialog:modal, [aria-modal="true"]') ||
+        style.position === "fixed"
+      );
+    }),
   );
 }
 

@@ -64,7 +64,8 @@ Commands:
   capture    --page <name>=<url> (repeat for each page and state) [--tier quick|full]
              [--widths 375,1280] [--themes light,dark] [--touch-below 600] (cells this wide or narrower emulate a
              touch device, so pointer: coarse and hover: none match; 0 turns it off) [--category <keys>] [--rules <ids>]
-             (with neither, every rendered-measurement probe runs)
+             (with neither, every rendered-measurement probe runs) [--scrollbars] (keep the browser's scrollbars, which
+             headless Chromium hides, so a persistent scrollbar cue can be seen)
              [--step <page>=<action>] (repeat; a page's steps run in order before its capture)
              [--ready <page>=<selector>] [--probe-scope <page>=<selector>]
              [--require-probe <page>=<ids>] (repeat per page)
@@ -415,7 +416,14 @@ async function capture(
   try {
     // Loading Playwright and launching the browser are inside the try, so a failure still closes the board server.
     const { chromium } = loadPlaywright(servedDirectories);
-    const browser = await chromium.launch({ headless: true });
+    // Headless Chromium hides scrollbars by default. A page that draws a persistent bar as the cue that its content
+    // scrolls (a code block's long lines) shows nothing to judge, so --scrollbars keeps the real ones.
+    const browser = await chromium.launch({
+      headless: true,
+      ...(values.scrollbars
+        ? { ignoreDefaultArgs: ["--hide-scrollbars"] }
+        : {}),
+    });
     closeBrowser = () => browser.close();
     for (const page of pages)
       for (const theme of themes)
@@ -826,6 +834,7 @@ async function main(): Promise<number> {
       revision: { type: "string" },
       decisions: { type: "string" },
       "touch-below": { type: "string" },
+      scrollbars: { type: "boolean", default: false },
       file: { type: "string" },
       help: { type: "boolean", default: false },
     },

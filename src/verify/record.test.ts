@@ -653,4 +653,37 @@ describe("touch cells", () => {
       ),
     ).toBe(true);
   });
+
+  test("a state only a skipped hover shows is a gap in a touch cell, and still a blocker where the hover ran", () => {
+    const tooltip = { selector: '[role="tooltip"]', visible: false };
+    const touched = cell("home@375-light", {
+      touch: true,
+      touchRequested: true,
+      readiness: tooltip,
+      steps: [
+        {
+          action: "hover:#row",
+          ok: true,
+          skipped: "a touch device has no hover",
+        },
+      ],
+    });
+    const skipped = assessReadiness(withRow([touched]), judged());
+    expect(skipped.blockers).toEqual([]);
+    expect(
+      skipped.notVerified.some((line) =>
+        line.includes('the expected state ([role="tooltip"]) was not reached'),
+      ),
+    ).toBe(true);
+    const pointer = cell("home@1280-light", {
+      width: 1280,
+      readiness: tooltip,
+      steps: [{ action: "hover:#row", ok: true }],
+    });
+    expect(
+      assessReadiness(withRow([pointer]), judged()).blockers.some((line) =>
+        line.includes("expected state never became visible"),
+      ),
+    ).toBe(true);
+  });
 });

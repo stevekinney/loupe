@@ -63,3 +63,21 @@ test("only a modal dialog or a visible aria-modal element counts as an open moda
     await page.close();
   }
 });
+
+// A docked sheet that is not modal (a popover's phone layout) is fixed to the viewport: a full-page image puts it at the
+// foot of the page, away from the control that opened it, so it is captured against the viewport like a modal.
+test("a visible dialog fixed to the viewport counts, and one in the page's flow does not", async () => {
+  const page = await browser.newPage();
+  try {
+    await page.setContent(
+      `<div id="inline" role="dialog" aria-label="Inline">In the flow</div><div id="sheet" role="dialog" aria-label="Sheet" hidden style="position:fixed;inset:auto 0 0 0;height:120px">Sheet</div>`,
+    );
+    expect(await isModalOpen(page)).toBe(false);
+    await page.evaluate(() => {
+      (document.getElementById("sheet") as HTMLElement).hidden = false;
+    });
+    expect(await isModalOpen(page)).toBe(true);
+  } finally {
+    await page.close();
+  }
+});

@@ -6,7 +6,13 @@ import {
   sliceOverlap,
   sliceTops,
 } from "./capture-cell";
-import { parseStep, parseSteps, runSteps, touchHoverReason } from "./steps";
+import {
+  parseStep,
+  parseSteps,
+  runSteps,
+  touchHoverReason,
+  touchWaitReason,
+} from "./steps";
 
 test("parseStep reads each kind of action and keeps an attribute selector whole", () => {
   expect(parseStep("click:text=Delete account")).toEqual({
@@ -92,5 +98,52 @@ describe("steps in a touch cell", () => {
     });
     expect(outcomes[1]).toEqual({ action: "press:Tab", ok: true });
     expect(pressed).toEqual(["Tab"]);
+  });
+});
+
+describe("a wait after a hover a touch cell skipped", () => {
+  const timeout = "Timeout 5000ms exceeded";
+  const never = (hover: boolean) =>
+    ({
+      keyboard: { press: async () => undefined },
+      locator: () => ({
+        first: () => ({
+          ...(hover ? { hover: async () => undefined } : {}),
+          waitFor: async () => {
+            throw new Error(timeout);
+          },
+        }),
+      }),
+    }) as unknown as Page;
+  const hoverThenWait =
+    parseSteps(
+      ["tip=hover:#trigger", 'tip=wait:[role="tooltip"]'],
+      ["tip"],
+    ).get("tip") ?? [];
+
+  test("is skipped with its reason instead of failing the cell", async () => {
+    const outcomes = await runSteps(never(false), hoverThenWait, {
+      touch: true,
+    });
+    expect(outcomes).toEqual([
+      { action: "hover:#trigger", ok: true, skipped: touchHoverReason },
+      { action: 'wait:[role="tooltip"]', ok: true, skipped: touchWaitReason },
+    ]);
+  });
+
+  test("still fails on a pointer cell, where the hover really ran", async () => {
+    const outcomes = await runSteps(never(true), hoverThenWait);
+    expect(outcomes[1]).toEqual({
+      action: 'wait:[role="tooltip"]',
+      ok: false,
+      error: timeout,
+    });
+  });
+
+  test("still fails when no hover was skipped before it", async () => {
+    const waitOnly =
+      parseSteps(['tip=wait:[role="tooltip"]'], ["tip"]).get("tip") ?? [];
+    const outcomes = await runSteps(never(false), waitOnly, { touch: true });
+    expect(outcomes[0]?.ok).toBe(false);
   });
 });

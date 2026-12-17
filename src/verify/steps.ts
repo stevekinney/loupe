@@ -23,6 +23,9 @@ export type StepOutcome = {
 export const touchHoverReason =
   "a touch device has no hover, so this step was not applied in a touch cell";
 
+export const touchWaitReason =
+  "this waits for what a hover shows, and a touch cell skipped that hover";
+
 export const stepKinds = ["click", "hover", "focus", "fill", "press", "wait"];
 
 const stepTimeout = 5_000;
@@ -119,10 +122,12 @@ export async function runSteps(
   options: { touch?: boolean } = {},
 ): Promise<StepOutcome[]> {
   const outcomes: StepOutcome[] = [];
+  let hoverSkipped = false;
   for (const { action, step } of steps) {
     // A phone has no pointer to hover with. Hovering would show a state it cannot reach, so the step is left out
     // and the outcome says so; later steps still run.
     if (step.kind === "hover" && options.touch) {
+      hoverSkipped = true;
       outcomes.push({ action, ok: true, skipped: touchHoverReason });
       continue;
     }
@@ -130,6 +135,12 @@ export async function runSteps(
       () => null,
       (failure: Error) => failure.message.split("\n")[0] ?? "failed",
     );
+    // A wait that follows a skipped hover is waiting for what the hover would have shown. It cannot come true here,
+    // so it is skipped too, with the reason, instead of failing the cell for a state a phone does not have.
+    if (error !== null && step.kind === "wait" && hoverSkipped) {
+      outcomes.push({ action, ok: true, skipped: touchWaitReason });
+      continue;
+    }
     outcomes.push(
       error === null ? { action, ok: true } : { action, ok: false, error },
     );
