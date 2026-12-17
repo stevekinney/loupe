@@ -833,7 +833,7 @@ var defects_default = [
     fix: "overflow-wrap: anywhere lets long tokens break inside the box.",
     detection: {
       tier: "dom",
-      check: "At 320px and 375px viewports, fill every card and table cell with a 40-character unbroken string (an email address or URL) and read scrollWidth and clientWidth for each container. Also read document.documentElement.scrollWidth.",
+      check: "At 320px and 375px viewports, fill every card and table cell with a 40-character unbroken string (an email address or URL) and read scrollWidth and clientWidth for each container. Also read document.documentElement.scrollWidth. Leave out containers inside visually hidden text, such as a table's header row kept for screen readers.",
       threshold: "scrollWidth <= clientWidth + 1 for every card and table cell, and document.documentElement.scrollWidth <= window.innerWidth, at 320px and 375px (1px absorbs sub-pixel rounding).",
       question: null,
       alternatives: [
@@ -849,7 +849,7 @@ var defects_default = [
     fix: "Size buttons with padding and let the label set the width.",
     detection: {
       tier: "dom",
-      check: "Set a 30-character label on each button and set the root font size to 200% (WCAG 1.4.4 Resize Text). For each button, compare the label text range rect with the button rect and its scrollWidth with its clientWidth.",
+      check: "Set a 30-character label on each button and set the root font size to 200% (WCAG 1.4.4 Resize Text). For each button, compare the label text range rect with the button rect and its scrollWidth with its clientWidth. The label is the button's visible text: leave out visually hidden words.",
       threshold: "For every button, scrollWidth <= clientWidth + 1 and the label's Range.getBoundingClientRect() lies fully inside the button's getBoundingClientRect() at 200% text size.",
       question: null,
       alternatives: [
@@ -18735,6 +18735,23 @@ var probeList3 = [
               visit(child);
             return max;
           };
+          const visuallyHidden = (start) => {
+            for (let element = start;element && element !== document.body; element = element.parentElement) {
+              const style = getComputedStyle(element);
+              if (style.display === "contents")
+                continue;
+              const rect = element.getBoundingClientRect();
+              const clips = style.overflowX !== "visible" || style.overflowY !== "visible";
+              if (clips && (rect.width <= 2 || rect.height <= 2))
+                return true;
+              const positioned = style.position === "absolute" || style.position === "fixed";
+              if (positioned && style.clip.startsWith("rect("))
+                return true;
+              if (/inset\(\s*(50|100)%/.test(style.clipPath))
+                return true;
+            }
+            return false;
+          };
           const findings = [];
           let containers = 0;
           for (const element of root.querySelectorAll("*")) {
@@ -18751,7 +18768,7 @@ var probeList3 = [
               continue;
             const limit = rect.left + element.clientLeft + element.clientWidth;
             const right = contentRight(element);
-            if (right > limit + 1) {
+            if (right > limit + 1 && !visuallyHidden(element)) {
               findings.push({
                 message: `scrollWidth ${element.scrollWidth} > clientWidth ${element.clientWidth} + 1: content reaches x=${Math.round(right)}, past the box edge at x=${Math.round(limit)}`,
                 element: name(element)
@@ -18798,6 +18815,46 @@ var probeList3 = [
         const previous = documentElement.style.fontSize;
         const stress = "Save all your changes and exit";
         const name = (element) => `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
+        const visuallyHidden = (start) => {
+          for (let element = start;element && element !== document.body; element = element.parentElement) {
+            const style = getComputedStyle(element);
+            if (style.display === "contents")
+              continue;
+            const rect = element.getBoundingClientRect();
+            const clips = style.overflowX !== "visible" || style.overflowY !== "visible";
+            if (clips && (rect.width <= 2 || rect.height <= 2))
+              return true;
+            const positioned = style.position === "absolute" || style.position === "fixed";
+            if (positioned && style.clip.startsWith("rect("))
+              return true;
+            if (/inset\(\s*(50|100)%/.test(style.clipPath))
+              return true;
+          }
+          return false;
+        };
+        const labelRect = (button) => {
+          const rects = [];
+          for (const child of button.children)
+            if (!visuallyHidden(child))
+              rects.push(...child.getClientRects());
+          const walker = document.createTreeWalker(button, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode();node; node = walker.nextNode()) {
+            if (!node.textContent?.trim() || visuallyHidden(node.parentElement))
+              continue;
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            rects.push(...range.getClientRects());
+          }
+          const drawn = rects.filter((rect) => rect.width > 0);
+          if (drawn.length === 0)
+            return null;
+          return {
+            left: Math.min(...drawn.map((rect) => rect.left)),
+            top: Math.min(...drawn.map((rect) => rect.top)),
+            right: Math.max(...drawn.map((rect) => rect.right)),
+            bottom: Math.max(...drawn.map((rect) => rect.bottom))
+          };
+        };
         const check = (button, condition) => {
           const box = button.getBoundingClientRect();
           if (button.scrollWidth > button.clientWidth + 1) {
@@ -18809,10 +18866,8 @@ var probeList3 = [
           }
           if (button instanceof HTMLInputElement)
             return;
-          const range = document.createRange();
-          range.selectNodeContents(button);
-          const label = range.getBoundingClientRect();
-          if (label.width > 0 && (label.left < box.left - 1 || label.right > box.right + 1 || label.top < box.top - 1 || label.bottom > box.bottom + 1)) {
+          const label = labelRect(button);
+          if (label && (label.left < box.left - 1 || label.right > box.right + 1 || label.top < box.top - 1 || label.bottom > box.bottom + 1)) {
             findings.push({
               message: `label rect ${Math.round(label.left)},${Math.round(label.top)}..${Math.round(label.right)},${Math.round(label.bottom)} lies outside button rect ${Math.round(box.left)},${Math.round(box.top)}..${Math.round(box.right)},${Math.round(box.bottom)} ${condition}`,
               element: name(button)
@@ -18838,7 +18893,7 @@ var probeList3 = [
             const walker = document.createTreeWalker(button, NodeFilter.SHOW_TEXT);
             let target = null;
             for (let node = walker.nextNode();node; node = walker.nextNode()) {
-              if (node.textContent?.trim() && !target)
+              if (node.textContent?.trim() && !target && !visuallyHidden(node.parentElement))
                 target = node;
             }
             if (!target)

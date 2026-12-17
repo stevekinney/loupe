@@ -6,7 +6,7 @@ Content that escapes, gets cut off, or pushes its neighbors around. Each rule na
 
 - **Why it fails**: An unbroken email address has no place to wrap, so it spills past the card edge.
 - **Fix**: overflow-wrap: anywhere lets long tokens break inside the box.
-- **Check** (Rendered measurement): At 320px and 375px viewports, fill every card and table cell with a 40-character unbroken string (an email address or URL) and read scrollWidth and clientWidth for each container. Also read document.documentElement.scrollWidth.
+- **Check** (Rendered measurement): At 320px and 375px viewports, fill every card and table cell with a 40-character unbroken string (an email address or URL) and read scrollWidth and clientWidth for each container. Also read document.documentElement.scrollWidth. Leave out containers inside visually hidden text, such as a table's header row kept for screen readers.
 - **Passes when**: scrollWidth <= clientWidth + 1 for every card and table cell, and document.documentElement.scrollWidth <= window.innerWidth, at 320px and 375px (1px absorbs sub-pixel rounding).
 - **Also**: stylelint: declaration-property-value-disallowed-list (flag overflow-wrap: normal on text containers)
 
@@ -14,7 +14,7 @@ Content that escapes, gets cut off, or pushes its neighbors around. Each rule na
 
 - **Why it fails**: A hard-coded width fits the label in the mockup and nothing else: longer copy, translations, or bigger text.
 - **Fix**: Size buttons with padding and let the label set the width.
-- **Check** (Rendered measurement): Set a 30-character label on each button and set the root font size to 200% (WCAG 1.4.4 Resize Text). For each button, compare the label text range rect with the button rect and its scrollWidth with its clientWidth.
+- **Check** (Rendered measurement): Set a 30-character label on each button and set the root font size to 200% (WCAG 1.4.4 Resize Text). For each button, compare the label text range rect with the button rect and its scrollWidth with its clientWidth. The label is the button's visible text: leave out visually hidden words.
 - **Passes when**: For every button, scrollWidth <= clientWidth + 1 and the label's Range.getBoundingClientRect() lies fully inside the button's getBoundingClientRect() at 200% text size.
 - **Also**: stylelint: declaration-property-value-disallowed-list (ban fixed px width on button selectors)
 

@@ -179,6 +179,28 @@ const probeList: Probe[] = [
               for (const child of element.childNodes) visit(child);
               return max;
             };
+            // Visually hidden text (a box of 2px or less that clips, or one clipped away by clip or clip-path) lays out
+            // at full width past its box on purpose, such as a table's header row kept for screen readers.
+            const visuallyHidden = (start: Element | null) => {
+              for (
+                let element = start;
+                element && element !== document.body;
+                element = element.parentElement
+              ) {
+                const style = getComputedStyle(element);
+                if (style.display === "contents") continue;
+                const rect = element.getBoundingClientRect();
+                const clips =
+                  style.overflowX !== "visible" ||
+                  style.overflowY !== "visible";
+                if (clips && (rect.width <= 2 || rect.height <= 2)) return true;
+                const positioned =
+                  style.position === "absolute" || style.position === "fixed";
+                if (positioned && style.clip.startsWith("rect(")) return true;
+                if (/inset\(\s*(50|100)%/.test(style.clipPath)) return true;
+              }
+              return false;
+            };
             const findings: { message: string; element: string }[] = [];
             let containers = 0;
             for (const element of root.querySelectorAll<HTMLElement>("*")) {
@@ -199,7 +221,7 @@ const probeList: Probe[] = [
               const limit =
                 rect.left + element.clientLeft + element.clientWidth;
               const right = contentRight(element);
-              if (right > limit + 1) {
+              if (right > limit + 1 && !visuallyHidden(element)) {
                 findings.push({
                   message: `scrollWidth ${element.scrollWidth} > clientWidth ${element.clientWidth} + 1: content reaches x=${Math.round(right)}, past the box edge at x=${Math.round(limit)}`,
                   element: name(element),
@@ -249,6 +271,52 @@ const probeList: Probe[] = [
         const stress = "Save all your changes and exit"; // 30 characters
         const name = (element: Element) =>
           `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
+        // Visually hidden words (a box of 2px or less that clips, or one clipped away by clip or clip-path) lay out at
+        // full width past their box on purpose, such as a changed row's hidden "shipped value"; they are not the label.
+        const visuallyHidden = (start: Element | null) => {
+          for (
+            let element = start;
+            element && element !== document.body;
+            element = element.parentElement
+          ) {
+            const style = getComputedStyle(element);
+            if (style.display === "contents") continue;
+            const rect = element.getBoundingClientRect();
+            const clips =
+              style.overflowX !== "visible" || style.overflowY !== "visible";
+            if (clips && (rect.width <= 2 || rect.height <= 2)) return true;
+            const positioned =
+              style.position === "absolute" || style.position === "fixed";
+            if (positioned && style.clip.startsWith("rect(")) return true;
+            if (/inset\(\s*(50|100)%/.test(style.clipPath)) return true;
+          }
+          return false;
+        };
+        // The boxes a Range over the button's contents would give, less anything visually hidden.
+        const labelRect = (button: HTMLElement) => {
+          const rects: DOMRect[] = [];
+          for (const child of button.children)
+            if (!visuallyHidden(child)) rects.push(...child.getClientRects());
+          const walker = document.createTreeWalker(
+            button,
+            NodeFilter.SHOW_TEXT,
+          );
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            if (!node.textContent?.trim() || visuallyHidden(node.parentElement))
+              continue;
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            rects.push(...range.getClientRects());
+          }
+          const drawn = rects.filter((rect) => rect.width > 0);
+          if (drawn.length === 0) return null;
+          return {
+            left: Math.min(...drawn.map((rect) => rect.left)),
+            top: Math.min(...drawn.map((rect) => rect.top)),
+            right: Math.max(...drawn.map((rect) => rect.right)),
+            bottom: Math.max(...drawn.map((rect) => rect.bottom)),
+          };
+        };
         const check = (button: HTMLElement, condition: string) => {
           const box = button.getBoundingClientRect();
           if (button.scrollWidth > button.clientWidth + 1) {
@@ -259,11 +327,9 @@ const probeList: Probe[] = [
             return;
           }
           if (button instanceof HTMLInputElement) return;
-          const range = document.createRange();
-          range.selectNodeContents(button);
-          const label = range.getBoundingClientRect();
+          const label = labelRect(button);
           if (
-            label.width > 0 &&
+            label &&
             (label.left < box.left - 1 ||
               label.right > box.right + 1 ||
               label.top < box.top - 1 ||
@@ -298,7 +364,12 @@ const probeList: Probe[] = [
             );
             let target: Text | null = null;
             for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-              if (node.textContent?.trim() && !target) target = node as Text;
+              if (
+                node.textContent?.trim() &&
+                !target &&
+                !visuallyHidden(node.parentElement)
+              )
+                target = node as Text;
             }
             if (!target) continue;
             const original = target.data;
