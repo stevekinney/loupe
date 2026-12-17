@@ -1099,3 +1099,40 @@ test("UI-161 still fails a parked badge whose title sits in a boxless or zero-he
   expect((await runProbe(wrapped("display:contents"), false, "UI-161")).status).toBe("fail");
   expect((await runProbe(wrapped("height:0"), false, "UI-161")).status).toBe("fail");
 });
+
+// UI-001 and UI-002 measured visually hidden text: the clipped header row of a table that reflows into labelled
+// blocks on a phone, and a changed row's hidden ", shipped value" words. Text clipped to a pixel lays out at full
+// width past its box, though nothing visible moves (found on the theme builder at 320px).
+const srOnly = "position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap";
+
+test("UI-001 passes a table whose header row is visually hidden, and still fails visible overflow", async () => {
+  const stacked = page(
+    `<div style="width:272px"><table style="display:block;width:100%"><thead style="${srOnly}"><tr style="display:block"><th style="display:block;padding:4px 8px;white-space:nowrap">Token</th><th style="display:block;padding:4px 8px;white-space:nowrap">Applies in</th></tr></thead><tbody style="display:block"><tr style="display:block"><th style="display:block">accent.text</th><td style="display:flex;gap:8px">light mode</td></tr></tbody></table></div>`,
+  );
+  expect(await runProbe(stacked, false, "UI-001")).toEqual({ status: "pass" });
+  const visible = page(`<div style="width:120px"><p style="width:120px">${"x".repeat(60)}</p></div>`);
+  expect((await runProbe(visible, false, "UI-001")).status).toBe("fail");
+});
+
+test("UI-002 leaves out a button's visually hidden words, and still fails a visible label past the button", async () => {
+  const changedRow = page(
+    `<div style="width:300px"><button style="position:relative;display:block;width:100%;text-align:start">text<span style="${srOnly}">, shipped value oklch(45% 0.22 270) before this change</span></button></div>`,
+  );
+  expect(await runProbe(changedRow, false, "UI-002")).toEqual({ status: "pass" });
+  const spilled = page(
+    `<div style="width:300px"><button style="position:relative;display:block;width:100%;text-align:start;white-space:nowrap">text<span style="position:absolute;left:100%;white-space:nowrap">shipped value oklch(45% 0.22 270)</span></button></div>`,
+  );
+  expect((await runProbe(spilled, false, "UI-002")).status).toBe("fail");
+});
+
+test("UI-002 counts clip as hiding only when its rectangle is a pixel or two", async () => {
+  // The label spills to the left, which scrollWidth does not count, so only the label measurement can catch it.
+  const whole = page(
+    `<div style="position:relative;width:300px;height:40px;margin-left:300px"><button style="position:absolute;clip:rect(auto,auto,auto,auto);width:300px;text-align:start;white-space:nowrap">text<span style="position:absolute;right:100%;white-space:nowrap">shipped value oklch(45% 0.22 270)</span></button></div>`,
+  );
+  expect((await runProbe(whole, false, "UI-002")).status).toBe("fail");
+  const classic = page(
+    `<div style="width:300px"><button style="position:relative;display:block;width:100%;text-align:start">text<span style="position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap">, shipped value oklch(45% 0.22 270) before this change</span></button></div>`,
+  );
+  expect(await runProbe(classic, false, "UI-002")).toEqual({ status: "pass" });
+});
