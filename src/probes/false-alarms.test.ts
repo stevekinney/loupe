@@ -1673,7 +1673,7 @@ test("UI-175 still fails an enabled trigger that never opens", async () => {
 // line its glyph up with the text read as overflow. A button that draws nothing of its own counts by its content.
 const ghostButton = (style: string) =>
   page(
-    `<div style="width:200px"><button style="display:block;margin:0 -7px;padding:0 7px;border:0;background:none;font:inherit;${style}">Copy</button></div>`,
+    `<div style="width:200px"><button style="display:block;width:calc(100% + 14px);margin:0 -7px;padding:0 7px;border:0;background:none;font:inherit;${style}">Copy</button></div>`,
   );
 
 test("UI-001 passes a ghost button whose box reaches past the container", async () => {
@@ -1714,7 +1714,7 @@ test("UI-010 still fails the same link when its box is painted", async () => {
 // UI-214 read the same room as a descendant hanging below its bar.
 const barWithRingRoom = (style: string) =>
   page(
-    `<nav><ol style="list-style:none;margin:0 0 -3px;padding:0 0 3px;${style}"><li>Home</li></ol></nav>`,
+    `<nav style="display:flow-root"><ol style="list-style:none;margin:0 0 -3px;padding:0 0 3px;${style}"><li>Home</li></ol></nav>`,
   );
 
 test("UI-214 passes a list with unpainted room below its content", async () => {
@@ -1808,8 +1808,8 @@ test("UI-277 leaves a dashed placeholder inside the example card alone", async (
 // UI-218 read the outline width in the middle of a transition that focus starts.
 const slowRing = (width: number) =>
   page(
-    `<button style="outline:0 solid ButtonText;transition:outline-width 3s linear;font:inherit">Save</button>`,
-    `button:focus{outline-width:${width}px}`,
+    `<button>Save</button>`,
+    `button{outline:0 solid ButtonText;transition:outline-width 3s linear}button:focus{outline-width:${width}px}`,
   );
 
 test("UI-218 reads the width a focus transition settles on", async () => {
@@ -1825,7 +1825,9 @@ test("UI-218 still fails a ring that settles under 2px", async () => {
 // UI-219 measured the whole line of ellipsised text, past the box that cuts it, and found it over its neighbour.
 const ellipsisRow = (firstStyle: string) =>
   page(
-    `<div style="display:flex;width:200px"><span style="min-width:0;white-space:nowrap;${firstStyle}">carrier Parcelly, damage reported on delivery</span><span style="white-space:nowrap;flex:none">14 orders</span></div>`,
+    // Monospace, and a box a little wider than its text: the text fits until the spacing overrides widen it, so the
+    // overlap in the failing case comes from the spacing and not from the page as it stands.
+    `<div style="display:flex;width:300px;font-family:monospace"><span style="flex:none;width:18ch;white-space:nowrap;${firstStyle}">carrier Parcelly</span><span style="white-space:nowrap;flex:none">14 orders</span></div>`,
   );
 
 test("UI-219 does not count ellipsised text clipped by its own box as overlapping its neighbour", async () => {
