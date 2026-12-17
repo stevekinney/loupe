@@ -555,25 +555,31 @@ const probeList: Probe[] = [
       const stillOpen = (region: Locator) =>
         region
           .first()
-          .evaluate((element) => {
-            const box = element.getBoundingClientRect();
-            if (box.width <= 0 || box.height <= 0) return false;
-            if (element.closest("[hidden], [inert]")) return false;
-            for (
-              let node: Element | null = element;
-              node && node !== document.documentElement;
-              node = node.parentElement
-            ) {
-              const style = getComputedStyle(node);
-              if (
-                style.visibility === "hidden" ||
-                style.display === "none" ||
-                Number(style.opacity) === 0
-              )
-                return false;
-            }
-            return true;
-          })
+          .evaluate(
+            (element) => {
+              const box = element.getBoundingClientRect();
+              if (box.width <= 0 || box.height <= 0) return false;
+              if (element.closest("[hidden], [inert]")) return false;
+              for (
+                let node: Element | null = element;
+                node && node !== document.documentElement;
+                node = node.parentElement
+              ) {
+                const style = getComputedStyle(node);
+                if (
+                  style.visibility === "hidden" ||
+                  style.display === "none" ||
+                  Number(style.opacity) === 0
+                )
+                  return false;
+              }
+              return true;
+            },
+            undefined,
+            { timeout: 500 },
+          )
+          // A panel that removes itself on close takes the marked region with it. The locator would wait for it to
+          // come back, so the wait is short, and a region that is gone is closed.
           .catch(() => false);
       try {
         for (const index of indexes) {

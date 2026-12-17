@@ -47,6 +47,9 @@ async function runProbe(
 ) {
   const probe = allProbes.find((candidate) => candidate.id === id);
   if (!probe) throw new Error(`${id} probe missing`);
+  // One probe that leaves the browser dead must not fail every test after it.
+  if (!browser.isConnected())
+    browser = await chromium.launch({ headless: true });
   const page = await browser.newPage();
   try {
     await page.setContent(html);
@@ -1787,16 +1790,14 @@ test("UI-277 leaves a dashed placeholder inside the example card alone", async (
       `<div style="min-height:96px;border-radius:6px;${style}"></div>`,
     );
   expect(
-    await runProbe(
-      placeholder("border:1px dashed #9aa3b2"),
-      false,
-      "UI-277",
-    ),
+    await runProbe(placeholder("border:1px dashed #9aa3b2"), false, "UI-277"),
   ).toEqual({ status: "pass" });
   expect(
     (
       await runProbe(
-        placeholder("border:1px solid #d4d9e1;box-shadow:0 1px 3px rgba(0,0,0,.12)"),
+        placeholder(
+          "border:1px solid #d4d9e1;box-shadow:0 1px 3px rgba(0,0,0,.12)",
+        ),
         false,
         "UI-277",
       )
@@ -1885,7 +1886,11 @@ const hitOverlay = (rowHover: string) =>
 
 test("UI-058 reads the row's hover and pressed change when the button is its overlay", async () => {
   expect(
-    await runProbe(hitOverlay(".row:hover{background:#e8eaf0}"), false, "UI-058"),
+    await runProbe(
+      hitOverlay(".row:hover{background:#e8eaf0}"),
+      false,
+      "UI-058",
+    ),
   ).toEqual({ status: "pass" });
 });
 
@@ -1902,9 +1907,9 @@ test("UI-112 passes a role-less wrapper around a button, and fails the same wrap
   expect(
     await runProbe(wrapper("<button>Menu</button>"), false, "UI-112"),
   ).toEqual({ status: "pass" });
-  expect(
-    (await runProbe(wrapper("Just text"), false, "UI-112")).status,
-  ).toBe("fail");
+  expect((await runProbe(wrapper("Just text"), false, "UI-112")).status).toBe(
+    "fail",
+  );
 });
 
 // UI-005 reported the document's width and nothing else, so a finding on a page of many examples could not be traced.
