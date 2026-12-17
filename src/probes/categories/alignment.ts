@@ -1421,6 +1421,142 @@ export const probes: Probe[] = [
     },
   },
   {
+    id: "UI-282",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const outcome = await scope.evaluate((root) => {
+        const name = (element: Element) =>
+          `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
+        const controls =
+          "button, [role='tab'], [role='radio'], [role='button'], input[type='radio'], input[type='button']";
+        const shown = (element: Element) => {
+          const style = getComputedStyle(element);
+          const rect = element.getBoundingClientRect();
+          return (
+            element.checkVisibility({ visibilityProperty: true }) &&
+            rect.width > 0 &&
+            rect.height > 0 &&
+            style.position !== "absolute" &&
+            style.position !== "fixed"
+          );
+        };
+        // A group of controls holds no text of its own outside the controls.
+        const isControlGroup = (element: Element) => {
+          // Only controls that render count toward the group.
+          const inside = [...element.querySelectorAll(controls)].filter((control) =>
+            control.checkVisibility({ visibilityProperty: true }),
+          );
+          if (inside.length < 2) return false;
+          if (element.matches("[role='tablist'], [role='radiogroup'], [role='group']"))
+            return true;
+          const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode(); node; node = walker.nextNode())
+            if (
+              node.textContent?.trim() &&
+              renders(node.parentElement) &&
+              !node.parentElement?.closest(controls) &&
+              // The words of a native radio sit in its label, beside the input and not inside it.
+              !node.parentElement?.closest("label")?.querySelector(controls)
+            )
+              return false;
+          return true;
+        };
+        const renders = (element: Element | null) => {
+          // A display:contents wrapper has no box, so its text renders when the nearest ancestor with a box does.
+          let boxed: Element | null = element;
+          while (boxed && boxed.parentElement && getComputedStyle(boxed).display === "contents") boxed = boxed.parentElement;
+          // The wrapper's own visibility still applies to its text, so it is read from the element itself.
+          return (
+            boxed !== null &&
+            element !== null &&
+            getComputedStyle(element).visibility === "visible" &&
+            boxed.checkVisibility({ visibilityProperty: true })
+          );
+        };
+        // Text rectangles on one rendered line share vertical space even when an inline element changes the font size,
+        // so a rectangle joins a line when its midpoint falls inside that line's span, or the line's midpoint inside its own.
+        const lineCount = (element: Element) => {
+          const lines: { top: number; bottom: number }[] = [];
+          const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            if (!node.textContent?.trim()) continue;
+            if (!renders(node.parentElement)) continue;
+            // Text taken out of the flow, such as an offscreen accessibility suffix, is not a line of the heading.
+            let outOfFlow = false;
+            for (let up: Element | null = node.parentElement; up && up !== element; up = up.parentElement)
+              if (["absolute", "fixed"].includes(getComputedStyle(up).position)) outOfFlow = true;
+            if (outOfFlow) continue;
+            const box = element.getBoundingClientRect();
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            for (const rect of range.getClientRects()) {
+              if (rect.width <= 0) continue;
+              if (rect.bottom < box.top - 1 || rect.top > box.bottom + 1) continue;
+              const middle = (rect.top + rect.bottom) / 2;
+              const line = lines.find(
+                (candidate) =>
+                  (middle >= candidate.top && middle <= candidate.bottom) ||
+                  ((candidate.top + candidate.bottom) / 2 >= rect.top &&
+                    (candidate.top + candidate.bottom) / 2 <= rect.bottom),
+              );
+              if (line) {
+                line.top = Math.min(line.top, rect.top);
+                line.bottom = Math.max(line.bottom, rect.bottom);
+              } else lines.push({ top: rect.top, bottom: rect.bottom });
+            }
+          }
+          return lines.length;
+        };
+        const findings: { message: string; element: string }[] = [];
+        let measured = 0;
+        for (const parent of [root, ...root.querySelectorAll("*")]) {
+          if (!/flex|grid/.test(getComputedStyle(parent).display)) continue;
+          const children = [...parent.children].filter(shown);
+          if (children.length !== 2) continue;
+          const group = children.find(isControlGroup);
+          const text = children.find(
+            (child) =>
+              child !== group &&
+              child.querySelectorAll(controls).length === 0 &&
+              !child.matches(controls) &&
+              (child.textContent ?? "").trim() !== "",
+          );
+          if (!group || !text) continue;
+          // Text the control group names, or is named by, belongs with it.
+          const related = [
+            ...(group.getAttribute("aria-labelledby") ?? "").split(/\s+/),
+            ...(group.getAttribute("aria-controls") ?? "").split(/\s+/),
+          ].filter(Boolean);
+          if (
+            related.some((id) => text.id === id || text.querySelector(`[id="${id}"]`)) ||
+            text.matches("label, legend")
+          )
+            continue;
+          measured++;
+          const a = group.getBoundingClientRect();
+          const b = text.getBoundingClientRect();
+          const sameRow = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0;
+          if (!sameRow) continue;
+          const lines = lineCount(text);
+          if (lines >= 2) {
+            findings.push({
+              message: `a group of controls shares a row with text that wraps to ${lines} lines; limit 1 line`,
+              element: name(parent),
+            });
+          }
+        }
+        return { measured, findings };
+      });
+      if (outcome.measured === 0)
+        return {
+          status: "not-applicable",
+          reason: "No row pairs a group of controls with a block of text.",
+        };
+      return verdict(outcome.findings);
+    },
+  },
+  {
     id: "UI-283",
     tier: "dom",
     calibration: { representable: true },

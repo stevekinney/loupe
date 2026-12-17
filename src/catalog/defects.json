@@ -4151,6 +4151,20 @@
     }
   },
   {
+    "id": "UI-282",
+    "category": "alignment",
+    "title": "A lone toggle beside a heading it doesn't belong to",
+    "why": "A segmented toggle shares a row with a heading that wraps to a second line, so the control floats against half of the heading and the row reads as two unrelated things.",
+    "fix": "Give the toggle its own row above or below the heading, or let the heading stay on one line. Keep a control beside text only when the text names what the control changes.",
+    "detection": {
+      "tier": "dom",
+      "check": "For each flex or grid container with exactly two visible children on one row, where one child is a control group (a tablist, radiogroup or group of two or more buttons, tabs or radios) and the other holds text and no controls, count the rendered lines of the text with Range client rects. Skip a text child that the control group names with aria-labelledby, aria-controls or a label.",
+      "threshold": "The text beside the control group fills one rendered line.",
+      "question": null,
+      "alternatives": []
+    }
+  },
+  {
     "id": "UI-283",
     "category": "alignment",
     "title": "A bordered box around every row of a list",
@@ -4174,6 +4188,34 @@
       "tier": "dom",
       "check": "For each checkbox, radio or switch, take the left edge of its label text (the first rendered line of its label, not counting the control) and the left edge of its description (the visible elements named by aria-describedby, or the label's own element that sits below the label text). Compare them when the description is below the label.",
       "threshold": "The description's left edge is no more than 2px to the right of the label text's left edge.",
+      "question": null,
+      "alternatives": []
+    }
+  },
+  {
+    "id": "UI-285",
+    "category": "navigation",
+    "title": "A docked bar that covers the end of the content",
+    "why": "A fixed or sticky action bar sits over the bottom of the scrolling content, so at the end of the scroll the last item stays behind the bar and can't be read or reached.",
+    "fix": "Reserve the bar's height: pad the scrolling content at the bottom by the bar's height (or scroll-padding-bottom), or keep the bar in flow at the end of the content.",
+    "detection": {
+      "tier": "dom",
+      "check": "For each visible element that is position: fixed or sticky with a bottom offset and holds a control, scroll its scroller (the nearest scrolling ancestor, or the page) to the end and take the lowest bottom edge among the visible content outside the bar. Put the scroller back afterwards.",
+      "threshold": "At the end of the scroll the lowest content edge is at or above the bar's top edge, within 1px.",
+      "question": null,
+      "alternatives": []
+    }
+  },
+  {
+    "id": "UI-286",
+    "category": "patterns",
+    "title": "A hint where the action should be",
+    "why": "A line such as “Change a value to save” stands where a Save button belongs, so the person is told how to reach an action that isn't there and can't tell whether the page saves itself.",
+    "fix": "Show the action. Put a Save button in the form and keep it enabled (see UI-097), or save on change and say so with a status line such as “Saved”.",
+    "detection": {
+      "tier": "dom",
+      "check": "For each visible text element whose words tell the person to do something before they can save, submit or apply (a verb such as change, edit, update, enter, fill, select or add, then “to save”, “to submit” or “to apply”), find its form, or the nearest ancestor that holds a field. Look in that container for a visible button or submit input named save, submit, apply, update, continue, done or confirm.",
+      "threshold": "Every container with such a hint also holds a visible save, submit or apply control.",
       "question": null,
       "alternatives": []
     }
