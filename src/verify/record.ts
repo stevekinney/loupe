@@ -4,6 +4,7 @@
  * Nothing here touches the file system, so every rule about readiness is testable on plain objects.
  */
 import type { ProbeRow } from "../cli/run-probes";
+import { touchOnlyRules } from "../probes/touch-only";
 import type { Finding } from "../probes/types";
 import { type Decision, findDecision, reviewIsDue } from "./decisions";
 import type { StepOutcome } from "./steps";
@@ -49,6 +50,10 @@ export type Cell = {
   slicesTruncated?: boolean;
   /** The page's main column: the widest block that starts where its main heading starts. Absent without a heading. */
   column?: Column;
+  /** The browser matched `(pointer: coarse)` here, so this cell shows what a phone shows. Absent when not asked for. */
+  touch?: boolean;
+  /** Touch emulation was asked for. With `touch` false, the browser did not match a coarse pointer. */
+  touchRequested?: boolean;
 };
 
 /** Left and right edges of a page's main column in CSS pixels, and the heading it was found from. */
@@ -100,6 +105,8 @@ export type VerificationRecord = {
   requiredProbes?: Record<string, string[]>;
   /** Each named page's declared CSS selector for the region to probe. */
   probeScopes?: Record<string, string>;
+  /** Cells this wide or narrower were captured as a touch device. 0 means none were. */
+  touchBelow?: number;
   /** Absolute path of the decisions file capture was given, so `check` can default to it. */
   decisions?: string;
   /** Groups of pages that must place their main column at the same edges at each width and theme. */
@@ -121,6 +128,36 @@ export type Ledger = {
 };
 
 export const emptyLedger = (): Ledger => ({ verdicts: {}, references: [] });
+
+/** Cells this wide or narrower emulate a touch device unless capture is told otherwise. */
+export const defaultTouchBelow = 600;
+
+/**
+ * What touch emulation left unverified: touch-only rules in a record with no touch cell, a cell where the browser
+ * did not match a coarse pointer after all, and each step a touch cell could not apply.
+ */
+export function touchGaps(record: VerificationRecord): string[] {
+  const gaps: string[] = [];
+  const ran = record.probes.some((run) =>
+    run.rows.some((row) => touchOnlyRules.includes(row.id)),
+  );
+  if (ran && !record.cells.some((cell) => cell.touch))
+    gaps.push(
+      `Touch-only rules (${touchOnlyRules.join(", ")}) were not exercised: no cell emulated a touch device. Capture a phone width, or raise --touch-below.`,
+    );
+  for (const cell of record.cells) {
+    if (cell.touchRequested && !cell.touch)
+      gaps.push(
+        `${cell.id}: touch emulation was requested but the browser did not match (pointer: coarse), so this cell is not a touch cell.`,
+      );
+    for (const step of cell.steps ?? [])
+      if (step.skipped)
+        gaps.push(
+          `${cell.id}: step "${step.action}" was not applied: ${step.skipped}.`,
+        );
+  }
+  return gaps;
+}
 
 export const quickWidths = [375, 1280];
 export const fullWidths = [320, 375, 768, 1280, 1920];
@@ -386,6 +423,7 @@ export function assessReadiness(
       );
   }
   notVerified.push(...frameDifferences(record));
+  notVerified.push(...touchGaps(record));
   return {
     ready: blockers.length === 0,
     blockers,
@@ -596,7 +634,11 @@ export function environmentLine(record: VerificationRecord): string {
         : `${origin} (serving checkout not verified)`,
     )
     .join("; ");
-  return `${revision}; ${environment.platform} ${environment.architecture}; ${environment.runtime}; ${environment.browser}; ${served}; ${record.tier} tier`;
+  const touchCells = record.cells.filter((cell) => cell.touch);
+  const touch = touchCells.length
+    ? `; touch device emulated (pointer: coarse, hover: none) in ${touchCells.map((cell) => cell.id).join(", ")}`
+    : "";
+  return `${revision}; ${environment.platform} ${environment.architecture}; ${environment.runtime}; ${environment.browser}; ${served}; ${record.tier} tier${touch}`;
 }
 
 /** The Markdown report `check` prints and saves. */
@@ -629,7 +671,7 @@ export function renderReport(
     lines.push("## Steps", "");
     for (const cell of stepped)
       lines.push(
-        `- ${cell.id}: ${(cell.steps ?? []).map((step) => `\`${step.action}\`${step.ok ? "" : " (failed)"}`).join(", then ")}`,
+        `- ${cell.id}: ${(cell.steps ?? []).map((step) => `\`${step.action}\`${step.ok ? (step.skipped ? " (not applied)" : "") : " (failed)"}`).join(", then ")}`,
       );
     lines.push("");
   }

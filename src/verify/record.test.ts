@@ -7,6 +7,7 @@ import {
   type VerificationRecord,
   assessReadiness,
   coverageGaps,
+  environmentLine,
   findWeakenedChecks,
   renderReport,
 } from "./record";
@@ -572,5 +573,84 @@ describe("recorded decisions", () => {
     const report = renderReport(run, readiness, judged());
     expect(report).toContain("review is due");
     expect(report).toContain("## Decisions due for review");
+  });
+});
+
+describe("touch cells", () => {
+  const withRow = (cells: Cell[]) =>
+    record({
+      cells,
+      probes: [
+        {
+          cell: cells[0]?.id,
+          page: "home",
+          url: "http://localhost:3000/",
+          width: 375,
+          exitCode: 0,
+          rows: [
+            {
+              id: "UI-125",
+              title: "Field text",
+              status: "not-applicable",
+              detail: "no coarse pointer",
+            },
+          ],
+        },
+      ],
+    });
+  const gaps = (cells: Cell[]) =>
+    assessReadiness(withRow(cells), judged()).notVerified.filter((line) =>
+      line.includes("ouch"),
+    );
+
+  test("a record with a touch-only rule and no touch cell says so once", () => {
+    const lines = gaps([
+      cell("home@375-light"),
+      cell("home@1280-light", { width: 1280 }),
+    ]);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("UI-125");
+  });
+
+  test("a touch cell clears that line, and the environment line names the cell", () => {
+    const touched = [
+      cell("home@375-light", { touch: true, touchRequested: true }),
+    ];
+    expect(gaps(touched)).toEqual([]);
+    expect(environmentLine(withRow(touched))).toContain(
+      "touch device emulated (pointer: coarse, hover: none) in home@375-light",
+    );
+    expect(environmentLine(record())).not.toContain("touch");
+  });
+
+  test("a cell whose emulation did not match a coarse pointer is not counted as a touch cell", () => {
+    const lines = gaps([
+      cell("home@375-light", { touch: false, touchRequested: true }),
+    ]);
+    expect(lines.some((line) => line.includes("did not match"))).toBe(true);
+    expect(lines.some((line) => line.includes("were not exercised"))).toBe(
+      true,
+    );
+  });
+
+  test("a step a touch cell did not apply is listed, and does not block", () => {
+    const touched = cell("home@375-light", {
+      touch: true,
+      touchRequested: true,
+      steps: [
+        {
+          action: "hover:#row",
+          ok: true,
+          skipped: "a touch device has no hover",
+        },
+      ],
+    });
+    const readiness = assessReadiness(withRow([touched]), judged());
+    expect(readiness.blockers).toEqual([]);
+    expect(
+      readiness.notVerified.some((line) =>
+        line.includes('step "hover:#row" was not applied'),
+      ),
+    ).toBe(true);
   });
 });

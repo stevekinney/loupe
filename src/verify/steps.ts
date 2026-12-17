@@ -16,7 +16,12 @@ export type StepOutcome = {
   ok: boolean;
   /** First line of the browser's error when the step failed. */
   error?: string;
+  /** Why the step was not applied, when it could not apply in this cell. The step is not a failure. */
+  skipped?: string;
 };
+
+export const touchHoverReason =
+  "a touch device has no hover, so this step was not applied in a touch cell";
 
 export const stepKinds = ["click", "hover", "focus", "fill", "press", "wait"];
 
@@ -111,14 +116,23 @@ async function runStep(page: Page, step: Step): Promise<void> {
 export async function runSteps(
   page: Page,
   steps: { action: string; step: Step }[],
+  options: { touch?: boolean } = {},
 ): Promise<StepOutcome[]> {
   const outcomes: StepOutcome[] = [];
   for (const { action, step } of steps) {
+    // A phone has no pointer to hover with. Hovering would show a state it cannot reach, so the step is left out
+    // and the outcome says so; later steps still run.
+    if (step.kind === "hover" && options.touch) {
+      outcomes.push({ action, ok: true, skipped: touchHoverReason });
+      continue;
+    }
     const error = await runStep(page, step).then(
       () => null,
       (failure: Error) => failure.message.split("\n")[0] ?? "failed",
     );
-    outcomes.push(error === null ? { action, ok: true } : { action, ok: false, error });
+    outcomes.push(
+      error === null ? { action, ok: true } : { action, ok: false, error },
+    );
     if (error !== null) break;
   }
   return outcomes;

@@ -37,6 +37,7 @@ import {
   coverageGaps,
   emptyLedger,
   findWeakenedChecks,
+  defaultTouchBelow,
   fullWidths,
   quickWidths,
   renderReport,
@@ -61,7 +62,8 @@ const usage = `Usage: ui-verify <command> [options]
 
 Commands:
   capture    --page <name>=<url> (repeat for each page and state) [--tier quick|full]
-             [--widths 375,1280] [--themes light,dark] [--category <keys>] [--rules <ids>]
+             [--widths 375,1280] [--themes light,dark] [--touch-below 600] (cells this wide or narrower emulate a
+             touch device, so pointer: coarse and hover: none match; 0 turns it off) [--category <keys>] [--rules <ids>]
              (with neither, every rendered-measurement probe runs)
              [--step <page>=<action>] (repeat; a page's steps run in order before its capture)
              [--ready <page>=<selector>] [--probe-scope <page>=<selector>]
@@ -272,6 +274,16 @@ async function capture(
     : tier === "full"
       ? fullWidths
       : quickWidths;
+  const touchBelow =
+    values["touch-below"] === undefined
+      ? defaultTouchBelow
+      : Number(values["touch-below"]);
+  if (!Number.isInteger(touchBelow) || touchBelow < 0) {
+    console.error(
+      "--touch-below needs a whole number of pixels, or 0 to turn it off.",
+    );
+    return 2;
+  }
   const themes = (
     values.themes
       ? String(values.themes)
@@ -418,6 +430,7 @@ async function capture(
             },
             width,
             theme,
+            width <= touchBelow,
           );
           cells.push(cell);
           console.error(`captured ${cell.id}`);
@@ -446,6 +459,7 @@ async function capture(
         readySelector: ready.get(cell.page),
         steps: steps.get(cell.page),
         fixedWidth: boardWidths.has(cell.page),
+        touch: cell.touchRequested === true,
       });
       const exitCode = probeExitCode(rows);
       probeRuns.push({
@@ -491,6 +505,7 @@ async function capture(
       probeScopes: Object.fromEntries(probeScopes),
       ...(sameFrame.length ? { sameFrame } : {}),
       ...(decisionsPath ? { decisions: decisionsPath } : {}),
+      touchBelow,
       weakenedChecks,
       notVerified: coverageGaps({
         widths: boardsOnly ? [] : widths,
@@ -810,6 +825,7 @@ async function main(): Promise<number> {
       candidate: { type: "string" },
       revision: { type: "string" },
       decisions: { type: "string" },
+      "touch-below": { type: "string" },
       file: { type: "string" },
       help: { type: "boolean", default: false },
     },

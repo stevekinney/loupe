@@ -1136,3 +1136,65 @@ test("UI-002 counts clip as hiding only when its rectangle is a pixel or two", a
   );
   expect(await runProbe(classic, false, "UI-002")).toEqual({ status: "pass" });
 });
+
+// UI-001 counted the padding of an unpainted box as content. A link given padding for its focus ring and pulled back
+// by an equal negative margin keeps its words on the container's edge while its box reaches past it. Nothing visible
+// overflows; the audit of a component library saw four such pixels on every row of links.
+const ringClearance = (style: string) =>
+  page(
+    `<div style="width:200px"><a href="#" style="display:block;margin:0 -4px;padding:0 4px;${style}">Terms of service</a></div>`,
+  );
+
+test("UI-001 passes an unpainted box whose padding reaches past the container", async () => {
+  expect(await runProbe(ringClearance(""), false, "UI-001")).toEqual({ status: "pass" });
+});
+
+test("UI-001 still fails a painted box that reaches past the container, and words that do", async () => {
+  expect((await runProbe(ringClearance("background:#ccd"), false, "UI-001")).status).toBe("fail");
+  const longWord = page(
+    `<div style="width:200px"><a href="#" style="display:block;margin:0 -4px;padding:0 4px;white-space:nowrap">${"w".repeat(60)}</a></div>`,
+  );
+  expect((await runProbe(longWord, false, "UI-001")).status).toBe("fail");
+});
+
+// UI-049 measured the label's painted box. A pseudo-element can make the hit area larger than the painted control,
+// which is how a 20px checkbox gets a 44px target. The box counts when the points around it hit the label.
+const checkbox = (hitArea: string) => `<!doctype html><title>Terms</title><style>${hitArea}</style>
+<label style="position:relative;display:inline-block;width:20px;height:20px;margin:30px"><input type="checkbox" aria-label="Accept the terms" style="position:absolute;inset:0;margin:0;opacity:0"><span style="display:block;width:20px;height:20px;box-sizing:border-box;border:2px solid #333"></span></label>`;
+
+test("UI-049 counts a hit area a pseudo-element adds around a 20px control", async () => {
+  expect(
+    await runProbe(checkbox('label::after{content:"";position:absolute;inset:-12px}'), false, "UI-049"),
+  ).toEqual({ status: "pass" });
+});
+
+test("UI-049 still fails the same 20px control with no extra hit area", async () => {
+  const result = await runProbe(checkbox(""), false, "UI-049");
+  expect(result.status).toBe("fail");
+});
+
+// UI-125 is about the zoom iOS adds to a small field. Pages put the 16px floor under (pointer: coarse), so the check
+// runs only where the browser matches it. A fine pointer is not applicable, and a touch context measures the page.
+const smallField = `<!doctype html><title>Search</title><style>input{font-size:14px}@media (pointer: coarse){input{font-size:16px}}</style><input aria-label="Search">`;
+const unguardedField = `<!doctype html><title>Search</title><style>input{font-size:14px}</style><input aria-label="Search">`;
+
+async function runOnTouch(html: string, hasTouch: boolean) {
+  const probe = allProbes.find((candidate) => candidate.id === "UI-125");
+  const context = await browser.newContext({ viewport: { width: 375, height: 800 }, hasTouch });
+  try {
+    const tab = await context.newPage();
+    await tab.setContent(html);
+    return await probe?.run({ page: tab, scope: tab.locator("body"), mode: "page" });
+  } finally {
+    await context.close();
+  }
+}
+
+test("UI-125 is not applicable on a fine pointer, where the floor is not meant to apply", async () => {
+  expect((await runOnTouch(smallField, false))?.status).toBe("not-applicable");
+});
+
+test("UI-125 passes a field with the touch floor and fails one without it, in a touch context", async () => {
+  expect(await runOnTouch(smallField, true)).toEqual({ status: "pass" });
+  expect((await runOnTouch(unguardedField, true))?.status).toBe("fail");
+});

@@ -13465,6 +13465,27 @@ var probes12 = [
             width: rect.width,
             height: rect.height
           } : null;
+          let target = union;
+          if (target && (target.width < 24 || target.height < 24)) {
+            const reach = (x, y, dx, dy) => {
+              let steps = 0;
+              while (steps < 24 && hit(x + dx * (steps + 0.5), y + dy * (steps + 0.5)))
+                steps += 1;
+              return steps;
+            };
+            const middleX = target.x + target.width / 2;
+            const middleY = target.y + target.height / 2;
+            const right = reach(target.x + target.width, middleY, 1, 0);
+            const left = reach(target.x, middleY, -1, 0);
+            const below = reach(middleX, target.y + target.height, 0, 1);
+            const above = reach(middleX, target.y, 0, -1);
+            target = {
+              x: target.x - left,
+              y: target.y - above,
+              width: target.width + left + right,
+              height: target.height + above + below
+            };
+          }
           const edge = rect ? { x: rect.x + 2, y: rect.y + rect.height / 2 } : null;
           const center = rect ? { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 } : null;
           const points = [
@@ -13474,7 +13495,7 @@ var probes12 = [
           return {
             hasLabel: !!label,
             visible: !input.disabled && (own.width > 0 && own.height > 0 || !!rect && rect.width > 0 && rect.height > 0),
-            rect: union,
+            rect: target,
             points,
             type: input.type,
             checked: input.checked,
@@ -13632,7 +13653,9 @@ var probes12 = [
           return button.matches("input[type='submit']") || type === "submit" || button instanceof HTMLButtonElement && !type && button.form !== null || submitName.test(text);
         };
         const buttonsIn = (container) => [
-          ...[...container.querySelectorAll("button, input[type='submit'], input[type='button'], [role='button']")].filter((control) => !(container instanceof HTMLFormElement) || !("form" in control) || control.form === null || control.form === container),
+          ...[
+            ...container.querySelectorAll("button, input[type='submit'], input[type='button'], [role='button']")
+          ].filter((control) => !(container instanceof HTMLFormElement) || !("form" in control) || control.form === null || control.form === container),
           ...container instanceof HTMLFormElement ? [...container.elements].filter((control) => !container.contains(control) && (control instanceof HTMLButtonElement || control instanceof HTMLInputElement && ["submit", "button"].includes(control.type))) : []
         ];
         const fieldsIn = (container) => [
@@ -17904,8 +17927,11 @@ var probeList3 = [
               if (style.display === "none" || style.position === "absolute" || style.position === "fixed")
                 return;
               const rect = node.getBoundingClientRect();
+              const edgeWidth = (parseFloat(style.paddingRight) || 0) + (parseFloat(style.borderRightWidth) || 0);
+              const paintsItsBox = node instanceof SVGElement || /^(?:IMG|VIDEO|CANVAS|IFRAME|INPUT|SELECT|TEXTAREA|BUTTON|PICTURE)$/.test(node.tagName) || !/^rgba\(\d+, \d+, \d+, 0\)$|^transparent$/.test(style.backgroundColor) || style.backgroundImage !== "none" || style.boxShadow !== "none" || parseFloat(style.borderRightWidth) > 0 && style.borderRightStyle !== "none";
+              const right = paintsItsBox ? rect.right : rect.right - edgeWidth;
               if (rect.width > 0)
-                max = Math.max(max, rect.right);
+                max = Math.max(max, right);
               if (style.overflowX !== "visible")
                 return;
               for (const child of node.childNodes)
@@ -22584,6 +22610,9 @@ var probesWithoutCleanup = [
 ];
 var probes22 = probesWithoutCleanup.map(withCleanup);
 
+// src/probes/touch-only.ts
+var noTouchReason = "This defect exists only on touch devices and this page has no coarse pointer. Capture it at a phone width (--touch-below) or pass --touch to ui-probe.";
+
 // src/probes/categories/touch.ts
 function verdict13(findings) {
   return findings.length > 0 ? { status: "fail", findings } : { status: "pass" };
@@ -22820,6 +22849,8 @@ var probes23 = [
       reason: "The specimen's fields are divs, not input elements, and the defect is a transform: scale() zoom inside a drawn phone, so no control has a computed font-size to read."
     },
     async run({ page, scope }) {
+      if (!await page.evaluate(() => matchMedia("(pointer: coarse)").matches))
+        return { status: "not-applicable", reason: noTouchReason };
       const outcome = await atViewport2(page, { width: 390, height: 844 }, () => scope.evaluate((root) => {
         const controls = root.querySelectorAll("input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=hidden]):not([type=button]):not([type=submit]):not([type=reset]):not([type=image]):not([type=color]), select, textarea");
         const findings = [];
@@ -24769,6 +24800,7 @@ async function waitForExpectedState(page, selector) {
 }
 
 // src/verify/steps.ts
+var touchHoverReason = "a touch device has no hover, so this step was not applied in a touch cell";
 var stepTimeout = 5000;
 async function runStep(page, step) {
   if (step.kind === "press")
@@ -24788,9 +24820,13 @@ async function runStep(page, step) {
       return target.waitFor({ state: "visible", timeout: stepTimeout });
   }
 }
-async function runSteps(page, steps) {
+async function runSteps(page, steps, options = {}) {
   const outcomes = [];
   for (const { action, step } of steps) {
+    if (step.kind === "hover" && options.touch) {
+      outcomes.push({ action, ok: true, skipped: touchHoverReason });
+      continue;
+    }
     const error = await runStep(page, step).then(() => null, (failure) => failure.message.split(`
 `)[0] ?? "failed");
     outcomes.push(error === null ? { action, ok: true } : { action, ok: false, error });
@@ -24828,7 +24864,7 @@ async function reachState(page, url, options) {
   try {
     await page.goto(url, { waitUntil: "load" });
     if (options.steps?.length) {
-      const failed = (await runSteps(page, options.steps)).find((outcome) => !outcome.ok);
+      const failed = (await runSteps(page, options.steps, { touch: options.touch })).find((outcome) => !outcome.ok);
       if (failed)
         return `step "${failed.action}" failed: ${failed.error ?? "no detail"}`;
     }
@@ -24887,7 +24923,8 @@ function describe(result) {
 async function runProbe(browser, shared, probe, url, options) {
   const page = probe.tier === "behavior" ? await browser.newPage({
     viewport: { width: options.width, height: options.height },
-    colorScheme: options.colorScheme
+    colorScheme: options.colorScheme,
+    hasTouch: options.touch === true
   }) : shared;
   const release = options.fixedWidth ? holdContextWidth(browser, page) : undefined;
   try {
@@ -24937,7 +24974,8 @@ async function runProbe(browser, shared, probe, url, options) {
 async function runProbes(browser, url, probes, options) {
   const shared = await browser.newPage({
     viewport: { width: options.width, height: options.height },
-    colorScheme: options.colorScheme
+    colorScheme: options.colorScheme,
+    hasTouch: options.touch === true
   });
   const rows = [];
   try {
@@ -24982,6 +25020,7 @@ Options:
   --ready <selector>   Wait for this page state before running checks
   --width <px>         Viewport width (default 1280)
   --height <px>        Viewport height (default 900)
+  --touch              Emulate a touch device (pointer: coarse); touch-only rules such as UI-125 run only with it
   --json               Print results as JSON
   --list               List the available rule IDs and exit
   --help               Show this help`;
@@ -24996,6 +25035,7 @@ async function main() {
       width: { type: "string", default: "1280" },
       height: { type: "string", default: "900" },
       json: { type: "boolean", default: false },
+      touch: { type: "boolean", default: false },
       list: { type: "boolean", default: false },
       help: { type: "boolean", default: false }
     }
@@ -25026,7 +25066,8 @@ async function main() {
       scope: values.scope,
       ...values.ready === undefined ? {} : { readySelector: values.ready },
       width: Number(values.width),
-      height: Number(values.height)
+      height: Number(values.height),
+      touch: values.touch
     });
   } finally {
     await browser.close();

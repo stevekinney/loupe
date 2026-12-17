@@ -9,6 +9,8 @@ Every option of `ui-verify.mjs` beyond the ones the skill shows. `node "<Loupe p
 - **Your own set**: `--widths 375,1024` and `--themes light,dark` replace the tier's values. Use the person's width when you are reproducing what they saw.
 - **Past the widest breakpoint**: when the change touches layout, include one width wider than the project's widest layout breakpoint, such as 1600 px. Neither tier's 1280 reaches a rule written for wide screens, and the full tier's 1920 runs only off this machine.
 
+- **Touch cells**: a cell 600 px wide or narrower emulates a touch device, so `@media (pointer: coarse)` and `(hover: none)` match as on a phone (a 16px field-text floor, 44px hit areas). `--touch-below <px>` moves the limit and `--touch-below 0` turns it off. The environment line names the touch cells. Touch-only rules such as UI-125 are not applicable in the others, and the report says when no cell was a touch cell. A `hover:` step is not applied in a touch cell, since a phone cannot hover, and the report lists it; capture that state with `--touch-below 0` or at a wider width.
+
 Each page at each width and theme is one cell, named `<page>@<width>-<theme>`, such as `settings@375-light`. Widths and themes you didn't capture are listed under Not verified.
 
 ## Canvas boards
@@ -38,14 +40,14 @@ A fixture of two boards and a stand-in runtime is in `fixtures/canvas/` in the L
 
 `--step <page>=<action>` puts a page into a state its URL can't reach. A page's steps run in the order given, after the page loads and before it is captured.
 
-| Action | What it does |
-| :-- | :-- |
-| `click:<selector>` | Clicks the first element the selector matches |
-| `hover:<selector>` | Moves the pointer over it |
-| `focus:<selector>` | Focuses it, with its keyboard focus ring |
-| `press:<key>` | Presses a key, such as `Tab`, `Enter`, `Escape` or `ArrowDown` |
+| Action                    | What it does                                                                                                                                                                            |
+| :------------------------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `click:<selector>`        | Clicks the first element the selector matches                                                                                                                                           |
+| `hover:<selector>`        | Moves the pointer over it                                                                                                                                                               |
+| `focus:<selector>`        | Focuses it, with its keyboard focus ring                                                                                                                                                |
+| `press:<key>`             | Presses a key, such as `Tab`, `Enter`, `Escape` or `ArrowDown`                                                                                                                          |
 | `fill:<selector>=<value>` | Types a value into a field. The selector is CSS, and the value is everything after the first equals sign outside its brackets and quotes, so the value may hold equals signs of its own |
-| `wait:<selector>` | Waits until the element is visible |
+| `wait:<selector>`         | Waits until the element is visible                                                                                                                                                      |
 
 Selectors are Playwright selectors, so `text=Delete account` and `[role="dialog"]` both work. Each action waits up to five seconds. The first failed step stops that page's remaining steps, is recorded with the browser's error, and blocks the check, because the capture is not the state it is named for.
 
@@ -97,14 +99,14 @@ In CI, repeat the expected `--require-probe <page>=<ids>` and `--probe-scope <pa
 
 ## What the record holds
 
-| File | Written by | Holds |
-| :-- | :-- | :-- |
-| `record.json` | `capture` | The commit, environment, cells, steps, slices, probe results and coverage gaps |
-| `captures/<cell>.png` | `capture` | The full-page screenshot of each cell |
-| `captures/<cell>.slice-NN.png` | `capture` | Viewport-height slices of a tall page, overlapping by 100 px, twelve at most |
-| `boxes/<cell>.json` | `capture` | The position and size of every element, for `compare` |
-| `ledger.json` | `verdict`, `reference` | Each verdict with its time, and each reference opened |
-| `comparison.md` | `compare` | Boxes that changed against the base |
-| `report.md` | `check` | The report: captures, steps, probes, blockers, and Not verified |
+| File                           | Written by             | Holds                                                                          |
+| :----------------------------- | :--------------------- | :----------------------------------------------------------------------------- |
+| `record.json`                  | `capture`              | The commit, environment, cells, steps, slices, probe results and coverage gaps |
+| `captures/<cell>.png`          | `capture`              | The full-page screenshot of each cell                                          |
+| `captures/<cell>.slice-NN.png` | `capture`              | Viewport-height slices of a tall page, overlapping by 100 px, twelve at most   |
+| `boxes/<cell>.json`            | `capture`              | The position and size of every element, for `compare`                          |
+| `ledger.json`                  | `verdict`, `reference` | Each verdict with its time, and each reference opened                          |
+| `comparison.md`                | `compare`              | Boxes that changed against the base                                            |
+| `report.md`                    | `check`                | The report: captures, steps, probes, blockers, and Not verified                |
 
 `check` recomputes the hash of every screenshot and slice, so an image changed after capture is a blocker.

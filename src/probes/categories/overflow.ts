@@ -171,7 +171,28 @@ const probeList: Probe[] = [
                 )
                   return;
                 const rect = node.getBoundingClientRect();
-                if (rect.width > 0) max = Math.max(max, rect.right);
+                // Padding and border that paint nothing are room kept for a focus ring or a hit area (often pulled
+                // back by a negative margin), not content: count such a box by its content edge. What it holds is
+                // visited below, so text and drawn children still count.
+                const edgeWidth =
+                  (parseFloat(style.paddingRight) || 0) +
+                  (parseFloat(style.borderRightWidth) || 0);
+                const paintsItsBox =
+                  node instanceof SVGElement ||
+                  /^(?:IMG|VIDEO|CANVAS|IFRAME|INPUT|SELECT|TEXTAREA|BUTTON|PICTURE)$/.test(
+                    node.tagName,
+                  ) ||
+                  !/^rgba\(\d+, \d+, \d+, 0\)$|^transparent$/.test(
+                    style.backgroundColor,
+                  ) ||
+                  style.backgroundImage !== "none" ||
+                  style.boxShadow !== "none" ||
+                  (parseFloat(style.borderRightWidth) > 0 &&
+                    style.borderRightStyle !== "none");
+                const right = paintsItsBox
+                  ? rect.right
+                  : rect.right - edgeWidth;
+                if (rect.width > 0) max = Math.max(max, right);
                 // A child that clips or scrolls its own overflow contains it.
                 if (style.overflowX !== "visible") return;
                 for (const child of node.childNodes) visit(child);

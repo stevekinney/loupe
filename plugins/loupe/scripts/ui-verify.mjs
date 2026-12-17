@@ -142,6 +142,10 @@ async function waitForExpectedState(page, selector) {
   return page.locator(selector).first().waitFor({ state: "visible", timeout: 5000 }).then(() => true, () => false);
 }
 
+// src/probes/touch-only.ts
+var touchOnlyRules = ["UI-125"];
+var noTouchReason = "This defect exists only on touch devices and this page has no coarse pointer. Capture it at a phone width (--touch-below) or pass --touch to ui-probe.";
+
 // src/verify/decisions.ts
 var decisionKinds = [
   "owner",
@@ -298,6 +302,21 @@ function formatDecisions(decisions, pages) {
 
 // src/verify/record.ts
 var emptyLedger = () => ({ verdicts: {}, references: [] });
+var defaultTouchBelow = 600;
+function touchGaps(record) {
+  const gaps = [];
+  const ran = record.probes.some((run) => run.rows.some((row) => touchOnlyRules.includes(row.id)));
+  if (ran && !record.cells.some((cell) => cell.touch))
+    gaps.push(`Touch-only rules (${touchOnlyRules.join(", ")}) were not exercised: no cell emulated a touch device. Capture a phone width, or raise --touch-below.`);
+  for (const cell of record.cells) {
+    if (cell.touchRequested && !cell.touch)
+      gaps.push(`${cell.id}: touch emulation was requested but the browser did not match (pointer: coarse), so this cell is not a touch cell.`);
+    for (const step of cell.steps ?? [])
+      if (step.skipped)
+        gaps.push(`${cell.id}: step "${step.action}" was not applied: ${step.skipped}.`);
+  }
+  return gaps;
+}
 var quickWidths = [375, 1280];
 var fullWidths = [320, 375, 768, 1280, 1920];
 var cellId = (page, width, theme) => `${page}@${width}-${theme}`;
@@ -438,6 +457,7 @@ function assessReadiness(record, ledger, options = {}) {
       notVerified.push(`${cell.id}: the page runs past the last slice; the rest is only in the scaled-down full-page capture.`);
   }
   notVerified.push(...frameDifferences(record));
+  notVerified.push(...touchGaps(record));
   return {
     ready: blockers.length === 0,
     blockers,
@@ -563,7 +583,9 @@ function environmentLine(record) {
   const { environment, commit } = record;
   const revision = commit ? `${commit.sha.slice(0, 12)}${commit.dirty ? " with uncommitted changes" : ""}` : "no git commit";
   const served = Object.entries(environment.listeners).map(([origin, listener]) => listener.checked ? `${origin} served from ${listener.directory}` : `${origin} (serving checkout not verified)`).join("; ");
-  return `${revision}; ${environment.platform} ${environment.architecture}; ${environment.runtime}; ${environment.browser}; ${served}; ${record.tier} tier`;
+  const touchCells = record.cells.filter((cell) => cell.touch);
+  const touch = touchCells.length ? `; touch device emulated (pointer: coarse, hover: none) in ${touchCells.map((cell) => cell.id).join(", ")}` : "";
+  return `${revision}; ${environment.platform} ${environment.architecture}; ${environment.runtime}; ${environment.browser}; ${served}; ${record.tier} tier${touch}`;
 }
 function renderReport(record, readiness, ledger, comparisons = []) {
   const lines = [
@@ -586,7 +608,7 @@ function renderReport(record, readiness, ledger, comparisons = []) {
   if (stepped.length) {
     lines.push("## Steps", "");
     for (const cell of stepped)
-      lines.push(`- ${cell.id}: ${(cell.steps ?? []).map((step) => `\`${step.action}\`${step.ok ? "" : " (failed)"}`).join(", then ")}`);
+      lines.push(`- ${cell.id}: ${(cell.steps ?? []).map((step) => `\`${step.action}\`${step.ok ? step.skipped ? " (not applied)" : "" : " (failed)"}`).join(", then ")}`);
     lines.push("");
   }
   if (Object.keys(record.requiredProbes ?? {}).length) {
@@ -619,6 +641,7 @@ function renderReport(record, readiness, ledger, comparisons = []) {
 }
 
 // src/verify/steps.ts
+var touchHoverReason = "a touch device has no hover, so this step was not applied in a touch cell";
 var stepKinds = ["click", "hover", "focus", "fill", "press", "wait"];
 var stepTimeout = 5000;
 function selectorEnd(rest) {
@@ -695,9 +718,13 @@ async function runStep(page, step) {
       return target.waitFor({ state: "visible", timeout: stepTimeout });
   }
 }
-async function runSteps(page, steps) {
+async function runSteps(page, steps, options = {}) {
   const outcomes = [];
   for (const { action, step } of steps) {
+    if (step.kind === "hover" && options.touch) {
+      outcomes.push({ action, ok: true, skipped: touchHoverReason });
+      continue;
+    }
     const error = await runStep(page, step).then(() => null, (failure) => failure.message.split(`
 `)[0] ?? "failed");
     outcomes.push(error === null ? { action, ok: true } : { action, ok: false, error });
@@ -763,11 +790,12 @@ function measureColumn() {
   };
 }
 var nextFrames = (tab) => tab.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
-async function captureCell(browser, folder, page, width, theme) {
+async function captureCell(browser, folder, page, width, theme, touch = false) {
   const id = cellId(page.name, width, theme);
   const context = await browser.newContext({
     viewport: { width, height: captureHeight },
-    colorScheme: theme
+    colorScheme: theme,
+    hasTouch: touch
   });
   const tab = await context.newPage();
   const pageErrors = [];
@@ -780,7 +808,8 @@ async function captureCell(browser, folder, page, width, theme) {
   });
   try {
     const response = await tab.goto(page.url, { waitUntil: "load" });
-    const steps = page.steps?.length ? await runSteps(tab, page.steps) : undefined;
+    const steps = page.steps?.length ? await runSteps(tab, page.steps, { touch }) : undefined;
+    const coarse = touch ? await tab.evaluate(() => matchMedia("(pointer: coarse)").matches) : false;
     const readiness = page.readySelector === undefined ? undefined : {
       selector: page.readySelector,
       visible: await waitForExpectedState(tab, page.readySelector)
@@ -857,6 +886,7 @@ async function captureCell(browser, folder, page, width, theme) {
       unsettled: !settled,
       ...readiness === undefined ? {} : { readiness },
       ...steps === undefined ? {} : { steps },
+      ...touch ? { touch: coarse, touchRequested: true } : {},
       ...modalOpen ? { viewportOnly: true } : {},
       ...slices.length ? { slices } : {},
       ...tops.length > maximumSlices ? { slicesTruncated: true } : {},
@@ -14543,6 +14573,27 @@ var probes12 = [
             width: rect.width,
             height: rect.height
           } : null;
+          let target = union;
+          if (target && (target.width < 24 || target.height < 24)) {
+            const reach = (x, y, dx, dy) => {
+              let steps = 0;
+              while (steps < 24 && hit(x + dx * (steps + 0.5), y + dy * (steps + 0.5)))
+                steps += 1;
+              return steps;
+            };
+            const middleX = target.x + target.width / 2;
+            const middleY = target.y + target.height / 2;
+            const right = reach(target.x + target.width, middleY, 1, 0);
+            const left = reach(target.x, middleY, -1, 0);
+            const below = reach(middleX, target.y + target.height, 0, 1);
+            const above = reach(middleX, target.y, 0, -1);
+            target = {
+              x: target.x - left,
+              y: target.y - above,
+              width: target.width + left + right,
+              height: target.height + above + below
+            };
+          }
           const edge = rect ? { x: rect.x + 2, y: rect.y + rect.height / 2 } : null;
           const center = rect ? { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 } : null;
           const points = [
@@ -14552,7 +14603,7 @@ var probes12 = [
           return {
             hasLabel: !!label,
             visible: !input.disabled && (own.width > 0 && own.height > 0 || !!rect && rect.width > 0 && rect.height > 0),
-            rect: union,
+            rect: target,
             points,
             type: input.type,
             checked: input.checked,
@@ -14710,7 +14761,9 @@ var probes12 = [
           return button.matches("input[type='submit']") || type === "submit" || button instanceof HTMLButtonElement && !type && button.form !== null || submitName.test(text);
         };
         const buttonsIn = (container) => [
-          ...[...container.querySelectorAll("button, input[type='submit'], input[type='button'], [role='button']")].filter((control) => !(container instanceof HTMLFormElement) || !("form" in control) || control.form === null || control.form === container),
+          ...[
+            ...container.querySelectorAll("button, input[type='submit'], input[type='button'], [role='button']")
+          ].filter((control) => !(container instanceof HTMLFormElement) || !("form" in control) || control.form === null || control.form === container),
           ...container instanceof HTMLFormElement ? [...container.elements].filter((control) => !container.contains(control) && (control instanceof HTMLButtonElement || control instanceof HTMLInputElement && ["submit", "button"].includes(control.type))) : []
         ];
         const fieldsIn = (container) => [
@@ -18982,8 +19035,11 @@ var probeList3 = [
               if (style.display === "none" || style.position === "absolute" || style.position === "fixed")
                 return;
               const rect = node.getBoundingClientRect();
+              const edgeWidth = (parseFloat(style.paddingRight) || 0) + (parseFloat(style.borderRightWidth) || 0);
+              const paintsItsBox = node instanceof SVGElement || /^(?:IMG|VIDEO|CANVAS|IFRAME|INPUT|SELECT|TEXTAREA|BUTTON|PICTURE)$/.test(node.tagName) || !/^rgba\(\d+, \d+, \d+, 0\)$|^transparent$/.test(style.backgroundColor) || style.backgroundImage !== "none" || style.boxShadow !== "none" || parseFloat(style.borderRightWidth) > 0 && style.borderRightStyle !== "none";
+              const right = paintsItsBox ? rect.right : rect.right - edgeWidth;
               if (rect.width > 0)
-                max = Math.max(max, rect.right);
+                max = Math.max(max, right);
               if (style.overflowX !== "visible")
                 return;
               for (const child of node.childNodes)
@@ -23898,6 +23954,8 @@ var probes23 = [
       reason: "The specimen's fields are divs, not input elements, and the defect is a transform: scale() zoom inside a drawn phone, so no control has a computed font-size to read."
     },
     async run({ page, scope }) {
+      if (!await page.evaluate(() => matchMedia("(pointer: coarse)").matches))
+        return { status: "not-applicable", reason: noTouchReason };
       const outcome = await atViewport2(page, { width: 390, height: 844 }, () => scope.evaluate((root) => {
         const controls = root.querySelectorAll("input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=hidden]):not([type=button]):not([type=submit]):not([type=reset]):not([type=image]):not([type=color]), select, textarea");
         const findings = [];
@@ -25822,7 +25880,7 @@ async function reachState(page, url, options) {
   try {
     await page.goto(url, { waitUntil: "load" });
     if (options.steps?.length) {
-      const failed = (await runSteps(page, options.steps)).find((outcome) => !outcome.ok);
+      const failed = (await runSteps(page, options.steps, { touch: options.touch })).find((outcome) => !outcome.ok);
       if (failed)
         return `step "${failed.action}" failed: ${failed.error ?? "no detail"}`;
     }
@@ -25887,7 +25945,8 @@ function describe(result) {
 async function runProbe(browser, shared, probe, url, options) {
   const page = probe.tier === "behavior" ? await browser.newPage({
     viewport: { width: options.width, height: options.height },
-    colorScheme: options.colorScheme
+    colorScheme: options.colorScheme,
+    hasTouch: options.touch === true
   }) : shared;
   const release = options.fixedWidth ? holdContextWidth(browser, page) : undefined;
   try {
@@ -25937,7 +25996,8 @@ async function runProbe(browser, shared, probe, url, options) {
 async function runProbes(browser, url, probes, options) {
   const shared = await browser.newPage({
     viewport: { width: options.width, height: options.height },
-    colorScheme: options.colorScheme
+    colorScheme: options.colorScheme,
+    hasTouch: options.touch === true
   });
   const rows = [];
   try {
@@ -25976,7 +26036,8 @@ var usage = `Usage: ui-verify <command> [options]
 
 Commands:
   capture    --page <name>=<url> (repeat for each page and state) [--tier quick|full]
-             [--widths 375,1280] [--themes light,dark] [--category <keys>] [--rules <ids>]
+             [--widths 375,1280] [--themes light,dark] [--touch-below 600] (cells this wide or narrower emulate a
+             touch device, so pointer: coarse and hover: none match; 0 turns it off) [--category <keys>] [--rules <ids>]
              (with neither, every rendered-measurement probe runs)
              [--step <page>=<action>] (repeat; a page's steps run in order before its capture)
              [--ready <page>=<selector>] [--probe-scope <page>=<selector>]
@@ -26127,6 +26188,11 @@ async function capture(values) {
   const boardRoot = values["board-root"] ?? ".";
   const tier = values.tier === "full" ? "full" : "quick";
   const widths = values.widths ? String(values.widths).split(",").map(Number) : tier === "full" ? fullWidths : quickWidths;
+  const touchBelow = values["touch-below"] === undefined ? defaultTouchBelow : Number(values["touch-below"]);
+  if (!Number.isInteger(touchBelow) || touchBelow < 0) {
+    console.error("--touch-below needs a whole number of pixels, or 0 to turn it off.");
+    return 2;
+  }
   const themes = (values.themes ? String(values.themes) : tier === "full" ? "light,dark" : "light").split(",").map((theme) => theme.trim());
   if (widths.some((width) => !Number.isInteger(width) || width < 200) || themes.some((theme) => theme !== "light" && theme !== "dark")) {
     console.error("--widths takes whole pixel widths of at least 200; --themes takes light and dark.");
@@ -26214,7 +26280,7 @@ async function capture(values) {
             ...page,
             readySelector: ready.get(page.name),
             steps: steps.get(page.name)
-          }, width, theme);
+          }, width, theme, width <= touchBelow);
           cells.push(cell);
           console.error(`captured ${cell.id}`);
         }
@@ -26235,7 +26301,8 @@ async function capture(values) {
         colorScheme: cell.theme,
         readySelector: ready.get(cell.page),
         steps: steps.get(cell.page),
-        fixedWidth: boardWidths.has(cell.page)
+        fixedWidth: boardWidths.has(cell.page),
+        touch: cell.touchRequested === true
       });
       const exitCode = probeExitCode(rows);
       probeRuns.push({
@@ -26274,6 +26341,7 @@ async function capture(values) {
       probeScopes: Object.fromEntries(probeScopes),
       ...sameFrame.length ? { sameFrame } : {},
       ...decisionsPath ? { decisions: decisionsPath } : {},
+      touchBelow,
       weakenedChecks,
       notVerified: coverageGaps({
         widths: boardsOnly ? [] : widths,
@@ -26501,6 +26569,7 @@ async function main() {
       candidate: { type: "string" },
       revision: { type: "string" },
       decisions: { type: "string" },
+      "touch-below": { type: "string" },
       file: { type: "string" },
       help: { type: "boolean", default: false }
     }

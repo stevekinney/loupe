@@ -31,6 +31,8 @@ export type ProbeOptions = {
   fixedWidth?: boolean;
   /** Run after each load, so probes measure the state the capture shows. */
   steps?: { action: string; step: Step }[];
+  /** Emulate a touch device, as the capture of the same cell did, so probes measure the page the capture shows. */
+  touch?: boolean;
 };
 
 /** Rotations a fixed-width board refused, counted per page, so a probe that needed one is not passed. */
@@ -84,9 +86,9 @@ async function reachState(
   try {
     await page.goto(url, { waitUntil: "load" });
     if (options.steps?.length) {
-      const failed = (await runSteps(page, options.steps)).find(
-        (outcome) => !outcome.ok,
-      );
+      const failed = (
+        await runSteps(page, options.steps, { touch: options.touch })
+      ).find((outcome) => !outcome.ok);
       if (failed)
         return `step "${failed.action}" failed: ${failed.error ?? "no detail"}`;
     }
@@ -207,6 +209,7 @@ async function runProbe(
       ? await browser.newPage({
           viewport: { width: options.width, height: options.height },
           colorScheme: options.colorScheme,
+          hasTouch: options.touch === true,
         })
       : shared;
   const release = options.fixedWidth
@@ -265,6 +268,7 @@ export async function runProbes(
   const shared = await browser.newPage({
     viewport: { width: options.width, height: options.height },
     colorScheme: options.colorScheme,
+    hasTouch: options.touch === true,
   });
   const rows: ProbeRow[] = [];
   try {

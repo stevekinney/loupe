@@ -101,6 +101,8 @@ Four things in `capture` exist because of a specific way mistakes get through:
 
 A failing probe row keeps its structured findings (`element` and `message`) next to the text, so a project's `ui.decisions.json` can match a rule on a page and an element. `decisions.ts` owns the schema and is pure, like `record.ts`. `where.pages` are globs on the whole page name (`*` any run, `?` one character, case matters); `where.elements` are substrings of a finding's element, and a finding without an element matches no entry that names elements. A covered finding is not a blocker but is always listed under Decided; an entry with `rules` and no page, element or `everywhere: true`, or with no `source`, is refused. Judges read the file only after their cold verdicts, and a reviewer may challenge an entry only with evidence it did not consider.
 
+Cells at or below `--touch-below` (default 600 px) are captured with Playwright's `hasTouch`, so a page's `(pointer: coarse)` rules render as on a phone. The capture asks the page whether the media query matched and records that as the cell's `touch`; the probes for that cell run in the same kind of context. A rule whose defect exists only on touch devices (`src/probes/touch-only.ts`) is not applicable in any other cell.
+
 `check` blocks on a failed probe, a `problem` verdict, an unjudged capture, a blank page, a page error, a failed step, a missing required probe, and a screenshot changed after capture. Its report always ends with a Not verified list, built from what the capture did not cover.
 
 ## The probes

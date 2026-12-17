@@ -129,11 +129,14 @@ export async function captureCell(
   },
   width: number,
   theme: Theme,
+  /** Emulate a touch device, so `(pointer: coarse)` and `(hover: none)` match as they do on a phone. */
+  touch = false,
 ): Promise<Cell> {
   const id = cellId(page.name, width, theme);
   const context = await browser.newContext({
     viewport: { width, height: captureHeight },
     colorScheme: theme,
+    hasTouch: touch,
   });
   const tab = await context.newPage();
   const pageErrors: string[] = [];
@@ -147,8 +150,12 @@ export async function captureCell(
   try {
     const response = await tab.goto(page.url, { waitUntil: "load" });
     const steps = page.steps?.length
-      ? await runSteps(tab, page.steps)
+      ? await runSteps(tab, page.steps, { touch })
       : undefined;
+    // Ask the page, not the option: the cell is a touch cell only when the browser really matched a coarse pointer.
+    const coarse = touch
+      ? await tab.evaluate(() => matchMedia("(pointer: coarse)").matches)
+      : false;
     const readiness =
       page.readySelector === undefined
         ? undefined
@@ -249,6 +256,7 @@ export async function captureCell(
       unsettled: !settled,
       ...(readiness === undefined ? {} : { readiness }),
       ...(steps === undefined ? {} : { steps }),
+      ...(touch ? { touch: coarse, touchRequested: true } : {}),
       ...(modalOpen ? { viewportOnly: true } : {}),
       ...(slices.length ? { slices } : {}),
       ...(tops.length > maximumSlices ? { slicesTruncated: true } : {}),
