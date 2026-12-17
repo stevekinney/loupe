@@ -17925,8 +17925,11 @@ var probeList3 = [
               if (clips && (rect.width <= 2 || rect.height <= 2))
                 return true;
               const positioned = style.position === "absolute" || style.position === "fixed";
-              if (positioned && style.clip.startsWith("rect("))
-                return true;
+              if (positioned && style.clip.startsWith("rect(")) {
+                const [top = NaN, right = NaN, bottom = NaN, left = NaN] = style.clip.slice(5, -1).split(/[\s,]+/).map((edge) => edge === "auto" ? NaN : parseFloat(edge));
+                if (right - left <= 2 || bottom - top <= 2)
+                  return true;
+              }
               if (/inset\(\s*(50|100)%/.test(style.clipPath))
                 return true;
             }
@@ -18005,8 +18008,11 @@ var probeList3 = [
             if (clips && (rect.width <= 2 || rect.height <= 2))
               return true;
             const positioned = style.position === "absolute" || style.position === "fixed";
-            if (positioned && style.clip.startsWith("rect("))
-              return true;
+            if (positioned && style.clip.startsWith("rect(")) {
+              const [top = NaN, right = NaN, bottom = NaN, left = NaN] = style.clip.slice(5, -1).split(/[\s,]+/).map((edge) => edge === "auto" ? NaN : parseFloat(edge));
+              if (right - left <= 2 || bottom - top <= 2)
+                return true;
+            }
             if (/inset\(\s*(50|100)%/.test(style.clipPath))
               return true;
           }
@@ -18760,8 +18766,11 @@ ${"x".repeat(200)}`);
               if (clips && (rect.width <= 1 || rect.height <= 1))
                 return true;
               const positioned = style.position === "absolute" || style.position === "fixed";
-              if (positioned && style.clip.startsWith("rect("))
-                return true;
+              if (positioned && style.clip.startsWith("rect(")) {
+                const [top = NaN, right = NaN, bottom = NaN, left = NaN] = style.clip.slice(5, -1).split(/[\s,]+/).map((edge) => edge === "auto" ? NaN : parseFloat(edge));
+                if (right - left <= 2 || bottom - top <= 2)
+                  return true;
+              }
               if (/inset\(\s*(50|100)%/.test(style.clipPath))
                 return true;
             }

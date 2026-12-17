@@ -1124,3 +1124,15 @@ test("UI-002 leaves out a button's visually hidden words, and still fails a visi
   );
   expect((await runProbe(spilled, false, "UI-002")).status).toBe("fail");
 });
+
+test("UI-002 counts clip as hiding only when its rectangle is a pixel or two", async () => {
+  // The label spills to the left, which scrollWidth does not count, so only the label measurement can catch it.
+  const whole = page(
+    `<div style="position:relative;width:300px;height:40px;margin-left:300px"><button style="position:absolute;clip:rect(auto,auto,auto,auto);width:300px;text-align:start;white-space:nowrap">text<span style="position:absolute;right:100%;white-space:nowrap">shipped value oklch(45% 0.22 270)</span></button></div>`,
+  );
+  expect((await runProbe(whole, false, "UI-002")).status).toBe("fail");
+  const classic = page(
+    `<div style="width:300px"><button style="position:relative;display:block;width:100%;text-align:start">text<span style="position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap">, shipped value oklch(45% 0.22 270) before this change</span></button></div>`,
+  );
+  expect(await runProbe(classic, false, "UI-002")).toEqual({ status: "pass" });
+});
