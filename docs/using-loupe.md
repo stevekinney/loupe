@@ -16,14 +16,14 @@ You don't invoke `ui-rules`. It is hidden from the slash menu because it is guid
 
 There is one command, and you can also just say what you want.
 
-| You want | Type or say |
-| :-- | :-- |
-| The current interface work checked before you look at it | `/loupe:ui-verify` |
-| An existing page reviewed, whether or not the agent built it | `/loupe:ui-verify http://localhost:3000/settings` |
-| Every width from 320 to 1920 px, in light and dark | `/loupe:ui-verify full` |
+| You want                                                        | Type or say                                                              |
+| :-------------------------------------------------------------- | :----------------------------------------------------------------------- |
+| The current interface work checked before you look at it        | `/loupe:ui-verify`                                                       |
+| An existing page reviewed, whether or not the agent built it    | `/loupe:ui-verify http://localhost:3000/settings`                        |
+| Every width from 320 to 1920 px, in light and dark              | `/loupe:ui-verify full`                                                  |
 | Only the measurements for a page, with no screenshots or review | "Probe http://localhost:3000/settings against the forms and focus rules" |
-| A design critique of screenshots you already have | "Have ui-reviewer look at these captures" |
-| A screen that looks wrong fixed | Say what you see, with your browser width and a screenshot if you can |
+| A design critique of screenshots you already have               | "Have ui-reviewer look at these captures"                                |
+| A screen that looks wrong fixed                                 | Say what you see, with your browser width and a screenshot if you can    |
 
 In Codex, ask in words: "verify this interface work with Loupe". Codex has no bundled reviewer agent, so the session runs the same review as a fresh read-only role.
 
@@ -91,6 +91,31 @@ Add `ui.rules.md` at the repository root. The agent reads it before the rule car
 - **Values** change matters of taste: type scale, spacing, radii, casing, motion timing.
 - **Accepted debt** records a rule you are knowingly breaking, where, and when you will look again.
 - **Accessibility floors** don't yield: contrast ratios, target sizes, visible focus, accessible names and keyboard operation stay as the cards state them.
+
+## Record decisions
+
+When your project has looked at a finding and is keeping it, say so in `ui.decisions.json` at the project root, the structured companion to `ui.rules.md`:
+
+```json
+{
+  "version": 1,
+  "decisions": [
+    {
+      "id": "field-text-floor",
+      "decision": "Fields keep 14px text under a fine pointer; the 16px floor applies under pointer: coarse.",
+      "kind": "owner",
+      "source": "COR-1234",
+      "decidedAt": "2026-12-17",
+      "rules": ["UI-125"],
+      "where": { "pages": ["form*"], "elements": [".cinder-input"] }
+    }
+  ]
+}
+```
+
+Pass it with `--decisions` to `capture` (the record remembers it) or `check`. A failing finding the file covers no longer blocks, but it is never hidden: the report's Decided section lists each decision, its source and where it applied, and a row with other findings still blocks on those. The report also lists entries that matched nothing, so the file shrinks, and entries whose `reviewAt` has passed, which still apply. `ui-verify decisions --file ui.decisions.json --record <folder>` validates the file and prints what applies to a record.
+
+Loupe refuses a file in which an entry names `rules` but no `where.pages`, `where.elements` or `where.everywhere: true` (a rule-wide waiver must be deliberate), an entry with no `source`, an unknown `kind`, a duplicate `id`, or an unknown key. An entry without `rules` is a judgment decision, kept for the judges to cite. Only the project's owner or an independent review adds an entry; the agent that would fix a finding never does.
 
 ## Run the scripts yourself
 

@@ -1,7 +1,14 @@
 // src/cli/ui-verify.ts
 import { spawnSync } from "node:child_process";
 import { createHash as createHash2 } from "node:crypto";
-import { existsSync as existsSync2, mkdirSync, readdirSync, readFileSync as readFileSync2, statSync as statSync2, writeFileSync as writeFileSync2 } from "node:fs";
+import {
+  existsSync as existsSync2,
+  mkdirSync,
+  readdirSync,
+  readFileSync as readFileSync2,
+  statSync as statSync2,
+  writeFileSync as writeFileSync2
+} from "node:fs";
 import { arch, platform, release } from "node:os";
 import { join as join4, relative, resolve as resolve2 } from "node:path";
 import { parseArgs } from "node:util";
@@ -135,6 +142,149 @@ async function waitForExpectedState(page, selector) {
   return page.locator(selector).first().waitFor({ state: "visible", timeout: 5000 }).then(() => true, () => false);
 }
 
+// src/verify/decisions.ts
+var decisionKinds = ["owner", "design", "accepted-debt", "reviewed"];
+var topLevelKeys = new Set(["version", "decisions"]);
+var entryKeys = new Set([
+  "id",
+  "decision",
+  "kind",
+  "source",
+  "decidedBy",
+  "decidedAt",
+  "reviewAt",
+  "rules",
+  "where",
+  "conditions",
+  "subject"
+]);
+var whereKeys = new Set(["pages", "elements", "everywhere"]);
+var datePattern = /^\d{4}-\d{2}-\d{2}$/;
+var isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+var filled = (value) => typeof value === "string" && value.trim() !== "";
+function stringList(value) {
+  if (!Array.isArray(value) || value.length === 0 || !value.every(filled))
+    return;
+  return value;
+}
+function entryProblems(entry, index) {
+  if (!isRecord(entry))
+    return [`decisions[${index}]: must be an object.`];
+  const name = filled(entry.id) ? `decision "${entry.id}"` : `decisions[${index}]`;
+  const problems = [];
+  for (const key of Object.keys(entry))
+    if (!entryKeys.has(key))
+      problems.push(`${name}: unknown key "${key}".`);
+  for (const key of ["id", "decision", "kind", "source", "decidedAt"])
+    if (!filled(entry[key]))
+      problems.push(`${name}: "${key}" is required and must be non-empty text.`);
+  if (filled(entry.kind) && !decisionKinds.includes(entry.kind))
+    problems.push(`${name}: unknown kind "${entry.kind}" (use ${decisionKinds.join(", ")}).`);
+  for (const key of ["decidedAt", "reviewAt"])
+    if (entry[key] !== undefined && !(typeof entry[key] === "string" && datePattern.test(entry[key])))
+      problems.push(`${name}: "${key}" must be a date written YYYY-MM-DD.`);
+  for (const key of ["decidedBy", "subject"])
+    if (entry[key] !== undefined && !filled(entry[key]))
+      problems.push(`${name}: "${key}" must be non-empty text when given.`);
+  for (const key of ["rules", "conditions"])
+    if (entry[key] !== undefined && !stringList(entry[key]))
+      problems.push(`${name}: "${key}" must be a non-empty list of non-empty text.`);
+  let where = {};
+  if (entry.where !== undefined) {
+    if (!isRecord(entry.where))
+      problems.push(`${name}: "where" must be an object.`);
+    else {
+      where = entry.where;
+      for (const key of Object.keys(where))
+        if (!whereKeys.has(key))
+          problems.push(`${name}: unknown key "where.${key}".`);
+      for (const key of ["pages", "elements"])
+        if (where[key] !== undefined && !stringList(where[key]))
+          problems.push(`${name}: "where.${key}" must be a non-empty list of non-empty text.`);
+      if (where.everywhere !== undefined && typeof where.everywhere !== "boolean")
+        problems.push(`${name}: "where.everywhere" must be true or false.`);
+      if (where.everywhere === true && (where.pages !== undefined || where.elements !== undefined))
+        problems.push(`${name}: "where.everywhere" cannot be combined with pages or elements; name one or the other.`);
+    }
+  }
+  if (entry.rules !== undefined && where.pages === undefined && where.elements === undefined && where.everywhere !== true)
+    problems.push(`${name}: names rules but not where. Name where.pages or where.elements, or set where.everywhere to true to waive the rule everywhere on purpose.`);
+  return problems;
+}
+function validateDecisions(input) {
+  if (!isRecord(input))
+    return { ok: false, problems: ["The decisions file must be a JSON object."] };
+  const problems = [];
+  for (const key of Object.keys(input))
+    if (!topLevelKeys.has(key))
+      problems.push(`Unknown top-level key "${key}".`);
+  if (input.version !== 1)
+    problems.push(`"version" must be 1.`);
+  if (!Array.isArray(input.decisions))
+    problems.push(`"decisions" must be a list.`);
+  else {
+    const seen = new Set;
+    input.decisions.forEach((entry, index) => {
+      problems.push(...entryProblems(entry, index));
+      const id = isRecord(entry) ? entry.id : undefined;
+      if (filled(id)) {
+        if (seen.has(id))
+          problems.push(`decision "${id}": the id is used more than once.`);
+        seen.add(id);
+      }
+    });
+  }
+  return problems.length ? { ok: false, problems } : { ok: true, file: input };
+}
+function globMatches(pattern, name) {
+  const source = [...pattern].map((character) => character === "*" ? ".*" : character === "?" ? "." : character.replace(/[.+^${}()|[\]\\]/g, "\\$&")).join("");
+  return new RegExp(`^${source}$`, "s").test(name);
+}
+var upper = (id) => id.trim().toUpperCase();
+function coversPage(decision, page) {
+  const pages = decision.where?.pages;
+  return !pages || pages.some((pattern) => globMatches(pattern, page));
+}
+function decisionCovers(decision, rule, page, finding) {
+  if (!decision.rules?.some((id) => upper(id) === upper(rule)))
+    return false;
+  if (!coversPage(decision, page))
+    return false;
+  const elements = decision.where?.elements;
+  if (!elements)
+    return true;
+  return finding.element !== undefined && elements.some((part) => finding.element?.includes(part));
+}
+function findDecision(decisions, rule, page, finding) {
+  return decisions.find((decision) => decisionCovers(decision, rule, page, finding));
+}
+var reviewIsDue = (decision, today) => decision.reviewAt !== undefined && decision.reviewAt < today;
+var describeWhere = (decision) => {
+  const where = decision.where;
+  if (!where)
+    return "anywhere";
+  if (where.everywhere)
+    return "everywhere";
+  return [
+    where.pages ? `pages ${where.pages.join(", ")}` : "",
+    where.elements ? `elements ${where.elements.join(", ")}` : ""
+  ].filter(Boolean).join("; ");
+};
+function formatDecisions(decisions, pages) {
+  const shown = decisions.filter((decision) => !pages || !decision.where?.pages || pages.some((page) => coversPage(decision, page)));
+  if (!shown.length)
+    return "No recorded decisions apply.";
+  return shown.map((decision) => [
+    `${decision.id} [${decision.kind}]${decision.rules ? ` ${decision.rules.join(", ")}` : ""}`,
+    `  ${decision.decision}`,
+    `  source: ${decision.source}`,
+    `  where: ${describeWhere(decision)}`,
+    ...decision.conditions ? [`  conditions: ${decision.conditions.join("; ")}`] : []
+  ].join(`
+`)).join(`
+`);
+}
+
 // src/verify/record.ts
 var emptyLedger = () => ({ verdicts: {}, references: [] });
 var quickWidths = [375, 1280];
@@ -188,8 +338,11 @@ function servedFromElsewhere(record, listener) {
     return "blocker";
   return "unverified";
 }
-function assessReadiness(record, ledger) {
+function assessReadiness(record, ledger, options = {}) {
   const blockers = [];
+  const decisions = options.decisions;
+  const today = options.today ?? new Date().toISOString().slice(0, 10);
+  const covered = new Map;
   if (!record.cells.length)
     blockers.push("No captures in this record.");
   for (const cell of record.cells) {
@@ -234,8 +387,19 @@ function assessReadiness(record, ledger) {
   blockers.push(...frameMismatches(record));
   for (const run of record.probes)
     for (const row of run.rows)
-      if (row.status === "fail")
-        blockers.push(`${row.id} failed on ${run.cell ?? run.page}: ${row.detail}`);
+      if (row.status === "fail") {
+        const cell = run.cell ?? run.page;
+        const split = decisions && row.findings?.length ? splitDecided(decisions, row, run.page) : undefined;
+        for (const [decision, count] of split?.decided ?? []) {
+          const cells = covered.get(decision.id) ?? new Map;
+          cells.set(cell, (cells.get(cell) ?? 0) + count);
+          covered.set(decision.id, cells);
+        }
+        if (!split?.decided.size)
+          blockers.push(`${row.id} failed on ${cell}: ${row.detail}`);
+        else if (split.remaining.length)
+          blockers.push(`${row.id} failed on ${cell}: ${describeFindings(split.remaining)} (${(row.findings?.length ?? 0) - split.remaining.length} more covered by ${[...split.decided.keys()].map((decision) => decision.id).join(", ")})`);
+      }
   for (const [origin, listener] of Object.entries(record.environment.listeners))
     if (listener.checked && servedFromElsewhere(record, listener) === "blocker")
       blockers.push(`${origin} is served from ${listener.directory}${listener.commit ? ` (a checkout at ${listener.commit.slice(0, 12)})` : ""}, not from this checkout (${record.checkout}${record.commit ? ` at ${record.commit.sha.slice(0, 12)}` : ""}).`);
@@ -267,8 +431,75 @@ function assessReadiness(record, ledger) {
     ready: blockers.length === 0,
     blockers,
     warmVerdicts,
-    notVerified
+    notVerified,
+    ...decisions ? { decisions: summarizeDecisions(record, decisions, covered, today) } : {}
   };
+}
+var describeFindings = (findings) => findings.map((finding) => `${finding.element ? `${finding.element}: ` : ""}${finding.message}`).join("; ");
+function splitDecided(decisions, row, page) {
+  const decided = new Map;
+  const remaining = [];
+  for (const finding of row.findings ?? []) {
+    const decision = findDecision(decisions, row.id, page, finding);
+    if (decision)
+      decided.set(decision, (decided.get(decision) ?? 0) + 1);
+    else
+      remaining.push(finding);
+  }
+  return { decided, remaining };
+}
+function summarizeDecisions(record, decisions, covered, today) {
+  const ran = new Set(record.probes.flatMap((run) => run.rows.filter((row) => row.status === "pass" || row.status === "fail").map((row) => row.id.toUpperCase())));
+  return {
+    decided: decisions.flatMap((decision) => {
+      const cells = covered.get(decision.id);
+      if (!cells)
+        return [];
+      const count = [...cells.values()].reduce((total, each) => total + each, 0);
+      return [
+        {
+          id: decision.id,
+          decision: decision.decision,
+          source: decision.source,
+          count,
+          cells: [...cells].map(([cell, each]) => ({ cell, count: each })),
+          due: reviewIsDue(decision, today)
+        }
+      ];
+    }),
+    unmatched: decisions.flatMap((decision) => decision.rules && !covered.has(decision.id) && decision.rules.some((id) => ran.has(id.trim().toUpperCase())) ? [
+      {
+        id: decision.id,
+        decision: decision.decision,
+        rules: decision.rules
+      }
+    ] : []),
+    due: decisions.flatMap((decision) => reviewIsDue(decision, today) ? [{ id: decision.id, reviewAt: decision.reviewAt }] : [])
+  };
+}
+function decisionLines(outcome) {
+  if (!outcome)
+    return [];
+  const lines = [];
+  if (outcome.decided.length) {
+    lines.push("## Decided", "", "Findings a recorded decision covers. They do not block; they are listed so they stay visible.", "");
+    for (const entry of outcome.decided)
+      lines.push(`- ${entry.id}: ${entry.decision} (source: ${entry.source}) covered ${entry.count} finding${entry.count === 1 ? "" : "s"} in ${entry.cells.map((cell) => `${cell.cell} (${cell.count})`).join(", ")}${entry.due ? "; review is due" : ""}`);
+    lines.push("");
+  }
+  if (outcome.unmatched.length) {
+    lines.push("## Decisions that matched nothing", "", "Their rule ran in this record and no finding matched. Remove an entry that is no longer needed.", "");
+    for (const entry of outcome.unmatched)
+      lines.push(`- ${entry.id} (${entry.rules.join(", ")}): ${entry.decision}`);
+    lines.push("");
+  }
+  if (outcome.due.length) {
+    lines.push("## Decisions due for review", "", "They still apply.", "");
+    for (const entry of outcome.due)
+      lines.push(`- ${entry.id}: review was due ${entry.reviewAt}`);
+    lines.push("");
+  }
+  return lines;
 }
 var frameTolerance = 1;
 var viewOf = (cell) => `${cell.width}-${cell.theme}`;
@@ -304,7 +535,11 @@ function frameDifferences(record) {
       const column = cell.column;
       const key = [...edges.keys()].find((other) => {
         const [left, right] = other.split("–").map(Number);
-        return sameEdges(column, { left: left ?? 0, right: right ?? 0, heading: "" });
+        return sameEdges(column, {
+          left: left ?? 0,
+          right: right ?? 0,
+          heading: ""
+        });
       }) ?? edgesOf(column);
       edges.set(key, [...edges.get(key) ?? [], cell.page]);
     }
@@ -363,6 +598,7 @@ function renderReport(record, readiness, ledger, comparisons = []) {
     lines.push("## Against the base", "", ...comparisons, "");
   lines.push("## Blockers", "");
   lines.push(...readiness.blockers.length ? readiness.blockers.map((blocker) => `- ${blocker}`) : ["None."], "");
+  lines.push(...decisionLines(readiness.decisions));
   if (readiness.warmVerdicts.length)
     lines.push("## Verdicts written after a reference was opened", "", ...readiness.warmVerdicts.map((id) => `- ${id}`), "");
   lines.push("## Not verified", "");
@@ -493,7 +729,11 @@ function measureColumn() {
     const rect = element.getBoundingClientRect();
     const style = getComputedStyle(element);
     const inset = (side) => parseFloat(style[`border${side}Width`]) + parseFloat(style[`padding${side}`]);
-    return { left: rect.left + inset("Left"), right: rect.right - inset("Right"), empty: rect.width === 0 && rect.height === 0 };
+    return {
+      left: rect.left + inset("Left"),
+      right: rect.right - inset("Right"),
+      empty: rect.width === 0 && rect.height === 0
+    };
   };
   const start = heading.getBoundingClientRect().left;
   let column = contentBox(heading);
@@ -511,6 +751,7 @@ function measureColumn() {
     heading: (heading.textContent ?? "").trim().replace(/\s+/g, " ").slice(0, 60)
   };
 }
+var nextFrames = (tab) => tab.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
 async function captureCell(browser, folder, page, width, theme) {
   const id = cellId(page.name, width, theme);
   const context = await browser.newContext({
@@ -549,6 +790,7 @@ async function captureCell(browser, folder, page, width, theme) {
       });
     }), undefined, { timeout: 5000 }).then(() => true).catch(() => false);
     const modalOpen = await isModalOpen(tab);
+    await nextFrames(tab);
     const image = await tab.screenshot({
       fullPage: !modalOpen,
       animations: "disabled",
@@ -560,6 +802,7 @@ async function captureCell(browser, folder, page, width, theme) {
     const tops = modalOpen ? [] : sliceTops(pageHeight);
     const slices = [];
     for (const [index, top] of tops.slice(0, maximumSlices).entries()) {
+      await nextFrames(tab);
       const slice = await tab.screenshot({
         fullPage: true,
         clip: { x: 0, y: top, width, height: captureHeight },
@@ -568,7 +811,11 @@ async function captureCell(browser, folder, page, width, theme) {
       });
       const path = join("captures", `${id}.slice-${String(index + 1).padStart(2, "0")}.png`);
       writeFileSync(join(folder, path), slice);
-      slices.push({ capture: path, top, sha256: createHash("sha256").update(slice).digest("hex") });
+      slices.push({
+        capture: path,
+        top,
+        sha256: createHash("sha256").update(slice).digest("hex")
+      });
     }
     const blank = await tab.evaluate(() => {
       const visible = (element) => {
@@ -10797,7 +11044,7 @@ var probes7 = [
 
 // src/probes/categories/display.ts
 var done2 = (findings) => findings.length > 0 ? { status: "fail", findings } : { status: "pass" };
-var nextFrames = (page) => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+var nextFrames2 = (page) => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
 var probes8 = [
   {
     id: "UI-214",
@@ -10815,7 +11062,7 @@ var probes8 = [
         };
       await page.setViewportSize({ width: 640, height: 800 });
       try {
-        await nextFrames(page);
+        await nextFrames2(page);
         const result = await scope.evaluate((root) => {
           const bars = Array.from(root.querySelectorAll('header, nav, [role="banner"], [role="navigation"], [role="toolbar"], [role="menubar"]')).filter((bar) => bar.checkVisibility() && (bar.textContent ?? "").trim().length > 0);
           const declaredHeight = (element) => {
@@ -11217,7 +11464,7 @@ var probes8 = [
           reason: "No viewport size to restore after rotating"
         };
       const measure = async () => {
-        await nextFrames(page);
+        await nextFrames2(page);
         return scope.evaluate((root) => {
           const main = document.querySelector('main, [role="main"]');
           const rect = main?.getBoundingClientRect();
@@ -11284,7 +11531,7 @@ var probes8 = [
         };
       await page.setViewportSize({ width: 320, height: 640 });
       try {
-        await nextFrames(page);
+        await nextFrames2(page);
         const result = await scope.evaluate((root) => {
           const doc = document.documentElement;
           const wide = doc.scrollWidth > doc.clientWidth;
@@ -11330,7 +11577,7 @@ var probes8 = [
     async run({ page }) {
       await page.emulateMedia({ colorScheme: "dark" });
       try {
-        await nextFrames(page);
+        await nextFrames2(page);
         const result = await page.evaluate(() => {
           const parse = (value) => {
             const match = value.match(/rgba?\(([^)]+)\)/);
@@ -25543,7 +25790,10 @@ function holdContextWidth(browser, page) {
   const newContext = browser.newContext.bind(browser);
   const newPage = browser.newPage.bind(browser);
   const held = () => page.viewportSize() ?? undefined;
-  target.newContext = (contextOptions = {}) => newContext({ ...contextOptions, viewport: held() ?? contextOptions.viewport });
+  target.newContext = (contextOptions = {}) => newContext({
+    ...contextOptions,
+    viewport: held() ?? contextOptions.viewport
+  });
   target.newPage = (pageOptions = {}) => newPage({ ...pageOptions, viewport: held() ?? pageOptions.viewport });
   return () => {
     delete target.newContext;
@@ -25649,7 +25899,12 @@ async function runProbe(browser, shared, probe, url, options) {
       };
     const scope = matches.first();
     const before = refusedResizes.get(page) ?? 0;
-    const result = await probe.run({ page, scope, mode: "page", stepped: Boolean(options.steps?.length) });
+    const result = await probe.run({
+      page,
+      scope,
+      mode: "page",
+      stepped: Boolean(options.steps?.length)
+    });
     if (result.status === "pass" && (refusedResizes.get(page) ?? 0) > before)
       return {
         status: "not-verified",
@@ -25680,12 +25935,16 @@ async function runProbes(browser, url, probes, options) {
       if (options.colorScheme && probe.tier !== "behavior") {
         await shared.emulateMedia({ colorScheme: options.colorScheme });
       }
-      const result = missingState === undefined ? await runProbe(browser, shared, probe, url, options) : { status: "not-verified", reason: missingState };
+      const result = missingState === undefined ? await runProbe(browser, shared, probe, url, options) : {
+        status: "not-verified",
+        reason: missingState
+      };
       rows.push({
         id: probe.id,
         title: titleOf(probe.id),
         status: result.status,
-        detail: describe(result)
+        detail: describe(result),
+        ...result.status === "fail" ? { findings: result.findings } : {}
       });
     }
   } finally {
@@ -25712,14 +25971,16 @@ Commands:
              [--ready <page>=<selector>] [--probe-scope <page>=<selector>]
              [--require-probe <page>=<ids>] (repeat per page)
              [--same-frame <page>,<page>,...] (repeat per group of pages that must share a main column)
-             [--base <git ref>] [--out <folder>]
+             [--base <git ref>] [--out <folder>] [--decisions <ui.decisions.json>] (check defaults to it)
              [--board <file>.dc.html@<width>] (repeat per Claude Design canvas board; its own width is its only width)
              [--board-root <folder>] (the design's folder, default .) [--runtime <support.js>]
   verdict    --record <folder> --cell <id> --result ok|problem --note "<one line>"
   reference  --record <folder> --path <what you are about to open>
   compare    --base <record folder> --candidate <record folder>
   check      --record <folder> [--revision <full commit SHA>] [--require-probe <page>=<ids>]
-             [--probe-scope <page>=<selector>]
+             [--probe-scope <page>=<selector>] [--decisions <ui.decisions.json>]
+  decisions  --file <ui.decisions.json> [--record <folder>] (validate, then print the recorded decisions;
+             with --record, only those that apply to its pages)
 
 Steps put a page into a state its URL can't reach. Each is one action:
   click:<selector>  hover:<selector>  focus:<selector>  wait:<selector>
@@ -25814,7 +26075,9 @@ function pageOptions(entries, option, pageNames) {
 function parseRequiredProbes(entries, names) {
   const required = new Map;
   for (const [page, value] of pageOptions(entries, "require-probe", names)) {
-    const ids = [...new Set(value.split(",").map((id) => id.trim().toUpperCase()))];
+    const ids = [
+      ...new Set(value.split(",").map((id) => id.trim().toUpperCase()))
+    ];
     if (selectProbes(ids.join(",")).length !== ids.length)
       throw new Error(`--require-probe ${page} names an unknown or non-runnable probe. Run ui-probe --list.`);
     required.set(page, ids);
@@ -25828,6 +26091,9 @@ async function capture(values) {
     console.error("capture needs at least one --page <name>=<url> or --board <file>.dc.html@<width>.");
     return 2;
   }
+  const decisionsPath = values.decisions === undefined ? undefined : resolve2(String(values.decisions));
+  if (decisionsPath)
+    readDecisions(decisionsPath);
   const boardWidths = new Map(boards.map((board) => [board.name, board.widths]));
   for (const board of boards)
     pages.push({ name: board.name, url: `board:${board.file}` });
@@ -25933,7 +26199,11 @@ async function capture(values) {
     for (const page of pages)
       for (const theme of themes)
         for (const width of boardWidths.get(page.name) ?? widths) {
-          const cell = await captureCell(browser, folder, { ...page, readySelector: ready.get(page.name), steps: steps.get(page.name) }, width, theme);
+          const cell = await captureCell(browser, folder, {
+            ...page,
+            readySelector: ready.get(page.name),
+            steps: steps.get(page.name)
+          }, width, theme);
           cells.push(cell);
           console.error(`captured ${cell.id}`);
         }
@@ -25992,6 +26262,7 @@ async function capture(values) {
       requiredProbes: Object.fromEntries(requiredProbes),
       probeScopes: Object.fromEntries(probeScopes),
       ...sameFrame.length ? { sameFrame } : {},
+      ...decisionsPath ? { decisions: decisionsPath } : {},
       weakenedChecks,
       notVerified: coverageGaps({
         widths: boardsOnly ? [] : widths,
@@ -26023,6 +26294,34 @@ Cells to judge cold, one verdict each, before opening any reference:`);
   if (cells.some((cell) => cell.slices?.length))
     console.log(`
 Read every slice of a cell before its verdict. The full-page image shows the layout; the slices show the detail.`);
+  return 0;
+}
+function readDecisions(path) {
+  if (!existsSync2(path))
+    throw new Error(`No decisions file at ${path}.`);
+  let parsed;
+  try {
+    parsed = JSON.parse(readFileSync2(path, "utf8"));
+  } catch (error) {
+    throw new Error(`${path} is not valid JSON: ${error.message}`);
+  }
+  const result = validateDecisions(parsed);
+  if (!result.ok)
+    throw new Error(`${path} is not a valid decisions file:
+${result.problems.map((problem) => `- ${problem}`).join(`
+`)}`);
+  return result.file.decisions;
+}
+function decisionsCommand(values) {
+  const folder = values.record === undefined ? undefined : String(values.record);
+  const record = folder ? loadRecord(folder).record : undefined;
+  const file = values.file ?? record?.decisions;
+  if (file === undefined) {
+    console.error("decisions needs --file <path> (or a --record that was captured with --decisions).");
+    return 2;
+  }
+  const decisions = readDecisions(resolve2(String(file)));
+  console.log(formatDecisions(decisions, record ? [...new Set(record.cells.map((cell) => cell.page))] : undefined));
   return 0;
 }
 function loadRecord(folder) {
@@ -26118,7 +26417,9 @@ function check(values) {
   for (const [page, ids] of additional)
     required.set(page, [...new Set([...required.get(page) ?? [], ...ids])]);
   record.requiredProbes = Object.fromEntries(required);
-  const readiness = assessReadiness(record, ledger);
+  const decisionsPath = values.decisions ?? record.decisions;
+  const decisions = decisionsPath === undefined ? undefined : readDecisions(resolve2(String(decisionsPath)));
+  const readiness = assessReadiness(record, ledger, { decisions });
   const expectedScopes = pageOptions(values["probe-scope"] ?? [], "probe-scope", record.cells.map((cell) => cell.page));
   for (const [page, scope] of expectedScopes) {
     const declared = record.probeScopes?.[page];
@@ -26188,6 +26489,8 @@ async function main() {
       path: { type: "string" },
       candidate: { type: "string" },
       revision: { type: "string" },
+      decisions: { type: "string" },
+      file: { type: "string" },
       help: { type: "boolean", default: false }
     }
   });
@@ -26206,6 +26509,8 @@ async function main() {
       return compare(values);
     case "check":
       return check(values);
+    case "decisions":
+      return decisionsCommand(values);
     default:
       console.error(usage);
       return 2;

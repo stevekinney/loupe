@@ -4,6 +4,8 @@
  * Nothing here touches the file system, so every rule about readiness is testable on plain objects.
  */
 import type { ProbeRow } from "../cli/run-probes";
+import type { Finding } from "../probes/types";
+import { type Decision, findDecision, reviewIsDue } from "./decisions";
 import type { StepOutcome } from "./steps";
 
 export type Theme = "light" | "dark";
@@ -98,6 +100,8 @@ export type VerificationRecord = {
   requiredProbes?: Record<string, string[]>;
   /** Each named page's declared CSS selector for the region to probe. */
   probeScopes?: Record<string, string>;
+  /** Absolute path of the decisions file capture was given, so `check` can default to it. */
+  decisions?: string;
   /** Groups of pages that must place their main column at the same edges at each width and theme. */
   sameFrame?: string[][];
   /** Added lines that skip, focus, or silence a check, from `git diff <base>`. Null when no base was given. */
@@ -206,6 +210,31 @@ export type Readiness = {
   /** Verdicts written after the first reference was opened, so they were not cold. */
   warmVerdicts: string[];
   notVerified: string[];
+  /** Present only when a decisions file was given. */
+  decisions?: DecisionOutcome;
+};
+
+/** What the project's recorded decisions did to this record. Never hides a finding: the report lists all of it. */
+export type DecisionOutcome = {
+  /** One entry per decision that covered at least one failing finding. */
+  decided: {
+    id: string;
+    decision: string;
+    source: string;
+    count: number;
+    cells: { cell: string; count: number }[];
+    due: boolean;
+  }[];
+  /** Entries naming rules whose rule ran in this record and covered no finding. */
+  unmatched: { id: string; decision: string; rules: string[] }[];
+  /** Entries whose reviewAt has passed. They still apply. */
+  due: { id: string; reviewAt: string }[];
+};
+
+export type ReadinessOptions = {
+  decisions?: Decision[];
+  /** Today as YYYY-MM-DD, for review dates. Defaults to the current UTC date. */
+  today?: string;
 };
 
 /**
@@ -229,16 +258,24 @@ function servedFromElsewhere(
 export function assessReadiness(
   record: VerificationRecord,
   ledger: Ledger,
+  options: ReadinessOptions = {},
 ): Readiness {
   const blockers: string[] = [];
+  const decisions = options.decisions;
+  const today = options.today ?? new Date().toISOString().slice(0, 10);
+  const covered = new Map<string, Map<string, number>>();
   if (!record.cells.length) blockers.push("No captures in this record.");
   for (const cell of record.cells) {
     if (cell.blank) blockers.push(`${cell.id}: the capture is blank.`);
     if (cell.readiness && !cell.readiness.visible)
-      blockers.push(`${cell.id}: expected state never became visible (${cell.readiness.selector}).`);
+      blockers.push(
+        `${cell.id}: expected state never became visible (${cell.readiness.selector}).`,
+      );
     for (const step of cell.steps ?? [])
       if (!step.ok)
-        blockers.push(`${cell.id}: step "${step.action}" failed, so the capture is not the named state: ${step.error ?? "no detail"}`);
+        blockers.push(
+          `${cell.id}: step "${step.action}" failed, so the capture is not the named state: ${step.error ?? "no detail"}`,
+        );
     if (cell.status !== null && (cell.status < 200 || cell.status >= 400))
       blockers.push(`${cell.id}: the page answered HTTP ${cell.status}.`);
     for (const error of cell.pageErrors)
@@ -251,12 +288,15 @@ export function assessReadiness(
     if (expectedScope !== undefined) {
       const runs = record.probes.filter((run) => run.cell === cell.id);
       if (!runs.length || !runs.every((run) => run.scope === expectedScope))
-        blockers.push(`${cell.id}: no consistent probe evidence for scope ${expectedScope}.`);
+        blockers.push(
+          `${cell.id}: no consistent probe evidence for scope ${expectedScope}.`,
+        );
     }
   }
   for (const [page, ids] of Object.entries(record.requiredProbes ?? {})) {
     const cells = record.cells.filter((cell) => cell.page === page);
-    if (!cells.length) blockers.push(`${page}: required probes have no captures.`);
+    if (!cells.length)
+      blockers.push(`${page}: required probes have no captures.`);
     for (const cell of cells) {
       const rows = record.probes
         .filter((run) => run.cell === cell.id)
@@ -264,16 +304,39 @@ export function assessReadiness(
       for (const id of ids) {
         const outcomes = rows.filter((row) => row.id === id);
         if (outcomes.length === 1 && outcomes[0]?.status === "pass") continue;
-        const result = outcomes.length === 1 ? outcomes[0]?.status : outcomes.length ? "ambiguous" : "missing";
-        blockers.push(`${cell.id}: required probe ${id} did not pass (${result}).`);
+        const result =
+          outcomes.length === 1
+            ? outcomes[0]?.status
+            : outcomes.length
+              ? "ambiguous"
+              : "missing";
+        blockers.push(
+          `${cell.id}: required probe ${id} did not pass (${result}).`,
+        );
       }
     }
   }
   blockers.push(...frameMismatches(record));
   for (const run of record.probes)
     for (const row of run.rows)
-      if (row.status === "fail")
-        blockers.push(`${row.id} failed on ${run.cell ?? run.page}: ${row.detail}`);
+      if (row.status === "fail") {
+        const cell = run.cell ?? run.page;
+        const split =
+          decisions && row.findings?.length
+            ? splitDecided(decisions, row, run.page)
+            : undefined;
+        for (const [decision, count] of split?.decided ?? []) {
+          const cells = covered.get(decision.id) ?? new Map<string, number>();
+          cells.set(cell, (cells.get(cell) ?? 0) + count);
+          covered.set(decision.id, cells);
+        }
+        if (!split?.decided.size)
+          blockers.push(`${row.id} failed on ${cell}: ${row.detail}`);
+        else if (split.remaining.length)
+          blockers.push(
+            `${row.id} failed on ${cell}: ${describeFindings(split.remaining)} (${(row.findings?.length ?? 0) - split.remaining.length} more covered by ${[...split.decided.keys()].map((decision) => decision.id).join(", ")})`,
+          );
+      }
   for (const [origin, listener] of Object.entries(record.environment.listeners))
     if (listener.checked && servedFromElsewhere(record, listener) === "blocker")
       blockers.push(
@@ -296,7 +359,9 @@ export function assessReadiness(
     for (const row of run.rows)
       if (row.status === "not-verified")
         notVerified.push(`${row.id} on ${run.cell ?? run.page}: ${row.detail}`);
-  for (const [origin, listener] of Object.entries(record.environment.listeners)) {
+  for (const [origin, listener] of Object.entries(
+    record.environment.listeners,
+  )) {
     if (!listener.checked)
       notVerified.push(`Which checkout serves ${origin}: ${listener.reason}`);
     else if (servedFromElsewhere(record, listener) === "unverified")
@@ -326,7 +391,123 @@ export function assessReadiness(
     blockers,
     warmVerdicts,
     notVerified,
+    ...(decisions
+      ? { decisions: summarizeDecisions(record, decisions, covered, today) }
+      : {}),
   };
+}
+
+/** The same text `describe` makes for a probe row's findings. */
+const describeFindings = (findings: Finding[]) =>
+  findings
+    .map(
+      (finding) =>
+        `${finding.element ? `${finding.element}: ` : ""}${finding.message}`,
+    )
+    .join("; ");
+
+/** A failing row's findings split into those a decision covers (counted per decision) and those it does not. */
+function splitDecided(decisions: Decision[], row: ProbeRow, page: string) {
+  const decided = new Map<Decision, number>();
+  const remaining: Finding[] = [];
+  for (const finding of row.findings ?? []) {
+    const decision = findDecision(decisions, row.id, page, finding);
+    if (decision) decided.set(decision, (decided.get(decision) ?? 0) + 1);
+    else remaining.push(finding);
+  }
+  return { decided, remaining };
+}
+
+function summarizeDecisions(
+  record: VerificationRecord,
+  decisions: Decision[],
+  covered: Map<string, Map<string, number>>,
+  today: string,
+): DecisionOutcome {
+  const ran = new Set(
+    record.probes.flatMap((run) =>
+      run.rows
+        .filter((row) => row.status === "pass" || row.status === "fail")
+        .map((row) => row.id.toUpperCase()),
+    ),
+  );
+  return {
+    decided: decisions.flatMap((decision) => {
+      const cells = covered.get(decision.id);
+      if (!cells) return [];
+      const count = [...cells.values()].reduce(
+        (total, each) => total + each,
+        0,
+      );
+      return [
+        {
+          id: decision.id,
+          decision: decision.decision,
+          source: decision.source,
+          count,
+          cells: [...cells].map(([cell, each]) => ({ cell, count: each })),
+          due: reviewIsDue(decision, today),
+        },
+      ];
+    }),
+    unmatched: decisions.flatMap((decision) =>
+      decision.rules &&
+      !covered.has(decision.id) &&
+      decision.rules.some((id) => ran.has(id.trim().toUpperCase()))
+        ? [
+            {
+              id: decision.id,
+              decision: decision.decision,
+              rules: decision.rules,
+            },
+          ]
+        : [],
+    ),
+    due: decisions.flatMap((decision) =>
+      reviewIsDue(decision, today)
+        ? [{ id: decision.id, reviewAt: decision.reviewAt as string }]
+        : [],
+    ),
+  };
+}
+
+/** The report sections for recorded decisions; nothing when no decisions file was given. */
+function decisionLines(outcome: DecisionOutcome | undefined): string[] {
+  if (!outcome) return [];
+  const lines: string[] = [];
+  if (outcome.decided.length) {
+    lines.push(
+      "## Decided",
+      "",
+      "Findings a recorded decision covers. They do not block; they are listed so they stay visible.",
+      "",
+    );
+    for (const entry of outcome.decided)
+      lines.push(
+        `- ${entry.id}: ${entry.decision} (source: ${entry.source}) covered ${entry.count} finding${entry.count === 1 ? "" : "s"} in ${entry.cells.map((cell) => `${cell.cell} (${cell.count})`).join(", ")}${entry.due ? "; review is due" : ""}`,
+      );
+    lines.push("");
+  }
+  if (outcome.unmatched.length) {
+    lines.push(
+      "## Decisions that matched nothing",
+      "",
+      "Their rule ran in this record and no finding matched. Remove an entry that is no longer needed.",
+      "",
+    );
+    for (const entry of outcome.unmatched)
+      lines.push(
+        `- ${entry.id} (${entry.rules.join(", ")}): ${entry.decision}`,
+      );
+    lines.push("");
+  }
+  if (outcome.due.length) {
+    lines.push("## Decisions due for review", "", "They still apply.", "");
+    for (const entry of outcome.due)
+      lines.push(`- ${entry.id}: review was due ${entry.reviewAt}`);
+    lines.push("");
+  }
+  return lines;
 }
 
 /** Edges closer than this are the same edge: rounding and subpixel layout differ by less. */
@@ -335,12 +516,14 @@ const frameTolerance = 1;
 const viewOf = (cell: Cell) => `${cell.width}-${cell.theme}`;
 const edgesOf = (column: Column) => `${column.left}–${column.right}`;
 const sameEdges = (a: Column, b: Column) =>
-  Math.abs(a.left - b.left) <= frameTolerance && Math.abs(a.right - b.right) <= frameTolerance;
+  Math.abs(a.left - b.left) <= frameTolerance &&
+  Math.abs(a.right - b.right) <= frameTolerance;
 
 /** Cells grouped by width and theme, in capture order. */
 function cellsByView(cells: Cell[]): Map<string, Cell[]> {
   const views = new Map<string, Cell[]>();
-  for (const cell of cells) views.set(viewOf(cell), [...(views.get(viewOf(cell)) ?? []), cell]);
+  for (const cell of cells)
+    views.set(viewOf(cell), [...(views.get(viewOf(cell)) ?? []), cell]);
   return views;
 }
 
@@ -348,14 +531,25 @@ function cellsByView(cells: Cell[]): Map<string, Cell[]> {
 export function frameMismatches(record: VerificationRecord): string[] {
   const blockers: string[] = [];
   for (const group of record.sameFrame ?? []) {
-    for (const [view, cells] of cellsByView(record.cells.filter((cell) => group.includes(cell.page)))) {
-      const missing = cells.filter((cell) => !cell.column).map((cell) => cell.page);
+    for (const [view, cells] of cellsByView(
+      record.cells.filter((cell) => group.includes(cell.page)),
+    )) {
+      const missing = cells
+        .filter((cell) => !cell.column)
+        .map((cell) => cell.page);
       if (missing.length)
-        blockers.push(`At ${view}, ${missing.join(", ")} has no main heading, so its column could not be compared with ${group.join(", ")}.`);
+        blockers.push(
+          `At ${view}, ${missing.join(", ")} has no main heading, so its column could not be compared with ${group.join(", ")}.`,
+        );
       const measured = cells.filter((cell) => cell.column);
       const first = measured[0]?.column;
-      if (first && measured.some((cell) => cell.column && !sameEdges(cell.column, first)))
-        blockers.push(`At ${view}, pages declared as one frame place their main column at different edges: ${measured.map((cell) => `${cell.page} ${edgesOf(cell.column as Column)}`).join(", ")}.`);
+      if (
+        first &&
+        measured.some((cell) => cell.column && !sameEdges(cell.column, first))
+      )
+        blockers.push(
+          `At ${view}, pages declared as one frame place their main column at different edges: ${measured.map((cell) => `${cell.page} ${edgesOf(cell.column as Column)}`).join(", ")}.`,
+        );
     }
   }
   return blockers;
@@ -365,18 +559,27 @@ export function frameMismatches(record: VerificationRecord): string[] {
 export function frameDifferences(record: VerificationRecord): string[] {
   const grouped = new Set((record.sameFrame ?? []).flat());
   const lines: string[] = [];
-  for (const [view, cells] of cellsByView(record.cells.filter((cell) => cell.column && !grouped.has(cell.page)))) {
+  for (const [view, cells] of cellsByView(
+    record.cells.filter((cell) => cell.column && !grouped.has(cell.page)),
+  )) {
     const edges = new Map<string, string[]>();
     for (const cell of cells) {
       const column = cell.column as Column;
-      const key = [...edges.keys()].find((other) => {
-        const [left, right] = other.split("–").map(Number);
-        return sameEdges(column, { left: left ?? 0, right: right ?? 0, heading: "" });
-      }) ?? edgesOf(column);
+      const key =
+        [...edges.keys()].find((other) => {
+          const [left, right] = other.split("–").map(Number);
+          return sameEdges(column, {
+            left: left ?? 0,
+            right: right ?? 0,
+            heading: "",
+          });
+        }) ?? edgesOf(column);
       edges.set(key, [...(edges.get(key) ?? []), cell.page]);
     }
     if (edges.size > 1)
-      lines.push(`At ${view}, the pages place their main column at ${edges.size} different edges (${[...edges].map(([edge, pages]) => `${edge}: ${pages.join(", ")}`).join("; ")}). If they should share one frame, capture them with --same-frame.`);
+      lines.push(
+        `At ${view}, the pages place their main column at ${edges.size} different edges (${[...edges].map(([edge, pages]) => `${edge}: ${pages.join(", ")}`).join("; ")}). If they should share one frame, capture them with --same-frame.`,
+      );
   }
   return lines;
 }
@@ -414,7 +617,9 @@ export function renderReport(
     "| --- | --- | --- | --- |",
     ...record.cells.map((cell) => {
       const verdict = ledger.verdicts[cell.id];
-      const slices = cell.slices?.length ? `, ${cell.slices.length} slices` : "";
+      const slices = cell.slices?.length
+        ? `, ${cell.slices.length} slices`
+        : "";
       return `| ${cell.id} | ${verdict?.result ?? "unjudged"} | ${(verdict?.note ?? "").replaceAll("|", "\\|")} | ${cell.capture} (sha256 ${cell.sha256.slice(0, 12)}${slices}) |`;
     }),
     "",
@@ -431,7 +636,9 @@ export function renderReport(
   if (Object.keys(record.requiredProbes ?? {}).length) {
     lines.push("## Required probes", "");
     for (const [page, ids] of Object.entries(record.requiredProbes ?? {}))
-      lines.push(`- ${page}: ${ids.join(", ")} must pass at every captured width and theme.`);
+      lines.push(
+        `- ${page}: ${ids.join(", ")} must pass at every captured width and theme.`,
+      );
     lines.push("");
   }
   if (record.probes.length) {
@@ -455,6 +662,7 @@ export function renderReport(
       : ["None."]),
     "",
   );
+  lines.push(...decisionLines(readiness.decisions));
   if (readiness.warmVerdicts.length)
     lines.push(
       "## Verdicts written after a reference was opened",

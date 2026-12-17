@@ -24807,7 +24807,10 @@ function holdContextWidth(browser, page) {
   const newContext = browser.newContext.bind(browser);
   const newPage = browser.newPage.bind(browser);
   const held = () => page.viewportSize() ?? undefined;
-  target.newContext = (contextOptions = {}) => newContext({ ...contextOptions, viewport: held() ?? contextOptions.viewport });
+  target.newContext = (contextOptions = {}) => newContext({
+    ...contextOptions,
+    viewport: held() ?? contextOptions.viewport
+  });
   target.newPage = (pageOptions = {}) => newPage({ ...pageOptions, viewport: held() ?? pageOptions.viewport });
   return () => {
     delete target.newContext;
@@ -24907,7 +24910,12 @@ async function runProbe(browser, shared, probe, url, options) {
       };
     const scope = matches.first();
     const before = refusedResizes.get(page) ?? 0;
-    const result = await probe.run({ page, scope, mode: "page", stepped: Boolean(options.steps?.length) });
+    const result = await probe.run({
+      page,
+      scope,
+      mode: "page",
+      stepped: Boolean(options.steps?.length)
+    });
     if (result.status === "pass" && (refusedResizes.get(page) ?? 0) > before)
       return {
         status: "not-verified",
@@ -24938,12 +24946,16 @@ async function runProbes(browser, url, probes, options) {
       if (options.colorScheme && probe.tier !== "behavior") {
         await shared.emulateMedia({ colorScheme: options.colorScheme });
       }
-      const result = missingState === undefined ? await runProbe(browser, shared, probe, url, options) : { status: "not-verified", reason: missingState };
+      const result = missingState === undefined ? await runProbe(browser, shared, probe, url, options) : {
+        status: "not-verified",
+        reason: missingState
+      };
       rows.push({
         id: probe.id,
         title: titleOf(probe.id),
         status: result.status,
-        detail: describe(result)
+        detail: describe(result),
+        ...result.status === "fail" ? { findings: result.findings } : {}
       });
     }
   } finally {

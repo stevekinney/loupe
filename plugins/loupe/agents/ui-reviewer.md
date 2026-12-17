@@ -72,7 +72,8 @@ Rules for findings:
 - Report at most three pre-existing problems the change didn't cause, and label them pre-existing. A problem in a page or state the change touched is a finding of the change, whatever caused it first: rank it with the rest, and never label it pre-existing.
 - No finding above MEDIUM may rest on `source-only` evidence for a visual claim, or on an environment you couldn't see.
 - Give supported `judgment` findings the severity their impact warrants and include them in Findings. Repeat them under Show the person with their capture and one question. A `judgment` finding is never marked for automatic repair.
-- Before reporting a candidate, ask: would a person using this screen notice or be harmed? Is it a deliberate project choice (a documented convention or override in `ui.rules.md`)? Is it already counted under another root cause? Drop it if any answer kills it, and list it under rejected candidates with the question that did.
+- Before reporting a candidate, ask: would a person using this screen notice or be harmed? Is it a deliberate project choice (a documented convention or override in `ui.rules.md`, or a decision in `ui.decisions.json`, read through the path in the brief or at the project root)? Is it already counted under another root cause? Drop it if any answer kills it, and list it under rejected candidates with the question that did. A candidate a decision covers goes there with the decision id. Read the decisions only at this step, after your own judgment of the captures.
+- Challenge a decision only on new evidence it did not consider: a measured failure, a harmed task, or a condition its entry does not name. Report it inside Findings under the heading "Challenges to recorded decisions", one line each with the decision id and the evidence, at most three. Challenges go to the person and are never marked for automatic repair.
 
 ## Disposition
 

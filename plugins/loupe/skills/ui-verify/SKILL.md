@@ -109,11 +109,21 @@ Your own verdicts are not the review. You know what the screen is supposed to lo
 
 Give the reviewer the record folder, which cells are neighbours and not part of the change, the design or design rows if there are any, and the changed source paths. Don't tell it what you changed or what you think is wrong: that would teach it to see what you see. Require the nine-section report the agent file specifies.
 
+## Sort what was decided
+
+Only when the project has a `ui.decisions.json` (or the record names one), and only after the cold verdicts and the review, print what applies:
+
+```bash
+node "<Loupe plugin root>/scripts/ui-verify.mjs" decisions --file ui.decisions.json --record <folder>
+```
+
+Sort each problem you found as new, or already decided: a decision whose rule, page and element cover it. Cite the id and leave a decided problem alone. A decision is recorded only by the person who owns the project or by an independent review, never by the agent that would otherwise fix the finding, and never to make a record pass. Don't edit `ui.decisions.json` yourself; put the question to the person. `check --decisions` lists every decided finding in its report, so recording one is not quieting a check.
+
 ## Repair
 
-Fix what the review and your own verdicts found in one batch grouped by cause. A finding in a page or state the change touched is yours, even when its cause is older than the change: fix it, or put it to the person as a question before you report. Don't list it as pre-existing and leave it. Capture again into a new folder, and judge the new captures the same way. Capture any state the reviewer listed as never captured. Stop after two repair rounds and report what is left rather than going round again.
+Fix what the review and your own verdicts found that is new, in one batch grouped by cause. A finding in a page or state the change touched is yours, even when its cause is older than the change: fix it, or put it to the person as a question before you report. Don't list it as pre-existing and leave it. Capture again into a new folder, and judge the new captures the same way. Capture any state the reviewer listed as never captured. Stop after two repair rounds and report what is left rather than going round again.
 
-- Never quiet a check to make the record pass: no skipped test, no raised threshold, no lint-disable comment.
+- Never quiet a check to make the record pass: no skipped test, no raised threshold, no lint-disable comment. (Recording a decision with an owner-given source is not quieting: it stays in the report.)
 - A regression test counts only if it fails with the fix reverted. Say that you checked.
 - A fix tested only in a DOM without layout (jsdom, happy-dom) isn't proof of anything visual. Name the capture or probe that proves it.
 

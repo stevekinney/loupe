@@ -7,7 +7,7 @@ import { join } from "node:path";
 import type { Browser, Page } from "playwright";
 import { categories, defects } from "../catalog/load";
 import { allProbes } from "../probes/all";
-import type { Probe, ProbeResult } from "../probes/types";
+import type { Finding, Probe, ProbeResult } from "../probes/types";
 import { waitForExpectedState, watchRequests } from "../verify/page-ready";
 import { type Step, runSteps } from "../verify/steps";
 
@@ -16,6 +16,8 @@ export type ProbeRow = {
   title: string;
   status: ProbeResult["status"];
   detail: string;
+  /** What `detail` was made from, for a failing row. Absent on a row that did not fail and in older records. */
+  findings?: Finding[];
 };
 
 export type ProbeOptions = {
@@ -39,12 +41,20 @@ const refusedResizes = new WeakMap<Page, number>();
  * width, whatever width the probe asked for, until the returned function puts the browser back.
  */
 function holdContextWidth(browser: Browser, page: Page): () => void {
-  const target = browser as { newContext: Browser["newContext"]; newPage: Browser["newPage"] };
+  const target = browser as {
+    newContext: Browser["newContext"];
+    newPage: Browser["newPage"];
+  };
   const newContext = browser.newContext.bind(browser);
   const newPage = browser.newPage.bind(browser);
   const held = () => page.viewportSize() ?? undefined;
-  target.newContext = (contextOptions = {}) => newContext({ ...contextOptions, viewport: held() ?? contextOptions.viewport });
-  target.newPage = (pageOptions = {}) => newPage({ ...pageOptions, viewport: held() ?? pageOptions.viewport });
+  target.newContext = (contextOptions = {}) =>
+    newContext({
+      ...contextOptions,
+      viewport: held() ?? contextOptions.viewport,
+    });
+  target.newPage = (pageOptions = {}) =>
+    newPage({ ...pageOptions, viewport: held() ?? pageOptions.viewport });
   return () => {
     delete (target as Partial<typeof target>).newContext;
     delete (target as Partial<typeof target>).newPage;
@@ -52,24 +62,38 @@ function holdContextWidth(browser: Browser, page: Page): () => void {
 }
 
 /** Loads the page and brings it to the named state; returns why it couldn't, or undefined when it did. */
-async function reachState(page: Page, url: string, options: ProbeOptions): Promise<string | undefined> {
+async function reachState(
+  page: Page,
+  url: string,
+  options: ProbeOptions,
+): Promise<string | undefined> {
   if (options.fixedWidth)
     page.setViewportSize = async (size) => {
       // A width sweep keeps the height and is measured at the board's own width, which the report says. A rotation
       // changes the height and flips portrait to landscape, a layout the board cannot show, so a probe that asked
       // for one has not tested it.
       const current = page.viewportSize();
-      if (!current || (size.height !== current.height && size.width > size.height !== current.width > current.height))
+      if (
+        !current ||
+        (size.height !== current.height &&
+          size.width > size.height !== current.width > current.height)
+      )
         refusedResizes.set(page, (refusedResizes.get(page) ?? 0) + 1);
     };
   const watch = watchRequests(page);
   try {
     await page.goto(url, { waitUntil: "load" });
     if (options.steps?.length) {
-      const failed = (await runSteps(page, options.steps)).find((outcome) => !outcome.ok);
-      if (failed) return `step "${failed.action}" failed: ${failed.error ?? "no detail"}`;
+      const failed = (await runSteps(page, options.steps)).find(
+        (outcome) => !outcome.ok,
+      );
+      if (failed)
+        return `step "${failed.action}" failed: ${failed.error ?? "no detail"}`;
     }
-    if (options.readySelector && !(await waitForExpectedState(page, options.readySelector)))
+    if (
+      options.readySelector &&
+      !(await waitForExpectedState(page, options.readySelector))
+    )
       return `expected state never became visible (${options.readySelector})`;
     // A page that renders from a fetch is empty at load; read it once its requests are done and it has painted.
     await watch.settled();
@@ -134,11 +158,14 @@ export const categoryKeys = () => categories.map((category) => category.key);
 /** Keys in a comma-separated `--category` value that no catalog category uses. */
 export function unknownCategories(category?: string): string[] {
   const valid = categoryKeys();
-  return (category?.split(",").map((key) => key.trim()) ?? []).filter((key) => !valid.includes(key));
+  return (category?.split(",").map((key) => key.trim()) ?? []).filter(
+    (key) => !valid.includes(key),
+  );
 }
 
 /** The probes ui-verify runs when no category or rule is named: every rendered-measurement (dom tier) probe. */
-export const defaultProbes = (): Probe[] => allProbes.filter((probe) => probe.tier === "dom");
+export const defaultProbes = (): Probe[] =>
+  allProbes.filter((probe) => probe.tier === "dom");
 
 export function selectProbes(rules?: string, category?: string): Probe[] {
   const ids = rules?.split(",").map((id) => id.trim().toUpperCase());
@@ -182,7 +209,9 @@ async function runProbe(
           colorScheme: options.colorScheme,
         })
       : shared;
-  const release = options.fixedWidth ? holdContextWidth(browser, page) : undefined;
+  const release = options.fixedWidth
+    ? holdContextWidth(browser, page)
+    : undefined;
   try {
     if (page !== shared) {
       const unreached = await reachState(page, url, options);
@@ -202,7 +231,12 @@ async function runProbe(
       };
     const scope = matches.first();
     const before = refusedResizes.get(page) ?? 0;
-    const result = await probe.run({ page, scope, mode: "page", stepped: Boolean(options.steps?.length) });
+    const result = await probe.run({
+      page,
+      scope,
+      mode: "page",
+      stepped: Boolean(options.steps?.length),
+    });
     // A pass that depended on a rotation the board cannot take measured one layout twice, so it proves nothing.
     if (result.status === "pass" && (refusedResizes.get(page) ?? 0) > before)
       return {
@@ -239,14 +273,19 @@ export async function runProbes(
       if (options.colorScheme && probe.tier !== "behavior") {
         await shared.emulateMedia({ colorScheme: options.colorScheme });
       }
-      const result = missingState === undefined
-        ? await runProbe(browser, shared, probe, url, options)
-        : ({ status: "not-verified", reason: missingState } satisfies ProbeResult);
+      const result =
+        missingState === undefined
+          ? await runProbe(browser, shared, probe, url, options)
+          : ({
+              status: "not-verified",
+              reason: missingState,
+            } satisfies ProbeResult);
       rows.push({
         id: probe.id,
         title: titleOf(probe.id),
         status: result.status,
         detail: describe(result),
+        ...(result.status === "fail" ? { findings: result.findings } : {}),
       });
     }
   } finally {

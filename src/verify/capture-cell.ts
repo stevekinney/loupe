@@ -4,7 +4,13 @@ import { join } from "node:path";
 import type { Browser, Page } from "playwright";
 import { collectBoxes } from "./boxes";
 import { waitForExpectedState } from "./page-ready";
-import { cellId, type Cell, type Column, type Slice, type Theme } from "./record";
+import {
+  cellId,
+  type Cell,
+  type Column,
+  type Slice,
+  type Theme,
+} from "./record";
 import { type Step, runSteps } from "./steps";
 
 export const captureHeight = 900;
@@ -19,10 +25,16 @@ export const maximumSlices = 12;
  */
 export async function isModalOpen(tab: Page): Promise<boolean> {
   return tab.evaluate(() =>
-    [...document.querySelectorAll('dialog:modal, [aria-modal="true"]')].some((element) => {
-      const rect = element.getBoundingClientRect();
-      return rect.width > 0 && rect.height > 0 && getComputedStyle(element).visibility !== "hidden";
-    }),
+    [...document.querySelectorAll('dialog:modal, [aria-modal="true"]')].some(
+      (element) => {
+        const rect = element.getBoundingClientRect();
+        return (
+          rect.width > 0 &&
+          rect.height > 0 &&
+          getComputedStyle(element).visibility !== "hidden"
+        );
+      },
+    ),
   );
 }
 
@@ -53,19 +65,32 @@ export function measureColumn(): Column | null {
   const root = document.querySelector("main") ?? document.body;
   const heading = [...root.querySelectorAll("h1")].find((element) => {
     const rect = element.getBoundingClientRect();
-    return rect.width > 0 && rect.height > 0 && getComputedStyle(element).visibility !== "hidden";
+    return (
+      rect.width > 0 &&
+      rect.height > 0 &&
+      getComputedStyle(element).visibility !== "hidden"
+    );
   });
   if (!heading) return null;
   const contentBox = (element: Element) => {
     const rect = element.getBoundingClientRect();
     const style = getComputedStyle(element);
     const inset = (side: "Left" | "Right") =>
-      parseFloat(style[`border${side}Width`]) + parseFloat(style[`padding${side}`]);
-    return { left: rect.left + inset("Left"), right: rect.right - inset("Right"), empty: rect.width === 0 && rect.height === 0 };
+      parseFloat(style[`border${side}Width`]) +
+      parseFloat(style[`padding${side}`]);
+    return {
+      left: rect.left + inset("Left"),
+      right: rect.right - inset("Right"),
+      empty: rect.width === 0 && rect.height === 0,
+    };
   };
   const start = heading.getBoundingClientRect().left;
   let column = contentBox(heading);
-  for (let parent = heading.parentElement; parent && parent !== root && parent !== document.body; parent = parent.parentElement) {
+  for (
+    let parent = heading.parentElement;
+    parent && parent !== root && parent !== document.body;
+    parent = parent.parentElement
+  ) {
     const box = contentBox(parent);
     if (box.empty) continue;
     if (Math.abs(box.left - start) > 1) break;
@@ -74,9 +99,24 @@ export function measureColumn(): Column | null {
   return {
     left: Math.round(column.left + scrollX),
     right: Math.round(column.right + scrollX),
-    heading: (heading.textContent ?? "").trim().replace(/\s+/g, " ").slice(0, 60),
+    heading: (heading.textContent ?? "")
+      .trim()
+      .replace(/\s+/g, " ")
+      .slice(0, 60),
   };
 }
+
+/**
+ * Waits two animation frames. Headless Chromium produces no frame for an idle page, and a screenshot waits for
+ * one: a full-page capture taken as repeated clipped screenshots can stall forever (seen on a virtual list).
+ */
+const nextFrames = (tab: Page) =>
+  tab.evaluate(
+    () =>
+      new Promise<void>((done) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => done())),
+      ),
+  );
 
 export async function captureCell(
   browser: Browser,
@@ -106,11 +146,16 @@ export async function captureCell(
   });
   try {
     const response = await tab.goto(page.url, { waitUntil: "load" });
-    const steps = page.steps?.length ? await runSteps(tab, page.steps) : undefined;
-    const readiness = page.readySelector === undefined ? undefined : {
-      selector: page.readySelector,
-      visible: await waitForExpectedState(tab, page.readySelector),
-    };
+    const steps = page.steps?.length
+      ? await runSteps(tab, page.steps)
+      : undefined;
+    const readiness =
+      page.readySelector === undefined
+        ? undefined
+        : {
+            selector: page.readySelector,
+            visible: await waitForExpectedState(tab, page.readySelector),
+          };
     await tab.evaluate(() => document.fonts.ready.then(() => undefined));
     // Wait until the DOM has been quiet for half a second; give up after five and say so.
     const settled = await tab
@@ -136,6 +181,7 @@ export async function captureCell(
     // An open modal belongs to the viewport: a full-page image shows its backdrop ending partway down a page it
     // really covers, and a reviewer reports that as a defect. Capture what a person sees instead.
     const modalOpen = await isModalOpen(tab);
+    await nextFrames(tab);
     const image = await tab.screenshot({
       fullPage: !modalOpen,
       animations: "disabled",
@@ -143,19 +189,29 @@ export async function captureCell(
     });
     const capture = join("captures", `${id}.png`);
     writeFileSync(join(folder, capture), image);
-    const pageHeight = await tab.evaluate(() => document.documentElement.scrollHeight);
+    const pageHeight = await tab.evaluate(
+      () => document.documentElement.scrollHeight,
+    );
     const tops = modalOpen ? [] : sliceTops(pageHeight);
     const slices: Slice[] = [];
     for (const [index, top] of tops.slice(0, maximumSlices).entries()) {
+      await nextFrames(tab);
       const slice = await tab.screenshot({
         fullPage: true,
         clip: { x: 0, y: top, width, height: captureHeight },
         animations: "disabled",
         caret: "hide",
       });
-      const path = join("captures", `${id}.slice-${String(index + 1).padStart(2, "0")}.png`);
+      const path = join(
+        "captures",
+        `${id}.slice-${String(index + 1).padStart(2, "0")}.png`,
+      );
       writeFileSync(join(folder, path), slice);
-      slices.push({ capture: path, top, sha256: createHash("sha256").update(slice).digest("hex") });
+      slices.push({
+        capture: path,
+        top,
+        sha256: createHash("sha256").update(slice).digest("hex"),
+      });
     }
     const blank = await tab.evaluate(() => {
       const visible = (element: Element) => {
@@ -174,7 +230,10 @@ export async function captureCell(
     });
     const column = await tab.evaluate(measureColumn);
     const { boxes, truncated } = await tab.evaluate(collectBoxes, 5_000);
-    writeFileSync(join(folder, "boxes", `${id}.json`), `${JSON.stringify({ truncated, boxes }, null, 2)}\n`);
+    writeFileSync(
+      join(folder, "boxes", `${id}.json`),
+      `${JSON.stringify({ truncated, boxes }, null, 2)}\n`,
+    );
     return {
       id,
       page: page.name,
