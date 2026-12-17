@@ -107,9 +107,29 @@ export const probes: Probe[] = [
               if (floating) continue;
               const box = child.getBoundingClientRect();
               if (box.width === 0 || box.height === 0) continue;
-              if (box.bottom > rect.bottom + 1) {
+              // Padding and border that paint nothing are room kept for a focus ring (pulled back by an equal negative
+              // margin), so such a box counts by its content edge.
+              const childStyle = getComputedStyle(child);
+              const paints =
+                child instanceof SVGElement ||
+                /^(?:IMG|VIDEO|CANVAS|IFRAME|INPUT|SELECT|TEXTAREA|PICTURE)$/.test(
+                  child.tagName,
+                ) ||
+                !/^rgba\(\d+, \d+, \d+, 0\)$|^transparent$/.test(
+                  childStyle.backgroundColor,
+                ) ||
+                childStyle.backgroundImage !== "none" ||
+                childStyle.boxShadow !== "none" ||
+                (parseFloat(childStyle.borderBottomWidth) > 0 &&
+                  childStyle.borderBottomStyle !== "none");
+              const bottom = paints
+                ? box.bottom
+                : box.bottom -
+                  (parseFloat(childStyle.paddingBottom) || 0) -
+                  (parseFloat(childStyle.borderBottomWidth) || 0);
+              if (bottom > rect.bottom + 1) {
                 findings.push({
-                  message: `descendant bottom ${Math.round(box.bottom)} > bar bottom ${Math.round(rect.bottom)} + 1`,
+                  message: `descendant bottom ${Math.round(bottom)} > bar bottom ${Math.round(rect.bottom)} + 1`,
                   element: `${name} > ${child.tagName.toLowerCase()}`,
                 });
                 break;
@@ -318,10 +338,13 @@ export const probes: Probe[] = [
         let focused = 0;
         for (let press = 0; press < 80; press += 1) {
           await page.keyboard.press("Tab");
-          const info = await scope.evaluate((root) => {
+          const info = await scope.evaluate(async (root) => {
             const active = document.activeElement as HTMLElement | null;
             if (!active || !root.contains(active) || active === root)
               return null;
+            // Focus can start a transition on the outline; read the width it settles on, not a step along the way.
+            for (const animation of active.getAnimations())
+              if (animation instanceof CSSTransition) animation.finish();
             const style = getComputedStyle(active);
             const path = `${active.tagName.toLowerCase()}${active.id ? `#${active.id}` : ""}:${Array.from(active.parentElement?.children ?? []).indexOf(active)}:${(active.textContent ?? "").trim().slice(0, 20)}`;
             // Elements are tracked by identity, so two look-alike fields never read as one stop.
@@ -403,7 +426,21 @@ export const probes: Probe[] = [
             runs.push(node as Text);
         }
         // Text scrolled or clipped out of its box is not on screen, so it cannot overlap anything.
-        const onScreen = (box: DOMRect, node: Text) => {
+        // The part of a line box that is painted: each clipping box around the text cuts it back to its own bounds, so
+        // the tail of an ellipsised line that runs past its box overlaps nothing, because it is not drawn.
+        type Visible = {
+          left: number;
+          right: number;
+          top: number;
+          bottom: number;
+        };
+        const visiblePart = (box: DOMRect, node: Text): Visible | null => {
+          const part: Visible = {
+            left: box.left,
+            right: box.right,
+            top: box.top,
+            bottom: box.bottom,
+          };
           for (
             let ancestor = node.parentElement;
             ancestor && ancestor !== root.parentElement;
@@ -413,22 +450,21 @@ export const probes: Probe[] = [
             if (style.overflowX === "visible" && style.overflowY === "visible")
               continue;
             const bounds = ancestor.getBoundingClientRect();
-            if (
-              box.right <= bounds.left ||
-              box.left >= bounds.right ||
-              box.bottom <= bounds.top ||
-              box.top >= bounds.bottom
-            )
-              return false;
+            part.left = Math.max(part.left, bounds.left);
+            part.right = Math.min(part.right, bounds.right);
+            part.top = Math.max(part.top, bounds.top);
+            part.bottom = Math.min(part.bottom, bounds.bottom);
+            if (part.right <= part.left || part.bottom <= part.top) return null;
           }
-          return true;
+          return part;
         };
-        const lineBoxes = (node: Text) => {
+        const lineBoxes = (node: Text): Visible[] => {
           const range = document.createRange();
           range.selectNodeContents(node);
-          return Array.from(range.getClientRects()).filter(
-            (box) => box.width > 0 && box.height > 0 && onScreen(box, node),
-          );
+          return Array.from(range.getClientRects())
+            .filter((box) => box.width > 0 && box.height > 0)
+            .map((box) => visiblePart(box, node))
+            .filter((part): part is Visible => part !== null);
         };
         const overlapping = () => {
           const result = new Map<number, string>();
@@ -448,7 +484,7 @@ export const probes: Probe[] = [
               if (hit) {
                 result.set(
                   index,
-                  `${Math.round(hit.width)}x${Math.round(hit.height)}`,
+                  `${Math.round(hit.right - hit.left)}x${Math.round(hit.bottom - hit.top)}`,
                 );
                 break;
               }
@@ -988,7 +1024,11 @@ export const probes: Probe[] = [
                     child.nodeType === Node.TEXT_NODE &&
                     (child.textContent ?? "").trim() !== "",
                 );
-              if (!holdsContent || !element.checkVisibility({ visibilityProperty: true })) continue;
+              if (
+                !holdsContent ||
+                !element.checkVisibility({ visibilityProperty: true })
+              )
+                continue;
               if (effective(element) <= 0.01) continue;
               element.setAttribute("data-loupe-shown", "");
               marked++;

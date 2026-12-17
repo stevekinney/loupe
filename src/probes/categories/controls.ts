@@ -536,7 +536,49 @@ export const probes: Probe[] = [
         const snapshot = () => button.evaluate(styleSnapshot);
         await page.mouse.move(0, 0);
         await settle(page);
+        // A button drawn as a transparent overlay across its row (a row that opens something, with the hit area as a
+        // button on top) paints nothing of its own: the row it covers answers the pointer.
+        const ownerSnapshot = () =>
+          button.evaluate((element) => {
+            const own = getComputedStyle(element);
+            const overlay =
+              (own.position === "absolute" || own.position === "fixed") &&
+              /^rgba\(\d+, \d+, \d+, 0\)$|^transparent$/.test(
+                own.backgroundColor,
+              ) &&
+              own.boxShadow === "none" &&
+              !(
+                parseFloat(own.borderTopWidth) > 0 &&
+                own.borderTopStyle !== "none"
+              );
+            const owner = overlay
+              ? (element as HTMLElement).offsetParent
+              : null;
+            if (
+              !owner ||
+              owner === document.body ||
+              owner === document.documentElement
+            )
+              return null;
+            const style = getComputedStyle(owner);
+            return {
+              backgroundColor: style.backgroundColor,
+              color: style.color,
+              boxShadow: style.boxShadow,
+              borderColor: style.borderTopColor,
+              transform: style.transform,
+              textDecoration: style.textDecorationLine,
+            };
+          });
+        const ownerChanged = (
+          before: Record<string, string> | null,
+          after: Record<string, string> | null,
+        ) =>
+          before !== null &&
+          after !== null &&
+          changed(before, after, keys).length > 0;
         const rest = await snapshot();
+        const restOwner = await ownerSnapshot();
         try {
           await button.hover({ timeout: 1500 });
         } catch {
@@ -544,8 +586,9 @@ export const probes: Probe[] = [
         }
         await settle(page);
         const hovered = await snapshot();
+        const hoveredOwner = await ownerSnapshot();
         const hoverDiff = changed(rest, hovered, keys);
-        if (hoverDiff.length === 0)
+        if (hoverDiff.length === 0 && !ownerChanged(restOwner, hoveredOwner))
           findings.push({
             message:
               "no hover change in background-color, color, box-shadow, border-color or transform",
@@ -554,10 +597,14 @@ export const probes: Probe[] = [
         await page.mouse.down();
         await settle(page);
         const pressed = await snapshot();
+        const pressedOwner = await ownerSnapshot();
         await page.mouse.move(0, 0);
         await page.mouse.up();
         // The catalog compares both states with the rest state; the pointer is still over the button while it is pressed.
-        if (changed(rest, pressed, keys).length === 0)
+        if (
+          changed(rest, pressed, keys).length === 0 &&
+          !ownerChanged(restOwner, pressedOwner)
+        )
           findings.push({
             message:
               "pressed state is identical to the rest state in background-color, color, box-shadow, border-color and transform",
@@ -872,17 +919,32 @@ export const probes: Probe[] = [
         const label = (element: Element) => {
           if (element instanceof HTMLInputElement) return element.value.trim();
           let text = "";
-          const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+          const walker = document.createTreeWalker(
+            element,
+            NodeFilter.SHOW_TEXT,
+          );
           for (let node = walker.nextNode(); node; node = walker.nextNode()) {
             const owner = node.parentElement;
             if (!owner) continue;
             // A display:contents wrapper has no box of its own, so what renders is judged at the nearest element that has one.
             let boxed: Element = owner;
-            while (boxed !== element && getComputedStyle(boxed).display === "contents" && boxed.parentElement)
+            while (
+              boxed !== element &&
+              getComputedStyle(boxed).display === "contents" &&
+              boxed.parentElement
+            )
               boxed = boxed.parentElement;
-            if (getComputedStyle(owner).visibility !== "visible" || !boxed.checkVisibility({ visibilityProperty: true })) continue;
+            if (
+              getComputedStyle(owner).visibility !== "visible" ||
+              !boxed.checkVisibility({ visibilityProperty: true })
+            )
+              continue;
             let readable = true;
-            for (let up: Element | null = owner; up && readable; up = up === element ? null : up.parentElement) {
+            for (
+              let up: Element | null = owner;
+              up && readable;
+              up = up === element ? null : up.parentElement
+            ) {
               if (up.closest("svg")) readable = false;
               if (getComputedStyle(up).display === "contents") continue;
               const box = up.getBoundingClientRect();
@@ -903,7 +965,10 @@ export const probes: Probe[] = [
           }
           return null;
         };
-        const groups = new Map<Element, { element: Element; rect: DOMRect }[]>();
+        const groups = new Map<
+          Element,
+          { element: Element; rect: DOMRect }[]
+        >();
         for (const element of root.querySelectorAll(actions)) {
           if (
             !element.checkVisibility({ visibilityProperty: true }) ||
@@ -920,7 +985,11 @@ export const probes: Probe[] = [
           if (!container) continue;
           // A control inside a floating wrapper is out of flow too, even when its own position is static.
           let floating = false;
-          for (let node = element.parentElement; node && node !== container; node = node.parentElement) {
+          for (
+            let node = element.parentElement;
+            node && node !== container;
+            node = node.parentElement
+          ) {
             const wrapper = getComputedStyle(node).position;
             if (wrapper === "fixed" || wrapper === "absolute") floating = true;
           }
@@ -935,7 +1004,12 @@ export const probes: Probe[] = [
         for (const [container, members] of groups) {
           if (members.length < 2) continue;
           measured++;
-          const rows: { top: number; bottom: number; left: number; right: number }[] = [];
+          const rows: {
+            top: number;
+            bottom: number;
+            left: number;
+            right: number;
+          }[] = [];
           for (const { rect } of [...members].sort(
             (a, b) => a.rect.top - b.rect.top || a.rect.left - b.rect.left,
           )) {

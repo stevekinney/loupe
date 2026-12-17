@@ -373,7 +373,25 @@ export const probes: Probe[] = [
           const key = normalize(background);
           if (key) colors.set(key, (colors.get(key) ?? 0) + 1);
         }
-        return { seen, colors: [...colors.keys()] };
+        // Fills a few steps apart are one color in two states (a hover mix, a pressed mix, a gradient's end), not two
+        // button styles: a color within 6 per channel of one already counted joins it.
+        const kept: { key: string; channels: number[] }[] = [];
+        for (const key of colors.keys()) {
+          const channels = (/rgb\((\d+),(\d+),(\d+)\)/.exec(key) ?? [])
+            .slice(1)
+            .map(Number);
+          const near =
+            channels.length === 3 &&
+            kept.some(
+              (other) =>
+                other.channels.length === 3 &&
+                other.channels.every(
+                  (value, index) => Math.abs(value - channels[index]!) <= 6,
+                ),
+            );
+          if (!near) kept.push({ key, channels });
+        }
+        return { seen, colors: kept.map((entry) => entry.key) };
       });
       if (out.seen === 0)
         return {
@@ -651,7 +669,9 @@ export const probes: Probe[] = [
           .createElement("canvas")
           .getContext("2d", { willReadFrequently: true });
         // The canvas resolves any CSS color (named, hsl, color-mix) to the sRGB bytes the browser paints.
-        const parse = (css: string): { rgb: number[]; alpha: number } | null => {
+        const parse = (
+          css: string,
+        ): { rgb: number[]; alpha: number } | null => {
           if (!swatch) return null;
           swatch.clearRect(0, 0, 1, 1);
           swatch.fillStyle = "rgba(0, 0, 0, 0)";
@@ -680,7 +700,10 @@ export const probes: Probe[] = [
           );
           return (high + 0.05) / (low + 0.05);
         };
-        const blend = (top: { rgb: number[]; alpha: number }, under: number[]) =>
+        const blend = (
+          top: { rgb: number[]; alpha: number },
+          under: number[],
+        ) =>
           top.rgb.map(
             (value, index) =>
               value * top.alpha + (under[index] ?? 255) * (1 - top.alpha),
@@ -736,24 +759,39 @@ export const probes: Probe[] = [
           // The box's fill runs under its border unless background-clip keeps it inside, so a see-through border is
           // painted over the fill; an outline and a shadow lie outside the box, over the surface.
           const fill = parse(style.backgroundColor);
-          const filled = fill && fill.alpha > 0 ? blend(fill, surface) : surface;
-          const underBorder = style.backgroundClip.startsWith("border-box") ? filled : surface;
+          const filled =
+            fill && fill.alpha > 0 ? blend(fill, surface) : surface;
+          const underBorder = style.backgroundClip.startsWith("border-box")
+            ? filled
+            : surface;
           const paints: { color: string; over: number[] }[] = [];
           for (const side of ["Top", "Right", "Bottom", "Left"] as const) {
             if (
               parseFloat(style[`border${side}Width`]) > 0 &&
               !["none", "hidden"].includes(style[`border${side}Style`])
             )
-              paints.push({ color: style[`border${side}Color`], over: underBorder });
+              paints.push({
+                color: style[`border${side}Color`],
+                over: underBorder,
+              });
           }
-          if (parseFloat(style.outlineWidth) > 0 && style.outlineStyle !== "none")
+          if (
+            parseFloat(style.outlineWidth) > 0 &&
+            style.outlineStyle !== "none"
+          )
             paints.push({ color: style.outlineColor, over: surface });
-          for (const color of shadowColors(style.boxShadow)) paints.push({ color, over: surface });
+          for (const color of shadowColors(style.boxShadow))
+            paints.push({ color, over: surface });
           paints.push({ color: style.backgroundColor, over: surface });
           return paints.flatMap(({ color, over }) => {
             const parsed = parse(color);
             if (!parsed || parsed.alpha === 0) return [];
-            return [contrast(blend({ rgb: blend(parsed, over), alpha: opacity }, surface), surface)];
+            return [
+              contrast(
+                blend({ rgb: blend(parsed, over), alpha: opacity }, surface),
+                surface,
+              ),
+            ];
           });
         };
 
@@ -769,7 +807,11 @@ export const probes: Probe[] = [
           let box: Element = field;
           let ratios = edges(box, backdrop(box.parentElement));
           const fieldRect = field.getBoundingClientRect();
-          for (let depth = 0; Math.max(0, ...ratios) < 3 && depth < 3; depth++) {
+          for (
+            let depth = 0;
+            Math.max(0, ...ratios) < 3 && depth < 3;
+            depth++
+          ) {
             const wrapper: Element | null = box.parentElement;
             if (!wrapper || wrapper === root) break;
             const rect = wrapper.getBoundingClientRect();

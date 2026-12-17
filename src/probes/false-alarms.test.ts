@@ -1560,3 +1560,381 @@ test("UI-112 still fails a pointer table row with no tabindex", async () => {
   const result = await runProbe(rowTable(""), false, "UI-112");
   expect(result.status).toBe("fail");
 });
+
+// The audit's reconciliation of capture and probe findings (round five). Each of these was a probe reading a correct
+// page wrongly; the second test of each pair keeps the real defect failing.
+
+// UI-169 counted a transparent outline as a ring. Cinder keeps one for forced colors and draws the ring as an inset
+// shadow, so a clipping ancestor cannot cut anything.
+const ringInClip = (focus: string) =>
+  page(
+    `<div style="overflow:clip;width:140px;border-radius:6px"><button id="b" style="margin:0;border:0;padding:6px 10px;background:#eee;font:inherit">Step</button></div>`,
+    `#b:focus{${focus}}`,
+  );
+
+test("UI-169 ignores a transparent outline whose ring is an inset shadow", async () => {
+  expect(
+    await runProbe(
+      ringInClip(
+        "outline:2px solid transparent;box-shadow:inset 0 0 0 2px #36c",
+      ),
+      false,
+      "UI-169",
+    ),
+  ).toEqual({ status: "pass" });
+});
+
+test("UI-169 still fails a painted ring that a clipping ancestor cuts", async () => {
+  expect(
+    (await runProbe(ringInClip("outline:2px solid #36c"), false, "UI-169"))
+      .status,
+  ).toBe("fail");
+});
+
+// UI-171 named the opener by its index among the scope's buttons. A panel that opens in front of it moves every index,
+// so the check read another button's focus and the opener's accessible name came out empty for an icon button.
+const iconOpener = (returnFocus: boolean) =>
+  page(
+    `<button id="open" aria-label="Open calendar" aria-haspopup="dialog">&#9632;</button>
+<script>
+  const opener = document.getElementById("open");
+  let panel = null;
+  const close = () => { panel.remove(); panel = null; if (${returnFocus}) opener.focus(); else document.body.focus(); };
+  opener.addEventListener("click", () => {
+    panel = document.createElement("div");
+    panel.setAttribute("role", "dialog");
+    panel.setAttribute("aria-label", "Calendar");
+    panel.innerHTML = '<button type="button">Day 1</button><button type="button" aria-label="Close">x</button>';
+    document.body.insertBefore(panel, document.body.firstChild);
+    panel.querySelector("button").focus();
+    panel.querySelector('[aria-label="Close"]').addEventListener("click", close);
+  });
+  document.addEventListener("keydown", (event) => { if (event.key === "Escape" && panel) close(); });
+</script>`,
+  );
+
+test("UI-171 passes an icon-only opener whose panel opens in front of it and gives focus back", async () => {
+  expect(await runProbe(iconOpener(true), false, "UI-171")).toEqual({
+    status: "pass",
+  });
+});
+
+test("UI-171 still fails when focus does not go back, and names the opener by its label", async () => {
+  const result = await runProbe(iconOpener(false), false, "UI-171");
+  expect(result.status).toBe("fail");
+  expect(JSON.stringify(result)).toContain('opener \\"Open calendar\\"');
+});
+
+// UI-174 took a sticky header inside the focused element, a scroll region made focusable, for something covering it.
+test("UI-174 does not count a sticky header that sits inside the focused scroll region", async () => {
+  const rows = Array.from(
+    { length: 40 },
+    (_, index) => `<tr><td>Row ${index}</td></tr>`,
+  ).join("");
+  const region = page(
+    `<div tabindex="0" aria-label="Rows" style="height:160px;overflow:auto"><table><thead style="position:sticky;top:0;background:#fff"><tr><th>Name</th></tr></thead><tbody>${rows}</tbody></table></div>`,
+  );
+  expect(await runProbe(region, false, "UI-174")).toEqual({ status: "pass" });
+});
+
+test("UI-174 still fails a fixed bar over a focused link", async () => {
+  const covered = page(
+    `<header style="position:fixed;top:0;left:0;right:0;height:60px;background:#fff">Bar</header><a href="#top" style="position:absolute;top:10px;left:20px">Go</a>`,
+  );
+  expect((await runProbe(covered, false, "UI-174")).status).toBe("fail");
+});
+
+// UI-175 asked a disabled select to open. A disabled trigger cannot, and should not.
+const listboxTrigger = (attributes: string) =>
+  page(
+    `<button role="combobox" aria-haspopup="listbox" aria-expanded="false" ${attributes}>Status: All</button>`,
+  );
+
+test("UI-175 leaves a disabled listbox trigger alone", async () => {
+  expect(
+    (await runProbe(listboxTrigger("disabled"), false, "UI-175")).status,
+  ).toBe("not-applicable");
+  expect(
+    (await runProbe(listboxTrigger('aria-disabled="true"'), false, "UI-175"))
+      .status,
+  ).toBe("not-applicable");
+});
+
+test("UI-175 still fails an enabled trigger that never opens", async () => {
+  expect((await runProbe(listboxTrigger(""), false, "UI-175")).status).toBe(
+    "fail",
+  );
+});
+
+// UI-001 counted a ghost button's box as painted, so the 24px box of an icon button pulled back by a negative margin to
+// line its glyph up with the text read as overflow. A button that draws nothing of its own counts by its content.
+const ghostButton = (style: string) =>
+  page(
+    `<div style="width:200px"><button style="display:block;margin:0 -7px;padding:0 7px;border:0;background:none;font:inherit;${style}">Copy</button></div>`,
+  );
+
+test("UI-001 passes a ghost button whose box reaches past the container", async () => {
+  expect(await runProbe(ghostButton(""), false, "UI-001")).toEqual({
+    status: "pass",
+  });
+});
+
+test("UI-001 still fails a filled button that reaches past it, and names what reaches farthest", async () => {
+  const result = await runProbe(
+    ghostButton("background:#ccd"),
+    false,
+    "UI-001",
+  );
+  expect(result.status).toBe("fail");
+  expect(JSON.stringify(result)).toContain("(button");
+});
+
+// UI-010 had the same blind spot in a flex row: a link with ring room (padding and an equal negative margin) is a box
+// that reaches past the row, with nothing drawn there.
+const ringRow = (style: string) =>
+  page(
+    `<div style="display:flex;justify-content:space-between;width:300px"><span>Terms</span><a href="#" style="padding:0 4px;margin-right:-4px;${style}">Privacy</a></div>`,
+  );
+
+test("UI-010 passes a row whose last link keeps unpainted room for its focus ring", async () => {
+  expect(await runProbe(ringRow(""), false, "UI-010")).toEqual({
+    status: "pass",
+  });
+});
+
+test("UI-010 still fails the same link when its box is painted", async () => {
+  expect(
+    (await runProbe(ringRow("background:#ccd"), false, "UI-010")).status,
+  ).toBe("fail");
+});
+
+// UI-214 read the same room as a descendant hanging below its bar.
+const barWithRingRoom = (style: string) =>
+  page(
+    `<nav><ol style="list-style:none;margin:0 0 -3px;padding:0 0 3px;${style}"><li>Home</li></ol></nav>`,
+  );
+
+test("UI-214 passes a list with unpainted room below its content", async () => {
+  expect(await runProbe(barWithRingRoom(""), false, "UI-214")).toEqual({
+    status: "pass",
+  });
+});
+
+test("UI-214 still fails the same list when that room is painted", async () => {
+  expect(
+    (await runProbe(barWithRingRoom("background:#ccd"), false, "UI-214"))
+      .status,
+  ).toBe("fail");
+});
+
+// UI-004 judged a marquee's window, which a looping animation carries its lines through, as text cut off at 200%.
+const marquee = (animation: string) =>
+  `<!doctype html><title>Updates</title><style>@keyframes slide{from{transform:translateY(0)}to{transform:translateY(-50%)}}</style><div style="height:40px;overflow:hidden;font:14px sans-serif"><div style="${animation}"><p>One</p><p>Two</p><p>Three</p><p>Four</p><p>Five</p></div></div>`;
+
+test("UI-004 passes a window that a looping animation carries its content through", async () => {
+  expect(
+    await runProbe(
+      marquee("animation:slide 20s linear infinite"),
+      false,
+      "UI-004",
+    ),
+  ).toEqual({ status: "pass" });
+});
+
+test("UI-004 still fails the same window with nothing carrying the content", async () => {
+  expect((await runProbe(marquee(""), false, "UI-004")).status).toBe("fail");
+});
+
+// UI-232 probed the corners of a rounded tooltip two pixels in, which lie outside the curve and so hit whatever is behind.
+const tooltipOver = (cover: string) =>
+  page(
+    `<div style="position:relative;padding:50px"><button aria-describedby="tip">Next</button><div id="tip" role="tooltip" style="position:absolute;top:10px;left:10px;width:90px;height:30px;border-radius:12px;background:#222;color:#fff">Next slide</div>${cover}</div>`,
+  );
+
+test("UI-232 does not count the empty corners of a rounded tooltip as covered", async () => {
+  expect(await runProbe(tooltipOver(""), false, "UI-232")).toEqual({
+    status: "pass",
+  });
+});
+
+test("UI-232 still fails a tooltip with something over its end", async () => {
+  const cover =
+    '<div style="position:absolute;top:10px;left:60px;width:80px;height:30px;z-index:5;background:#f00"></div>';
+  expect((await runProbe(tooltipOver(cover), false, "UI-232")).status).toBe(
+    "fail",
+  );
+});
+
+// UI-227 asked a column that sticks to the inline edge for a box that scrolls down. Its scroller is the one that scrolls across.
+test("UI-227 passes a sticky row header inside a box that scrolls sideways", async () => {
+  const matrix = page(
+    `<div style="overflow-x:auto;width:200px"><table style="width:600px"><tr><th style="position:sticky;left:0;background:#fff">Row</th><td>${"x".repeat(80)}</td></tr></table></div>`,
+  );
+  expect(await runProbe(matrix, false, "UI-227")).toEqual({ status: "pass" });
+});
+
+test("UI-227 still fails a header that sticks to the top inside a box that does not scroll down", async () => {
+  const trapped = page(
+    `<div style="overflow:auto"><div style="position:sticky;top:0;background:#fff">Head</div><p>Body</p></div>`,
+  );
+  expect((await runProbe(trapped, false, "UI-227")).status).toBe("fail");
+});
+
+// UI-277 took a dashed placeholder inside a card for a card inside a card.
+test("UI-277 leaves a dashed placeholder inside the example card alone", async () => {
+  const placeholder = (style: string) =>
+    exampleCard(
+      `<div style="min-height:96px;border-radius:6px;${style}"></div>`,
+    );
+  expect(
+    await runProbe(
+      placeholder("border:1px dashed #9aa3b2"),
+      false,
+      "UI-277",
+    ),
+  ).toEqual({ status: "pass" });
+  expect(
+    (
+      await runProbe(
+        placeholder("border:1px solid #d4d9e1;box-shadow:0 1px 3px rgba(0,0,0,.12)"),
+        false,
+        "UI-277",
+      )
+    ).status,
+  ).toBe("fail");
+});
+
+// UI-218 read the outline width in the middle of a transition that focus starts.
+const slowRing = (width: number) =>
+  page(
+    `<button style="outline:0 solid ButtonText;transition:outline-width 3s linear;font:inherit">Save</button>`,
+    `button:focus{outline-width:${width}px}`,
+  );
+
+test("UI-218 reads the width a focus transition settles on", async () => {
+  expect(await runProbe(slowRing(2), false, "UI-218")).toEqual({
+    status: "pass",
+  });
+});
+
+test("UI-218 still fails a ring that settles under 2px", async () => {
+  expect((await runProbe(slowRing(1), false, "UI-218")).status).toBe("fail");
+});
+
+// UI-219 measured the whole line of ellipsised text, past the box that cuts it, and found it over its neighbour.
+const ellipsisRow = (firstStyle: string) =>
+  page(
+    `<div style="display:flex;width:200px"><span style="min-width:0;white-space:nowrap;${firstStyle}">carrier Parcelly, damage reported on delivery</span><span style="white-space:nowrap;flex:none">14 orders</span></div>`,
+  );
+
+test("UI-219 does not count ellipsised text clipped by its own box as overlapping its neighbour", async () => {
+  expect(
+    await runProbe(
+      ellipsisRow("overflow:hidden;text-overflow:ellipsis"),
+      false,
+      "UI-219",
+    ),
+  ).toEqual({ status: "pass" });
+});
+
+test("UI-219 still fails text that runs over its neighbour unclipped", async () => {
+  expect((await runProbe(ellipsisRow(""), false, "UI-219")).status).toBe(
+    "fail",
+  );
+});
+
+// UI-037 counted a button color and its hover mix as two styles.
+const buttonsFilled = (fills: string[]) =>
+  page(
+    fills
+      .map(
+        (fill) =>
+          `<button style="background:${fill};border:0;padding:6px 10px">Go</button>`,
+      )
+      .join(""),
+  );
+
+test("UI-037 counts colors a few steps apart as one style", async () => {
+  expect(
+    await runProbe(
+      buttonsFilled(["#404df2", "#424bef", "#f4f4f4", "#ffffff"]),
+      false,
+      "UI-037",
+    ),
+  ).toEqual({ status: "pass" });
+});
+
+test("UI-037 still fails four clearly different button fills", async () => {
+  expect(
+    (
+      await runProbe(
+        buttonsFilled(["#404df2", "#d33", "#2a9d55", "#f4b400"]),
+        false,
+        "UI-037",
+      )
+    ).status,
+  ).toBe("fail");
+});
+
+// UI-058 looked for the hover change on a transparent overlay button, where the row it covers is what changes.
+const hitOverlay = (rowHover: string) =>
+  page(
+    `<div class="row" style="position:relative;padding:12px;width:300px">Send email<button aria-label="Open Send email" style="position:absolute;inset:0;border:0;background:transparent"></button></div>`,
+    rowHover,
+  );
+
+test("UI-058 reads the row's hover and pressed change when the button is its overlay", async () => {
+  expect(
+    await runProbe(hitOverlay(".row:hover{background:#e8eaf0}"), false, "UI-058"),
+  ).toEqual({ status: "pass" });
+});
+
+test("UI-058 still fails an overlay button when nothing changes", async () => {
+  expect((await runProbe(hitOverlay(""), false, "UI-058")).status).toBe("fail");
+});
+
+// UI-112 took a wrapper with no role, around a control, for a clickable thing with no keyboard access.
+test("UI-112 passes a role-less wrapper around a button, and fails the same wrapper around plain text", async () => {
+  const wrapper = (inner: string) =>
+    page(
+      `<div role="presentation" tabindex="-1" style="cursor:pointer">${inner}</div>`,
+    );
+  expect(
+    await runProbe(wrapper("<button>Menu</button>"), false, "UI-112"),
+  ).toEqual({ status: "pass" });
+  expect(
+    (await runProbe(wrapper("Just text"), false, "UI-112")).status,
+  ).toBe("fail");
+});
+
+// UI-005 reported the document's width and nothing else, so a finding on a page of many examples could not be traced.
+async function runInPageMode(html: string, id: string) {
+  const probe = allProbes.find((candidate) => candidate.id === id);
+  const tab = await browser.newPage();
+  try {
+    await tab.setContent(html);
+    return await probe?.run({
+      page: tab,
+      scope: tab.locator("body"),
+      mode: "page",
+    });
+  } finally {
+    await tab.close();
+  }
+}
+
+test("UI-005 names the elements that reach past the window", async () => {
+  const wide = page(
+    `<div class="strip" style="width:700px;height:20px;background:#ccd"></div>`,
+  );
+  const result = await runInPageMode(wide, "UI-005");
+  expect(result?.status).toBe("fail");
+  expect(JSON.stringify(result)).toContain("reached by div.strip");
+});
+
+test("UI-005 passes a wide strip that a clipping box holds inside the window", async () => {
+  const held = page(
+    `<div style="overflow:hidden;width:100%"><div style="width:700px;height:20px;background:#ccd"></div></div>`,
+  );
+  expect((await runInPageMode(held, "UI-005"))?.status).toBe("pass");
+});

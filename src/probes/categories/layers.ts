@@ -460,6 +460,12 @@ export const probes: Probe[] = [
           // The intended scroller is the nearest ancestor that really scrolls, else the viewport.
           const between: HTMLElement[] = [];
           let scroller: HTMLElement | null = null;
+          // A column that sticks to the inline edge (left or right, no top or bottom) is held by the box that scrolls
+          // across, which is its scroller; only a sticky offset on the block axis needs one that scrolls down.
+          const horizontalOnly =
+            style.top === "auto" &&
+            style.bottom === "auto" &&
+            (style.left !== "auto" || style.right !== "auto");
           for (
             let ancestor = sticky.parentElement;
             ancestor &&
@@ -468,6 +474,12 @@ export const probes: Probe[] = [
             ancestor = ancestor.parentElement
           ) {
             const ancestorStyle = getComputedStyle(ancestor);
+            if (
+              horizontalOnly &&
+              /auto|scroll|overlay/.test(ancestorStyle.overflowX) &&
+              ancestor.scrollWidth > ancestor.clientWidth + 1
+            )
+              break;
             const scrolls =
               /auto|scroll|overlay/.test(ancestorStyle.overflowY) &&
               ancestor.scrollHeight > ancestor.clientHeight + 1;
@@ -923,16 +935,36 @@ export const probes: Probe[] = [
             hittable.textContent =
               "[data-loupe-tipbox], [data-loupe-tipbox] * { pointer-events: auto !important; }";
             document.head.append(hittable);
+            // A rounded corner is not hit-testable outside its curve, so the corner probes sit inside it: a point on the
+            // diagonal this far from the corner lies within a quarter circle of radius r once it is r * 0.3 in.
+            const radius = Math.max(
+              ...[
+                "borderTopLeftRadius",
+                "borderTopRightRadius",
+                "borderBottomLeftRadius",
+                "borderBottomRightRadius",
+              ].map((corner) =>
+                parseFloat(
+                  getComputedStyle(tooltip)[corner as "borderTopLeftRadius"],
+                ),
+              ),
+              0,
+            );
+            const inset = Math.min(
+              2 + radius * 0.3,
+              rect.width / 2,
+              rect.height / 2,
+            );
             const points: [number, number, string][] = [
               [
                 rect.left + rect.width / 2,
                 rect.top + rect.height / 2,
                 "center",
               ],
-              [rect.left + 2, rect.top + 2, "top-left corner"],
-              [rect.right - 2, rect.top + 2, "top-right corner"],
-              [rect.left + 2, rect.bottom - 2, "bottom-left corner"],
-              [rect.right - 2, rect.bottom - 2, "bottom-right corner"],
+              [rect.left + inset, rect.top + inset, "top-left corner"],
+              [rect.right - inset, rect.top + inset, "top-right corner"],
+              [rect.left + inset, rect.bottom - inset, "bottom-left corner"],
+              [rect.right - inset, rect.bottom - inset, "bottom-right corner"],
             ];
             const bad: string[] = [];
             let checked = 0;
