@@ -1169,6 +1169,29 @@ const probeList: Probe[] = [
                 );
               },
             );
+            // A visually hidden title (a box of 1px or less, or clipped away) keeps the full width of its words in its
+            // text range, so those invisible words would overlap whatever sits beside it.
+            const visuallyHidden = (title: HTMLElement) => {
+              for (
+                let element: Element | null = title;
+                element && element !== document.body;
+                element = element.parentElement
+              ) {
+                const style = getComputedStyle(element);
+                // A display: contents wrapper has no box, and a tiny box that does not clip still paints its children.
+                if (style.display === "contents") continue;
+                const rect = element.getBoundingClientRect();
+                const clips =
+                  style.overflowX !== "visible" ||
+                  style.overflowY !== "visible";
+                if (clips && (rect.width <= 1 || rect.height <= 1)) return true;
+                const positioned =
+                  style.position === "absolute" || style.position === "fixed";
+                if (positioned && style.clip.startsWith("rect(")) return true;
+                if (/inset\(\s*(50|100)%/.test(style.clipPath)) return true;
+              }
+              return false;
+            };
             // A title is a heading or a strong, bold first line of a card.
             const titles = [
               ...root.querySelectorAll<HTMLElement>(
@@ -1180,46 +1203,128 @@ const probeList: Probe[] = [
                 rect.width > 0 &&
                 rect.height > 0 &&
                 getComputedStyle(title).visibility !== "hidden" &&
-                !!title.textContent?.trim()
+                !!title.textContent?.trim() &&
+                !visuallyHidden(title)
               );
             });
-            const out: { message: string; element: string }[] = [];
-            for (const badge of badges) {
+            const overlapOf = (badge: HTMLElement, node: Node) => {
               const badgeRect = badge.getBoundingClientRect();
-              for (const title of titles) {
-                if (badge.contains(title) || title.contains(badge)) continue;
-                const walker = document.createTreeWalker(
-                  title,
-                  NodeFilter.SHOW_TEXT,
-                );
-                let reported = false;
-                for (
-                  let node = walker.nextNode();
-                  node && !reported;
-                  node = walker.nextNode()
-                ) {
-                  if (!node.textContent?.trim() || badge.contains(node))
-                    continue;
-                  const range = document.createRange();
-                  range.selectNodeContents(node);
-                  for (const line of range.getClientRects()) {
-                    const width =
-                      Math.min(line.right, badgeRect.right) -
-                      Math.max(line.left, badgeRect.left);
-                    const height =
-                      Math.min(line.bottom, badgeRect.bottom) -
-                      Math.max(line.top, badgeRect.top);
-                    if (width > 0 && height > 0 && width * height > 0.5) {
-                      out.push({
-                        message: `badge overlaps a title line of "${node.textContent.trim().slice(0, 30)}" by ${Math.round(width)} x ${Math.round(height)} px (limit 0)`,
-                        element: name(badge),
-                      });
-                      reported = true;
-                      break;
+              const range = document.createRange();
+              range.selectNodeContents(node);
+              for (const line of range.getClientRects()) {
+                const left = Math.max(line.left, badgeRect.left);
+                const top = Math.max(line.top, badgeRect.top);
+                const width = Math.min(line.right, badgeRect.right) - left;
+                const height = Math.min(line.bottom, badgeRect.bottom) - top;
+                if (width > 0 && height > 0 && width * height > 0.5)
+                  return {
+                    width,
+                    height,
+                    x: left + width / 2,
+                    y: top + height / 2,
+                  };
+              }
+              return null;
+            };
+            const paints = (element: Element) => {
+              const style = getComputedStyle(element);
+              return (
+                !/^(transparent|rgba\(.*,\s*0\))$/.test(
+                  style.backgroundColor,
+                ) || style.backgroundImage !== "none"
+              );
+            };
+            // Both are painted at the point when both are in its hit stack with no other surface between them: a
+            // modal sheet, a side sheet or a sticky bar between the two means a person never sees them together.
+            const seenTogether = (
+              badge: HTMLElement,
+              title: HTMLElement,
+              x: number,
+              y: number,
+            ) => {
+              const stack = document.elementsFromPoint(x, y);
+              const atBadge = stack.findIndex((element) =>
+                badge.contains(element),
+              );
+              const atTitle = stack.findIndex((element) =>
+                title.contains(element),
+              );
+              if (atBadge < 0 || atTitle < 0) return false;
+              const upper = atBadge < atTitle ? badge : title;
+              return !stack
+                .slice(
+                  Math.min(atBadge, atTitle) + 1,
+                  Math.max(atBadge, atTitle),
+                )
+                .some((element) => !upper.contains(element) && paints(element));
+            };
+            const scrolled = new Map<Element, [number, number]>();
+            const startX = scrollX;
+            const startY = scrollY;
+            const bringIntoView = (title: HTMLElement) => {
+              for (
+                let element = title.parentElement;
+                element;
+                element = element.parentElement
+              )
+                if (!scrolled.has(element))
+                  scrolled.set(element, [
+                    element.scrollLeft,
+                    element.scrollTop,
+                  ]);
+              title.scrollIntoView({
+                block: "center",
+                inline: "nearest",
+                behavior: "instant",
+              });
+            };
+            // Hit-test through pointer-events: none, which a decorative badge often sets.
+            const throughPointer = document.createElement("style");
+            throughPointer.textContent =
+              "*,*::before,*::after{pointer-events:auto!important}";
+            document.head.append(throughPointer);
+            const out: { message: string; element: string }[] = [];
+            try {
+              for (const badge of badges) {
+                for (const title of titles) {
+                  if (badge.contains(title) || title.contains(badge)) continue;
+                  const walker = document.createTreeWalker(
+                    title,
+                    NodeFilter.SHOW_TEXT,
+                  );
+                  let reported = false;
+                  for (
+                    let node = walker.nextNode();
+                    node && !reported;
+                    node = walker.nextNode()
+                  ) {
+                    if (!node.textContent?.trim() || badge.contains(node))
+                      continue;
+                    let overlap = overlapOf(badge, node);
+                    if (!overlap) continue;
+                    if (!seenTogether(badge, title, overlap.x, overlap.y)) {
+                      // Off screen, or scrolled out of a scroller: look again with the title in view.
+                      bringIntoView(title);
+                      overlap = overlapOf(badge, node);
+                      if (
+                        !overlap ||
+                        !seenTogether(badge, title, overlap.x, overlap.y)
+                      )
+                        continue;
                     }
+                    out.push({
+                      message: `badge overlaps a title line of "${node.textContent.trim().slice(0, 30)}" by ${Math.round(overlap.width)} x ${Math.round(overlap.height)} px (limit 0)`,
+                      element: name(badge),
+                    });
+                    reported = true;
                   }
                 }
               }
+            } finally {
+              throughPointer.remove();
+              for (const [element, [left, top]] of scrolled)
+                element.scrollTo({ left, top, behavior: "instant" });
+              scrollTo({ left: startX, top: startY, behavior: "instant" });
             }
             return { count: badges.length, findings: out };
           });

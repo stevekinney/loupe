@@ -2388,7 +2388,7 @@
     "fix": "Put the badge in the flow beside the title and let the row wrap, so neither covers the other.",
     "detection": {
       "tier": "dom",
-      "check": "At 320px, render each card with a very long title and the badge, then compute the intersection of the badge rect and each title line Range rect.",
+      "check": "At 320px, render each card with a very long title and the badge, then compute the intersection of the badge rect and each title line Range rect. Count it only where both are painted: the badge and the title are in the hit stack at the intersection's centre with no other surface, such as a sheet or a sticky bar, between them. Skip visually hidden titles.",
       "threshold": "Intersection area is 0 px squared for every title line.",
       "question": null,
       "alternatives": []

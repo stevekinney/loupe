@@ -1032,3 +1032,70 @@ test("UI-284 measures the label's visible text, not a hidden fragment before it"
   );
   expect(await runProbe(hiddenFirst, false, "UI-284")).toEqual({ status: "pass" });
 });
+
+// UI-161 compared rectangles alone, so it reported a badge and a title that sit on different layers: a page button
+// under a modal sheet against the sheet's title, chips under a side sheet, a sticky bar over a heading scrolled
+// beneath it, and the invisible words of a visually hidden heading (stevekinney/loupe#15).
+const pill = "border-radius:6px;background:#eee;border:0;padding:4px 8px";
+const parked = (where: string, extra = "") =>
+  page(
+    `${where}<div style="width:210px;position:relative"><b style="display:block">Quarterly billing report</b><span style="position:absolute;top:2px;left:120px;${pill};${extra}">New</span></div>`,
+  );
+
+async function runScrolled(html: string, top: number, id: string) {
+  const probe = allProbes.find((candidate) => candidate.id === id);
+  if (!probe) throw new Error(`${id} probe missing`);
+  const tab = await browser.newPage();
+  try {
+    await tab.setContent(html);
+    await tab.evaluate((y) => scrollTo({ top: y, behavior: "instant" }), top);
+    const result = await probe.run({ page: tab, scope: tab.locator("body"), mode: "fixture" });
+    return { result, scrollY: await tab.evaluate(() => scrollY) };
+  } finally {
+    await tab.close();
+  }
+}
+
+test("UI-161 ignores a page button covered by a modal sheet whose title sits over it", async () => {
+  const modal = `<!doctype html><title>Screen</title><body style="margin:0"><button style="${pill};position:relative;top:20px;left:10px">Import</button><div style="position:fixed;inset:0;background:white"><h2 style="margin:20px 10px">Radius presets</h2></div></body>`;
+  expect(await runProbe(modal, false, "UI-161")).toEqual({ status: "pass" });
+});
+
+test("UI-161 ignores filter chips in the page under an open side sheet", async () => {
+  const sheet = page(
+    `<div style="display:flex;gap:6px"><span style="${pill}">All</span><span style="${pill}">Open</span><span style="${pill}">Closed</span></div><aside role="dialog" style="position:fixed;top:0;bottom:0;left:0;width:300px;background:white;padding:24px"><h2 style="margin:0">Filter runs</h2></aside>`,
+  );
+  expect(await runProbe(sheet, false, "UI-161")).toEqual({ status: "pass" });
+});
+
+test("UI-161 ignores a heading that has scrolled beneath a sticky bar's buttons", async () => {
+  const bar = page(
+    `<header style="position:sticky;top:0;height:48px;background:white;display:flex;gap:8px;align-items:center;padding:0 24px;margin:-24px -24px 0"><button style="${pill}">Export</button><button style="${pill}">Share</button></header><div style="height:200px"></div><h2 style="margin:0">Typography scale</h2><div style="height:2000px"></div>`,
+  );
+  const { result } = await runScrolled(bar, 240, "UI-161");
+  expect(result).toEqual({ status: "pass" });
+});
+
+test("UI-161 ignores the words of a visually hidden heading beside a button", async () => {
+  const hidden = page(
+    `<div style="position:relative"><h2 style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;margin:0">Theme builder settings and checks</h2><button style="${pill}">Checks</button></div>`,
+  );
+  expect(await runProbe(hidden, false, "UI-161")).toEqual({ status: "pass" });
+});
+
+test("UI-161 still fails a badge parked on a title, below the fold, and with pointer-events none", async () => {
+  expect((await runProbe(parked(""), false, "UI-161")).status).toBe("fail");
+  const { result, scrollY } = await runScrolled(parked('<div style="height:3000px"></div>'), 0, "UI-161");
+  expect(result.status).toBe("fail");
+  expect(scrollY).toBe(0);
+  expect((await runProbe(parked("", "pointer-events:none"), false, "UI-161")).status).toBe("fail");
+});
+
+test("UI-161 still fails a parked badge whose title sits in a boxless or zero-height wrapper", async () => {
+  const wrapped = (wrapper: string) =>
+    page(
+      `<div style="width:210px;position:relative"><div style="${wrapper}"><b style="display:block">Quarterly billing report</b></div><span style="position:absolute;top:2px;left:120px;${pill}">New</span></div>`,
+    );
+  expect((await runProbe(wrapped("display:contents"), false, "UI-161")).status).toBe("fail");
+  expect((await runProbe(wrapped("height:0"), false, "UI-161")).status).toBe("fail");
+});
