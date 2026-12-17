@@ -159,6 +159,12 @@ export const probes: Probe[] = [
               element.hasAttribute("tabindex") &&
               rovingRoles.has(role));
           if (interactiveRoles.has(role) && focusable) continue;
+          // A grid row in the roving-tabindex pattern: one row has tabindex 0, the rest -1, and Enter or Space opens it.
+          // A role of button on a row would break the table semantics, so the row keeps its role.
+          const rovingRow =
+            element.hasAttribute("tabindex") &&
+            (element.tagName === "TR" || role === "row");
+          if (rovingRow) continue;
           findings.push({
             message: `cursor: pointer on a non-interactive element (role "${role || "none"}", tabIndex ${element.tabIndex}); needs tabIndex >= 0 and a role of button, link, tab, menuitem, checkbox or switch`,
             element: `${element.tagName.toLowerCase()}${element.id ? `#${element.id}` : ""}`,
