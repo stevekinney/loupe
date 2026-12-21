@@ -1419,10 +1419,11 @@ test("UI-024 counts loose content and all related sections inside app roots", as
 test("UI-292 detects interface middle dots in rendered text, attributes, options and pseudo-elements", async () => {
   for (const defect of ["<p>East &middot; West</p>", '<div aria-label="Item·Detail"></div>',
     '<select><option>Top · North</option></select>', '<style>span::after{content:"·"}</style><span>Tools</span>',
-    '<input placeholder="Hello · World">']) {
+    '<textarea placeholder="Notes · optional"></textarea>', '<textarea aria-label="Name · Role"></textarea>',
+    '<textarea title="Name · Role"></textarea>', '<input placeholder="Hello · World">']) {
     expect((await runProbe(defect, false, "UI-292")).status).toBe("fail");
   }
-  expect((await runProbe('<script>let mark = "·"</script><p hidden>Old · copy</p><input value="user · text"><p>Details for East</p>', false, "UI-292")).status).toBe("pass");
+  expect((await runProbe('<script>let mark = "·"</script><p hidden>Old · copy</p><input value="user · text"><textarea>user · text</textarea><p>Details for East</p>', false, "UI-292")).status).toBe("pass");
   expect((await runProbe('<div style="display:contents">East · West</div>', false, "UI-292")).status).toBe("fail");
 });
 
@@ -1433,12 +1434,14 @@ test("UI-293 expects relevant actions inside an empty collection and keeps activ
   expect((await runProbe(filtered, false, "UI-293")).status).toBe("pass");
   expect((await runProbe(filtered.replace("<button>", "<button disabled>"), false, "UI-293")).status).toBe("fail");
   expect((await runProbe("<section><h2>No saved projects yet</h2><button>Create project</button></section>", false, "UI-293")).status).toBe("pass");
-  for (const message of ["Nothing here yet", "Your library is empty"]) {
+  for (const message of ["Nothing here yet", "Your library is empty", "No projects yet."]) {
+    expect((await runProbe(`<section><h2>${message}</h2></section>`, false, "UI-293")).status).toBe("fail");
     expect((await runProbe(`<section><h2>${message}</h2><button>Create project</button></section>`, false, "UI-293")).status).toBe("pass");
     expect((await runProbe(`<section><h2>${message}</h2><button disabled>Create project</button></section>`, false, "UI-293")).status).toBe("fail");
   }
   expect((await runProbe('<section><h2>No matching sounds</h2><button>Help</button></section>', false, "UI-293")).status).toBe("fail");
   expect((await runProbe('<section><p>No matching files</p><button aria-label="Reset filters"></button></section>', false, "UI-293")).status).toBe("pass");
+  expect((await runProbe("<p>No projects yet.</p>", false, "UI-293")).status).toBe("fail");
   expect((await runProbe("<p>No changes yet.</p>", false, "UI-293")).status).toBe("not-applicable");
 });
 
@@ -1465,6 +1468,8 @@ test("UI-046 needs actual label pressure or a matched large menu in another stat
   const page = await browser.newPage();
   try {
     const scope = page.locator("body");
+    await page.route("https://example.org/**", (route) => route.fulfill({ contentType: "text/html", body: "<main></main>" }));
+    await page.goto("https://example.org/overview");
     await page.setContent(menu(200, ["One", "Two", "Three", "Four", "Five"]));
     const peer = await scope.evaluate(observeControls);
     for (const label of ["Scope", "Channel"]) {
@@ -1472,6 +1477,9 @@ test("UI-046 needs actual label pressure or a matched large menu in another stat
       expect((await probe.run({ page, scope, mode: "fixture" })).status).toBe("fail");
       expect((await probe.run({ page, scope, mode: "fixture", peers: [peer] })).status).toBe(label === "Scope" ? "pass" : "fail");
     }
+    await page.goto("https://example.org/inbox");
+    await page.setContent(menu(200, ["One", "Two"]));
+    expect((await probe.run({ page, scope, mode: "fixture", peers: [peer] })).status).toBe("fail");
   } finally { await page.close(); }
 });
 
@@ -1482,8 +1490,11 @@ test("UI-290 compares the same switcher across views without treating normal con
   const probe = allProbes.find((probe) => probe.id === "UI-290")!;
   try {
     const scope = page.locator("body");
+    await page.route("https://example.org/**", (route) => route.fulfill({ contentType: "text/html", body: "<main></main>" }));
+    await page.goto("https://example.org/overview");
     await page.setContent(tab(false, 4));
     const peer = await scope.evaluate(observeControls);
+    await page.goto("https://example.org/inbox");
     for (const second of [true, false]) for (const space of [4, 8]) {
       await page.setContent(tab(second, space) + "<main>Messages</main>");
       expect((await probe.run({ page, scope, mode: "fixture", peers: [peer] })).status).toBe(space === 4 ? "pass" : "fail");
