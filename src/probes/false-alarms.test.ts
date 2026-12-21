@@ -1456,58 +1456,69 @@ test("UI-292 detects interface middle dots in rendered text, attributes, options
 });
 
 test("UI-293 expects relevant actions inside an empty collection and keeps active filters recoverable", async () => {
-  const empty = `<main><header><button>Add</button></header><section><input type="search"><p>No saved projects yet. Add one.</p></section></main>`;
-  expect((await runProbe(empty, false, "UI-293")).status).toBe("fail");
-  const filtered = '<section><input type="search"><h2>No matching projects found</h2><button>Clear filters</button></section>';
-  expect((await runProbe(filtered, false, "UI-293")).status).toBe("pass");
-  expect((await runProbe(filtered.replace("<button>", "<button disabled>"), false, "UI-293")).status).toBe("fail");
-  expect((await runProbe("<section><h2>No saved projects yet</h2><button>Create project</button></section>", false, "UI-293")).status).toBe("pass");
-  for (const message of ["Nothing here yet", "Your library is empty", "No projects yet."]) {
-    expect((await runProbe(`<section><h2>${message}</h2></section>`, false, "UI-293")).status).toBe("fail");
-    expect((await runProbe(`<section><h2>${message}</h2><button>Create project</button></section>`, false, "UI-293")).status).toBe("pass");
-    expect((await runProbe(`<section><h2>${message}</h2><button disabled>Create project</button></section>`, false, "UI-293")).status).toBe("fail");
+  const page = await browser.newPage();
+  const probe = allProbes.find((candidate) => candidate.id === "UI-293")!;
+  const scope = page.locator("body");
+  const inspect = async (html: string) => {
+    await page.setContent(html);
+    return probe.run({ page, scope, mode: "fixture" });
+  };
+  try {
+    const empty = `<main><header><button>Add</button></header><section><input type="search"><p>No saved projects yet. Add one.</p></section></main>`;
+    expect((await inspect(empty)).status).toBe("fail");
+    const filtered = '<section><input type="search"><h2>No matching projects found</h2><button>Clear filters</button></section>';
+    expect((await inspect(filtered)).status).toBe("pass");
+    expect((await inspect(filtered.replace("<button>", "<button disabled>"))).status).toBe("fail");
+    expect((await inspect("<section><h2>No saved projects yet</h2><button>Create project</button></section>")).status).toBe("pass");
+    for (const message of ["Nothing here yet", "Your library is empty", "No projects yet."]) {
+      expect((await inspect(`<section><h2>${message}</h2></section>`)).status).toBe("fail");
+      expect((await inspect(`<section><h2>${message}</h2><button>Create project</button></section>`)).status).toBe("pass");
+      expect((await inspect(`<section><h2>${message}</h2><button disabled>Create project</button></section>`)).status).toBe("fail");
+    }
+    expect((await inspect('<section><h2>No matching sounds</h2><button>Help</button></section>')).status).toBe("fail");
+    expect((await inspect('<section><p>No matching files</p><button aria-label="Reset filters"></button></section>')).status).toBe("pass");
+    for (const [notice, type, action] of [
+      ["No saved projects yet", "button", 'value="Create project"'],
+      ["No saved projects yet", "submit", 'value="Import project"'],
+      ["No matching files", "reset", 'value="Reset filters"'],
+      ["No saved projects yet", "image", 'alt="Add project"'],
+    ]) {
+      const view = `<section><h2>${notice}</h2><input type="${type}" ${action}></section>`;
+      expect((await inspect(view)).status).toBe("pass");
+      expect((await inspect(view.replace("<input", "<input disabled"))).status).toBe("fail");
+    }
+    for (const field of ["<select><option>Open</option></select>", "<input type=checkbox checked>"]) {
+      const result = `<section>${field}<h2>No projects found</h2><button>Clear filters</button></section>`;
+      expect((await inspect(result)).status).toBe("pass");
+      expect((await inspect(result.replace("Clear filters", "Reset password"))).status).toBe("fail");
+      expect((await inspect(result.replace("<button>", "<button disabled>"))).status).toBe("fail");
+      expect((await inspect(result.replace("No projects found", "No projects yet"))).status).toBe("fail");
+    }
+    for (const graphic of [
+      '<img src="data:," alt="Create project">',
+      '<svg width="24" height="24"><title>Create project</title><circle r="8"/></svg>',
+      '<span role="img" aria-label="Create project">+</span>',
+    ]) {
+      const panel = `<section><h2>No projects yet.</h2><button>${graphic}</button></section>`;
+      expect((await inspect(panel)).status).toBe("pass");
+      for (const invalid of [
+        panel.replace("<button>", '<button aria-label="Help">'),
+        panel.replace("<button>", "<button disabled>"),
+        panel.replace("<button>", '<button><span aria-hidden="true">').replace("</button>", "</span></button>"),
+      ]) expect((await inspect(invalid)).status).toBe("fail");
+    }
+    const members = "<section><h2>No members yet</h2><button>Invite people</button></section>";
+    expect((await inspect(members)).status).toBe("pass");
+    expect((await inspect(members.replace("<button>", "<button disabled>"))).status).toBe("fail");
+    expect((await inspect(members.replace("No members yet", "No matching members"))).status).toBe("fail");
+    const nested = "<main><div><div><h2>No projects yet.</h2></div><button>Create project</button></div></main>";
+    expect((await inspect(nested)).status).toBe("pass");
+    expect((await inspect(nested.replace("<button>", "<header><button>").replace("</button>", "</button></header>"))).status).toBe("fail");
+    expect((await inspect("<p>No projects yet.</p>")).status).toBe("fail");
+    expect((await inspect("<p>No changes yet.</p>")).status).toBe("not-applicable");
+  } finally {
+    await page.close();
   }
-  expect((await runProbe('<section><h2>No matching sounds</h2><button>Help</button></section>', false, "UI-293")).status).toBe("fail");
-  expect((await runProbe('<section><p>No matching files</p><button aria-label="Reset filters"></button></section>', false, "UI-293")).status).toBe("pass");
-  for (const [notice, type, action] of [
-    ["No saved projects yet", "button", 'value="Create project"'],
-    ["No saved projects yet", "submit", 'value="Import project"'],
-    ["No matching files", "reset", 'value="Reset filters"'],
-    ["No saved projects yet", "image", 'alt="Add project"'],
-  ]) {
-    const view = `<section><h2>${notice}</h2><input type="${type}" ${action}></section>`;
-    expect((await runProbe(view, false, "UI-293")).status).toBe("pass");
-    expect((await runProbe(view.replace("<input", "<input disabled"), false, "UI-293")).status).toBe("fail");
-  }
-  for (const field of ["<select><option>Open</option></select>", "<input type=checkbox checked>"]) {
-    const result = `<section>${field}<h2>No projects found</h2><button>Clear filters</button></section>`;
-    expect((await runProbe(result, false, "UI-293")).status).toBe("pass");
-    expect((await runProbe(result.replace("Clear filters", "Reset password"), false, "UI-293")).status).toBe("fail");
-    expect((await runProbe(result.replace("<button>", "<button disabled>"), false, "UI-293")).status).toBe("fail");
-    expect((await runProbe(result.replace("No projects found", "No projects yet"), false, "UI-293")).status).toBe("fail");
-  }
-  for (const graphic of [
-    '<img src="data:," alt="Create project">',
-    '<svg width="24" height="24"><title>Create project</title><circle r="8"/></svg>',
-    '<span role="img" aria-label="Create project">+</span>',
-  ]) {
-    const panel = `<section><h2>No projects yet.</h2><button>${graphic}</button></section>`;
-    expect((await runProbe(panel, false, "UI-293")).status).toBe("pass");
-    for (const invalid of [
-      panel.replace("<button>", '<button aria-label="Help">'),
-      panel.replace("<button>", "<button disabled>"),
-      panel.replace("<button>", '<button><span aria-hidden="true">').replace("</button>", "</span></button>"),
-    ]) expect((await runProbe(invalid, false, "UI-293")).status).toBe("fail");
-  }
-  const members = "<section><h2>No members yet</h2><button>Invite people</button></section>";
-  expect((await runProbe(members, false, "UI-293")).status).toBe("pass");
-  expect((await runProbe(members.replace("<button>", "<button disabled>"), false, "UI-293")).status).toBe("fail");
-  expect((await runProbe(members.replace("No members yet", "No matching members"), false, "UI-293")).status).toBe("fail");
-  const nested = "<main><div><div><h2>No projects yet.</h2></div><button>Create project</button></div></main>";
-  expect((await runProbe(nested, false, "UI-293")).status).toBe("pass");
-  expect((await runProbe(nested.replace("<button>", "<header><button>").replace("</button>", "</button></header>"), false, "UI-293")).status).toBe("fail");
-  expect((await runProbe("<p>No projects yet.</p>", false, "UI-293")).status).toBe("fail");
-  expect((await runProbe("<p>No changes yet.</p>", false, "UI-293")).status).toBe("not-applicable");
 });
 
 test("UI-167 keeps announced internal navigation in the same tab but allows external reference documents", async () => {
