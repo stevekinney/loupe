@@ -895,10 +895,13 @@ export const probes: Probe[] = [
         for (const notice of root.querySelectorAll<HTMLElement>("p,h1,h2,h3,h4,[role=status],[role=heading]")) {
           const text = (notice.innerText || notice.textContent || "").trim();
           if (!visible(notice) || !(emptyMessage.test(text) || generic.test(text))) continue;
-          const panel = notice.closest('main,section,article,aside,[role=region],[role=main],[role=list],dialog') ?? root;
-          const local = notice.closest('[role=region],section,article') ?? notice.parentElement ?? panel;
+          const regions = 'main,section,article,aside,[role=region],[role=main],[role=list],dialog';
+          const panel = notice.closest(regions) ?? root;
           const search = panel.querySelector('input[type=search],[role=searchbox]');
-          const controls = [...local.querySelectorAll<HTMLElement>('a[href],button,[role=button]')];
+          // Text and actions may have separate wrappers. Stay within the same collection
+          // and never use another region's action to satisfy this notice.
+          const controls = [...panel.querySelectorAll<HTMLElement>('a[href],button,[role=button]')]
+            .filter((control) => root.contains(control) && (control.closest(regions) ?? root) === panel);
           const label = (control: HTMLElement) => control.getAttribute("aria-label") || control.innerText;
           const create = /\b(create|import|add|start|new|save|upload|open|browse|choose|connect|load)\b/i;
           // A plural collection can be empty even when the whole action area was omitted.

@@ -25,7 +25,10 @@ export function observeControls(root: Element) {
       textWidth: lengths.reduce((sum, length) => sum + length, 0) });
   }
   const bars = [];
-  for (const bar of root.querySelectorAll<HTMLElement>('nav, [role=navigation], [role=tablist]')) {
+  const navigation = 'nav, [role=navigation], [role=tablist]';
+  const regions = [...root.querySelectorAll<HTMLElement>(navigation)];
+  if (root instanceof HTMLElement && root.matches(navigation)) regions.unshift(root);
+  for (const bar of regions) {
     if (!visible(bar)) continue;
     const candidates = [...bar.querySelectorAll<HTMLElement>('a[href],[role=tab],[role=radio],button[aria-pressed]')].filter(visible);
     const groups = new Map<Element, HTMLElement[]>();

@@ -360,10 +360,12 @@ export const probes: Probe[] = [
                 const actions = [...row.querySelectorAll<HTMLElement>(
                   ':scope > button, :scope > [role=button], :scope > [role=group] > button',
                 )].filter((button) => !wrapper.contains(button) && visible(button) && button.innerText.trim());
+                const fieldBox = wrapper.getBoundingClientRect();
                 for (const action of actions) {
                   const box = action.getBoundingClientRect();
                   if (box.left < input.right && box.right > input.left) continue;
-                  if (Math.min(box.bottom, input.bottom) - Math.max(box.top, input.top) < Math.min(box.height, input.height) / 2) continue;
+                  // Row membership comes from the labeled field. A button can sit entirely beside its label.
+                  if (box.bottom <= fieldBox.top || box.top >= fieldBox.bottom) continue;
                   checked++;
                   const shift = (box.top + box.bottom - input.top - input.bottom) / 2;
                   if (Math.min(Math.abs(shift), Math.abs(box.bottom - input.bottom), Math.abs(box.top - input.top)) > 2)

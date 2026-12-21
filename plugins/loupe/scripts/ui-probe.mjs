@@ -5198,11 +5198,12 @@ var probes2 = [
               if (!style.display.includes("grid") && !(style.display.includes("flex") && style.flexDirection.startsWith("row")))
                 continue;
               const actions = [...row.querySelectorAll(":scope > button, :scope > [role=button], :scope > [role=group] > button")].filter((button) => !wrapper.contains(button) && visible(button) && button.innerText.trim());
+              const fieldBox = wrapper.getBoundingClientRect();
               for (const action of actions) {
                 const box = action.getBoundingClientRect();
                 if (box.left < input.right && box.right > input.left)
                   continue;
-                if (Math.min(box.bottom, input.bottom) - Math.max(box.top, input.top) < Math.min(box.height, input.height) / 2)
+                if (box.bottom <= fieldBox.top || box.top >= fieldBox.bottom)
                   continue;
                 checked++;
                 const shift = (box.top + box.bottom - input.top - input.bottom) / 2;
@@ -8899,7 +8900,11 @@ function observeControls(root) {
     });
   }
   const bars = [];
-  for (const bar of root.querySelectorAll("nav, [role=navigation], [role=tablist]")) {
+  const navigation = "nav, [role=navigation], [role=tablist]";
+  const regions = [...root.querySelectorAll(navigation)];
+  if (root instanceof HTMLElement && root.matches(navigation))
+    regions.unshift(root);
+  for (const bar of regions) {
     if (!visible(bar))
       continue;
     const candidates = [...bar.querySelectorAll("a[href],[role=tab],[role=radio],button[aria-pressed]")].filter(visible);
@@ -11768,10 +11773,10 @@ var probes9 = [
           const text = (notice.innerText || notice.textContent || "").trim();
           if (!visible(notice) || !(emptyMessage.test(text) || generic.test(text)))
             continue;
-          const panel = notice.closest("main,section,article,aside,[role=region],[role=main],[role=list],dialog") ?? root;
-          const local = notice.closest("[role=region],section,article") ?? notice.parentElement ?? panel;
+          const regions = "main,section,article,aside,[role=region],[role=main],[role=list],dialog";
+          const panel = notice.closest(regions) ?? root;
           const search = panel.querySelector("input[type=search],[role=searchbox]");
-          const controls = [...local.querySelectorAll("a[href],button,[role=button]")];
+          const controls = [...panel.querySelectorAll("a[href],button,[role=button]")].filter((control) => root.contains(control) && (control.closest(regions) ?? root) === panel);
           const label = (control) => control.getAttribute("aria-label") || control.innerText;
           const create = /\b(create|import|add|start|new|save|upload|open|browse|choose|connect|load)\b/i;
           const collection = /^no (?!changes?\b|updates?\b|errors?\b|warnings?\b)[\w ’'-]+s (?:yet|found|available|to show|here)\b/i.test(text);
