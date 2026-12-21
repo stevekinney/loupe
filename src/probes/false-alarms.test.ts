@@ -1608,3 +1608,23 @@ test("UI-291 finds stacked search and toggle controls with unused space in the s
   for (const html of [filter(320, false), filter(1080, true)])
     expect((await runProbe(html, false, "UI-291")).status).not.toBe("fail");
 });
+
+test("UI-294 distinguishes contextual help from support actions and requires a named, visible cue", async () => {
+  for (const markup of [
+    '<button>FX order help</button><button>Add order to sound</button>',
+    '<button aria-label="Help with invoices"><span hidden>?</span></button>',
+    '<span role="button" tabindex="0">Export help</span>',
+    '<button title="Help with invoices"><svg hidden width="12" height="12"></svg></button>',
+    '<button>?</button>',
+    '<button aria-label="Help">?</button>',
+  ]) expect((await runProbe(markup, false, "UI-294")).status).toBe("fail");
+  for (const markup of [
+    '<button aria-label="How effect order works"><span aria-hidden="true">?</span></button>',
+    '<button aria-label="Help with invoices"><svg width="16" height="16"><text y="12">?</text></svg></button>',
+    '<span id="topic">Export help</span><button aria-labelledby="topic">?</button>',
+    '<button title="Export help">?</button>',
+    '<style>button::before{content:"?"}</style><button>Sorting help</button>',
+  ]) expect((await runProbe(markup, false, "UI-294")).status).toBe("pass");
+  const unrelated = '<nav><a href="/help">Help</a></nav><button>Contact support</button><button>Get help</button><button>Need help?</button><button hidden>Export help</button>';
+  expect((await runProbe(unrelated, false, "UI-294")).status).toBe("not-applicable");
+});
