@@ -2056,5 +2056,12 @@
     "category": "layers",
     "tier": "dom",
     "card": "references/layers.md"
+  },
+  {
+    "id": "UI-298",
+    "title": "A short window cuts off the controls at the bottom",
+    "category": "display",
+    "tier": "dom",
+    "card": "references/display.md"
   }
 ]

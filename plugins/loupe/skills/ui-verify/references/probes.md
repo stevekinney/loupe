@@ -17,6 +17,10 @@ UI-290 and UI-291 run in the default rendered checks. Include the whole app fram
 
 UI-297 also runs in the default rendered checks, and it reads the page as it is. Give it a state that scrolls itself, such as a link to one row, a chat that opens at its end, or a `--step` that moves focus to the last control. UI-296 clicks each disclosure to measure the movement frame by frame, so it runs only when you name it or its area (`--category overflow`).
 
+UI-298 runs in the default rendered checks at every capture size. It sets the window to 640x400 and 844x390 itself, compares what can be reached there with the same page 900px tall, and then puts the window and every scroll position back. It scrolls nothing and clicks nothing. It leaves dialogs to UI-105. A canvas board can't change its height, so the check is reported there as not verified.
+
+UI-145 reloads the page with every image failing, so it runs only when you name it or its area (`--category media`). Run it on any page with image cards or a video poster. The default checks report a poster that answers with an error such as 404, as a failed request. Only UI-145 reports one that answers with something other than an image, or a video that changes shape without its poster.
+
 The standalone command checks the starting view and each [expanded panel](capture.md#expanded-panels) in scope. It returns one result per rule. A failure in any panel wins, followed by an unverified state, a pass, then not applicable. Failure details name the panel. For screenshots and a separate result for every state, use `ui-verify capture`.
 
 Pick the categories from the areas in question, the same way the `ui-rules` skill picks reference cards.

@@ -6,7 +6,7 @@ description: Use while designing, writing, or editing user-interface code, style
 
 # Interface rules
 
-This skill holds 294 rules for interface work, one per known defect, grouped into reference cards by area. Each rule says why the defect fails, what the fix does, and how to check for it, with a pass condition you can measure or a question a reviewer can answer.
+This skill holds 295 rules for interface work, one per known defect, grouped into reference cards by area. Each rule says why the defect fails, what the fix does, and how to check for it, with a pass condition you can measure or a question a reviewer can answer.
 
 ## Precedence
 
@@ -73,7 +73,7 @@ These cards say what must be true of the result. They don't teach how to build a
 | [Form mechanics](references/formmech.md) | 12 | Form wiring that looks right and behaves wrong: the wrong button submits, the wrong field turns red. |
 | [State and timing](references/async.md) | 10 | Interfaces that tell the wrong story once requests are slow, fail, or arrive out of order. |
 | [Data integrity](references/values.md) | 10 | Numbers that are formatted, sorted, or masked into something untrue. |
-| [Zoom and display settings](references/display.md) | 11 | Layouts that break when people zoom, enlarge text, or turn on high contrast. |
+| [Zoom and display settings](references/display.md) | 12 | Layouts that break when people zoom, enlarge text, or turn on high contrast. |
 | [Layers and scrolling](references/layers.md) | 11 | Stacking, sticking, and scrolling that behave differently from what anyone intended. |
 | [Rich inputs](references/rich.md) | 10 | Uploads, pickers, and specialty fields that make simple input slow or impossible. |
 | [Search and lists](references/search.md) | 10 | Finding, filtering, and acting on many items at once. |

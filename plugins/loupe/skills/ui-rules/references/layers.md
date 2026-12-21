@@ -79,6 +79,6 @@ Stacking, sticking, and scrolling that behave differently from what anyone inten
 ### UI-297 A clipped region that scrolled and can't be scrolled back
 
 - **Why it fails**: `overflow: hidden` removes the scrollbar, not the scrolling. A script or a focus change that brings a row into view also moves the frame around it, and the page title ends up half hidden under the top bar.
-- **Fix**: Use `overflow: clip` on a frame that should never scroll, and remove the spacer or margin that overflows it. Use `overflow: auto` when people need the rest.
+- **Fix**: Remove the spacer or margin that overflows the frame, so there is nothing to scroll. `overflow: clip` also stops a script from moving it, but it cuts off whatever doesn't fit, so keep `overflow: auto` for windows too short to hold the content (UI-298).
 - **Check** (Rendered measurement): Load a page that brings something into view, such as a link to one row or a chat that opens at its end. For each region at least half the viewport's height with a computed overflow of hidden, read scrollTop and scrollLeft and look for text or controls cut off at its starting edge. Skip carousels, pagers, text fields, a page locked behind a modal, and any region with half a view or more left to scroll.
 - **Passes when**: No such region has a scroll offset of 1px or more that cuts more than 1px off text or a control at its starting edge.

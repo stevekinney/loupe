@@ -1,6 +1,6 @@
 # The Loupe catalog
 
-Every defect Loupe looks for: 294 rules in 25 areas. Each rule names the defect, why it fails the person using the screen, and the fix, with a picture of the defect on the left and the fixed version on the right. This page is generated from `src/catalog/defects.json`; don't edit it by hand.
+Every defect Loupe looks for: 295 rules in 25 areas. Each rule names the defect, why it fails the person using the screen, and the fix, with a picture of the defect on the left and the fixed version on the right. This page is generated from `src/catalog/defects.json`; don't edit it by hand.
 
 The pictures are screenshots of `fixtures/specimens.html`, which holds every rule as a planted defect beside its fixed control. Open it from a checkout to try the ones that respond to hover, focus or typing. A still can't show a defect that only appears on interaction, at another width, or over time, so some pairs look alike.
 
@@ -9,7 +9,7 @@ The pictures are screenshots of `fixtures/specimens.html`, which holds every rul
 | Check | Rules |
 | :-- | --: |
 | Source pattern | 15 |
-| Rendered measurement | 117 |
+| Rendered measurement | 118 |
 | Accessibility engine | 11 |
 | Scripted interaction | 117 |
 | Human judgment | 34 |
@@ -40,7 +40,7 @@ A source pattern is a search over the changed files. A rendered measurement read
 | [Form mechanics](#form-mechanics) | 12 | Form wiring that looks right and behaves wrong: the wrong button submits, the wrong field turns red. |
 | [State and timing](#state-and-timing) | 10 | Interfaces that tell the wrong story once requests are slow, fail, or arrive out of order. |
 | [Data integrity](#data-integrity) | 10 | Numbers that are formatted, sorted, or masked into something untrue. |
-| [Zoom and display settings](#zoom-and-display-settings) | 11 | Layouts that break when people zoom, enlarge text, or turn on high contrast. |
+| [Zoom and display settings](#zoom-and-display-settings) | 12 | Layouts that break when people zoom, enlarge text, or turn on high contrast. |
 | [Layers and scrolling](#layers-and-scrolling) | 11 | Stacking, sticking, and scrolling that behave differently from what anyone intended. |
 | [Rich inputs](#rich-inputs) | 10 | Uploads, pickers, and specialty fields that make simple input slow or impossible. |
 | [Search and lists](#search-and-lists) | 10 | Finding, filtering, and acting on many items at once. |
@@ -1648,6 +1648,12 @@ The card starts at opacity: 0 and fades in. With reduced motion on, the fade is 
 
 ![Content that never appears with reduced motion: the defect on the left, the fix on the right](fixtures/catalog/UI-265.png)
 
+### UI-298 A short window cuts off the controls at the bottom
+
+The page stops shrinking at a minimum height and the frame around it clips the rest. On a phone held sideways, or a laptop at 200% zoom, the message box and its Send button are below the edge and nothing scrolls to them. The fix: Let the content shrink to the frame, with one list inside that scrolls. Where it has a minimum height, give the frame `overflow: auto` in windows shorter than that. Checked by: rendered measurement.
+
+![A short window cuts off the controls at the bottom: the defect on the left, the fix on the right](fixtures/catalog/UI-298.png)
+
 ## Layers and scrolling
 
 Stacking, sticking, and scrolling that behave differently from what anyone intended. The checks and pass conditions are in the [Layers and scrolling card](plugins/loupe/skills/ui-rules/references/layers.md).
@@ -1714,7 +1720,7 @@ The panel scrolls, and so does the page, and so does the code block inside the p
 
 ### UI-297 A clipped region that scrolled and can't be scrolled back
 
-`overflow: hidden` removes the scrollbar, not the scrolling. A script or a focus change that brings a row into view also moves the frame around it, and the page title ends up half hidden under the top bar. The fix: Use `overflow: clip` on a frame that should never scroll, and remove the spacer or margin that overflows it. Use `overflow: auto` when people need the rest. Checked by: rendered measurement.
+`overflow: hidden` removes the scrollbar, not the scrolling. A script or a focus change that brings a row into view also moves the frame around it, and the page title ends up half hidden under the top bar. The fix: Remove the spacer or margin that overflows the frame, so there is nothing to scroll. `overflow: clip` also stops a script from moving it, but it cuts off whatever doesn't fit, so keep `overflow: auto` for windows too short to hold the content (UI-298). Checked by: rendered measurement.
 
 ![A clipped region that scrolled and can't be scrolled back: the defect on the left, the fix on the right](fixtures/catalog/UI-297.png)
 

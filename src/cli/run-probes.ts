@@ -223,7 +223,7 @@ async function runProbe(
     if (result.status === "pass" && (refusedResizes.get(page) ?? 0) > before)
       return {
         status: "not-verified",
-        reason: `A canvas board has one width (${options.width} px). This check rotates the viewport, so it could not run.`,
+        reason: `A canvas board has one width (${options.width} px). This check rotates the viewport or makes it short, so it could not run.`,
       };
     return result;
   } catch (error) {

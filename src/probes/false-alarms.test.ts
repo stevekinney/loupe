@@ -2090,3 +2090,165 @@ test("UI-145 leaves the shape of a video that plays by itself alone, and still c
 test("UI-145 leaves a video without a poster alone", async () => {
   expect((await measurePoster(sized)).status).toBe("not-applicable");
 });
+
+// UI-298 compares what a person can reach in a tall window and in a short one. The frame below clips, and `inside`
+// stops shrinking at 448px, so whatever sits at its bottom is lost in a short window unless something scrolls.
+const shell = (frame: string, inside: string, after = "") => `
+  <style>
+    * { box-sizing: border-box }
+    html, body { height: 100%; margin: 0; font: 16px/24px system-ui }
+    .shell { height: 100%; display: grid; grid-template-rows: 48px minmax(0, 1fr) }
+    .frame { min-height: 0; overflow: clip; ${frame} }
+    .inside { height: max(448px, 100%); display: flex; flex-direction: column; justify-content: space-between }
+    button { min-height: 40px }
+  </style>
+  <div class="shell"><header>Workspace</header><main class="frame">${inside}</main></div>${after}`;
+const lowComposer = `<div class="inside"><h1>Chat</h1><button>Send</button></div>`;
+
+test("UI-298 fails a frame that clips its bottom controls in a short window, and names both", async () => {
+  const result = await measure("UI-298", shell("", lowComposer));
+  expect(result.status === "fail" && result.findings.map((finding) => finding.message)).toEqual([
+    `at 640x400, "Send" sits at 456 to 496px but main.frame shows only 48 to 400px, which can't scroll (overflow: clip)`,
+    `at 844x390, "Send" sits at 456 to 496px but main.frame shows only 48 to 390px, which can't scroll (overflow: clip)`,
+  ]);
+  expect((await measure("UI-298", shell("overflow: hidden", lowComposer))).status).toBe("fail");
+});
+
+test("UI-298 fails a page that hides its own overflow, and a fixed panel taller than the short window", async () => {
+  const page = await measure(
+    "UI-298",
+    `<style>html, body { height: 100%; margin: 0 } body { overflow: hidden } main { height: 100%; min-height: 480px; display: flex; flex-direction: column; justify-content: space-between }</style><main><h1>Timer</h1><button>Start</button></main>`,
+  );
+  expect(page.status === "fail" && page.findings[0]!.message).toContain("the page can't scroll (overflow: hidden on body)");
+  const panel = await measure(
+    "UI-298",
+    `<main><p>Orders</p></main><aside style="position:fixed;top:0;right:0;width:240px;height:480px;display:flex;flex-direction:column;justify-content:space-between"><h2>Filters</h2><button>Apply</button></aside>`,
+  );
+  expect(panel.status === "fail" && panel.findings[0]!.message).toContain("scrolling doesn't move it");
+});
+
+test("UI-298 fails controls that an inner scroller can't bring back into a clipped frame", async () => {
+  const rows = Array.from({ length: 30 }, (_, row) => `<p><button>Order ${row}</button></p>`).join("");
+  const result = await measure(
+    "UI-298",
+    shell("", `<div class="inside"><div style="flex:1;min-height:0;overflow:auto">${rows}</div></div>`),
+  );
+  expect(result.status === "fail" && result.findings[0]!.message).toContain('"Order 29"');
+});
+
+test("UI-298 passes when the frame, the page or an inner scroller can bring the control back", async () => {
+  expect(await measure("UI-298", shell("overflow: auto", lowComposer))).toEqual({ status: "pass" });
+  expect(await measure("UI-298", `<main style="min-height:700px;display:grid;align-content:space-between"><h1>Chat</h1><button>Send</button></main>`)).toEqual({ status: "pass" });
+  const rows = Array.from({ length: 40 }, (_, row) => `<p><button>Order ${row}</button></p>`).join("");
+  expect(
+    await measure("UI-298", shell("", `<div style="height:100%;overflow:auto">${rows}</div>`)),
+  ).toEqual({ status: "pass" });
+  // A list that grows upwards counts its offset from zero down.
+  expect(
+    await measure("UI-298", shell("", `<div style="height:100%;overflow:auto;display:flex;flex-direction:column-reverse">${rows}</div>`)),
+  ).toEqual({ status: "pass" });
+});
+
+test("UI-298 passes controls that are out of sight at every height", async () => {
+  expect(
+    await measure(
+      "UI-298",
+      shell(
+        "position: relative",
+        `<div style="position:absolute;top:100%"><button>Parked sheet</button></div>
+         <div hidden><button>Closed menu</button></div>
+         <div style="height:0;overflow:hidden"><button>Closed panel</button></div>
+         <button style="position:absolute;top:420px;clip-path:inset(50%);width:1px;height:1px">Hidden label</button>
+         <button style="position:absolute;top:420px;opacity:0">Unseen</button>
+         <button style="position:absolute;top:420px" disabled>Not yet</button>`,
+        `<a href="#main" style="position:absolute;top:-60px">Skip to content</a>
+         <nav style="position:fixed;top:0;left:0;width:280px;height:600px;transform:translateX(-100%)"><a href="#a" style="position:absolute;bottom:0">Settings</a></nav>
+         <div style="position:fixed;left:0;right:0;bottom:0;transform:translateY(100%)"><button>Closed sheet</button></div>`,
+      ),
+    ),
+  ).toEqual({ status: "not-applicable", reason: "No control in scope is within reach at an ordinary window height." });
+});
+
+test("UI-298 passes a carousel, a map and a preview that opens in full", async () => {
+  const slides = Array.from({ length: 4 }, (_, slide) => `<div style="flex:none;width:100%;height:100%"><button>Buy ${slide}</button></div>`).join("");
+  expect(await measure("UI-298", shell("", `<div style="height:100%;overflow:hidden;display:flex">${slides}</div>`))).toEqual({ status: "pass" });
+  const pages = Array.from({ length: 4 }, (_, slide) => `<div style="height:300px"><button style="margin-top:200px">Plan ${slide}</button></div>`).join("");
+  expect(
+    await measure("UI-298", `<div><div style="height:80vh;overflow:hidden">${pages}</div><button aria-label="Next slide">Down</button></div>`),
+  ).toEqual({ status: "pass" });
+  expect(
+    await measure("UI-298", `<div style="height:80vh;overflow:hidden;position:relative;cursor:grab"><button style="position:absolute;top:500px">Harbor</button></div>`),
+  ).toEqual({ status: "pass" });
+  expect(
+    await measure("UI-298", `<article><div style="max-height:60vh;overflow:hidden"><p style="height:440px">Terms</p><a href="#fees">Fees</a></div><button>Show more</button></article>`),
+  ).toEqual({ status: "pass" });
+});
+
+test("UI-298 leaves the page behind a modal or a full-screen drawer alone", async () => {
+  const locked = `<style>html, body { height: 100%; margin: 0 } body { overflow: hidden } button { min-height: 40px }</style><main><div style="height:600px"></div><button>Send</button></main>`;
+  expect((await measure("UI-298", locked)).status).toBe("fail");
+  expect(
+    await measure("UI-298", `${locked}<dialog><div style="max-height:200px;overflow:auto"><div style="height:600px"></div><button>Accept</button></div></dialog><script>document.querySelector("dialog").showModal()</script>`),
+  ).toEqual({ status: "pass" });
+  expect(await measure("UI-298", `${locked}<div style="position:fixed;inset:0;background:#0008"></div>`)).toEqual({ status: "pass" });
+});
+
+test("UI-298 passes controls a short window removes on purpose, and bars that stay in view", async () => {
+  expect(
+    await measure("UI-298", shell("", `<style>@media (max-height: 500px) { .extra { display: none } }</style><div class="inside"><h1>Chat</h1><button class="extra">Attach</button></div>`)),
+  ).toEqual({ status: "pass" });
+  expect(
+    await measure("UI-298", shell("", `<div style="height:100%"><h1>Chat</h1><button id="late" style="margin-top:380px">Attach</button></div><script>addEventListener("resize", () => setTimeout(() => { document.getElementById("late").hidden = innerHeight < 500 }, 150))</script>`)),
+  ).toEqual({ status: "pass" });
+  expect(
+    await measure(
+      "UI-298",
+      `<header style="position:sticky;top:0"><button>Menu</button></header><main style="height:2000px"><p>Orders</p></main><footer style="position:sticky;bottom:0"><button>Save</button></footer><div style="position:fixed;bottom:0;right:0"><button>Help</button></div>`,
+    ),
+  ).toEqual({ status: "pass" });
+});
+
+test("UI-298 measures the layout a short window ends at, not the slide there, and clicks nothing", async () => {
+  const sliding = shell(
+    "",
+    `<style>.inside { height: 100% } .low { min-height: 40px; transition: transform 4s } @media (min-height: 500px) { .low { transform: translateY(-300px) } }</style>
+     <div class="inside"><h1>Chat</h1><button class="low" onclick="document.title = 'pressed'">Send</button></div>`,
+  );
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  try {
+    await page.setContent(`<!doctype html><html lang="en"><title>Page</title>${sliding}</html>`);
+    expect(await selectProbes("UI-298")[0]!.run({ page, scope: page.locator("body"), mode: "page" })).toEqual({ status: "pass" });
+    expect(await page.title()).toBe("Page");
+  } finally {
+    await page.close();
+  }
+  // A 4 second slide that ends under the edge is judged where it ends as well.
+  const under = shell(
+    "",
+    `<style>.low { min-height: 40px; transition: transform 4s } @media (max-height: 500px) { .low { transform: translateY(300px) } }</style><h1>Chat</h1><button class="low">Send</button>`,
+  );
+  expect((await measure("UI-298", under)).status).toBe("fail");
+});
+
+test("UI-298 puts the window size and every scroll offset back, so later rules measure the same page", async () => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  try {
+    await page.goto(new URL("../../fixtures/pages/UI-297/defect.html", import.meta.url).href);
+    const read = () =>
+      page.evaluate(() => ({
+        size: [innerWidth, innerHeight],
+        offsets: [...document.querySelectorAll("*")].map((element) => [element.scrollTop, element.scrollLeft]),
+        html: document.documentElement.outerHTML,
+      }));
+    const before = await read();
+    const context = { page, scope: page.locator("body"), mode: "page" as const };
+    const [clipped] = selectProbes("UI-297");
+    const first = await clipped!.run(context);
+    await selectProbes("UI-298")[0]!.run(context);
+    expect(await read()).toEqual(before);
+    expect(await clipped!.run(context)).toEqual(first);
+    expect(first.status).toBe("fail");
+  } finally {
+    await page.close();
+  }
+});

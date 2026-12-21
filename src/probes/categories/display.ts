@@ -1,4 +1,5 @@
 import type { Finding, Probe, ProbeResult } from "../types";
+import { rememberScroll, resizeAndFinish } from "../page-state";
 
 const done = (findings: Finding[]): ProbeResult =>
   findings.length > 0 ? { status: "fail", findings } : { status: "pass" };
@@ -10,6 +11,409 @@ const nextFrames = (page: import("playwright").Page) =>
         requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
       ),
   );
+
+/** Where a control sits and, when no scrolling brings it fully into view, the box that cuts it off. */
+type Reach = {
+  name: string;
+  top: number;
+  bottom: number;
+  cut: null | {
+    box: Element;
+    label: string;
+    from: number;
+    to: number;
+    why: string;
+  };
+};
+
+type ShortWindow = {
+  remember(): number;
+  compare(): number;
+  confirm(): { message: string; element: string }[];
+};
+
+/**
+ * Runs in the page. Works out, without scrolling anything, whether a person can bring each control fully into view:
+ * it walks out from the control through the boxes that hold it and keeps the range of positions the control can take.
+ * A box that scrolls widens the range by what is left to scroll; every box then cuts the range to what it shows.
+ * `overflow: hidden` counts as a box that can't scroll, because it gives people no way to do it.
+ */
+function installShortWindow(root: Element): ShortWindow {
+  const controls =
+    "a[href], button, input:not([type=hidden]), select, textarea, summary, [role=button], [role=link], [role=checkbox], [role=radio], [role=switch], [role=tab], [role=textbox], [contenteditable=true], [contenteditable='']";
+  // An open dialog is measured by UI-105, and a menu is placed again by a script each time it opens.
+  const layers =
+    "dialog, [role=dialog], [role=alertdialog], [role=menu], [role=listbox], [role=tooltip], [popover]";
+  const page = document.scrollingElement ?? document.documentElement;
+  let styles = new Map<Element, CSSStyleDeclaration>();
+  const styleOf = (element: Element) => {
+    let style = styles.get(element);
+    if (!style) styles.set(element, (style = getComputedStyle(element)));
+    return style;
+  };
+  const describe = (element: Element) =>
+    `${element.tagName.toLowerCase()}${element.id ? `#${element.id}` : ""}${element.getAttribute("class") ? `.${element.getAttribute("class")!.trim().split(/\s+/).join(".")}` : ""}`;
+  const nameOf = (control: Element) =>
+    (
+      control.getAttribute("aria-label") ||
+      (control as HTMLInputElement).labels?.[0]?.textContent ||
+      control.textContent?.trim() ||
+      control.getAttribute("placeholder") ||
+      control.getAttribute("title") ||
+      (control as HTMLInputElement).value ||
+      control.tagName.toLowerCase()
+    )
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 40);
+  /** The element whose overflow the browser applies to the window instead of to the element's own box. */
+  const windowOwner = () => {
+    const html = styleOf(document.documentElement);
+    return html.overflowX === "visible" && html.overflowY === "visible"
+      ? document.body
+      : document.documentElement;
+  };
+  const holdsFixed = (style: CSSStyleDeclaration) =>
+    style.transform !== "none" ||
+    style.translate !== "none" ||
+    style.rotate !== "none" ||
+    style.scale !== "none" ||
+    style.perspective !== "none" ||
+    style.filter !== "none" ||
+    (style.backdropFilter ?? "none") !== "none" ||
+    /transform|perspective|filter/.test(style.willChange) ||
+    /paint|layout|strict|content/.test(style.contain);
+
+  /** Null when the control is not on show at all: hidden, disabled, or parked off to the side. */
+  const reachOf = (control: Element): Reach | null => {
+    if (
+      !control.isConnected ||
+      !(control as HTMLElement).checkVisibility({
+        visibilityProperty: true,
+        opacityProperty: true,
+      }) ||
+      control.matches(":disabled, [aria-disabled=true]") ||
+      control.closest(`[inert], [aria-hidden=true], ${layers}`)
+    )
+      return null;
+    const rect = control.getBoundingClientRect();
+    if (rect.width < 4 || rect.height < 4) return null;
+    const owner = windowOwner();
+    const middle = (rect.left + rect.right) / 2;
+    let low = rect.top;
+    let high = rect.top;
+    let needed = rect.height;
+    let scrollsSideways = false;
+    let position = "static";
+    let cut: Reach["cut"] = null;
+    /** Narrows the range to the box; the first box the control can't be fitted into is the one to report. */
+    const fit = (
+      box: Element,
+      label: string,
+      top: number,
+      height: number,
+      why: string,
+      canScroll: boolean,
+    ) => {
+      // A control taller than the box that scrolls it can still be read and used a part at a time.
+      if (canScroll && needed > height && height >= 24) needed = height;
+      const nextLow = Math.max(low, top - 1);
+      const nextHigh = Math.min(high, top + height - needed + 1);
+      if (nextLow > nextHigh && !cut)
+        cut = { box, label, from: top, to: top + height, why };
+      low = nextLow;
+      high = nextHigh;
+    };
+    for (
+      let element: Element | null = control;
+      element && element !== document.documentElement;
+      element = element.parentElement
+    ) {
+      const style = styleOf(element);
+      // The clip patterns that hide a label or a skip link from sight and leave it to a screen reader.
+      if (
+        style.position === "absolute" &&
+        (/^rect\(/.test(style.clip) ||
+          /^inset\((50|100)%/.test(style.clipPath))
+      )
+        return null;
+      if (element !== control) {
+        const holds =
+          position === "fixed"
+            ? holdsFixed(style)
+            : position === "absolute"
+              ? style.position !== "static" || holdsFixed(style)
+              : true;
+        if (!holds) continue;
+        if (
+          element !== owner &&
+          !/^(inline|contents)$/.test(style.display)
+        ) {
+          const box = element.getBoundingClientRect();
+          if (style.overflowX === "auto" || style.overflowX === "scroll")
+            scrollsSideways ||= element.scrollWidth > element.clientWidth;
+          else if (
+            style.overflowX !== "visible" &&
+            !scrollsSideways &&
+            (middle < box.left || middle > box.right)
+          )
+            return null;
+          if (style.overflowY !== "visible") {
+            const scrolls = /auto|scroll/.test(style.overflowY);
+            if (scrolls) {
+              const range = Math.max(
+                0,
+                element.scrollHeight - element.clientHeight,
+              );
+              // A list that grows upwards counts its scroll offset from zero down.
+              const reversed =
+                element.scrollTop < 0 ||
+                (/flex/.test(style.display) &&
+                  style.flexDirection === "column-reverse");
+              const scrolled = reversed
+                ? range + element.scrollTop
+                : element.scrollTop;
+              low -= range - scrolled;
+              high += scrolled;
+            }
+            fit(
+              element,
+              describe(element),
+              box.top + element.clientTop,
+              element.clientHeight,
+              scrolls
+                ? "which can't scroll far enough to show it"
+                : `which can't scroll (overflow: ${style.overflowY})`,
+              scrolls,
+            );
+          }
+        }
+      }
+      if (element === control || position !== "fixed" || holdsFixed(style))
+        position = style.position;
+    }
+    const fixed = position === "fixed";
+    const windowStyle = styleOf(owner);
+    const locked = /hidden|clip/.test(windowStyle.overflowY);
+    if (!fixed && !locked) {
+      const range = Math.max(0, page.scrollHeight - innerHeight);
+      low -= range - page.scrollTop;
+      high += page.scrollTop;
+    }
+    if (
+      !scrollsSideways &&
+      (middle < 0 ||
+        (middle > innerWidth &&
+          (fixed || /hidden|clip/.test(windowStyle.overflowX))))
+    )
+      return null;
+    fit(
+      page,
+      "the window",
+      0,
+      innerHeight,
+      fixed
+        ? "and it is fixed there, so scrolling doesn't move it"
+        : locked
+          ? `and the page can't scroll (overflow: ${windowStyle.overflowY} on ${describe(owner)})`
+          : "and the page can't scroll far enough to show it",
+      !fixed && !locked,
+    );
+    return { name: nameOf(control), top: rect.top, bottom: rect.bottom, cut };
+  };
+
+  /** The page behind an open modal or a full-screen drawer waits for it to close, so it owes nobody a scroll. */
+  const isCovered = (control: Element, box: Element) => {
+    if (document.querySelector("[data-scroll-locked]")) return true;
+    const shown = (element: Element) => element.checkVisibility();
+    if (
+      [...document.querySelectorAll("dialog:modal, [aria-modal=true]")].some(
+        (modal) => shown(modal) && !modal.contains(control),
+      )
+    )
+      return true;
+    if (
+      box === page &&
+      [
+        ...document.querySelectorAll(
+          "[role=dialog], [role=alertdialog], [role=menu], [role=listbox], [popover]:popover-open",
+        ),
+      ].some((layer) => shown(layer) && !layer.contains(control))
+    )
+      return true;
+    const area =
+      box === page
+        ? new DOMRect(0, 0, innerWidth, innerHeight)
+        : box.getBoundingClientRect();
+    let covered = 0;
+    for (const x of [0.2, 0.5, 0.8])
+      for (const y of [0.2, 0.5, 0.8]) {
+        let hit = document.elementFromPoint(
+          area.left + area.width * x,
+          area.top + area.height * y,
+        );
+        while (hit && styleOf(hit).position !== "fixed")
+          hit = hit.parentElement;
+        if (hit && !hit.contains(control) && !hit.contains(box)) covered += 1;
+      }
+    return covered >= 5;
+  };
+  const pager =
+    /^(next|previous|prev|newer|older|(next|previous) (page|slide|item|section|step)|scroll (up|down|back|forward)|(page|slide) (up|down|\d+))$/i;
+  const opener = /^(show|read|see|view|load) (more|all)\b|^expand\b/i;
+  /** A box that people move without a scrollbar, or that opens in full: a carousel, a map, a preview with Show more. */
+  const movedAnotherWay = (box: Element) => {
+    if (box === page) return false;
+    const style = styleOf(box);
+    if (style.scrollSnapType !== "none") return true;
+    if (/grab|move|all-scroll/.test(style.cursor)) return true;
+    if (style.touchAction === "none") return true;
+    if (box.closest("[aria-roledescription], [role=application]")) return true;
+    return [
+      ...(box.parentElement ?? box).querySelectorAll(
+        "button, a, summary, [role=button]",
+      ),
+    ].some((control) => {
+      const name = nameOf(control);
+      return (
+        opener.test(name) ||
+        (!box.contains(control) &&
+          (pager.test(name) ||
+            (box.id !== "" && control.getAttribute("aria-controls") === box.id)))
+      );
+    });
+  };
+
+  let current = new Map<Element, Reach>();
+  let tall = new Map<Element, Reach>();
+  let heights = new Map<Element, number>();
+  let lost = new Map<Element, Reach>();
+  let size = "";
+  const measure = () => {
+    styles = new Map();
+    current = new Map();
+    for (const control of root.querySelectorAll(controls)) {
+      const reach = reachOf(control);
+      if (reach) current.set(control, reach);
+    }
+  };
+  return {
+    /** Keeps what is within reach at the ordinary height, and returns how many controls that is. */
+    remember() {
+      measure();
+      tall = new Map([...current].filter(([, reach]) => !reach.cut));
+      heights = new Map();
+      for (const control of tall.keys())
+        for (
+          let element = control.parentElement;
+          element && !heights.has(element);
+          element = element.parentElement
+        )
+          heights.set(element, element.clientHeight);
+      return tall.size;
+    },
+    compare() {
+      measure();
+      size = `${innerWidth}x${innerHeight}`;
+      lost = new Map();
+      for (const [control, reach] of current) {
+        if (!reach.cut || !tall.has(control)) continue;
+        const { box } = reach.cut;
+        // A box that kept its height did not lose the control to the short window: a ticker or a slideshow moved on.
+        if (
+          box !== page &&
+          box.clientHeight >= (heights.get(box) ?? Infinity)
+        )
+          continue;
+        if (movedAnotherWay(box) || isCovered(control, box)) continue;
+        lost.set(control, reach);
+      }
+      return lost.size;
+    },
+    /** Back at the ordinary height, only a control that is within reach again was lost to the short window. */
+    confirm() {
+      measure();
+      const boxes = new Map<Element, Reach[]>();
+      for (const [control, reach] of lost) {
+        const again = current.get(control);
+        if (!again || again.cut) continue;
+        const list = boxes.get(reach.cut!.box) ?? [];
+        list.push(reach);
+        boxes.set(reach.cut!.box, list);
+      }
+      return [...boxes.values()].map((list) => {
+        const [first] = list;
+        const { label, from, to, why } = first!.cut!;
+        const others = list.slice(1, 4).map((reach) => `"${reach.name}"`);
+        const more = list.length - 1 - others.length;
+        return {
+          message: `at ${size}, "${first!.name}" sits at ${Math.round(first!.top)} to ${Math.round(first!.bottom)}px but ${label} shows only ${Math.round(from)} to ${Math.round(to)}px, ${why}${others.length ? `; it also cuts off ${others.join(", ")}${more > 0 ? ` and ${more} more` : ""}` : ""}`,
+          element: label === "the window" ? "html" : label,
+        };
+      });
+    },
+  };
+}
+
+/** 1280x800 at 200% zoom, and a phone on its side. */
+const shortWindows = [
+  { width: 640, height: 400 },
+  { width: 844, height: 390 },
+];
+const ordinaryHeight = 900;
+/** Long enough for a page that lays itself out from a debounced resize handler. */
+const RESIZE_HANDLER_MILLISECONDS = 400;
+
+const shortWindow: Probe = {
+  id: "UI-298",
+  tier: "dom",
+  calibration: {
+    representable: false,
+    reason:
+      "The rule compares what can be reached at an ordinary window height and at a short one; the specimen draws the short window in miniature.",
+  },
+  async run({ page, scope }) {
+    const original = page.viewportSize();
+    if (!original)
+      return {
+        status: "not-verified",
+        reason: "No viewport size to restore after the short windows",
+      };
+    const restoreScroll = await rememberScroll(page);
+    const recorder = await scope.evaluateHandle(installShortWindow);
+    const findings: Finding[] = [];
+    let seen = 0;
+    try {
+      for (const size of shortWindows) {
+        // Same width both times, so the height is the only thing that changed.
+        const ordinary = { width: size.width, height: ordinaryHeight };
+        await resizeAndFinish(page, ordinary);
+        seen += await recorder.evaluate((window) => window.remember());
+        await resizeAndFinish(page, size);
+        if ((await recorder.evaluate((window) => window.compare())) === 0)
+          continue;
+        // Give a page that answers a resize late the time to do it, then look again.
+        await resizeAndFinish(page, size, RESIZE_HANDLER_MILLISECONDS);
+        if ((await recorder.evaluate((window) => window.compare())) === 0)
+          continue;
+        await resizeAndFinish(page, ordinary, RESIZE_HANDLER_MILLISECONDS);
+        findings.push(
+          ...(await recorder.evaluate((window) => window.confirm())),
+        );
+      }
+    } finally {
+      await resizeAndFinish(page, original);
+      await restoreScroll();
+      await recorder.dispose();
+    }
+    if (seen === 0)
+      return {
+        status: "not-applicable",
+        reason: "No control in scope is within reach at an ordinary window height.",
+      };
+    return done(findings);
+  },
+};
 
 export const probes: Probe[] = [
   {
@@ -1042,4 +1446,5 @@ export const probes: Probe[] = [
       }
     },
   },
+  shortWindow,
 ];

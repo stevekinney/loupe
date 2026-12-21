@@ -4323,11 +4323,25 @@
     "category": "layers",
     "title": "A clipped region that scrolled and can't be scrolled back",
     "why": "`overflow: hidden` removes the scrollbar, not the scrolling. A script or a focus change that brings a row into view also moves the frame around it, and the page title ends up half hidden under the top bar.",
-    "fix": "Use `overflow: clip` on a frame that should never scroll, and remove the spacer or margin that overflows it. Use `overflow: auto` when people need the rest.",
+    "fix": "Remove the spacer or margin that overflows the frame, so there is nothing to scroll. `overflow: clip` also stops a script from moving it, but it cuts off whatever doesn't fit, so keep `overflow: auto` for windows too short to hold the content (UI-298).",
     "detection": {
       "tier": "dom",
       "check": "Load a page that brings something into view, such as a link to one row or a chat that opens at its end. For each region at least half the viewport's height with a computed overflow of hidden, read scrollTop and scrollLeft and look for text or controls cut off at its starting edge. Skip carousels, pagers, text fields, a page locked behind a modal, and any region with half a view or more left to scroll.",
       "threshold": "No such region has a scroll offset of 1px or more that cuts more than 1px off text or a control at its starting edge.",
+      "question": null,
+      "alternatives": []
+    }
+  },
+  {
+    "id": "UI-298",
+    "category": "display",
+    "title": "A short window cuts off the controls at the bottom",
+    "why": "The page stops shrinking at a minimum height and the frame around it clips the rest. On a phone held sideways, or a laptop at 200% zoom, the message box and its Send button are below the edge and nothing scrolls to them.",
+    "fix": "Let the content shrink to the frame, with one list inside that scrolls. Where it has a minimum height, give the frame `overflow: auto` in windows shorter than that.",
+    "detection": {
+      "tier": "dom",
+      "check": "Load each page at 640x900 and again at 640x400 (a 1280x800 window at 200% zoom), then at 844x900 and 844x390 (a phone on its side). For every visible, enabled control that can be brought fully into view at the taller size, check that scrolling the page or a box with a computed overflow-y of auto or scroll still brings it fully into view at the shorter one. Skip dialogs (UI-105), menus, the page behind an open modal, carousels, maps, and controls the page removes at that height.",
+      "threshold": "No such control is cut off by more than 1px, at either short size, by the window or by a box whose overflow-y is hidden or clip (WCAG 1.4.4 Resize Text, 200%).",
       "question": null,
       "alternatives": []
     }
