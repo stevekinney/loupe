@@ -674,8 +674,8 @@ test("closed disclosures get distinct screenshots and scoped probes, including l
       <div class="collapsible">
         <button type="button" aria-expanded="false" onclick="this.setAttribute('aria-expanded','true');this.setAttribute('aria-controls','settings');this.nextElementSibling.hidden=false;setTimeout(() => this.nextElementSibling.querySelector('details').hidden=false, 180)">Settings</button>
         <section id="settings" hidden><h2>Audio settings</h2>
-          <details hidden><summary>Output</summary>
-            <form><input aria-label="Name"><div role="radiogroup" aria-label="Mode"><button role="radio">A</button><button role="radio">B</button></div></form>
+          <details hidden ontoggle="if(this.open)setTimeout(() => this.querySelector('form').hidden=false, 180)"><summary>Output</summary>
+            <form hidden><input aria-label="Name"><div role="radiogroup" aria-label="Mode"><button role="radio">A</button><button role="radio">B</button></div></form>
           </details>
         </section>
       </div>

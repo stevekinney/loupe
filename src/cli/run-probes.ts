@@ -83,10 +83,10 @@ async function reachState(page: Page, url: string, options: ProbeOptions, discov
       const failed = steps.find((step) => !step.ok);
       if (failed) return `step "${failed.action}" failed: ${failed.error}`;
       if (steps.length && !(await watch.settled())) return "The expanded panel did not settle.";
-      if (discover) {
-        if (!(await waitForQuietDom(page))) return "The page kept changing during disclosure discovery.";
+      // A panel can paint its heading before the fields shown in the screenshot have mounted.
+      if (!(await waitForQuietDom(page))) return "The page kept changing while checking disclosures.";
+      if (discover)
         for (const child of await closedPanels(root)) discover(child);
-      }
     }
     return undefined;
   } finally {

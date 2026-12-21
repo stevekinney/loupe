@@ -25094,12 +25094,11 @@ async function reachState(page, url, options, discover) {
         return `step "${failed.action}" failed: ${failed.error}`;
       if (steps.length && !await watch.settled())
         return "The expanded panel did not settle.";
-      if (discover) {
-        if (!await waitForQuietDom(page))
-          return "The page kept changing during disclosure discovery.";
+      if (!await waitForQuietDom(page))
+        return "The page kept changing while checking disclosures.";
+      if (discover)
         for (const child of await closedPanels(root))
           discover(child);
-      }
     }
     return;
   } finally {
