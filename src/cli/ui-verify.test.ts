@@ -672,9 +672,9 @@ test("closed disclosures get distinct screenshots and scoped probes, including l
     <main>
       <details><summary>Info</summary>Help</details>
       <div class="collapsible">
-        <button type="button" aria-expanded="false" onclick="this.setAttribute('aria-expanded','true');this.setAttribute('aria-controls','settings');this.nextElementSibling.hidden=false">Settings</button>
-        <section id="settings" hidden>
-          <details><summary>Output</summary>
+        <button type="button" aria-expanded="false" onclick="this.setAttribute('aria-expanded','true');this.setAttribute('aria-controls','settings');this.nextElementSibling.hidden=false;setTimeout(() => this.nextElementSibling.querySelector('details').hidden=false, 180)">Settings</button>
+        <section id="settings" hidden><h2>Audio settings</h2>
+          <details hidden><summary>Output</summary>
             <form><input aria-label="Name"><div role="radiogroup" aria-label="Mode"><button role="radio">A</button><button role="radio">B</button></div></form>
           </details>
         </section>
@@ -691,6 +691,7 @@ test("closed disclosures get distinct screenshots and scoped probes, including l
     [], ["expand Info"], ["expand Settings"], ["expand Broken"], ["expand Settings", "expand Output"],
   ]);
   expect(new Set(cells.map((cell) => cell.capture)).size).toBe(5);
+  expect(cells[4]?.steps?.every((step) => step.ok)).toBe(true);
   expect(probes.map((run) => [run.scope, run.rows[0]?.status])).toEqual([
     ["main", "not-applicable"], ["main", "not-applicable"], ["main", "not-applicable"],
     ["main", "not-verified"], ["main", "fail"],

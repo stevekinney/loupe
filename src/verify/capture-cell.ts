@@ -3,7 +3,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, Page } from "playwright";
 import { collectBoxes } from "./boxes";
-import { waitForExpectedState } from "./page-ready";
+import { waitForExpectedState, waitForQuietDom } from "./page-ready";
 import { closedPanels, expandPanels, type Panel } from "./panels";
 import { cellId, type Cell, type Column, type Slice, type Theme } from "./record";
 import { type Step, runSteps } from "./steps";
@@ -137,27 +137,7 @@ export async function captureCell(
       root = expanded.root;
     }
     await tab.evaluate(() => document.fonts.ready.then(() => undefined));
-    // Wait until the DOM has been quiet for half a second; give up after five and say so.
-    const settled = await tab
-      .waitForFunction(
-        () =>
-          new Promise<boolean>((done) => {
-            let timer = setTimeout(() => done(true), 500);
-            new MutationObserver(() => {
-              clearTimeout(timer);
-              timer = setTimeout(() => done(true), 500);
-            }).observe(document.documentElement, {
-              subtree: true,
-              childList: true,
-              attributes: true,
-              characterData: true,
-            });
-          }),
-        undefined,
-        { timeout: 5_000 },
-      )
-      .then(() => true)
-      .catch(() => false);
+    const settled = await waitForQuietDom(tab);
     if (discover && readiness?.visible !== false && steps.every((step) => step.ok) && await root.count() === 1)
       for (const child of await closedPanels(root)) discover(child);
     // An open modal belongs to the viewport: a full-page image shows its backdrop ending partway down a page it

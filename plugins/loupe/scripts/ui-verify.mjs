@@ -134,6 +134,28 @@ function watchRequests(page) {
 async function waitForExpectedState(page, selector) {
   return page.locator(selector).first().waitFor({ state: "visible", timeout: 5000 }).then(() => true, () => false);
 }
+async function waitForQuietDom(page) {
+  return page.evaluate(() => new Promise((resolve) => {
+    const finish = (settled) => {
+      observer.disconnect();
+      clearTimeout(quiet);
+      clearTimeout(deadline);
+      resolve(settled);
+    };
+    const deadline = setTimeout(() => finish(false), 5000);
+    let quiet = setTimeout(() => finish(true), 500);
+    const observer = new MutationObserver(() => {
+      clearTimeout(quiet);
+      quiet = setTimeout(() => finish(true), 500);
+    });
+    observer.observe(document.documentElement, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      characterData: true
+    });
+  })).catch(() => false);
+}
 
 // src/verify/panels.ts
 var triggers = "details > summary:first-of-type, button[aria-expanded]";
@@ -168,10 +190,11 @@ async function expandPanels(page, root, path) {
   for (const panel of path) {
     const action = `expand ${panel.label || `panel ${panel.index + 1}`}`;
     try {
+      const trigger = root.locator(triggers).nth(panel.index);
+      await trigger.waitFor({ state: "visible", timeout });
       const match = (await closedPanels(root)).find((item) => item.index === panel.index);
       if (match?.label !== panel.label || match.kind !== panel.kind)
         throw new Error("The closed disclosure changed or disappeared before replay.");
-      const trigger = root.locator(triggers).nth(panel.index);
       const handle = await trigger.elementHandle({ timeout });
       const sibling = await handle.evaluate((button, heading) => button.parentElement?.matches(heading), heading) ? trigger.locator("xpath=../following-sibling::*[1]") : trigger.locator("xpath=following-sibling::*[1]");
       const canRevealSibling = panel.kind === "button" && !await sibling.isVisible();
@@ -625,18 +648,7 @@ async function captureCell(browser, folder, page, width, theme, panels = [], dis
     await tab.evaluate(() => document.fonts.ready.then(() => {
       return;
     }));
-    const settled = await tab.waitForFunction(() => new Promise((done) => {
-      let timer = setTimeout(() => done(true), 500);
-      new MutationObserver(() => {
-        clearTimeout(timer);
-        timer = setTimeout(() => done(true), 500);
-      }).observe(document.documentElement, {
-        subtree: true,
-        childList: true,
-        attributes: true,
-        characterData: true
-      });
-    }), undefined, { timeout: 5000 }).then(() => true).catch(() => false);
+    const settled = await waitForQuietDom(tab);
     if (discover && readiness?.visible !== false && steps.every((step) => step.ok) && await root.count() === 1)
       for (const child of await closedPanels(root))
         discover(child);
@@ -25817,9 +25829,12 @@ async function reachState(page, url, options, discover) {
         return `step "${failed.action}" failed: ${failed.error}`;
       if (steps.length && !await watch.settled())
         return "The expanded panel did not settle.";
-      if (discover)
+      if (discover) {
+        if (steps.length && !await waitForQuietDom(page))
+          return "The expanded panel kept changing.";
         for (const child of await closedPanels(root))
           discover(child);
+      }
     }
     return;
   } finally {

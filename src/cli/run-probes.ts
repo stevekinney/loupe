@@ -8,7 +8,7 @@ import type { Browser, Page } from "playwright";
 import { categories, defects } from "../catalog/load";
 import { allProbes } from "../probes/all";
 import type { Probe, ProbeResult } from "../probes/types";
-import { waitForExpectedState, watchRequests } from "../verify/page-ready";
+import { waitForExpectedState, waitForQuietDom, watchRequests } from "../verify/page-ready";
 import { closedPanels, expandPanels, type Panel } from "../verify/panels";
 import { type Step, runSteps } from "../verify/steps";
 
@@ -83,8 +83,10 @@ async function reachState(page: Page, url: string, options: ProbeOptions, discov
       const failed = steps.find((step) => !step.ok);
       if (failed) return `step "${failed.action}" failed: ${failed.error}`;
       if (steps.length && !(await watch.settled())) return "The expanded panel did not settle.";
-      if (discover)
+      if (discover) {
+        if (steps.length && !(await waitForQuietDom(page))) return "The expanded panel kept changing.";
         for (const child of await closedPanels(root)) discover(child);
+      }
     }
     return undefined;
   } finally {

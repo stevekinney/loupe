@@ -85,3 +85,24 @@ export async function waitForExpectedState(
       () => false,
     );
 }
+
+/** Use the same half-second of DOM quiet for screenshots and standalone panel discovery. */
+export async function waitForQuietDom(page: Page): Promise<boolean> {
+  return page.evaluate(() => new Promise<boolean>((resolve) => {
+    const finish = (settled: boolean) => {
+      observer.disconnect();
+      clearTimeout(quiet);
+      clearTimeout(deadline);
+      resolve(settled);
+    };
+    const deadline = setTimeout(() => finish(false), 5_000);
+    let quiet = setTimeout(() => finish(true), 500);
+    const observer = new MutationObserver(() => {
+      clearTimeout(quiet);
+      quiet = setTimeout(() => finish(true), 500);
+    });
+    observer.observe(document.documentElement, {
+      subtree: true, childList: true, attributes: true, characterData: true,
+    });
+  })).catch(() => false);
+}

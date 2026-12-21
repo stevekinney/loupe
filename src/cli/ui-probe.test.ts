@@ -25,11 +25,12 @@ test("the committed ui-probe.mjs runs on Node and lists every probe (run `bun ru
 test("standalone probes report the failing accordion sibling even when another passes", () => {
   const html = `<style>input {display:block}</style>
     <details name="group"><summary>General</summary><form><input><input></form></details>
-    <details name="group"><summary>Advanced</summary><form><input><input style="margin-left:20px"></form></details>`;
+    <details name="group" ontoggle="if(this.open)setTimeout(() => this.querySelector('details').hidden=false, 180)"><summary>Advanced</summary>
+      <details hidden><summary>Output</summary><form><input><input style="margin-left:20px"></form></details></details>`;
   const result = Bun.spawnSync(["node", script, "--url", "data:text/html," + encodeURIComponent(html), "--rules", "UI-013", "--json"]);
   expect(result.exitCode).toBe(1);
   expect(JSON.parse(result.stdout.toString())).toEqual([
-    expect.objectContaining({ id: "UI-013", status: "fail", detail: expect.stringContaining("Advanced") }),
+    expect.objectContaining({ id: "UI-013", status: "fail", detail: expect.stringContaining("Advanced / Output") }),
   ]);
 });
 

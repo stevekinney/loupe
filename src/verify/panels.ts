@@ -41,10 +41,12 @@ export async function expandPanels(page: Page, root: Locator, path: Panel[]) {
   for (const panel of path) {
     const action = `expand ${panel.label || `panel ${panel.index + 1}`}`;
     try {
+      // A heading can paint before the next disclosure mounts. Wait for its slot, then verify its identity.
+      const trigger = root.locator(triggers).nth(panel.index);
+      await trigger.waitFor({ state: "visible", timeout });
       const match = (await closedPanels(root)).find((item) => item.index === panel.index);
       if (match?.label !== panel.label || match.kind !== panel.kind)
         throw new Error("The closed disclosure changed or disappeared before replay.");
-      const trigger = root.locator(triggers).nth(panel.index);
       const handle = await trigger.elementHandle({ timeout });
       // aria-controls is optional. Only accept a neighboring panel if this click actually revealed it.
       const sibling = await handle.evaluate((button, heading) => button.parentElement?.matches(heading), heading)
