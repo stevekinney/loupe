@@ -67,13 +67,64 @@ export function observeControls(root: Element) {
     const identity = JSON.stringify([location.origin, landmark?.getAttribute("role") || landmark?.localName, name, labels]);
     const instance = instances.get(identity) ?? 0;
     instances.set(identity, instance + 1);
+    // Restore scroll inside outer panels, stopping at a fixed viewport anchor.
+    // A sticky header can reach the edge partway through a scroll. Record
+    // which edge actually holds it so we only discount that part of the motion.
+    let dx = 0;
+    let dy = 0;
+    let sticky;
+    for (let node: HTMLElement | null = bar; node; node = node.parentElement) {
+      if (node !== bar) {
+        dx += node === document.scrollingElement ? scrollX : node.scrollLeft;
+        dy += node === document.scrollingElement ? scrollY : node.scrollTop;
+      }
+      const css = getComputedStyle(node);
+      if (css.position === "fixed") break;
+      if (sticky || css.position !== "sticky") continue;
+      let frame = node.parentElement;
+      while (frame && frame !== document.scrollingElement &&
+        !/(auto|scroll|hidden|overlay)/.test(getComputedStyle(frame).overflow)) frame = frame.parentElement;
+      const viewport = !frame || frame === document.scrollingElement;
+      const rect = node.getBoundingClientRect();
+      const left = viewport ? 0 : frame!.getBoundingClientRect().left + frame!.clientLeft;
+      const top = viewport ? 0 : frame!.getBoundingClientRect().top + frame!.clientTop;
+      const right = left + (viewport ? document.documentElement.clientWidth : frame!.clientWidth);
+      const bottom = top + (viewport ? document.documentElement.clientHeight : frame!.clientHeight);
+      const pinned = (gap: number, inset: string) => Math.abs(gap - parseFloat(inset)) <= 1;
+      sticky = {
+        x: { inset: x + dx - rect.left, offset: viewport ? scrollX : frame!.scrollLeft, start: pinned(rect.left - left, css.left), end: pinned(right - rect.right, css.right) },
+        y: { inset: y + dy - rect.top, offset: viewport ? scrollY : frame!.scrollTop, start: pinned(rect.top - top, css.top), end: pinned(bottom - rect.bottom, css.bottom) },
+      };
+    }
     bars.push({ key: identity + "#" + instance, name, insetX: x - box.x, insetY: y - box.y, height: box.height,
-      x: x + scrollX, y: y + scrollY, bottom: box.bottom + scrollY });
+      x: x + dx, y: y + dy, bottom: box.bottom + dy, sticky });
   }
   return { selects, bars };
 }
 
 export type Observations = ReturnType<typeof observeControls>;
+
+type NavigationBar = Observations["bars"][number];
+
+export function navigationMoved(a: NavigationBar, b: NavigationBar) {
+  const distance = (axis: "x" | "y", edge: "x" | "y" | "bottom") => {
+    const from = a.sticky?.[axis];
+    const to = b.sticky?.[axis];
+    const shift = b[edge] - a[edge];
+    if (!from || !to) return Math.abs(shift);
+    if (Math.abs(to.inset - from.inset) > 1) return Math.abs(to.inset - from.inset);
+    if (from.offset === to.offset) return Math.abs(shift);
+    // When both are stuck to the same edge, compare viewport coordinates.
+    // When only one is stuck, motion can only consume the intervening scroll.
+    const delta = to.offset - from.offset;
+    if ((from.start && to.start) || (from.end && to.end)) return Math.abs(shift - delta);
+    if (delta > 0 ? to.start || from.end : from.start || to.end)
+      return Math.max(0, Math.min(0, delta) - shift, shift - Math.max(0, delta));
+    return Math.abs(shift);
+  };
+  return Math.max(Math.abs(a.insetX - b.insetX), Math.abs(a.insetY - b.insetY),
+    Math.abs(a.height - b.height), distance("x", "x"), distance("y", "y"), distance("y", "bottom")) > 1;
+}
 
 export function inspectCopy(root: Element) {
   const out: { element: string; message: string }[] = [];
