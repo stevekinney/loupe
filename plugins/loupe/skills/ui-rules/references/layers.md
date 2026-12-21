@@ -75,3 +75,10 @@ Stacking, sticking, and scrolling that behave differently from what anyone inten
 - **Check** (Rendered measurement): For every element except html and body whose computed overflow-x or overflow-y is auto or scroll and whose scrollHeight or scrollWidth exceeds its clientHeight or clientWidth, walk up its ancestors in the same axis. Fail any such element that has an ancestor (including the viewport scroller) that is also scrollable in that axis.
 - **Passes when**: Zero scrollable elements nested inside another scrollable element in the same axis, other than an explicit allowlist (for example a wide table's own horizontal container).
 - **Also**: Static pre-filter: grep stylesheets for `overflow(-x|-y)?\s*:\s*(auto|scroll)` and review each inner match
+
+### UI-297 A clipped region that scrolled and can't be scrolled back
+
+- **Why it fails**: `overflow: hidden` removes the scrollbar, not the scrolling. A script or a focus change that brings a row into view also moves the frame around it, and the page title ends up half hidden under the top bar.
+- **Fix**: Use `overflow: clip` on a frame that should never scroll, and remove the spacer or margin that overflows it. Use `overflow: auto` when people need the rest.
+- **Check** (Rendered measurement): Load a page that brings something into view, such as a link to one row or a chat that opens at its end. For each region at least half the viewport's height with a computed overflow of hidden, read scrollTop and scrollLeft and look for text or controls cut off at its starting edge. Skip carousels, pagers, text fields, a page locked behind a modal, and any region with half a view or more left to scroll.
+- **Passes when**: No such region has a scroll offset of 1px or more that cuts more than 1px off text or a control at its starting edge.

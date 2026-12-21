@@ -1777,3 +1777,263 @@ test("UI-294 distinguishes contextual help from support actions and requires a n
   const unrelated = '<nav><a href="/help">Help</a></nav><button>Contact support</button><button>Get help</button><button>Need help?</button><button hidden>Export help</button>';
   expect((await runProbe(unrelated, false, "UI-294")).status).toBe("not-applicable");
 });
+
+/** Runs one probe on a page set as content, at a given viewport and motion preference. */
+async function measure(
+  id: string,
+  html: string,
+  options: { width?: number; height?: number; reducedMotion?: "reduce" } = {},
+) {
+  const page = await browser.newPage({
+    viewport: { width: options.width ?? 1280, height: options.height ?? 900 },
+    reducedMotion: options.reducedMotion,
+  });
+  try {
+    await page.setContent(`<!doctype html><html lang="en"><title>Page</title>${html}</html>`);
+    const [probe] = selectProbes(id);
+    return await probe!.run({ page, scope: page.locator("body"), mode: "fixture" });
+  } finally {
+    await page.close();
+  }
+}
+
+// UI-296 is about a page that scrolls sideways only while something moves. Each page below moves something near an edge.
+const chevron = `<svg class="turn" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 8l5 5 5-5" fill="none" stroke="currentColor"/></svg>`;
+const disclosure = (style = "", { before = "", after = "", script = "" } = {}) => `<style>
+  body { margin: 0; font: 16px/20px sans-serif }
+  .row { display: flex; width: 100%; justify-content: space-between; border: 0; padding: 12px 0 }
+  .turn { width: 20px; height: 20px; flex: none; transition: transform 200ms }
+  [aria-expanded=true] .turn { transform: rotate(180deg) }
+  ${style}</style>
+${before}<button type="button" class="row" aria-expanded="false" aria-controls="panel">Shipping ${chevron}</button>
+<div id="panel" hidden>Orders ship in two days.</div>${after}
+<script>
+  const button = document.querySelector(".row");
+  button.addEventListener("click", () => {
+    const open = button.getAttribute("aria-expanded") !== "true";
+    const apply = () => {
+      button.setAttribute("aria-expanded", String(open));
+      document.getElementById("panel").hidden = !open;
+      ${script}
+    };
+    apply();
+  });
+</script>`;
+
+test("UI-296 fails an icon that pokes past the page or a scrolling panel while it turns", async () => {
+  const onPage = await measure("UI-296", disclosure());
+  expect(onPage).toMatchObject({ status: "fail", findings: [{ element: "svg.turn" }] });
+  const inPanel = await measure(
+    "UI-296",
+    disclosure(".side { width: 300px; height: 400px; overflow-y: auto }", { before: `<div class="side">`, after: `</div>` }),
+  );
+  expect(inPanel.status === "fail" && inPanel.findings[0]!.message).toContain("<div.side> scrolls sideways");
+  const native = await measure(
+    "UI-296",
+    `<style>body { margin: 0 } summary { display: flex; justify-content: space-between }
+      .turn { width: 20px; height: 20px; transition: rotate 150ms } [open] .turn { rotate: 180deg }</style>
+    <details><summary>Returns ${chevron}</summary>Send it back within 30 days.</details>`,
+  );
+  expect(native.status).toBe("fail");
+});
+
+test("UI-296 catches a turn that starts a moment after the click, and one driven by the Web Animations API", async () => {
+  const late = disclosure().replace("apply();\n  });", "setTimeout(apply, 60);\n  });");
+  expect(late).toContain("setTimeout(apply, 60)");
+  expect((await measure("UI-296", late)).status).toBe("fail");
+  const scripted = disclosure(".turn { transition: none }", {
+    script: `button.querySelector("svg").animate([{ transform: "rotate(0)" }, { transform: "rotate(180deg)" }], 120);`,
+  });
+  expect((await measure("UI-296", scripted)).status).toBe("fail");
+});
+
+test("UI-296 passes a turn that stays inside its box", async () => {
+  // The drawing turns inside the icon, or the row leaves room for the corners.
+  const inside = `.turn { transition: none; transform: none !important } .turn path { transform-origin: 10px 10px; transition: transform 200ms }
+    [aria-expanded=true] .turn path { transform: rotate(180deg) }`;
+  expect(await measure("UI-296", disclosure(inside))).toEqual({ status: "pass" });
+  expect(await measure("UI-296", disclosure(".row { padding-inline: 16px }"))).toEqual({ status: "pass" });
+});
+
+test("UI-296 passes a page that drops the turn under reduced motion, and fails it without the preference", async () => {
+  const page = disclosure("@media (prefers-reduced-motion: reduce) { .turn { transition: none } }");
+  expect(await measure("UI-296", page, { reducedMotion: "reduce" })).toEqual({ status: "pass" });
+  expect((await measure("UI-296", page)).status).toBe("fail");
+});
+
+test("UI-296 passes a turn that an ancestor or the page itself clips", async () => {
+  const clipped = (overflow: string) =>
+    disclosure(`.card { overflow: ${overflow} }`, { before: `<div class="card">`, after: `</div>` });
+  expect(await measure("UI-296", clipped("hidden"))).toEqual({ status: "pass" });
+  expect(await measure("UI-296", clipped("clip"))).toEqual({ status: "pass" });
+  expect(await measure("UI-296", disclosure("body { overflow-x: hidden }"))).toEqual({ status: "pass" });
+});
+
+test("UI-296 leaves overflow that is there at rest to the rules that measure it", async () => {
+  const wideTable = disclosure(".table { width: 400px; overflow-x: auto } .row { width: 700px }", {
+    before: `<div class="table">`,
+    after: `</div>`,
+  });
+  expect(await measure("UI-296", wideTable)).toEqual({ status: "pass" });
+  const widePanel = disclosure("#panel { width: 2000px }");
+  expect(await measure("UI-296", widePanel)).toEqual({ status: "pass" });
+});
+
+test("UI-296 passes a carousel that slides inside its frame and a toast that slides in over the page", async () => {
+  const carousel = disclosure(
+    `.row { padding-inline: 16px } .frame { overflow: hidden } .track { display: flex; transition: transform 300ms } .track div { flex: 0 0 100% }
+     [aria-expanded=true] ~ .frame .track { transform: translateX(-100%) }`,
+    { after: `<div class="frame"><div class="track"><div>One</div><div>Two</div></div></div>` },
+  );
+  expect(await measure("UI-296", carousel)).toEqual({ status: "pass" });
+  const toast = disclosure(
+    `.row { padding-inline: 16px } .toast { position: fixed; right: 0; bottom: 0; width: 200px; transform: translateX(100%); transition: transform 200ms }
+     [aria-expanded=true] ~ .toast { transform: none }`,
+    { after: `<div class="toast">Saved</div>` },
+  );
+  expect(await measure("UI-296", toast)).toEqual({ status: "pass" });
+});
+
+test("UI-296 measures one turn of an endless spinner and leaves it running", async () => {
+  const spinner = (padding: number) => `<style>body { margin: 0 } @keyframes turn { to { transform: rotate(1turn) } }
+    .bar { display: flex; justify-content: flex-end; padding: 8px ${padding}px 8px 0 } .spin { width: 24px; height: 24px; animation: turn 1s linear infinite }</style>
+    <div class="bar"><div class="spin"></div></div>`;
+  expect((await measure("UI-296", spinner(0))).status).toBe("fail");
+  expect(await measure("UI-296", spinner(8))).toEqual({ status: "pass" });
+  expect((await measure("UI-296", `<h1>About</h1><button>Save</button>`)).status).toBe("not-applicable");
+});
+
+// UI-297 is about the frame of a page that a script moved and nobody can move back. `move` runs after the page renders.
+const frame = (content: string, { style = "", move = "document.querySelector('.region').scrollTop = 14", outside = "" } = {}) => `<style>
+  * { box-sizing: border-box } html, body { height: 100%; margin: 0; font: 16px/24px sans-serif }
+  .frame { height: 100%; display: grid; grid-template-rows: 48px minmax(0, 1fr) }
+  .region { overflow: hidden; position: relative } .fill { height: calc(100% + 14px) } h1 { margin: 0; font-size: 24px; line-height: 32px }
+  ${style}</style>
+<div class="frame"><header>Workspace ${outside}</header><main class="region">${content}</main></div>
+<script>${move}</script>`;
+const orders = `<div class="fill"><h1>Orders</h1><p>Sixty orders this week.</p></div>`;
+
+test("UI-297 fails a hidden frame that a script scrolled, down or sideways, and names what it cut", async () => {
+  const down = await measure("UI-297", frame(orders));
+  expect(down.status === "fail" && down.findings[0]!.message).toMatch(/scrolled 14px down, which cuts \d+px off "Orders"/);
+  // Focus in a drawer parked off the end edge moves the frame sideways.
+  const sideways = await measure(
+    "UI-297",
+    frame(`<h1>Orders</h1><aside><button>Filter</button></aside>`, {
+      style: "aside { position: absolute; top: 60px; left: 100%; width: 240px }",
+      move: "document.querySelector('aside button').focus()",
+    }),
+  );
+  expect(sideways.status === "fail" && sideways.findings[0]!.message).toContain("sideways");
+});
+
+test("UI-297 fails a page that hides its own overflow and scrolled its top bar away", async () => {
+  const html = `<style>html, body { height: 100%; margin: 0 } body { overflow: hidden } header { height: 48px; line-height: 24px } main { height: calc(100% - 20px) }</style>
+    <header>Workspace</header><main>Orders</main><script>document.scrollingElement.scrollTop = 28</script>`;
+  const result = await measure("UI-297", html);
+  expect(result).toMatchObject({ status: "fail", findings: [{ element: "html" }] });
+  // The same offset under an open modal, menu or drawer is a scroll lock, which ends when the layer closes.
+  for (const layer of [
+    `<div role="dialog" aria-modal="true" style="position:fixed;inset:100px">Delete this order?</div>`,
+    `<ul role="menu" style="position:fixed;top:60px"><li role="menuitem">Rename</li></ul>`,
+    `<button aria-expanded="true" style="position:fixed;top:60px">Menu</button>`,
+  ])
+    expect(await measure("UI-297", html.replace("<header>", `${layer}<header>`))).toEqual({ status: "pass" });
+});
+
+test("UI-297 passes frames that clip, that people can scroll, or that lost only blank space", async () => {
+  expect(await measure("UI-297", frame(orders, { style: ".region { overflow: clip }" }))).toEqual({ status: "pass" });
+  expect((await measure("UI-297", frame(orders, { style: ".region { overflow: auto }" }))).status).not.toBe("fail");
+  expect(await measure("UI-297", frame(orders, { style: ".fill { padding-top: 24px }" }))).toEqual({ status: "pass" });
+  expect(await measure("UI-297", frame(orders, { move: "" }))).toEqual({ status: "pass" });
+  // Rows scrolled out of a panel inside the frame are that panel's business.
+  const panel = `<div class="panel"><ul></ul></div><footer></footer>`;
+  const style = ".region { padding-top: 14px } .panel { height: calc(100% - 14px); overflow: auto } ul { margin: 0; padding: 0 } footer { height: 14px } li { height: 24px }";
+  const move = `for (let i = 0; i < 90; i++) document.querySelector("ul").append(Object.assign(document.createElement("li"), { textContent: "Order " + i }));
+    document.querySelector(".panel").scrollTop = 605; document.querySelector(".region").scrollTop = 14;`;
+  expect(await measure("UI-297", frame(panel, { style, move }))).toEqual({ status: "pass" });
+});
+
+test("UI-297 passes regions that a script pages on purpose", async () => {
+  const slides = (width: string, count: number) =>
+    `<div class="track">${Array.from({ length: count }, (_, i) => `<section><h2>Plan ${i + 1}</h2></section>`).join("")}</div>`
+    + `<style>.track { display: flex; height: 100% } section { flex: 0 0 ${width} }</style>`;
+  const sideways = (left: string) => `document.querySelector(".region").scrollLeft = ${left}`;
+  // Whole slides, then cards of which three and a half fit.
+  expect(await measure("UI-297", frame(slides("100%", 3), { move: sideways("innerWidth") }))).toEqual({ status: "pass" });
+  expect(await measure("UI-297", frame(slides("30%", 4), { move: sideways("9999") }))).toEqual({ status: "pass" });
+  // A list drawn a window at a time, moved by its own wheel handler.
+  expect(await measure("UI-297", frame(orders, { style: ".fill { height: 6000px }" }))).toEqual({ status: "pass" });
+  // A pager whose last page is short, with its buttons outside the region it moves.
+  const short = { style: ".fill { height: 120% }", move: "document.querySelector('.region').scrollTop = 9999" };
+  const controls = `<nav class="pages"><button>Previous</button><button>Next</button></nav>`;
+  const paged = frame(orders, short).replace(`</main>`, `</main>${controls}`);
+  expect(await measure("UI-297", paged)).toEqual({ status: "pass" });
+  expect((await measure("UI-297", frame(orders, short))).status).toBe("fail");
+  const customScrollbar = frame(orders).replace(`</main>`, `<div role="scrollbar" aria-valuenow="50"></div></main>`);
+  expect(await measure("UI-297", customScrollbar)).toEqual({ status: "pass" });
+  expect(await measure("UI-297", frame(orders, { style: ".region { scroll-snap-type: y mandatory }" }))).toEqual({ status: "pass" });
+});
+
+test("UI-297 leaves text fields, tab strips and the tail of a log alone", async () => {
+  const fields = `<style>textarea { width: 700px; height: 600px; overflow: hidden } input { width: 200px }
+    .tabs, .log { overflow: hidden; width: 300px; white-space: nowrap } .log { height: 60px; line-height: 20px }</style>
+    <label>Notes <textarea>${"A line of notes.\n".repeat(40)}</textarea></label>
+    <label>Title <input value="${"A long title ".repeat(20)}"></label>
+    <div class="tabs">${"<button>Section</button> ".repeat(12)}</div>
+    <div class="log">One<br>Two<br>Three<br>Four</div>
+    <script>document.querySelector("textarea").scrollTop = 200; document.querySelector("input").scrollLeft = 90;
+      document.querySelector(".tabs").scrollLeft = 70; document.querySelector(".log").scrollTop = 20;</script>`;
+  expect((await measure("UI-297", fields)).status).toBe("not-applicable");
+});
+
+test("UI-297 judges a region inside the open dialog, and not the page behind it", async () => {
+  const dialog = `<dialog><div class="region"><div class="fill"><h1>Export</h1><p>Choose a format.</p></div></div></dialog>`;
+  const html = `<style>.region { height: 600px; width: 700px; overflow: hidden } .fill { height: 614px } h1 { margin: 0 }</style>${dialog}
+    <script>document.querySelector("dialog").showModal(); document.querySelector("dialog .region").scrollTop = 14</script>`;
+  expect((await measure("UI-297", html)).status).toBe("fail");
+  const behind = frame(orders).replace(`</main></div>`, `</main></div><dialog>Delete this order?</dialog><script>document.querySelector("dialog").showModal()</script>`);
+  expect(await measure("UI-297", behind)).toEqual({ status: "pass" });
+});
+
+// UI-275 also covers a sentence that gets two or three words a line because a badge and a button took its row.
+// Monospace text and fixed boxes keep the wrapping the same on every platform.
+const notice = (children: string, style = "") => `<style>
+  body { margin: 0; font: 16px/20px monospace } p { margin: 0 }
+  .notice { display: flex; gap: 12px; align-items: center; width: 343px } .notice > * { flex: none } .notice > .text { flex: 1; min-width: 0 }
+  ${style}</style><div class="notice">${children}</div>`;
+const sentence = "Your card on file expires at the end of this month.";
+const chip = `<span style="width:70px">Action</span>`;
+const update = `<button style="width:120px">Update card</button>`;
+
+test("UI-275 fails a sentence squeezed to a few words a line between a badge and a button", async () => {
+  const result = await measure("UI-275", notice(`${chip}<p class="text">${sentence}</p>${update}`));
+  expect(result.status === "fail" && result.findings[0]!.message).toContain("of the row it shares with a button");
+  // The sentence can sit in a wrapper under its heading.
+  const wrapped = notice(`${chip}<div class="text"><strong>Card</strong><p>${sentence}</p></div>${update}`);
+  expect((await measure("UI-275", wrapped)).status).toBe("fail");
+});
+
+test("UI-275 passes the same notice once it stacks or has room", async () => {
+  const children = `${chip}<p class="text">${sentence}</p>${update}`;
+  expect(await measure("UI-275", notice(children, ".notice { flex-direction: column; align-items: flex-start }"))).toEqual({ status: "pass" });
+  expect(await measure("UI-275", notice(children, ".notice { width: 700px }"))).toEqual({ status: "pass" });
+  // The sentence takes a line of its own and the button drops below it.
+  expect(await measure("UI-275", notice(children, ".notice { flex-wrap: wrap } .notice > .text { flex: 1 0 200px }"))).toEqual({ status: "pass" });
+});
+
+test("UI-275 passes narrow text that stacking would not help", async () => {
+  const text = `<p class="text">${sentence}</p>`;
+  const pages = {
+    "a person, a message and an action": notice(`<img alt="" style="width:40px;height:40px">${text}<button style="width:80px">Reply</button>`),
+    "a setting and its switch": notice(`${text}<button role="switch" aria-checked="true" style="width:44px">On</button>`),
+    "a picture beside its caption": notice(`<img alt="" style="width:200px;height:120px">${text}`),
+    "a picture, a caption and a link": notice(`<img alt="" style="width:160px;height:120px">${text}<a href="#open" style="width:50px">Open</a>`),
+    "columns of text": notice(`<p style="width:110px">${sentence}</p><p style="width:110px">${sentence}</p>${`<p style="width:99px">${sentence}</p>`}`),
+    "a table row": `<style>body { font: 16px/20px monospace }</style><table style="width:700px"><tr><td>Card</td><td style="width:110px">${sentence}</td><td><button>Update</button></td></tr></table>`,
+    "a choice whose label is a sentence": notice(`<button style="width:110px;font:inherit"><p>${sentence}</p></button>${update}`),
+    "a narrow card with no neighbor": `<style>body { font: 16px/20px monospace }</style><p style="width:110px">${sentence}</p><button>Update</button>`,
+  };
+  for (const [name, html] of Object.entries(pages))
+    expect({ name, status: (await measure("UI-275", html)).status }).toEqual({ name, status: "pass" });
+});

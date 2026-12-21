@@ -1,6 +1,6 @@
 # The Loupe catalog
 
-Every defect Loupe looks for: 292 rules in 25 areas. Each rule names the defect, why it fails the person using the screen, and the fix, with a picture of the defect on the left and the fixed version on the right. This page is generated from `src/catalog/defects.json`; don't edit it by hand.
+Every defect Loupe looks for: 294 rules in 25 areas. Each rule names the defect, why it fails the person using the screen, and the fix, with a picture of the defect on the left and the fixed version on the right. This page is generated from `src/catalog/defects.json`; don't edit it by hand.
 
 The pictures are screenshots of `fixtures/specimens.html`, which holds every rule as a planted defect beside its fixed control. Open it from a checkout to try the ones that respond to hover, focus or typing. A still can't show a defect that only appears on interaction, at another width, or over time, so some pairs look alike.
 
@@ -9,9 +9,9 @@ The pictures are screenshots of `fixtures/specimens.html`, which holds every rul
 | Check | Rules |
 | :-- | --: |
 | Source pattern | 15 |
-| Rendered measurement | 116 |
+| Rendered measurement | 117 |
 | Accessibility engine | 11 |
-| Scripted interaction | 116 |
+| Scripted interaction | 117 |
 | Human judgment | 34 |
 
 A source pattern is a search over the changed files. A rendered measurement reads values from the page in a real browser. An accessibility engine check is a named axe-core rule. A scripted interaction drives the page with keyboard, pointer, network or clock, then asserts. A human judgment is a yes-or-no question a reviewer answers from the rendered screen.
@@ -20,7 +20,7 @@ A source pattern is a search over the changed files. A rendered measurement read
 
 | Area | Rules | Covers |
 | :-- | --: | :-- |
-| [Overflow and clipping](#overflow-and-clipping) | 12 | Content that escapes, gets cut off, or pushes its neighbors around. |
+| [Overflow and clipping](#overflow-and-clipping) | 13 | Content that escapes, gets cut off, or pushes its neighbors around. |
 | [Alignment and spacing](#alignment-and-spacing) | 16 | Edges, gaps, and rhythm that drift because nothing shared a system. |
 | [Typography](#typography) | 13 | Text that is harder to read than it needs to be. |
 | [Color and contrast](#color-and-contrast) | 11 | Color that hides information or carries it alone. |
@@ -41,7 +41,7 @@ A source pattern is a search over the changed files. A rendered measurement read
 | [State and timing](#state-and-timing) | 10 | Interfaces that tell the wrong story once requests are slow, fail, or arrive out of order. |
 | [Data integrity](#data-integrity) | 10 | Numbers that are formatted, sorted, or masked into something untrue. |
 | [Zoom and display settings](#zoom-and-display-settings) | 11 | Layouts that break when people zoom, enlarge text, or turn on high contrast. |
-| [Layers and scrolling](#layers-and-scrolling) | 10 | Stacking, sticking, and scrolling that behave differently from what anyone intended. |
+| [Layers and scrolling](#layers-and-scrolling) | 11 | Stacking, sticking, and scrolling that behave differently from what anyone intended. |
 | [Rich inputs](#rich-inputs) | 10 | Uploads, pickers, and specialty fields that make simple input slow or impossible. |
 | [Search and lists](#search-and-lists) | 10 | Finding, filtering, and acting on many items at once. |
 | [Prompts and notifications](#prompts-and-notifications) | 10 | Interruptions that ask at the wrong time, nag, or never go away. |
@@ -121,6 +121,12 @@ The “New” badge is absolutely positioned at a fixed offset, so a longer titl
 word-break: break-all wraps the path wherever the line runs out, so “navigation” is split in two and the path is hard to read back. The fix: Offer breaks only after separators: put a <wbr> after each slash, dot, hyphen and underscore. Keep overflow-wrap: anywhere as the last resort for one name longer than the line, and drop break-all. Checked by: human judgment.
 
 ![A file path cut in the middle of a name: the defect on the left, the fix on the right](fixtures/catalog/UI-276.png)
+
+### UI-296 A turning icon makes the page scroll sideways
+
+A square is widest partway through a turn. An icon flush with the edge pokes a few pixels past it, so the page scrolls sideways until the turn ends, and every still looks fine. The fix: Turn the drawing inside the icon, not the icon's box: put the transform on the svg's `path` with `transform-box: view-box` and `transform-origin: center`, and the svg clips it. Or leave end padding of at least a quarter of the icon's size. Checked by: scripted interaction.
+
+![A turning icon makes the page scroll sideways: the defect on the left, the fix on the right](fixtures/catalog/UI-296.png)
 
 ## Alignment and spacing
 
@@ -292,11 +298,11 @@ The label column is narrower than its longest word, so “Organization” is cut
 
 ![A label that breaks in the middle of a word: the defect on the left, the fix on the right](fixtures/catalog/UI-274.png)
 
-### UI-275 A column so narrow it fits one word a line
+### UI-275 A column so narrow it fits a word or two a line
 
-A wide button takes most of the row, so the sentence beside it is squeezed into a strip that fits one word on each line. The fix: Give the text the width: stack the row, let the neighbour drop below, or set a min-width on the text so it wraps before it is squeezed. Checked by: rendered measurement.
+A button and a badge take most of the row, so the sentence between them is squeezed into a strip that fits a word or two on each line. The fix: Give the text the width: stack the row, let the neighbour drop below, or set a min-width on the text so it wraps before it is squeezed. Checked by: rendered measurement.
 
-![A column so narrow it fits one word a line: the defect on the left, the fix on the right](fixtures/catalog/UI-275.png)
+![A column so narrow it fits a word or two a line: the defect on the left, the fix on the right](fixtures/catalog/UI-275.png)
 
 ### UI-279 Punctuation stranded on a line of its own
 
@@ -1705,6 +1711,12 @@ The card fades in with opacity, which creates a stacking context while the value
 The panel scrolls, and so does the page, and so does the code block inside the panel, so the wheel moves whichever one the pointer happens to be over. The fix: Give the page one main scroll. Let inner regions grow instead, and scroll only content that truly can't fit, like a wide table. Checked by: rendered measurement.
 
 ![A scroll area inside a scroll area: the defect on the left, the fix on the right](fixtures/catalog/UI-233.png)
+
+### UI-297 A clipped region that scrolled and can't be scrolled back
+
+`overflow: hidden` removes the scrollbar, not the scrolling. A script or a focus change that brings a row into view also moves the frame around it, and the page title ends up half hidden under the top bar. The fix: Use `overflow: clip` on a frame that should never scroll, and remove the spacer or margin that overflows it. Use `overflow: auto` when people need the rest. Checked by: rendered measurement.
+
+![A clipped region that scrolled and can't be scrolled back: the defect on the left, the fix on the right](fixtures/catalog/UI-297.png)
 
 ## Rich inputs
 

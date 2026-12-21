@@ -203,6 +203,66 @@ async function measureWords(
       return { findings, seen };
     }
 
+    /**
+     * How much of its row a sentence gets, when all it shares the row with is a button and short labels such as a
+     * badge or an icon. Undefined for text in any other place: columns of text, a picture beside its caption, a table
+     * row and the label of a control all have reasons to be narrow that stacking would not fix.
+     */
+    const shareOfNoticeRow = (block: Element) => {
+      if (
+        block.closest(
+          "a, button, label, summary, table, [role=button], [role=row], [role=cell], [role=gridcell]",
+        )
+      )
+        return undefined;
+      let item = block;
+      for (let level = 0; level < 4; level++) {
+        const row = item.parentElement;
+        if (!row || !root.contains(row)) return undefined;
+        const box = item.getBoundingClientRect();
+        const neighbors = [...row.children].filter((child) => {
+          if (child === item || !shown(child)) return false;
+          const other = child.getBoundingClientRect();
+          return (
+            Math.min(other.bottom, box.bottom) - Math.max(other.top, box.top) >
+              1 &&
+            (other.left >= box.right - 1 || other.right <= box.left + 1)
+          );
+        });
+        if (neighbors.length === 0) {
+          item = row;
+          continue;
+        }
+        const button = "button, a[href], [role=button]";
+        const short = (neighbor: Element) =>
+          (neighbor.textContent ?? "").trim().split(/\s+/).length <= 5 &&
+          [
+            neighbor,
+            ...neighbor.querySelectorAll("img, svg, video, canvas, input"),
+          ].every(
+            (part) =>
+              !part.matches("img, svg, video, canvas, input") ||
+              part.getBoundingClientRect().width <= 48,
+          );
+        if (
+          neighbors.length > 3 ||
+          !neighbors.every(short) ||
+          !neighbors.some(
+            (neighbor) =>
+              neighbor.matches(button) || neighbor.querySelector(button),
+          )
+        )
+          return undefined;
+        const style = getComputedStyle(row);
+        const inner =
+          row.clientWidth -
+          parseFloat(style.paddingLeft) -
+          parseFloat(style.paddingRight);
+        return inner > 0 ? box.width / inner : undefined;
+      }
+      return undefined;
+    };
+
     for (const block of root.querySelectorAll<HTMLElement>("*")) {
       if (block.closest("code, kbd, samp, pre, script, style")) continue;
       const style = getComputedStyle(block);
@@ -240,6 +300,17 @@ async function measureWords(
           message: `${single} of ${lines.length} lines hold one word in a block ${Math.round(block.getBoundingClientRect().width)}px wide; limit: under 75% of lines once there are 4 or more`,
           element: describe(block),
         });
+      else if (lines.length >= 4) {
+        const count = (block.textContent ?? "").trim().split(/\s+/).length;
+        const share = count >= 8 && count <= lines.length * 3
+          ? shareOfNoticeRow(block)
+          : undefined;
+        if (share !== undefined && share < 0.5)
+          findings.push({
+            message: `${count} words wrap onto ${lines.length} lines in a block ${Math.round(block.getBoundingClientRect().width)}px wide, ${Math.round(share * 100)}% of the row it shares with a button; limit: more than 3 words a line, or half of the row`,
+            element: describe(block),
+          });
+      }
     }
     return { findings, seen };
   }, kind);

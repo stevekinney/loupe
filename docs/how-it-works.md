@@ -12,7 +12,7 @@ An agent that builds an interface fails in three ways. It writes a known defect,
 
 ```mermaid
 flowchart TD
-  catalog[Catalog: 292 defects] --> generator[Generator]
+  catalog[Catalog: 294 defects] --> generator[Generator]
   generator --> cards[Rule cards]
   generator --> specimens[Specimen page]
   generator --> catalogPage[CATALOG.md]
@@ -21,7 +21,7 @@ flowchart TD
   rules --> build[Agent designs and builds]
   build --> verify[ui-verify skill]
   verify --> script[ui-verify.mjs: capture, steps, slices]
-  probes[Probes: 232 browser checks] --> script
+  probes[Probes: 234 browser checks] --> script
   script --> record[Record: screenshots, results, gaps]
   record --> verdicts[Agent's cold verdicts]
   verdicts --> reviewer[ui-reviewer agent]
@@ -31,16 +31,16 @@ flowchart TD
 
 ## The catalog
 
-`src/catalog/defects.json` is the single source for every rule. Each of the 292 entries has a stable ID such as `UI-034`, an area, a title, why it fails, the fix, and one check. [CATALOG.md](../CATALOG.md) shows them all with a picture of each.
+`src/catalog/defects.json` is the single source for every rule. Each of the 294 entries has a stable ID such as `UI-034`, an area, a title, why it fails, the fix, and one check. [CATALOG.md](../CATALOG.md) shows them all with a picture of each.
 
 A check has one of five tiers, which says how it runs:
 
 | Tier | How it runs | Rules |
 | :-- | :-- | --: |
 | Source pattern | A search over the changed files | 15 |
-| Rendered measurement | Values read from the page in a real browser, such as `scrollWidth` or computed styles | 116 |
+| Rendered measurement | Values read from the page in a real browser, such as `scrollWidth` or computed styles | 117 |
 | Accessibility engine | A named axe-core rule | 11 |
-| Scripted interaction | Keyboard, pointer, network or clock driven through Playwright, then asserted | 116 |
+| Scripted interaction | Keyboard, pointer, network or clock driven through Playwright, then asserted | 117 |
 | Human judgment | A yes-or-no question a reviewer answers from the rendered screen | 34 |
 
 A measured check has an exact pass condition. A judgment check has a question in place of one.
@@ -102,7 +102,7 @@ Four things in `capture` exist because of a specific way mistakes get through:
 
 ## The probes
 
-A probe is one rule's check as code, for the 232 rules whose tier is rendered measurement or scripted interaction. `src/probes/categories/` holds them by area. `ui-verify.mjs capture` runs the selected probes on every cell (every rendered-measurement probe when it is given no category or rules), and `ui-probe.mjs` runs them on one page without a record. Both use the Playwright installed in your project.
+A probe is one rule's check as code, for the 234 rules whose tier is rendered measurement or scripted interaction. `src/probes/categories/` holds them by area. `ui-verify.mjs capture` runs the selected probes on every cell (every rendered-measurement probe when it is given no category or rules), and `ui-probe.mjs` runs them on one page without a record. Both use the Playwright installed in your project.
 
 A probe reports fail, pass, not applicable, or not verified. Not verified is never folded into a pass.
 
@@ -111,7 +111,7 @@ A probe reports fail, pass, not applicable, or not verified. Not verified is nev
 Every probe has to fail a page with its defect and pass the same page with the fix:
 
 - **101 probes** are proven against the catalog's own specimens in `fixtures/specimens.html`.
-- **129 probes** measure something a specimen can't hold, such as a phone-sized viewport, a route change, a network response, or a real dialog. Each is proven against a purpose-built page pair in `fixtures/pages/<rule>/`, served from a local server.
+- **131 probes** measure something a specimen can't hold, such as a phone-sized viewport, a route change, a network response, or a real dialog. Each is proven against a purpose-built page pair in `fixtures/pages/<rule>/`, served from a local server.
 - **2 probes** can't be proven in a headless browser against a local server. `fixtures/pages/unprovable.json` records why, and the tests fail if any other probe lacks a proof.
 
 ## The ui-reviewer agent
@@ -136,7 +136,7 @@ The bars are recall of at least 0.90 on planted judgment defects and zero false 
 - **Before the 0.8.0 prompt, scored on Claude through the API:** a Sonnet reviewer and a Haiku judge scored recall 0.90 (18 of 20) with 1 false alarm. It missed UI-122 and UI-230, the same two as Codex, and ten of the 20 controls drew some other HIGH or MEDIUM finding.
 - **The 0.8.0 prompt, scored on Claude through the API:** the prompt that reads slices and stepped states and judges design scored recall 0.85 (17 of 20) with 1 false alarm, on two runs (`calibration/ui-reviewer.json` holds the second, 2.08 million tokens). Both runs missed UI-122 and UI-230 again. The third miss differed: UI-138 in one run and UI-066 in the other, so it is run-to-run variation on one rule and not a rule the new prompt stopped seeing. The false alarm was UI-203 in one run and UI-230 in the other. Eight of the 20 fixed controls drew some other HIGH or MEDIUM finding, down from ten.
 
-`ui-reviewer` on the 0.8.0 prompt misses the recall bar by one planted defect and the zero-false-alarm bar by one. The 0.9.0 prompt adds one sentence, that a problem in a page or state the change touched is never labelled pre-existing; it was not scored again. The checklist question about a container nested in a container of the same kind was added after that and was not scored either. Treat its findings as a second opinion, not a gate. The calibration scores cropped single components against the judgment rules. It does not measure the design questions, which apply to whole screens, or the reading of slices and stepped states. To rerun, use `LOUPE_CALIBRATION_SPLIT=held-out with-anthropic-credentials bun run calibrate:reviewer`; it calls the Anthropic API directly, not `claude -p`.
+`ui-reviewer` on the 0.8.0 prompt misses the recall bar by one planted defect and the zero-false-alarm bar by one. The 0.9.0 prompt adds one sentence, that a problem in a page or state the change touched is never labelled pre-existing; it was not scored again. The checklist questions added after that, from a container nested in a container of the same kind to where a screen that scrolls itself comes to rest, were not scored either. Treat its findings as a second opinion, not a gate. The calibration scores cropped single components against the judgment rules. It does not measure the design questions, which apply to whole screens, or the reading of slices and stepped states. To rerun, use `LOUPE_CALIBRATION_SPLIT=held-out with-anthropic-credentials bun run calibrate:reviewer`; it calls the Anthropic API directly, not `claude -p`.
 
 ## The routing evals
 

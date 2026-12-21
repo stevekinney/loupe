@@ -15,6 +15,8 @@ The page must be reachable from this machine: a running dev server, a preview UR
 
 UI-290 and UI-291 run in the default rendered checks. Include the whole app frame and capture the destination both at rest and open. UI-290 looks for an isolated text link or view switch among styled header actions and for an active destination outside an explicitly unselected switcher. UI-291 measures a searchable collection against a wide header or navigation in its own container. It recognizes search semantics and English search labels. It leaves prose, compact layouts and single results to the reviewer. These checks read the current state without activating controls.
 
+UI-297 also runs in the default rendered checks, and it reads the page as it is. Give it a state that scrolls itself, such as a link to one row, a chat that opens at its end, or a `--step` that moves focus to the last control. UI-296 clicks each disclosure to measure the movement frame by frame, so it runs only when you name it or its area (`--category overflow`).
+
 The standalone command checks the starting view and each [expanded panel](capture.md#expanded-panels) in scope. It returns one result per rule. A failure in any panel wins, followed by an unverified state, a pass, then not applicable. Failure details name the panel. For screenshots and a separate result for every state, use `ui-verify capture`.
 
 Pick the categories from the areas in question, the same way the `ui-rules` skill picks reference cards.

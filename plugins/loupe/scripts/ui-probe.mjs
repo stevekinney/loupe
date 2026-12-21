@@ -4060,13 +4060,13 @@ var defects_default = [
   {
     id: "UI-275",
     category: "type",
-    title: "A column so narrow it fits one word a line",
-    why: "A wide button takes most of the row, so the sentence beside it is squeezed into a strip that fits one word on each line.",
+    title: "A column so narrow it fits a word or two a line",
+    why: "A button and a badge take most of the row, so the sentence between them is squeezed into a strip that fits a word or two on each line.",
     fix: "Give the text the width: stack the row, let the neighbour drop below, or set a min-width on the text so it wraps before it is squeezed.",
     detection: {
       tier: "dom",
-      check: "For each block of running text, group its ordinary words by rendered line using Range client rects, and count the lines that hold exactly one word. Skip text in code, kbd, samp and pre, words that are not all letters or have a lowercase-to-uppercase step, scripts written without spaces between words (Chinese, Japanese, Korean, Thai), and blocks whose lines are set by `<br>` or preformatted white space.",
-      threshold: "No block of text with 4 or more rendered lines has 75% or more of them holding exactly one ordinary word.",
+      check: "For each block of running text, group its ordinary words by rendered line using Range client rects, and count the lines that hold exactly one word. For a sentence that shares its row with a button and at most two other short items, also compare its width with the row's. Skip text in code, kbd, samp and pre, words that are not all letters or have a lowercase-to-uppercase step, scripts written without spaces between words (Chinese, Japanese, Korean, Thai), and blocks whose lines are set by `<br>` or preformatted white space.",
+      threshold: "No block of text with 4 or more rendered lines has 75% or more of them holding exactly one ordinary word. No sentence of 8 or more words beside a button has under half of the row's width while it wraps onto 4 or more lines averaging 3 words or fewer.",
       question: null,
       alternatives: []
     }
@@ -4308,6 +4308,34 @@ var defects_default = [
       check: "Before opening help, quote the visible action and predict which item changes, what changes and when. Check the preview, the result and the reverse action in a safe test state. Flag unexplained abbreviations and plausible alternate interpretations. Do not perform irreversible or external actions to verify wording.",
       threshold: null,
       question: "Can a first-time user tell what changes, where and when, and distinguish a draft edit from saving or applying it without opening help?",
+      alternatives: []
+    }
+  },
+  {
+    id: "UI-296",
+    category: "overflow",
+    title: "A turning icon makes the page scroll sideways",
+    why: "A square is widest partway through a turn. An icon flush with the edge pokes a few pixels past it, so the page scrolls sideways until the turn ends, and every still looks fine.",
+    fix: "Turn the drawing inside the icon, not the icon's box: put the transform on the svg's `path` with `transform-box: view-box` and `transform-origin: center`, and the svg clips it. Or leave end padding of at least a quarter of the icon's size.",
+    detection: {
+      tier: "behavior",
+      check: "Open and close each disclosure at the page's width and at 375px. Pause every animation the click starts, step it through its frames with `currentTime`, and compare scrollWidth with clientWidth on the page and on each panel that scrolls. Do the same for one turn of anything already moving, such as a spinner.",
+      threshold: "Wherever scrollWidth <= clientWidth + 1 before and after a movement, it holds at every frame of the movement too.",
+      question: null,
+      alternatives: []
+    }
+  },
+  {
+    id: "UI-297",
+    category: "layers",
+    title: "A clipped region that scrolled and can't be scrolled back",
+    why: "`overflow: hidden` removes the scrollbar, not the scrolling. A script or a focus change that brings a row into view also moves the frame around it, and the page title ends up half hidden under the top bar.",
+    fix: "Use `overflow: clip` on a frame that should never scroll, and remove the spacer or margin that overflows it. Use `overflow: auto` when people need the rest.",
+    detection: {
+      tier: "dom",
+      check: "Load a page that brings something into view, such as a link to one row or a chat that opens at its end. For each region at least half the viewport's height with a computed overflow of hidden, read scrollTop and scrollLeft and look for text or controls cut off at its starting edge. Skip carousels, pagers, text fields, a page locked behind a modal, and any region with half a view or more left to scroll.",
+      threshold: "No such region has a scroll offset of 1px or more that cuts more than 1px off text or a control at its starting edge.",
+      question: null,
       alternatives: []
     }
   }
@@ -15207,6 +15235,142 @@ async function withVisibleScrollbars(page, work) {
     });
   }
 }
+function checkHiddenOffsets(root) {
+  const findings = [];
+  let seen = 0;
+  const shown = (element) => element.checkVisibility({
+    visibilityProperty: true,
+    opacityProperty: true
+  });
+  const viewport = document.scrollingElement ?? document.documentElement;
+  const htmlStyle = getComputedStyle(document.documentElement);
+  const viewportStyle = htmlStyle.overflowX === "visible" && htmlStyle.overflowY === "visible" ? getComputedStyle(document.body) : htmlStyle;
+  const propagated = viewportStyle !== htmlStyle;
+  const modals = [
+    ...document.querySelectorAll("dialog:modal, [aria-modal=true]")
+  ].filter(shown);
+  const lockMarked = document.querySelector("[data-scroll-locked]") !== null;
+  const layerOpen = [
+    ...document.querySelectorAll("[role=dialog], [role=alertdialog], [role=menu], [role=listbox], [popover]:popover-open, [aria-expanded=true]")
+  ].some(shown);
+  const isLocked = (region) => lockMarked || modals.some((modal) => !modal.contains(region)) || region === viewport && layerOpen;
+  const pager = /^(next|previous|prev|newer|older|(next|previous) (page|slide|item|section|step)|scroll (up|down|left|right|back|forward)|(page|slide) (up|down|\d+))$/i;
+  const movedOnPurpose = (region) => {
+    const style = getComputedStyle(region);
+    if (style.scrollSnapType !== "none")
+      return true;
+    if (/grab|move|all-scroll/.test(style.cursor))
+      return true;
+    if (region.closest("[aria-roledescription], [contenteditable]"))
+      return true;
+    const around = region === viewport ? document.body : region.parentElement;
+    if (!around)
+      return false;
+    for (const child of [...region.children, ...around.children])
+      if (child.matches("[role=scrollbar]") || /scroll-?bar([-_ ]|$)|ps__rail/i.test(child.getAttribute("class") ?? "") && /absolute|fixed|sticky/.test(getComputedStyle(child).position))
+        return true;
+    return [...around.querySelectorAll("button, a, [role=button]")].some((control) => (region === viewport || !region.contains(control)) && (region.id !== "" && !control.hasAttribute("aria-expanded") && control.getAttribute("aria-controls") === region.id || pager.test((control.getAttribute("aria-label") ?? control.textContent ?? "").trim())));
+  };
+  const isStrip = (region) => {
+    const drawn = (element) => [...element.children].filter((child) => child.getClientRects().length > 0);
+    let items = drawn(region);
+    while (items.length === 1)
+      items = drawn(items[0]);
+    const boxes = items.map((item) => item.getBoundingClientRect());
+    return boxes.length > 1 && boxes.every((box) => Math.abs(box.width - boxes[0].width) <= 1 && Math.abs(box.top - boxes[0].top) <= 1);
+  };
+  for (const region of [
+    viewport,
+    ...root === document.body ? [] : [root],
+    ...document.body.querySelectorAll("*"),
+    ...propagated || viewport === document.body ? [] : [document.body]
+  ]) {
+    const whole = region === viewport;
+    if (!whole && region !== document.body && !root.contains(region))
+      continue;
+    if (region.matches("textarea, input, select"))
+      continue;
+    const style = whole ? viewportStyle : getComputedStyle(region);
+    for (const axis of ["y", "x"]) {
+      const overflow = axis === "y" ? style.overflowY : style.overflowX;
+      if (overflow !== "hidden" && overflow !== "clip")
+        continue;
+      const tall = region.clientHeight >= innerHeight / 2;
+      const wide = region.clientWidth >= innerWidth / 2;
+      if (!tall || axis === "x" && !wide || !shown(region))
+        continue;
+      seen++;
+      const offset = axis === "y" ? region.scrollTop : region.scrollLeft;
+      if (Math.abs(offset) < 1)
+        continue;
+      const size = axis === "y" ? region.clientHeight : region.clientWidth;
+      const range = (axis === "y" ? region.scrollHeight : region.scrollWidth) - size;
+      if (range >= size / 2)
+        continue;
+      if (isLocked(region) || movedOnPurpose(region))
+        continue;
+      if (axis === "x" && isStrip(region))
+        continue;
+      const box = region.getBoundingClientRect();
+      const fromEnd = axis === "x" && style.direction === "rtl";
+      const edge = whole ? fromEnd ? innerWidth : 0 : axis === "y" ? box.top + region.clientTop : fromEnd ? box.left + region.clientLeft + region.clientWidth : box.left + region.clientLeft;
+      const hiddenPart = (rect, owner) => {
+        let { top, bottom, left, right } = rect;
+        for (let element = owner;element && element !== region; element = element.parentElement) {
+          const own = getComputedStyle(element);
+          if (/fixed|sticky/.test(own.position))
+            return 0;
+          if (own.overflowX === "visible" && own.overflowY === "visible")
+            continue;
+          const clip = element.getBoundingClientRect();
+          top = Math.max(top, clip.top);
+          bottom = Math.min(bottom, clip.bottom);
+          left = Math.max(left, clip.left);
+          right = Math.min(right, clip.right);
+        }
+        if (bottom - top <= 2 || right - left <= 2)
+          return 0;
+        const past = axis === "y" ? edge - top : fromEnd ? right - edge : edge - left;
+        return past - Math.abs(offset) > 1 ? 0 : past;
+      };
+      let cut = null;
+      const walker = document.createTreeWalker(region, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+      for (let node = walker.nextNode();node && !cut; node = walker.nextNode()) {
+        const control = node instanceof Element ? node : null;
+        const owner = control ?? node.parentElement;
+        if (!owner || control && !control.matches("button, input, select, textarea"))
+          continue;
+        if (!control && !node.textContent?.trim())
+          continue;
+        if (!shown(owner) || owner.closest("[aria-hidden=true], script, style"))
+          continue;
+        let rects;
+        if (control)
+          rects = [control.getBoundingClientRect()];
+        else {
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          rects = [...range.getClientRects()];
+        }
+        for (const rect of rects) {
+          const past = hiddenPart(rect, owner);
+          if (past <= 1)
+            continue;
+          const text = (owner.textContent || owner.getAttribute("aria-label") || owner.tagName.toLowerCase()).replace(/\s+/g, " ").trim().slice(0, 40);
+          cut = { text, past };
+          break;
+        }
+      }
+      if (!cut)
+        continue;
+      findings.push({
+        message: `overflow is hidden but the region is scrolled ${Math.round(Math.abs(offset))}px ${axis === "y" ? "down" : "sideways"}, which cuts ${Math.round(cut.past)}px off "${cut.text}" at its edge; it has no scrollbar to bring that back`,
+        element: whole ? "html" : `${region.tagName.toLowerCase()}${region.id ? `#${region.id}` : ""}${region.getAttribute("class") ? `.${region.getAttribute("class").trim().split(/\s+/).join(".")}` : ""}`
+      });
+    }
+  }
+  return { findings, seen };
+}
 function verdict8(findings, seen, noun) {
   if (findings.length > 0) {
     return { status: "fail", findings };
@@ -15924,6 +16088,18 @@ var probes14 = [
         return { findings, seen };
       }, mode === "page");
       return verdict8(out.findings, out.seen, "scrollable element");
+    }
+  },
+  {
+    id: "UI-297",
+    tier: "dom",
+    calibration: {
+      representable: false,
+      reason: "The rule measures a region that fills at least half of the viewport after a script has scrolled it; the specimen draws the result in miniature."
+    },
+    async run({ scope }) {
+      const out = await scope.evaluate(checkHiddenOffsets);
+      return verdict8(out.findings, out.seen, "large region that hides its overflow");
     }
   }
 ];
@@ -19755,7 +19931,219 @@ ${"x".repeat(200)}`);
     }
   }
 ];
-var probes18 = probeList3.map(withClock3);
+function installMotionRecorder() {
+  const frames = 24;
+  const frozen = new Set;
+  const looping = new WeakSet;
+  const page = document.documentElement;
+  const name = (element) => `${element.tagName.toLowerCase()}${element.id ? `#${element.id}` : ""}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
+  const endOf = (animation) => {
+    const timing = animation.effect?.getComputedTiming();
+    if (!timing)
+      return 0;
+    const end = Number(timing.endTime);
+    return Number.isFinite(end) ? end : Number(timing.delay ?? 0) + Number(timing.duration ?? 0);
+  };
+  const isEndless = (animation) => !Number.isFinite(Number(animation.effect?.getComputedTiming().endTime));
+  const freeze = () => {
+    for (const animation of document.getAnimations()) {
+      if (animation.playState !== "running" || looping.has(animation) || frozen.has(animation) || !(animation.timeline instanceof DocumentTimeline))
+        continue;
+      animation.pause();
+      frozen.add(animation);
+    }
+  };
+  const scrollers = () => {
+    const own = getComputedStyle(page).overflowX;
+    const viewport = own === "visible" ? getComputedStyle(document.body).overflowX : own;
+    const panels = [...document.querySelectorAll("body *")].filter((element) => /auto|scroll/.test(getComputedStyle(element).overflowX));
+    return /hidden|clip/.test(viewport) ? panels : [page, ...panels];
+  };
+  const excess = (element) => element.scrollWidth - element.clientWidth;
+  let before = new Map;
+  const frame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
+  const observer = new MutationObserver(freeze);
+  observer.observe(document, {
+    attributes: true,
+    childList: true,
+    subtree: true
+  });
+  const recorder = {
+    rest() {
+      before = new Map(scrollers().map((element) => [element, excess(element)]));
+    },
+    async sample({ looping: endless }) {
+      const peaks = new Map;
+      const lowest = new Map;
+      let quiet = 0;
+      const started = performance.now();
+      for (let round = 0;round < 12 && quiet < 8; ) {
+        freeze();
+        const batch = [...frozen];
+        frozen.clear();
+        if (batch.length === 0) {
+          if (endless)
+            break;
+          quiet = performance.now() - started > 150 ? quiet + 1 : 0;
+          await frame();
+          continue;
+        }
+        quiet = 0;
+        round++;
+        const measured = scrollers();
+        const positions = batch.map((animation) => animation.currentTime);
+        const end = Math.max(...batch.map(endOf));
+        for (let step = 0;step <= frames; step++) {
+          const time = end * step / frames;
+          for (const animation of batch)
+            animation.currentTime = Math.min(time, endOf(animation));
+          for (const element of measured) {
+            const over = excess(element);
+            lowest.set(element, Math.min(lowest.get(element) ?? over, over));
+            const peak = peaks.get(element);
+            if (over <= 1 || peak && over <= peak.width - peak.client)
+              continue;
+            const box = element.getBoundingClientRect();
+            const edge = element === page ? 0 : box.left + element.clientLeft;
+            const rightToLeft = getComputedStyle(element).direction === "rtl";
+            let mover;
+            let furthest = 1;
+            for (const animation of batch) {
+              const target = animation.effect?.target;
+              if (!target || !element.contains(target))
+                continue;
+              const rect = target.getBoundingClientRect();
+              const past = rightToLeft ? edge - rect.left : rect.right - edge - element.clientWidth;
+              if (past > furthest) {
+                furthest = past;
+                mover = target;
+              }
+            }
+            peaks.set(element, {
+              width: element.scrollWidth,
+              client: element.clientWidth,
+              at: Math.round(100 * step / frames),
+              mover
+            });
+          }
+        }
+        for (const [index, animation] of batch.entries()) {
+          if (isEndless(animation)) {
+            looping.add(animation);
+            animation.currentTime = positions[index] ?? 0;
+            animation.play();
+            continue;
+          }
+          try {
+            animation.finish();
+          } catch {
+            animation.cancel();
+          }
+        }
+        await frame();
+      }
+      const findings = [];
+      for (const [element, peak] of peaks) {
+        const rest = endless ? lowest.get(element) ?? 0 : Math.max(before.get(element) ?? 0, excess(element));
+        if (rest > 1)
+          continue;
+        findings.push({
+          message: `${element === page ? "the page" : `<${name(element)}>`} scrolls sideways only while ${peak.mover ? `<${name(peak.mover)}>` : "an animation"} moves: scrollWidth ${peak.width} > clientWidth ${peak.client} + 1 at ${peak.at}% of the movement, no overflow at rest`,
+          element: name(peak.mover ?? element)
+        });
+      }
+      return findings;
+    },
+    stop() {
+      observer.disconnect();
+    }
+  };
+  window.__loupeMotion = recorder;
+}
+var recordMotion = (page, call) => page.evaluate(async (which) => {
+  const recorder = window.__loupeMotion;
+  if (which === "rest")
+    recorder?.rest();
+  else if (which === "stop")
+    recorder?.stop();
+  else
+    return await recorder?.sample({ looping: which === "load" }) ?? [];
+  return [];
+}, call);
+var movingOverflow = {
+  id: "UI-296",
+  tier: "behavior",
+  calibration: {
+    representable: false,
+    reason: "The overflow lasts only while an icon turns and is measured on the document; the specimen draws one frame of it inside a mock."
+  },
+  async run({ page, scope, mode }) {
+    const toggles = scope.locator("summary, button[aria-expanded]:not([aria-haspopup=dialog]), [role=button][aria-expanded]:not([aria-haspopup=dialog])");
+    const width = page.viewportSize()?.width ?? 375;
+    const sizes = width === 375 ? [{ width }] : [{ width }, { width: 375 }];
+    let measured = 0;
+    let blocked = 0;
+    let animated = false;
+    const findings = await acrossViewports2(page, mode, sizes, async (label) => {
+      const found = [];
+      await page.evaluate(installMotionRecorder);
+      try {
+        animated ||= await page.evaluate(() => document.getAnimations().some((animation) => animation.playState === "running"));
+        found.push(...await recordMotion(page, "load"));
+        const seen = new Set;
+        for (const handle of await toggles.elementHandles()) {
+          const toggle = handle;
+          const signature = await toggle.evaluate((element) => {
+            if (!element.checkVisibility({
+              visibilityProperty: true
+            }) || element.closest("[inert], [aria-hidden=true]") || element.matches(":disabled, [aria-disabled=true]") || element instanceof HTMLButtonElement && element.form && element.type !== "button")
+              return null;
+            const box = element.getBoundingClientRect();
+            return `${element.tagName} ${element.getAttribute("class")} ${Math.round(box.left)} ${Math.round(box.right)}`;
+          });
+          if (signature === null || seen.has(signature) || seen.size >= 12)
+            continue;
+          seen.add(signature);
+          for (const press of ["open", "close"]) {
+            await recordMotion(page, "rest");
+            const clicked = await toggle.click({ timeout: 1500 }).then(() => true, () => false);
+            if (!clicked) {
+              await page.keyboard.press("Escape");
+              await recordMotion(page, "click");
+              if (press === "open")
+                blocked++;
+              break;
+            }
+            measured++;
+            found.push(...await recordMotion(page, "click"));
+          }
+        }
+      } finally {
+        await recordMotion(page, "stop");
+      }
+      const reported = new Set;
+      return found.filter(({ element = "" }) => {
+        if (reported.has(element))
+          return false;
+        reported.add(element);
+        return true;
+      }).map((finding) => ({
+        ...finding,
+        message: `${finding.message}, at ${label}`
+      }));
+    });
+    if (findings.length === 0 && measured === 0 && !animated)
+      return blocked > 0 ? {
+        status: "not-verified",
+        reason: "No disclosure in scope could be clicked."
+      } : {
+        status: "not-applicable",
+        reason: "Nothing in scope opens or closes, and nothing is moving."
+      };
+    return verdict11(findings);
+  }
+};
+var probes18 = [...probeList3.map(withClock3), movingOverflow];
 
 // src/probes/categories/patterns.ts
 function verdict12(findings) {
@@ -24100,6 +24488,38 @@ async function measureWords(scope, kind) {
       }
       return { findings, seen };
     }
+    const shareOfNoticeRow = (block) => {
+      if (block.closest("a, button, label, summary, table, [role=button], [role=row], [role=cell], [role=gridcell]"))
+        return;
+      let item = block;
+      for (let level = 0;level < 4; level++) {
+        const row = item.parentElement;
+        if (!row || !root.contains(row))
+          return;
+        const box = item.getBoundingClientRect();
+        const neighbors = [...row.children].filter((child) => {
+          if (child === item || !shown(child))
+            return false;
+          const other = child.getBoundingClientRect();
+          return Math.min(other.bottom, box.bottom) - Math.max(other.top, box.top) > 1 && (other.left >= box.right - 1 || other.right <= box.left + 1);
+        });
+        if (neighbors.length === 0) {
+          item = row;
+          continue;
+        }
+        const button = "button, a[href], [role=button]";
+        const short = (neighbor) => (neighbor.textContent ?? "").trim().split(/\s+/).length <= 5 && [
+          neighbor,
+          ...neighbor.querySelectorAll("img, svg, video, canvas, input")
+        ].every((part) => !part.matches("img, svg, video, canvas, input") || part.getBoundingClientRect().width <= 48);
+        if (neighbors.length > 3 || !neighbors.every(short) || !neighbors.some((neighbor) => neighbor.matches(button) || neighbor.querySelector(button)))
+          return;
+        const style = getComputedStyle(row);
+        const inner = row.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+        return inner > 0 ? box.width / inner : undefined;
+      }
+      return;
+    };
     for (const block of root.querySelectorAll("*")) {
       if (block.closest("code, kbd, samp, pre, script, style"))
         continue;
@@ -24127,6 +24547,15 @@ async function measureWords(scope, kind) {
           message: `${single} of ${lines.length} lines hold one word in a block ${Math.round(block.getBoundingClientRect().width)}px wide; limit: under 75% of lines once there are 4 or more`,
           element: describe(block)
         });
+      else if (lines.length >= 4) {
+        const count = (block.textContent ?? "").trim().split(/\s+/).length;
+        const share = count >= 8 && count <= lines.length * 3 ? shareOfNoticeRow(block) : undefined;
+        if (share !== undefined && share < 0.5)
+          findings.push({
+            message: `${count} words wrap onto ${lines.length} lines in a block ${Math.round(block.getBoundingClientRect().width)}px wide, ${Math.round(share * 100)}% of the row it shares with a button; limit: more than 3 words a line, or half of the row`,
+            element: describe(block)
+          });
+      }
     }
     return { findings, seen };
   }, kind);

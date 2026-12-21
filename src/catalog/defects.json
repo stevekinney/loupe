@@ -4053,13 +4053,13 @@
   {
     "id": "UI-275",
     "category": "type",
-    "title": "A column so narrow it fits one word a line",
-    "why": "A wide button takes most of the row, so the sentence beside it is squeezed into a strip that fits one word on each line.",
+    "title": "A column so narrow it fits a word or two a line",
+    "why": "A button and a badge take most of the row, so the sentence between them is squeezed into a strip that fits a word or two on each line.",
     "fix": "Give the text the width: stack the row, let the neighbour drop below, or set a min-width on the text so it wraps before it is squeezed.",
     "detection": {
       "tier": "dom",
-      "check": "For each block of running text, group its ordinary words by rendered line using Range client rects, and count the lines that hold exactly one word. Skip text in code, kbd, samp and pre, words that are not all letters or have a lowercase-to-uppercase step, scripts written without spaces between words (Chinese, Japanese, Korean, Thai), and blocks whose lines are set by `<br>` or preformatted white space.",
-      "threshold": "No block of text with 4 or more rendered lines has 75% or more of them holding exactly one ordinary word.",
+      "check": "For each block of running text, group its ordinary words by rendered line using Range client rects, and count the lines that hold exactly one word. For a sentence that shares its row with a button and at most two other short items, also compare its width with the row's. Skip text in code, kbd, samp and pre, words that are not all letters or have a lowercase-to-uppercase step, scripts written without spaces between words (Chinese, Japanese, Korean, Thai), and blocks whose lines are set by `<br>` or preformatted white space.",
+      "threshold": "No block of text with 4 or more rendered lines has 75% or more of them holding exactly one ordinary word. No sentence of 8 or more words beside a button has under half of the row's width while it wraps onto 4 or more lines averaging 3 words or fewer.",
       "question": null,
       "alternatives": []
     }
@@ -4301,6 +4301,34 @@
       "check": "Before opening help, quote the visible action and predict which item changes, what changes and when. Check the preview, the result and the reverse action in a safe test state. Flag unexplained abbreviations and plausible alternate interpretations. Do not perform irreversible or external actions to verify wording.",
       "threshold": null,
       "question": "Can a first-time user tell what changes, where and when, and distinguish a draft edit from saving or applying it without opening help?",
+      "alternatives": []
+    }
+  },
+  {
+    "id": "UI-296",
+    "category": "overflow",
+    "title": "A turning icon makes the page scroll sideways",
+    "why": "A square is widest partway through a turn. An icon flush with the edge pokes a few pixels past it, so the page scrolls sideways until the turn ends, and every still looks fine.",
+    "fix": "Turn the drawing inside the icon, not the icon's box: put the transform on the svg's `path` with `transform-box: view-box` and `transform-origin: center`, and the svg clips it. Or leave end padding of at least a quarter of the icon's size.",
+    "detection": {
+      "tier": "behavior",
+      "check": "Open and close each disclosure at the page's width and at 375px. Pause every animation the click starts, step it through its frames with `currentTime`, and compare scrollWidth with clientWidth on the page and on each panel that scrolls. Do the same for one turn of anything already moving, such as a spinner.",
+      "threshold": "Wherever scrollWidth <= clientWidth + 1 before and after a movement, it holds at every frame of the movement too.",
+      "question": null,
+      "alternatives": []
+    }
+  },
+  {
+    "id": "UI-297",
+    "category": "layers",
+    "title": "A clipped region that scrolled and can't be scrolled back",
+    "why": "`overflow: hidden` removes the scrollbar, not the scrolling. A script or a focus change that brings a row into view also moves the frame around it, and the page title ends up half hidden under the top bar.",
+    "fix": "Use `overflow: clip` on a frame that should never scroll, and remove the spacer or margin that overflows it. Use `overflow: auto` when people need the rest.",
+    "detection": {
+      "tier": "dom",
+      "check": "Load a page that brings something into view, such as a link to one row or a chat that opens at its end. For each region at least half the viewport's height with a computed overflow of hidden, read scrollTop and scrollLeft and look for text or controls cut off at its starting edge. Skip carousels, pagers, text fields, a page locked behind a modal, and any region with half a view or more left to scroll.",
+      "threshold": "No such region has a scroll offset of 1px or more that cuts more than 1px off text or a control at its starting edge.",
+      "question": null,
       "alternatives": []
     }
   }
