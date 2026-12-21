@@ -46,7 +46,7 @@ export function observeControls(root: Element) {
     const name = bar.getAttribute("aria-label") || bar.localName;
     const box = bar.getBoundingClientRect();
     const first = choices[0]!.getBoundingClientRect();
-    bars.push({ key: JSON.stringify([route, name, labels]), name, current, insetX: first.x - box.x, insetY: first.y - box.y, height: box.height,
+    bars.push({ key: JSON.stringify([location.origin, name, labels]), name, current, insetX: first.x - box.x, insetY: first.y - box.y, height: box.height,
       x: first.x + scrollX, y: first.y + scrollY, bottom: box.bottom + scrollY });
   }
   return { selects, bars };
@@ -72,9 +72,10 @@ export function inspectCopy(root: Element) {
     if (element.closest("script,style,template,noscript") || !rendered) continue;
     // Text nodes in editable controls represent their value data, not interface copy. A visible display:contents
     // wrapper is intentionally not excluded: its text still renders through its parent.
-    if (element instanceof HTMLTextAreaElement) continue;
-    for (const node of element.childNodes)
-      if (node.nodeType === Node.TEXT_NODE) inspect(element, "copy", node.textContent);
+    if (!(element instanceof HTMLTextAreaElement)) {
+      for (const node of element.childNodes)
+        if (node.nodeType === Node.TEXT_NODE) inspect(element, "copy", node.textContent);
+    }
     for (const attribute of ["aria-label", "alt", "placeholder", "title"])
       inspect(element, attribute, element.getAttribute(attribute));
     if (element instanceof HTMLInputElement && /^(submit|reset|button)$/.test(element.type))

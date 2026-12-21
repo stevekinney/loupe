@@ -61,7 +61,7 @@ function observeControls(root) {
     const box = bar.getBoundingClientRect();
     const first = choices[0].getBoundingClientRect();
     bars.push({
-      key: JSON.stringify([route, name, labels]),
+      key: JSON.stringify([location.origin, name, labels]),
       name,
       current,
       insetX: first.x - box.x,
@@ -91,11 +91,11 @@ function inspectCopy(root) {
     const rendered = style.display === "contents" ? !!element.parentElement?.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true }) : element.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true });
     if (element.closest("script,style,template,noscript") || !rendered)
       continue;
-    if (element instanceof HTMLTextAreaElement)
-      continue;
-    for (const node of element.childNodes)
-      if (node.nodeType === Node.TEXT_NODE)
-        inspect(element, "copy", node.textContent);
+    if (!(element instanceof HTMLTextAreaElement)) {
+      for (const node of element.childNodes)
+        if (node.nodeType === Node.TEXT_NODE)
+          inspect(element, "copy", node.textContent);
+    }
     for (const attribute of ["aria-label", "alt", "placeholder", "title"])
       inspect(element, attribute, element.getAttribute(attribute));
     if (element instanceof HTMLInputElement && /^(submit|reset|button)$/.test(element.type))
@@ -12702,7 +12702,8 @@ var probes9 = [
           const controls = [...local.querySelectorAll("a[href],button,[role=button]")];
           const label = (control) => control.getAttribute("aria-label") || control.innerText;
           const create = /\b(create|import|add|start|new|save|upload|open|browse|choose|connect|load)\b/i;
-          if (!emptyMessage.test(text) && !search && !controls.some((control) => create.test(label(control))))
+          const collection = /^no (?!changes?\b|updates?\b|errors?\b|warnings?\b)[\w ’'-]+s (?:yet|found|available|to show|here)\b/i.test(text);
+          if (!emptyMessage.test(text) && !collection && !search && !controls.some((control) => create.test(label(control))))
             continue;
           const filtered = /^no (matching|results|matches)\b/i.test(text) || search instanceof HTMLInputElement && !!search.value;
           const relevant = filtered ? /\b(clear|reset|remove|show all|try again|change|edit|search|back)\b/i : create;
