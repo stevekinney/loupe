@@ -134,6 +134,44 @@ function inspectCopy(root) {
   }
   return out;
 }
+async function inspectContextualHelp(scope) {
+  const contextual = scope.getByRole("button", {
+    name: /^(?:help (?:with|for|about|on) .+|how .+ works?|(?!(?:get|need|request|ask for|seek|contact|open|show|find|provide|offer|send)\b).+ help)$/i
+  });
+  const generic = scope.getByRole("button", { name: /^(?:help|\?)$/i });
+  const unnamed = scope.getByRole("button", { name: "", exact: true }).filter({ hasText: /^\s*\?\s*$/ });
+  const missingTopic = await generic.or(unnamed).evaluateAll((nodes) => nodes.filter((node) => !node.closest("nav,[role=navigation],[role=menubar]") && node.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })).map((node) => ({ element: node.localName, message: "Give the help button an accessible name that identifies what it explains." })));
+  const result = await contextual.evaluateAll((nodes) => {
+    const findings = [];
+    let checked = 0;
+    for (const node of nodes) {
+      if (!(node instanceof HTMLElement) || node.closest("nav,[role=navigation],[role=menubar]") || !node.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }))
+        continue;
+      checked++;
+      const graphic = [node, ...node.querySelectorAll("*")].some((part) => {
+        const style = getComputedStyle(part);
+        if (!part.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) || !part.getBoundingClientRect().width || !part.getBoundingClientRect().height)
+          return false;
+        if (part.matches("svg,img,canvas,[role=img]") || style.maskImage !== "none" || style.backgroundImage.includes("url("))
+          return true;
+        return ["::before", "::after"].some((pseudo) => {
+          const icon = getComputedStyle(part, pseudo);
+          return icon.display !== "none" && icon.visibility === "visible" && icon.opacity !== "0" && (icon.content.includes("?") || icon.content !== "none" && (icon.maskImage !== "none" || icon.backgroundImage.includes("url(")));
+        });
+      });
+      if (!graphic && !/(^|\s)\?(\s|$)/.test(node.innerText))
+        findings.push({
+          element: node.innerText.trim().slice(0, 60) || node.localName,
+          message: "Contextual help lacks a visible cue. Put a question mark beside the control it explains and keep the topic in its accessible name."
+        });
+    }
+    return { checked, findings };
+  });
+  if (!result.checked && !missingTopic.length)
+    return { status: "not-applicable", reason: "No contextual help buttons in scope." };
+  const findings = [...missingTopic, ...result.findings];
+  return findings.length ? { status: "fail", findings } : { status: "pass" };
+}
 
 // src/verify/capture-cell.ts
 import { createHash } from "node:crypto";
@@ -5338,6 +5376,34 @@ var defects_default = [
       question: null,
       alternatives: []
     }
+  },
+  {
+    id: "UI-294",
+    category: "copy",
+    title: "Contextual help looks like another command",
+    why: "A text button such as “Export help” competes with Export. A question mark alone leaves screen reader users guessing what it explains.",
+    fix: "Put a question mark next to the label it explains. Give the button a specific accessible name such as “How export works”. Show the same help by keyboard and touch. Keep support and documentation destinations in navigation.",
+    detection: {
+      tier: "dom",
+      check: "Inspect visible contextual help buttons outside navigation. Check the accessible name for a topic and look for a visible question mark or graphic. Verify the graphic is a question mark in the capture, open help, dismiss it and check that focus returns without changing the work.",
+      threshold: "Every detected contextual help button names its topic and has a visible icon or question mark. The reviewer confirms the glyph and behavior.",
+      question: null,
+      alternatives: []
+    }
+  },
+  {
+    id: "UI-295",
+    category: "copy",
+    title: "An action makes sense only after you try it",
+    why: "“Add order to sound” leaves a first-time user guessing whether it changes a draft, saves it or applies it to a device.",
+    fix: "Name the change in everyday language. Pair “Use this effect order” with a preview of the sequence and say when it takes effect. Give the reverse action its own outcome, such as “Keep pedal order”.",
+    detection: {
+      tier: "judgment",
+      check: "Before opening help, quote the visible action and predict which item changes, what changes and when. Check the preview, the result and the reverse action in a safe test state. Flag unexplained abbreviations and plausible alternate interpretations. Do not perform irreversible or external actions to verify wording.",
+      threshold: null,
+      question: "Can a first-time user tell what changes, where and when, and distinguish a draft edit from saving or applying it without opening help?",
+      alternatives: []
+    }
   }
 ];
 
@@ -10318,6 +10384,12 @@ var probes6 = [
       const findings = await scope.evaluate(inspectCopy);
       return verdict4(findings);
     }
+  },
+  {
+    id: "UI-294",
+    tier: "dom",
+    calibration: { representable: true },
+    run: ({ scope }) => inspectContextualHelp(scope)
   }
 ];
 

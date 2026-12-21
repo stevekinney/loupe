@@ -2028,5 +2028,19 @@
     "category": "feedback",
     "tier": "dom",
     "card": "references/feedback.md"
+  },
+  {
+    "id": "UI-294",
+    "title": "Contextual help looks like another command",
+    "category": "copy",
+    "tier": "dom",
+    "card": "references/copy.md"
+  },
+  {
+    "id": "UI-295",
+    "title": "An action makes sense only after you try it",
+    "category": "copy",
+    "tier": "judgment",
+    "card": "references/copy.md"
   }
 ]

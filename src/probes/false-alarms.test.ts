@@ -1622,7 +1622,7 @@ test("UI-294 distinguishes contextual help from support actions and requires a n
     '<button aria-label="How effect order works"><span aria-hidden="true">?</span></button>',
     '<button aria-label="Help with invoices"><svg width="16" height="16"><text y="12">?</text></svg></button>',
     '<span id="topic">Export help</span><button aria-labelledby="topic">?</button>',
-    '<button title="Export help">?</button>',
+    '<button title="Export help"><span aria-hidden="true">?</span></button>',
     '<style>button::before{content:"?"}</style><button>Sorting help</button>',
   ]) expect((await runProbe(markup, false, "UI-294")).status).toBe("pass");
   const unrelated = '<nav><a href="/help">Help</a></nav><button>Contact support</button><button>Get help</button><button>Need help?</button><button hidden>Export help</button>';

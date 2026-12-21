@@ -6,7 +6,7 @@ description: Use while designing, writing, or editing user-interface code, style
 
 # Interface rules
 
-This skill holds 290 rules for interface work, one per known defect, grouped into reference cards by area. Each rule says why the defect fails, what the fix does, and how to check for it, with a pass condition you can measure or a question a reviewer can answer.
+This skill holds 292 rules for interface work, one per known defect, grouped into reference cards by area. Each rule says why the defect fails, what the fix does, and how to check for it, with a pass condition you can measure or a question a reviewer can answer.
 
 ## Precedence
 
@@ -68,7 +68,7 @@ These cards say what must be true of the result. They don't teach how to build a
 | [Touch and mobile](references/touch.md) | 11 | Desktop assumptions that fall apart on a phone. |
 | [Internationalization](references/i18n.md) | 11 | Text, names, and numbers that only work in one language or country. |
 | [Images and media](references/media.md) | 10 | Pictures, video, and icons that crop, blur, blare, or clash. |
-| [Microcopy](references/copy.md) | 13 | Words in the interface that confuse, blame, or say nothing. |
+| [Microcopy](references/copy.md) | 15 | Words in the interface that confuse, blame, or say nothing. |
 | [Keyboard and focus](references/focus.md) | 12 | Focus that gets clipped, hidden, lost, or sent somewhere the person can't see. |
 | [Form mechanics](references/formmech.md) | 12 | Form wiring that looks right and behaves wrong: the wrong button submits, the wrong field turns red. |
 | [State and timing](references/async.md) | 10 | Interfaces that tell the wrong story once requests are slow, fail, or arrive out of order. |

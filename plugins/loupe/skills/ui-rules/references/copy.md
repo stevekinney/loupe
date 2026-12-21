@@ -92,3 +92,17 @@ Words in the interface that confuse, blame, or say nothing. Each rule names the 
 - **Fix**: Use sentences for status, explicit units for values and separate layout elements for independent facts.
 - **Check** (Rendered measurement): Inspect visible copy, labels, options, placeholders, titles and generated separators. Exclude hidden content and typed field values.
 - **Passes when**: No U+00B7 characters in interface copy.
+
+### UI-294 Contextual help looks like another command
+
+- **Why it fails**: A text button such as “Export help” competes with Export. A question mark alone leaves screen reader users guessing what it explains.
+- **Fix**: Put a question mark next to the label it explains. Give the button a specific accessible name such as “How export works”. Show the same help by keyboard and touch. Keep support and documentation destinations in navigation.
+- **Check** (Rendered measurement): Inspect visible contextual help buttons outside navigation. Check the accessible name for a topic and look for a visible question mark or graphic. Verify the graphic is a question mark in the capture, open help, dismiss it and check that focus returns without changing the work.
+- **Passes when**: Every detected contextual help button names its topic and has a visible icon or question mark. The reviewer confirms the glyph and behavior.
+
+### UI-295 An action makes sense only after you try it
+
+- **Why it fails**: “Add order to sound” leaves a first-time user guessing whether it changes a draft, saves it or applies it to a device.
+- **Fix**: Name the change in everyday language. Pair “Use this effect order” with a preview of the sequence and say when it takes effect. Give the reverse action its own outcome, such as “Keep pedal order”.
+- **Check** (Human judgment): Before opening help, quote the visible action and predict which item changes, what changes and when. Check the preview, the result and the reverse action in a safe test state. Flag unexplained abbreviations and plausible alternate interpretations. Do not perform irreversible or external actions to verify wording.
+- **Reviewer asks**: Can a first-time user tell what changes, where and when, and distinguish a draft edit from saving or applying it without opening help?

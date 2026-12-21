@@ -1,6 +1,6 @@
 # The Loupe catalog
 
-Every defect Loupe looks for: 290 rules in 25 areas. Each rule names the defect, why it fails the person using the screen, and the fix, with a picture of the defect on the left and the fixed version on the right. This page is generated from `src/catalog/defects.json`; don't edit it by hand.
+Every defect Loupe looks for: 292 rules in 25 areas. Each rule names the defect, why it fails the person using the screen, and the fix, with a picture of the defect on the left and the fixed version on the right. This page is generated from `src/catalog/defects.json`; don't edit it by hand.
 
 The pictures are screenshots of `fixtures/specimens.html`, which holds every rule as a planted defect beside its fixed control. Open it from a checkout to try the ones that respond to hover, focus or typing. A still can't show a defect that only appears on interaction, at another width, or over time, so some pairs look alike.
 
@@ -9,10 +9,10 @@ The pictures are screenshots of `fixtures/specimens.html`, which holds every rul
 | Check | Rules |
 | :-- | --: |
 | Source pattern | 15 |
-| Rendered measurement | 115 |
+| Rendered measurement | 116 |
 | Accessibility engine | 11 |
 | Scripted interaction | 116 |
-| Human judgment | 33 |
+| Human judgment | 34 |
 
 A source pattern is a search over the changed files. A rendered measurement reads values from the page in a real browser. An accessibility engine check is a named axe-core rule. A scripted interaction drives the page with keyboard, pointer, network or clock, then asserts. A human judgment is a yes-or-no question a reviewer answers from the rendered screen.
 
@@ -35,7 +35,7 @@ A source pattern is a search over the changed files. A rendered measurement read
 | [Touch and mobile](#touch-and-mobile) | 11 | Desktop assumptions that fall apart on a phone. |
 | [Internationalization](#internationalization) | 11 | Text, names, and numbers that only work in one language or country. |
 | [Images and media](#images-and-media) | 10 | Pictures, video, and icons that crop, blur, blare, or clash. |
-| [Microcopy](#microcopy) | 13 | Words in the interface that confuse, blame, or say nothing. |
+| [Microcopy](#microcopy) | 15 | Words in the interface that confuse, blame, or say nothing. |
 | [Keyboard and focus](#keyboard-and-focus) | 12 | Focus that gets clipped, hidden, lost, or sent somewhere the person can't see. |
 | [Form mechanics](#form-mechanics) | 12 | Form wiring that looks right and behaves wrong: the wrong button submits, the wrong field turns red. |
 | [State and timing](#state-and-timing) | 10 | Interfaces that tell the wrong story once requests are slow, fail, or arrive out of order. |
@@ -1279,6 +1279,18 @@ A row of blank fields with the same caption makes people scan each message for a
 A middle dot leaves readers to guess how two labels or values relate. The fix: Use sentences for status, explicit units for values and separate layout elements for independent facts. Checked by: rendered measurement.
 
 ![Middle dots in interface copy: the defect on the left, the fix on the right](fixtures/catalog/UI-292.png)
+
+### UI-294 Contextual help looks like another command
+
+A text button such as “Export help” competes with Export. A question mark alone leaves screen reader users guessing what it explains. The fix: Put a question mark next to the label it explains. Give the button a specific accessible name such as “How export works”. Show the same help by keyboard and touch. Keep support and documentation destinations in navigation. Checked by: rendered measurement.
+
+![Contextual help looks like another command: the defect on the left, the fix on the right](fixtures/catalog/UI-294.png)
+
+### UI-295 An action makes sense only after you try it
+
+“Add order to sound” leaves a first-time user guessing whether it changes a draft, saves it or applies it to a device. The fix: Name the change in everyday language. Pair “Use this effect order” with a preview of the sequence and say when it takes effect. Give the reverse action its own outcome, such as “Keep pedal order”. Checked by: human judgment.
+
+![An action makes sense only after you try it: the defect on the left, the fix on the right](fixtures/catalog/UI-295.png)
 
 ## Keyboard and focus
 

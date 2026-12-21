@@ -1,4 +1,4 @@
-import { inspectCopy } from "../observations";
+import { inspectContextualHelp, inspectCopy } from "../observations";
 import type { Finding, Probe, ProbeResult } from "../types";
 
 function verdict(findings: Finding[]): ProbeResult {
@@ -472,5 +472,11 @@ export const probes: Probe[] = [
 
       return verdict(findings);
     },
+  },
+  {
+    id: "UI-294",
+    tier: "dom",
+    calibration: { representable: true },
+    run: ({ scope }) => inspectContextualHelp(scope),
   },
 ];

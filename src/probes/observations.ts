@@ -1,3 +1,6 @@
+import type { Locator } from "playwright";
+import type { Finding, ProbeResult } from "./types";
+
 // Executed in the inspected document. Match controls by page, stable identity and label.
 // Only measurements live across captures, never input values or serialized form data.
 export function observeControls(root: Element) {
@@ -110,4 +113,47 @@ export function inspectCopy(root: Element) {
     }
   }
   return out;
+}
+
+export async function inspectContextualHelp(scope: Locator): Promise<ProbeResult> {
+  // Use the browser-facing role and name, including aria-labelledby. Support
+  // links and requests for assistance are distinct from local explanations.
+  const contextual = scope.getByRole("button", {
+    name: /^(?:help (?:with|for|about|on) .+|how .+ works?|(?!(?:get|need|request|ask for|seek|contact|open|show|find|provide|offer|send)\b).+ help)$/i,
+  });
+  const generic = scope.getByRole("button", { name: /^(?:help|\?)$/i });
+  const unnamed = scope.getByRole("button", { name: "", exact: true }).filter({ hasText: /^\s*\?\s*$/ });
+  const missingTopic = await generic.or(unnamed).evaluateAll((nodes) => nodes
+    .filter((node) => !node.closest('nav,[role=navigation],[role=menubar]') &&
+      node.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }))
+    .map((node) => ({ element: node.localName, message: "Give the help button an accessible name that identifies what it explains." })));
+  const result = await contextual.evaluateAll((nodes) => {
+    const findings: Finding[] = [];
+    let checked = 0;
+    for (const node of nodes) {
+      if (!(node instanceof HTMLElement) || node.closest('nav,[role=navigation],[role=menubar]') ||
+          !node.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
+      checked++;
+      // The capture review distinguishes a question mark from unrelated artwork.
+      const graphic = [node, ...node.querySelectorAll("*")].some((part) => {
+        const style = getComputedStyle(part);
+        if (!part.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) ||
+            !part.getBoundingClientRect().width || !part.getBoundingClientRect().height) return false;
+        if (part.matches("svg,img,canvas,[role=img]") || style.maskImage !== "none" || style.backgroundImage.includes("url(")) return true;
+        return ["::before", "::after"].some((pseudo) => {
+          const icon = getComputedStyle(part, pseudo);
+          return icon.display !== "none" && icon.visibility === "visible" && icon.opacity !== "0" &&
+            (icon.content.includes("?") || (icon.content !== "none" && (icon.maskImage !== "none" || icon.backgroundImage.includes("url("))));
+        });
+      });
+      if (!graphic && !/(^|\s)\?(\s|$)/.test(node.innerText))
+        findings.push({ element: node.innerText.trim().slice(0, 60) || node.localName,
+          message: "Contextual help lacks a visible cue. Put a question mark beside the control it explains and keep the topic in its accessible name." });
+    }
+    return { checked, findings };
+  });
+  if (!result.checked && !missingTopic.length)
+    return { status: "not-applicable", reason: "No contextual help buttons in scope." };
+  const findings = [...missingTopic, ...result.findings];
+  return findings.length ? { status: "fail", findings } : { status: "pass" };
 }

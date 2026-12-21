@@ -3188,5 +3188,27 @@
       "style": "",
       "html": "<section class=\"ux-box\"><h3>No saved projects yet</h3><p>Start with a blank project.</p><button class=\"ux-btn ux-p\">Create project</button></section>"
     }
+  },
+  {
+    "id": "UI-294",
+    "defect": {
+      "style": "",
+      "html": "<div class=\"ux-row\"><button class=\"ux-btn ux-s\">Export help</button><button class=\"ux-btn ux-p\">Export PDF</button></div>"
+    },
+    "fixed": {
+      "style": "",
+      "html": "<div class=\"ux-row\"><strong>Export</strong><button class=\"ux-btn ux-s\" aria-label=\"How export works\" style=\"border-radius:50%;width:28px;height:28px;padding:0\">?</button><button class=\"ux-btn ux-p\">Export PDF</button></div>"
+    }
+  },
+  {
+    "id": "UI-295",
+    "defect": {
+      "style": "",
+      "html": "<div class=\"ux-col\"><strong>Signal chain</strong><span>Drive → Echo → Reverb</span><button class=\"ux-btn ux-s\">Add order to sound</button></div>"
+    },
+    "fixed": {
+      "style": "",
+      "html": "<div class=\"ux-col\"><strong>Signal chain</strong><span>Drive → Echo → Reverb</span><button class=\"ux-btn ux-s\">Use this effect order</button><span class=\"ux-sm\">The order changes when you send the sound.</span></div>"
+    }
   }
 ]
