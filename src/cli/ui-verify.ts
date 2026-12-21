@@ -340,6 +340,7 @@ async function capture(
     for (const listener of Object.values(listeners))
       if (listener.checked) listener.inCheckout = within(checkout, listener.directory);
   }
+  const controls = new Map<string, import("../probes/observations").Observations>();
   const cells: Cell[] = [];
   const probeRuns: ProbeRun[] = [];
   let closeBrowser: (() => Promise<void>) | undefined;
@@ -354,7 +355,8 @@ async function capture(
           const states = await captureStates(
             browser,
             folder,
-            { ...page, readySelector: ready.get(page.name), steps: steps.get(page.name), scope: probeScopes.get(page.name) },
+            { ...page, readySelector: ready.get(page.name), steps: steps.get(page.name), scope: probeScopes.get(page.name),
+              observe: (id, snapshot) => controls.set(id, snapshot) },
             width,
             theme,
           );
@@ -372,6 +374,8 @@ async function capture(
         const rows = await runProbes(browser, cell.url, selected, {
           scope,
           strictScope: declaredScope !== undefined,
+          peers: cells.filter((peer) => peer.id !== cell.id && peer.theme === cell.theme && peer.width === cell.width &&
+            probeScopes.get(peer.page) === declaredScope).flatMap((peer) => controls.get(peer.id) ?? []),
           width: cell.width,
           height: captureHeight,
           colorScheme: cell.theme,

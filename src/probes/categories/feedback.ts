@@ -72,9 +72,9 @@ export const probes: Probe[] = [
     // The specimen is the already-empty screen: the probe reads the rendered empty state, and in page mode it
     // first fulfils every fetch and XHR with an empty collection.
     calibration: { representable: true },
-    async run({ page, scope, mode }) {
+    async run({ page, scope, mode, stepped }) {
       let cleanup: (() => Promise<void>) | null = null;
-      if (mode === "page") {
+      if (mode === "page" && !stepped) {
         cleanup = await interceptRequests(
           page,
           ["fetch", "xhr"],
@@ -879,6 +879,37 @@ export const probes: Probe[] = [
         await cleanup?.();
         for (const route of held) await route.abort().catch(() => undefined);
       }
+    },
+  },
+  {
+    id: "UI-293",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const result = await scope.evaluate((root) => {
+        const findings: { message: string; element: string }[] = [];
+        let checked = 0;
+        const visible = (element: Element) => element.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true });
+        for (const notice of root.querySelectorAll<HTMLElement>("p,h1,h2,h3,h4,[role=status],[role=heading]")) {
+          if (!visible(notice) || !/^no (?:matching |saved )?[\w ’'-]{2,45}(?: yet| found| available| to show| here| results| matches)(?:[.!?]|$)|^no (results|matches)(?:[.!?]|$)/i.test(notice.innerText.trim())) continue;
+          const panel = notice.closest('main,section,article,aside,[role=region],[role=main],[role=list],dialog') ?? root;
+          const local = notice.closest('[role=region],section,article') ?? notice.parentElement ?? panel;
+          const search = panel.querySelector('input[type=search],[role=searchbox]');
+          const filtered = /no (matching|results|matches)/i.test(notice.innerText);
+          if (!search && !filtered && !/\b(create|import|add|start|new|save|upload)\b/i.test(local.textContent ?? "")) continue;
+          checked++;
+          const element = notice.innerText.trim().slice(0, 60);
+          const actions = [...local.querySelectorAll<HTMLElement>('a[href],button,[role=button]')].filter((control) =>
+            visible(control) && !control.matches(':disabled,[aria-disabled=true]') &&
+            !control.closest('header, nav, [role=toolbar]'));
+          if (!actions.length)
+            findings.push({ element, message: "Empty results need a usable local action to start or recover. Header actions alone leave the empty area stranded." });
+          if (!filtered && search && visible(search) && /\byet\b/i.test(notice.innerText))
+            findings.push({ element, message: "Search is visible before the first item exists. Offer creation or import in the empty workspace." });
+        }
+        return { checked, findings };
+      });
+      return result.checked ? verdict(result.findings) : { status: "not-applicable", reason: "No visible empty collection message." };
     },
   },
 ];

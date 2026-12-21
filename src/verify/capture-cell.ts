@@ -1,3 +1,4 @@
+import { observeControls, type Observations } from "../probes/observations";
 import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -80,6 +81,7 @@ export function measureColumn(): Column | null {
 }
 
 type CapturePage = {
+  observe?: (id: string, controls: Observations) => void;
   name: string;
   url: string;
   readySelector?: string;
@@ -179,6 +181,10 @@ export async function captureCell(
       ].some(visible);
       return !hasText && !hasMedia;
     });
+    if (page.observe && !blank && settled && !modalOpen && !pageErrors.length &&
+        (!response || response.ok()) && readiness?.visible !== false && steps.every((step) => step.ok) &&
+        await root.count() === 1)
+      page.observe(id, await root.evaluate(observeControls));
     const column = await tab.evaluate(measureColumn);
     const { boxes, truncated } = await tab.evaluate(collectBoxes, 5_000);
     writeFileSync(join(folder, "boxes", `${id}.json`), `${JSON.stringify({ truncated, boxes }, null, 2)}\n`);

@@ -1,0 +1,73 @@
+// Executed in the inspected document. Match controls by page, stable identity and label.
+// Only measurements live across captures, never input values or serialized form data.
+export function observeControls(root: Element) {
+  const route = location.origin + location.pathname;
+  const visible = (element: Element) => element.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true });
+  const selects = [];
+  const context = document.createElement("canvas").getContext("2d");
+  for (const select of root.querySelectorAll<HTMLSelectElement>("select:not([multiple])")) {
+    if (select.size > 1 || !visible(select)) continue;
+    const label = select.labels?.[0]?.cloneNode(true) as HTMLElement | undefined;
+    label?.querySelectorAll("select").forEach((field) => field.remove());
+    const name = select.getAttribute("aria-label") || label?.textContent?.trim() || select.name || select.id;
+    const options = Array.from(select.options).filter((option, index) =>
+      option.label.trim() && !option.hidden && !option.disabled && !option.closest("optgroup[disabled], optgroup[hidden]") &&
+      !(index === 0 && /^(?:(?:select|choose|pick|please)\b|--)|(?:…|\.\.\.)$/i.test(option.label.trim())),
+    );
+    const style = getComputedStyle(select);
+    if (context) context.font = [style.fontWeight, style.fontSize, style.fontFamily].join(" ");
+    const lengths = options.map((option) => context?.measureText(option.label.trim()).width ?? 0);
+    const width = Math.round(select.getBoundingClientRect().width);
+    const identity = select.id || select.name;
+    const key = identity && name ? JSON.stringify([route, identity, name]) : "";
+    selects.push({ key, name, width, count: options.length,
+      longest: Math.max(0, ...lengths), em: parseFloat(style.fontSize),
+      textWidth: lengths.reduce((sum, length) => sum + length, 0) });
+  }
+  const bars = [];
+  for (const bar of root.querySelectorAll<HTMLElement>('nav, [role=navigation], [role=tablist]')) {
+    if (!visible(bar)) continue;
+    const choices = [...bar.querySelectorAll<HTMLElement>('a[href],[role=tab],[role=radio],button[aria-pressed]')].filter(visible);
+    const current = choices.findIndex((choice) => choice.matches('[aria-current]:not([aria-current=false]),[aria-selected=true],[aria-checked=true],[aria-pressed=true]'));
+    if (current === -1 || choices.length < 2) continue;
+    const labels = choices.map((item) => (item.getAttribute("aria-label") || item.innerText).trim());
+    if (new Set(labels).size !== labels.length || labels.includes("")) continue;
+    const name = bar.getAttribute("aria-label") || bar.localName;
+    const box = bar.getBoundingClientRect();
+    const first = choices[0]!.getBoundingClientRect();
+    bars.push({ key: JSON.stringify([route, name, labels]), name, current,
+      x: first.x + scrollX, y: first.y + scrollY, bottom: box.bottom + scrollY });
+  }
+  return { selects, bars };
+}
+
+export type Observations = ReturnType<typeof observeControls>;
+
+export function inspectCopy(root: Element) {
+  const out: { element: string; message: string }[] = [];
+  const inspect = (element: Element, source: string, text?: string | null) => {
+    if (!text?.includes("·")) return;
+    out.push({
+      element: element.localName + (element.id ? "#" + element.id : ""),
+      message: `Middle dot in ${source} “${text.trim().replace(/\s+/g, " ").slice(0, 80)}”. Name the relationship or use layout to separate fields.`,
+    });
+  };
+  if (root === document.body) inspect(root, "page title", document.title);
+  for (const element of [root, ...root.querySelectorAll("*")]) {
+    if (element.closest("script,style,template,noscript") || !element.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true })) continue;
+    for (const node of element.childNodes)
+      if (node.nodeType === Node.TEXT_NODE) inspect(element, "copy", node.textContent);
+    for (const attribute of ["aria-label", "alt", "placeholder", "title"])
+      inspect(element, attribute, element.getAttribute(attribute));
+    if (element instanceof HTMLInputElement && /^(submit|reset|button)$/.test(element.type))
+      inspect(element, "button", element.value);
+    if (element instanceof HTMLSelectElement)
+      for (const option of element.options)
+        if (!option.hidden && !option.closest("optgroup[hidden]")) inspect(element, "option", option.label);
+    for (const pseudo of ["::before", "::after"]) {
+      const style = getComputedStyle(element, pseudo);
+      if (style.display !== "none" && style.visibility === "visible") inspect(element, pseudo, style.content);
+    }
+  }
+  return out;
+}

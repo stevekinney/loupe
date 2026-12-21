@@ -173,8 +173,8 @@
     "fix": "One padding value for every item in the list.",
     "detection": {
       "tier": "dom",
-      "check": "For each list, collect the computed padding-top, padding-right, padding-bottom and padding-left of every item and count the distinct tuples.",
-      "threshold": "Exactly 1 distinct padding tuple per list of sibling items.",
+      "check": "Compare computed padding on sibling items. Two matching outer caps may finish a row or column when every internal seam and cross-axis inset agrees.",
+      "threshold": "One padding tuple after accounting for symmetric outer caps. Report a single shifted interior or outer edge.",
       "question": null,
       "alternatives": []
     }
@@ -187,8 +187,8 @@
     "fix": "Put the labels in a shared column, or stack them above the fields.",
     "detection": {
       "tier": "dom",
-      "check": "At 375px and 1280px, compare the left edges of visible stacked inputs, selects, textareas and segmented controls in each form or field group. Measure a segmented control once at its outer edge. Check expanded panels too.",
-      "threshold": "Max minus min left edge <= 1px across all fields in a form (1px for sub-pixel rounding).",
+      "check": "Compare stacked controls at phone and desktop widths, including segmented fields and expanded panels. Compare adjacent actions with the actual input box, excluding its label, even when disabled.",
+      "threshold": "Stacked field edges differ by at most 1px. Actions on the same row align at the top, center or bottom within 2px.",
       "question": null,
       "alternatives": []
     }
@@ -349,8 +349,8 @@
     "fix": "A short scale: one title, one body size, one muted size for metadata.",
     "detection": {
       "tier": "dom",
-      "check": "Collect the distinct (font-size, font-weight) pairs across all visible text elements on each page.",
-      "threshold": "At most 6 distinct pairs per page. Six is the entry's budget, not a standard; tune it to the design system's scale.",
+      "check": "Count distinct size and weight pairs for visible text. Check the shared navigation and page chrome together, then all content together including nested headings, navigation and loose text.",
+      "threshold": "At most six pairs in either group. Never reset the count for each card or section.",
       "question": null,
       "alternatives": []
     }
@@ -687,8 +687,8 @@
     "fix": "Show short choices together as radios or a segmented control. Keep an explicit option for leaving a setting alone when that differs from turning it off.",
     "detection": {
       "tier": "dom",
-      "check": "Count the selectable options in each single-select field and report its name and rendered width. Ignore blank, hidden, disabled and prompt options. Count meaningful choices even when they serialize to the empty string.",
-      "threshold": "No select has two to four choices unless the review documents a reason, such as long, variable labels or a constrained toolbar.",
+      "check": "Count meaningful choices, including selectable empty values. Compare text in the rendered font with the field width. Check the same named field in other successful captures at this size and theme.",
+      "threshold": "Flag two to four choices unless long labels require more space than the field offers or the same identified field has more than four choices in another captured state. Short binary menus still fail in narrow fields.",
       "question": null,
       "alternatives": []
     }
@@ -905,7 +905,7 @@
     "fix": "Explain what will appear and offer the first action.",
     "detection": {
       "tier": "behavior",
-      "check": "Use page.route to fulfill every list or collection API with an empty result, load each list screen, and read the text and controls inside the list container. Assert the container holds explanatory text and at least one link or button that starts the first action.",
+      "check": "Inspect the empty view after scripted navigation. On a fresh page intercept collection responses and reload. Check the visible explanation and a local first action.",
       "threshold": "For every list screen with an empty response: container visible text excluding column headers is non-empty (>= 1 sentence, not only \"No data\") AND the container contains >= 1 visible a[href] or button.",
       "question": null,
       "alternatives": []
@@ -2474,8 +2474,8 @@
     "fix": "Open in the same tab by default. When a new tab is truly needed, say so in the link text and show an icon.",
     "detection": {
       "tier": "dom",
-      "check": "Query every a[target=\"_blank\"] on rendered pages and read its text content plus aria-label and visually hidden text. Assert the name includes a new-tab cue.",
-      "threshold": "Every a[target=\"_blank\"] has accessible text matching /new (tab|window)|opens in/i (WCAG technique G201 advisory).",
+      "check": "Check accessible names for new-tab warnings. Even with a warning, flag same-origin header and navigation destinations that force a new tab. Distinguish file references and downloads.",
+      "threshold": "Ordinary internal navigation stays in the current tab. Links opening new tabs announce that behavior.",
       "question": null,
       "alternatives": [
         "eslint-plugin-react: jsx-no-target-blank"
@@ -4130,7 +4130,7 @@
     "fix": "Put a container's actions in one group on one alignment line: a single row at the end of the container, or a stack that shares one left edge. Keep icon-only controls such as a menu button out of the count.",
     "detection": {
       "tier": "dom",
-      "check": "For each container (form, fieldset, section, article, dialog, group or framed box), collect its visible actions that have a text label (button, input[type=submit|button], [role=button]), skipping icon-only controls, fixed or absolute boxes and anything in a nav, table, toolbar, menu or tab list. Group them into rows by vertical overlap, and take each row's leftmost and rightmost edge.",
+      "check": "Compare the edges of labeled actions across rows within one container. Inspect side-by-side columns separately. Separate a disclosure heading from its panel actions and check the expanded panel itself.",
       "threshold": "A container with actions in two or more rows has every row start at one left edge (within 2px) or end at one right edge (within 2px).",
       "question": null,
       "alternatives": []
@@ -4228,8 +4228,8 @@
     "fix": "Put peer destinations together. Give a separate link a visible cue at rest and mark the current view where people navigate.",
     "detection": {
       "tier": "dom",
-      "check": "Compare a header’s text links and view switches with their row and sibling navigation. Look for an underline, icon, fill, shadow or border.",
-      "threshold": "No lone unmarked destination beside two or more styled controls. No active header destination while every navigation choice explicitly reports false.",
+      "check": "Inspect navigation at rest. Measure the selected item against the rail padding and adjacent items. Capture each destination at matching widths and themes and compare the same navigation before and after switching.",
+      "threshold": "No unmarked destination among styled actions, displaced selection, overlap or stolen inset. Shared navigation edges must stay within 1px across views.",
       "question": null,
       "alternatives": []
     }
@@ -4242,8 +4242,36 @@
     "fix": "Use the frame for browsing and constrain the prose inside it. On phones stack the regions.",
     "detection": {
       "tier": "dom",
-      "check": "Compare a searchable collection of two or more items with a sibling header or navigation above it.",
+      "check": "Compare a searchable collection with the page frame. Look for stacked search and toggle filters leaving unused horizontal space when there is no occupied detail column. Inspect documentation with tasks or multiple destinations separately from long-form prose.",
       "threshold": "In a frame at least 960px wide, a collection under 60% wide must not leave two gutters of at least 192px that differ by 16px or less.",
+      "question": null,
+      "alternatives": []
+    }
+  },
+  {
+    "id": "UI-292",
+    "category": "copy",
+    "title": "Middle dots in interface copy",
+    "why": "A middle dot leaves readers to guess how two labels or values relate.",
+    "fix": "Use sentences for status, explicit units for values and separate layout elements for independent facts.",
+    "detection": {
+      "tier": "dom",
+      "check": "Inspect visible copy, labels, options, placeholders, titles and generated separators. Exclude hidden content and typed field values.",
+      "threshold": "No U+00B7 characters in interface copy.",
+      "question": null,
+      "alternatives": []
+    }
+  },
+  {
+    "id": "UI-293",
+    "category": "feedback",
+    "title": "An empty collection without a useful next step",
+    "why": "A filter over an empty list or instructions far from the action leave people stranded.",
+    "fix": "Give first-time visitors a way to add or import an item. Keep applied filters visible and offer to clear them when nothing matches.",
+    "detection": {
+      "tier": "dom",
+      "check": "Read the displayed empty collection in place after navigation. Check for a local enabled action, including in collections backed by browser storage.",
+      "threshold": "A first-use collection offers an action without premature filters. An empty search has a usable way out.",
       "question": null,
       "alternatives": []
     }

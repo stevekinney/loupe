@@ -1,3 +1,4 @@
+import { observeControls } from "../observations";
 import type { Finding, Probe, ProbeResult } from "../types";
 
 const done = (findings: Finding[]): ProbeResult =>
@@ -403,42 +404,26 @@ export const probes: Probe[] = [
       reason:
         "The fixed specimen replaces the select with a radio group, so it contains no select element; the rule has nothing to measure there and the probe correctly reports not-applicable instead of pass.",
     },
-    async run({ scope }) {
-      const result = await scope.evaluate((root) => {
-        const selects = Array.from(
-          root.querySelectorAll<HTMLSelectElement>("select:not([multiple])"),
-        ).filter((select) => select.size <= 1 && select.checkVisibility());
-        const findings: { message: string; element: string }[] = [];
-        for (const select of selects) {
-          const options = Array.from(select.options);
-          const real = options.filter((option, index) => {
-            if (!option.label.trim() || option.hidden || option.disabled) return false;
-            if (
-              index === 0 &&
-              /^(?:(?:select|choose|pick|please)\b|--)|(?:…|\.\.\.)$/i.test(option.label.trim())
-            )
-              return false;
-            return true;
-          });
-          if (real.length >= 2 && real.length <= 4) {
-            const width = Math.round(select.getBoundingClientRect().width);
-            const label = select.labels?.[0]?.cloneNode(true) as HTMLElement | undefined;
-            label?.querySelectorAll("select").forEach((field) => field.remove());
-            const name = select.getAttribute("aria-label") || label?.textContent?.trim() || select.name || select.id;
-            findings.push({
-              message: `${real.length} choices in a ${width}px select. Show short choices together and check the arrow inset if a select stays.`,
-              element: name ? `select “${name}”` : "select",
-            });
-          }
-        }
-        return { findings, count: selects.length };
-      });
-      if (result.count === 0)
-        return {
-          status: "not-applicable",
-          reason: "No single-select elements in scope",
-        };
-      return done(result.findings);
+    async run({ scope, peers = [] }) {
+      const { selects } = await scope.evaluate(observeControls);
+      if (!selects.length) return { status: "not-applicable", reason: "No single-select elements in scope" };
+      const findings: Finding[] = [];
+      for (const select of selects) {
+        const { key, count, width, name, textWidth, longest, em } = select;
+        if (count < 2 || count > 4) continue;
+        // A tight box alone cannot excuse a yes/no menu. Require a long label and measured crowding,
+        // or a larger list observed on the very same field. Never guess from numeric option values.
+        if (longest >= 6 * em && textWidth + count * em > width) continue;
+        if (key && selects.filter((item) => item.key === key).length === 1 && peers.some(({ selects }) => {
+          const same = selects.filter((item) => item.key === key);
+          return same.length === 1 && same[0]!.count > 4;
+        })) continue;
+        findings.push({
+          message: `${count} choices in a ${width}px select. Show short choices together and check the arrow inset if a select stays.`,
+          element: name ? `select “${name}”` : "select",
+        });
+      }
+      return done(findings);
     },
   },
   {

@@ -1,3 +1,4 @@
+import { observeControls } from "../observations";
 import { checkCollectionWidth, checkDestinations } from "../workspace";
 import type { Locator, Page } from "playwright";
 import type { Finding, Probe, ProbeResult } from "../types";
@@ -1595,6 +1596,13 @@ export const probes: Probe[] = [
         if (links.length === 0) return null;
         const out: { message: string; element: string }[] = [];
         for (const link of links) {
+          if (!link.hasAttribute("href")) continue;
+          if (!link.hasAttribute("download") && link.origin === location.origin && /^https?:$/.test(link.protocol) &&
+              link.closest("header,nav,[role=navigation],[role=banner]") &&
+              !/\.(pdf|zip|csv|xlsx?|docx?|png|jpe?g)$/i.test(link.pathname)) {
+            out.push({ element: link.localName, message: `Same-origin navigation “${link.innerText.trim().slice(0, 60)}” forces a new tab. Keep ordinary destinations in this tab and leave opening another to the reader.` });
+            continue;
+          }
           const labelledBy = (link.getAttribute("aria-labelledby") ?? "")
             .split(" ")
             .map((id) => document.getElementById(id)?.textContent ?? "")
@@ -1726,8 +1734,19 @@ export const probes: Probe[] = [
     id: "UI-290",
     tier: "dom",
     calibration: { representable: true },
-    async run({ scope }) {
-      return scope.evaluate(checkDestinations);
+    async run({ scope, peers = [] }) {
+      const result = await scope.evaluate(checkDestinations);
+      if (!peers.length) return result;
+      const { bars } = await scope.evaluate(observeControls);
+      const findings = result.status === "fail" ? result.findings : [];
+      for (const bar of bars) {
+        const other = peers.flatMap((peer) => peer.bars).find((item) =>
+          item.key === bar.key && item.current !== bar.current &&
+          Math.max(Math.abs(item.x - bar.x), Math.abs(item.y - bar.y), Math.abs(item.bottom - bar.bottom)) > 1);
+        if (other) findings.push({ element: bar.name, message:
+          `Switching views moved the same navigation. First item (${Math.round(other.x)}, ${Math.round(other.y)}) to (${Math.round(bar.x)}, ${Math.round(bar.y)}), bottom edge ${Math.round(other.bottom)} to ${Math.round(bar.bottom)}px. Keep view-specific controls in the panel.` });
+      }
+      return findings.length ? { status: "fail", findings } : result;
     },
   },
   {

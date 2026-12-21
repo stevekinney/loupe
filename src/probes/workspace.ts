@@ -119,6 +119,51 @@ export function checkDestinations(root: Element): ProbeResult {
       }
     }
   }
+  for (const bar of bars) {
+    if (!visible(bar)) continue;
+    const style = getComputedStyle(bar);
+    const choices = Array.from(
+      bar.querySelectorAll<HTMLElement>('a[href], [role="link"], [role="tab"], [role="radio"], button'),
+    ).filter(visible);
+    const selected = choices.find((choice) =>
+      choice.matches('[aria-current]:not([aria-current="false"]), [aria-selected="true"], [aria-pressed="true"], [aria-checked="true"]'),
+    );
+    if (!selected || choices.length < 2) continue;
+    const selectedStyle = getComputedStyle(selected);
+    const filled = !transparent(selectedStyle.backgroundColor) || selectedStyle.backgroundImage !== "none";
+    if (!filled) continue;
+    const barRect = bar.getBoundingClientRect();
+    const selectedRect = selected.getBoundingClientRect();
+    const border = {
+      top: parseFloat(style.borderTopWidth) || 0,
+      right: parseFloat(style.borderRightWidth) || 0,
+      bottom: parseFloat(style.borderBottomWidth) || 0,
+      left: parseFloat(style.borderLeftWidth) || 0,
+    };
+    const padding = {
+      top: parseFloat(style.paddingTop) || 0,
+      right: parseFloat(style.paddingRight) || 0,
+      bottom: parseFloat(style.paddingBottom) || 0,
+      left: parseFloat(style.paddingLeft) || 0,
+    };
+    const stolen =
+      (padding.left > 0 && selectedRect.left < barRect.left + border.left + padding.left - 1) ||
+      (padding.right > 0 && selectedRect.right > barRect.right - border.right - padding.right + 1) ||
+      (padding.top > 0 && selectedRect.top < barRect.top + border.top + padding.top - 1) ||
+      (padding.bottom > 0 && selectedRect.bottom > barRect.bottom - border.bottom - padding.bottom + 1);
+    const overlap = choices.some((choice) => {
+      if (choice === selected) return false;
+      const rect = choice.getBoundingClientRect();
+      return selectedRect.left < rect.right - 1 && selectedRect.right > rect.left + 1 &&
+        selectedRect.top < rect.bottom - 1 && selectedRect.bottom > rect.top + 1;
+    });
+    if (stolen || overlap) {
+      findings.push({
+        element: bar.localName,
+        message: "Selected segmented navigation item overlaps its peers or steals the navigation inset.",
+      });
+    }
+  }
   if (!tested)
     return {
       status: "not-applicable",
@@ -157,6 +202,25 @@ export function checkCollectionWidth(root: Element): ProbeResult {
       !/\b(search|filter|find)\b/i.test(name)
     )
       continue;
+
+    // Only compare related filters in the same workspace. A populated detail column is occupied space.
+    const group = field.closest('search,[role=search],form,section,aside,main');
+    const host = group?.closest('main,[role=main]') ?? group;
+    const toggle = group?.querySelector<HTMLElement>('input[type=checkbox],[role=switch]');
+    if (group && host && toggle && visible(toggle)) {
+      const fieldBox = field.getBoundingClientRect();
+      const label = toggle.closest("label") ?? (toggle instanceof HTMLInputElement ? toggle.labels?.[0] : null);
+      const toggleBox = toggle.getBoundingClientRect();
+      const available = host.getBoundingClientRect().right - fieldBox.left;
+      const occupied = group !== host && [...host.children].some((peer) =>
+        !peer.contains(group) && visible(peer) && peer.getBoundingClientRect().left > fieldBox.right);
+      if (!occupied && toggleBox.top > fieldBox.bottom - 1 && toggleBox.top - fieldBox.bottom <= 64 &&
+          Math.abs(toggleBox.left - fieldBox.left) <= 16 && available > 2 * fieldBox.width &&
+          available > fieldBox.width + Math.max(label?.getBoundingClientRect().width ?? 0, 160) + 48) {
+        findings.push({ element: "search", message: `Search and its toggle stack with ${Math.round(available - fieldBox.width)}px unused beside the field. Keep related filters in one row when they fit.` });
+        inspected.add(group);
+      }
+    }
 
     // Compare a whole collection with its own preceding chrome. A narrow
     // search box or article inside a full-width workspace is fine.

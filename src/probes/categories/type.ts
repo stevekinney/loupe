@@ -478,40 +478,40 @@ export const probes: Probe[] = [
     },
     async run({ scope }) {
       const out = await scope.evaluate((root) => {
-        const pairs = new Map<string, number>();
         const shown = (element: Element) =>
           getComputedStyle(element).visibility !== "hidden" &&
           (getComputedStyle(element).display === "contents" ||
             element.getClientRects().length > 0);
-        for (const element of root.querySelectorAll<HTMLElement>("*")) {
-          if (element.closest("script, style, noscript, svg")) continue;
-          if (!shown(element)) continue;
+        const shell = new Set<string>();
+        const content = new Set<string>();
+        for (const element of [root, ...root.querySelectorAll("*")]) {
+          if (element.closest("script, style, noscript, svg") || !shown(element)) continue;
+          if (![...element.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim())) continue;
           const style = getComputedStyle(element);
-          let hasText = false;
-          for (const child of element.childNodes) {
-            if (
-              child.nodeType === Node.TEXT_NODE &&
-              (child as Text).data.trim()
-            )
-              hasText = true;
-          }
-          if (!hasText) continue;
-          const key = `${style.fontSize} / ${style.fontWeight}`;
-          pairs.set(key, (pairs.get(key) ?? 0) + 1);
+          const chrome = element.closest('header, nav, footer, [role=banner], [role=navigation], [role=contentinfo]');
+          const nested = chrome?.closest('main, article, section, aside, dialog, [role=main], [role=region], [role=dialog]');
+          const pairs = chrome && !nested ? shell : content;
+          pairs.add(`${style.fontSize} / ${style.fontWeight}`);
         }
-        return [...pairs.keys()];
+        return [
+          { name: "navigation and page chrome", pairs: [...shell] },
+          { name: "page content", pairs: [...content] },
+        ].filter((region) => region.pairs.length);
       });
       if (out.length === 0)
         return {
           status: "not-applicable",
           reason: "No visible text in scope.",
         };
-      return out.length > 6
+      const offenders = out.filter((region) => region.pairs.length > 6);
+      return offenders.length > 0
         ? {
             status: "fail",
             findings: [
               {
-                message: `${out.length} distinct font-size/weight pairs > 6 (${out.join(", ")})`,
+                message: offenders
+                  .map((region) => `${region.name}: ${region.pairs.length} distinct font-size/weight pairs > 6 (${region.pairs.join(", ")})`)
+                  .join("; "),
               },
             ],
           }

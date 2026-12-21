@@ -1,3 +1,4 @@
+import { inspectCopy } from "../observations";
 import type { Finding, Probe, ProbeResult } from "../types";
 
 function verdict(findings: Finding[]): ProbeResult {
@@ -460,6 +461,16 @@ export const probes: Probe[] = [
       });
       if (!result.count) return { status: "not-applicable", reason: "No visible action buttons in scope." };
       return verdict(result.findings);
+    },
+  },
+  {
+    id: "UI-292",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const findings = await scope.evaluate(inspectCopy);
+
+      return verdict(findings);
     },
   },
 ];

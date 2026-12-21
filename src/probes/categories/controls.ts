@@ -903,6 +903,36 @@ export const probes: Probe[] = [
           }
           return null;
         };
+        const layoutRegionOf = (element: Element, container: Element) => {
+          for (
+            let node: Element | null = element.parentElement;
+            node && node !== container;
+            node = node.parentElement
+          ) {
+            const parent = node.parentElement;
+            if (!parent) continue;
+            const parentStyle = getComputedStyle(parent);
+            if (!parentStyle.display.includes("grid") &&
+                !(parentStyle.display.includes("flex") && parentStyle.flexDirection.startsWith("row"))) continue;
+            const box = node.getBoundingClientRect();
+            const beside = [...parent.children].some((peer) => {
+              if (peer === node || !peer.querySelector(actions)) return false;
+              const other = peer.getBoundingClientRect();
+              return other.width > 0 && other.height > 0 &&
+                (other.right <= box.left || other.left >= box.right) &&
+                other.top < box.bottom && other.bottom > box.top;
+            });
+            if (beside) return node;
+          }
+          return container;
+        };
+        const isLocalDisclosure = (element: Element, container: Element) => {
+          if (!element.hasAttribute("aria-expanded")) return false;
+          const target = document.getElementById(element.getAttribute("aria-controls") ?? "");
+          if (!target || !container.contains(target)) return false;
+          return element.nextElementSibling === target || element.parentElement?.nextElementSibling === target ||
+            !!element.closest("h1,h2,h3,h4,h5,h6,[role=heading]");
+        };
         const groups = new Map<Element, { element: Element; rect: DOMRect }[]>();
         for (const element of root.querySelectorAll(actions)) {
           if (
@@ -918,6 +948,7 @@ export const probes: Probe[] = [
           if (rect.width < 1 || rect.height < 1) continue;
           const container = containerOf(element);
           if (!container) continue;
+          if (isLocalDisclosure(element, container)) continue;
           // A control inside a floating wrapper is out of flow too, even when its own position is static.
           let floating = false;
           for (let node = element.parentElement; node && node !== container; node = node.parentElement) {
@@ -925,10 +956,8 @@ export const probes: Probe[] = [
             if (wrapper === "fixed" || wrapper === "absolute") floating = true;
           }
           if (floating) continue;
-          groups.set(container, [
-            ...(groups.get(container) ?? []),
-            { element, rect },
-          ]);
+          const region = layoutRegionOf(element, container);
+          groups.set(region, [...(groups.get(region) ?? []), { element, rect }]);
         }
         const findings: { message: string; element: string }[] = [];
         let measured = 0;
