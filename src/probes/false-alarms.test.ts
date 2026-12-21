@@ -1609,6 +1609,10 @@ test("UI-290 keeps a primary radio navigation stable when secondary controls app
     const peer = await scope.evaluate(observeControls);
     await page.setContent(navigation(true, 0));
     expect((await probe.run({ page, scope, mode: "fixture", peers: [peer] })).status).toBe("pass");
+    for (const selected of [false, true]) {
+      await page.setContent('<div style="height:80px"></div>' + navigation(selected, 0));
+      expect((await probe.run({ page, scope, mode: "fixture", peers: [peer] })).status).toBe("fail");
+    }
     await page.setContent(navigation(true, 20));
     expect((await probe.run({ page, scope, mode: "fixture", peers: [peer] })).status).toBe("fail");
   } finally { await page.close(); }
@@ -1620,6 +1624,19 @@ test("UI-291 finds stacked search and toggle controls with unused space in the s
       <input style="display:block;width:225px" type="search"><label><input type="checkbox">Pinned only</label>
       <p>No saved documents yet.</p></section></main>`;
   expect((await runProbe(filter(1080, false), false, "UI-291")).status).toBe("fail");
+  const related = '<label><input type="checkbox">Pinned only</label>';
+  for (const item of [
+    '<ul style="padding:0"><li><label><input type="checkbox">First document</label></li></ul>',
+    '<article><input type="checkbox" aria-label="Select first document"></article>',
+    '<div role="row"><input type="checkbox" aria-label="Select first document"></div>',
+    '<div role="listitem"><button role="switch">Available</button></div>',
+    '<label><input type="checkbox">First document</label><label><input type="checkbox">Second document</label>',
+  ]) {
+    const results = filter(1080, false).replace(related, item);
+    expect((await runProbe(results, false, "UI-291")).status).not.toBe("fail");
+  }
+  const filters = filter(1080, false).replace(related, '<div role="search"><label><input type="checkbox">Archived</label></div>');
+  expect((await runProbe(filters, false, "UI-291")).status).toBe("fail");
   const columns = (width: number) => filter(1080, false)
     .replace("<section", `<div style="display:grid;grid-template-columns:${width}px 1fr"><section`)
     .replace("</main>", "<article>Selected document</article></div></main>");
