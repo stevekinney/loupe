@@ -1438,6 +1438,11 @@ test("UI-292 detects interface middle dots in rendered text, attributes, options
   expect((await runProbe('<div contenteditable>Title · text<p><span>Edited · content</span></p></div>', false, "UI-292")).status).toBe("pass");
   expect((await runProbe('<div style="display:contents">East · West</div>', false, "UI-292")).status).toBe("fail");
   expect((await runProbe('<div style="display:contents;visibility:hidden">Old · copy</div>', false, "UI-292")).status).toBe("pass");
+  for (const pseudo of ["before", "after"]) {
+    const generated = (opacity: number) => `<style>p::${pseudo}{content:"·";opacity:${opacity}}</style><p>Details</p>`;
+    expect((await runProbe(generated(0), false, "UI-292")).status).toBe("pass");
+    expect((await runProbe(generated(0.8), false, "UI-292")).status).toBe("fail");
+  }
   expect((await runProbe('<div style="display:contents"><span style="display:contents">East · West</span></div>', false, "UI-292")).status).toBe("fail");
   expect((await runProbe('<div hidden><span style="display:contents">Old · copy</span></div>', false, "UI-292")).status).toBe("pass");
 });
@@ -1613,6 +1618,7 @@ test("UI-294 distinguishes contextual help from support actions and requires a n
   for (const markup of [
     '<button>FX order help</button><button>Add order to sound</button>',
     '<button aria-label="Help with invoices"><span hidden>?</span></button>',
+    '<button aria-label="Help with invoices"><span style="opacity:0">?</span></button>',
     '<span role="button" tabindex="0">Export help</span>',
     '<button title="Help with invoices"><svg width="12" height="12"></svg></button>',
     '<button aria-label="Export help"><svg style="display:none"><text>?</text></svg></button>',
