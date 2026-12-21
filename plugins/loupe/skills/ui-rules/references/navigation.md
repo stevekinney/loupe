@@ -116,12 +116,12 @@ Wayfinding and page chrome that get in the way. Each rule names the defect, the 
 
 - **Why it fails**: A plain label beside buttons looks like status text. Opening it can leave the navigation with no current view.
 - **Fix**: Put peer destinations together. Give a separate link a visible cue at rest and mark the current view where people navigate.
-- **Check** (Rendered measurement): Inspect navigation at rest. Measure the selected item against the rail padding and adjacent items. Capture each destination at matching widths and themes and compare the same navigation before and after switching.
-- **Passes when**: No unmarked destination among styled actions, displaced selection, overlap or stolen inset. Shared navigation edges must stay within 1px across views.
+- **Check** (Rendered measurement): Check navigation at rest, including selection insets and overlap. Compare its edges across states at the same width and theme.
+- **Passes when**: Mark destinations among actions. Preserve insets and avoid overlap. Keep shared navigation edges within 1px across views.
 
 ### UI-291 A whole workspace squeezed to reading width
 
 - **Why it fails**: Capping search and results at paragraph width leaves room unused and pushes choices down the page.
 - **Fix**: Use the frame for browsing and constrain the prose inside it. On phones stack the regions.
-- **Check** (Rendered measurement): Compare a searchable collection with the page frame. Look for stacked search and toggle filters leaving unused horizontal space when there is no occupied detail column. Inspect documentation with tasks or multiple destinations separately from long-form prose.
+- **Check** (Rendered measurement): Compare the collection and frame. Check for needlessly stacked search and toggle filters. Distinguish documentation with multiple destinations from long-form prose.
 - **Passes when**: In a frame at least 960px wide, a collection under 60% wide must not leave two gutters of at least 192px that differ by 16px or less.

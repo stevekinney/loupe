@@ -64,6 +64,9 @@ function observeControls(root) {
       key: JSON.stringify([route, name, labels]),
       name,
       current,
+      insetX: first.x - box.x,
+      insetY: first.y - box.y,
+      height: box.height,
       x: first.x + scrollX,
       y: first.y + scrollY,
       bottom: box.bottom + scrollY
@@ -5267,8 +5270,8 @@ var defects_default = [
     fix: "Put peer destinations together. Give a separate link a visible cue at rest and mark the current view where people navigate.",
     detection: {
       tier: "dom",
-      check: "Inspect navigation at rest. Measure the selected item against the rail padding and adjacent items. Capture each destination at matching widths and themes and compare the same navigation before and after switching.",
-      threshold: "No unmarked destination among styled actions, displaced selection, overlap or stolen inset. Shared navigation edges must stay within 1px across views.",
+      check: "Check navigation at rest, including selection insets and overlap. Compare its edges across states at the same width and theme.",
+      threshold: "Mark destinations among actions. Preserve insets and avoid overlap. Keep shared navigation edges within 1px across views.",
       question: null,
       alternatives: []
     }
@@ -5281,7 +5284,7 @@ var defects_default = [
     fix: "Use the frame for browsing and constrain the prose inside it. On phones stack the regions.",
     detection: {
       tier: "dom",
-      check: "Compare a searchable collection with the page frame. Look for stacked search and toggle filters leaving unused horizontal space when there is no occupied detail column. Inspect documentation with tasks or multiple destinations separately from long-form prose.",
+      check: "Compare the collection and frame. Check for needlessly stacked search and toggle filters. Distinguish documentation with multiple destinations from long-form prose.",
       threshold: "In a frame at least 960px wide, a collection under 60% wide must not leave two gutters of at least 192px that differ by 16px or less.",
       question: null,
       alternatives: []
@@ -19357,9 +19360,9 @@ var probes17 = [
       const { bars } = await scope.evaluate(observeControls);
       const findings = result.status === "fail" ? result.findings : [];
       for (const bar of bars) {
-        const other = peers.flatMap((peer) => peer.bars).find((item) => item.key === bar.key && item.current !== bar.current && Math.max(Math.abs(item.x - bar.x), Math.abs(item.y - bar.y), Math.abs(item.bottom - bar.bottom)) > 1);
+        const other = peers.flatMap((peer) => peer.bars).find((item) => item.key === bar.key && (Math.max(Math.abs(item.insetX - bar.insetX), Math.abs(item.insetY - bar.insetY), Math.abs(item.height - bar.height)) > 1 || item.current !== bar.current && Math.max(Math.abs(item.x - bar.x), Math.abs(item.y - bar.y), Math.abs(item.bottom - bar.bottom)) > 1));
         if (other)
-          findings.push({ element: bar.name, message: `Switching views moved the same navigation. First item (${Math.round(other.x)}, ${Math.round(other.y)}) to (${Math.round(bar.x)}, ${Math.round(bar.y)}), bottom edge ${Math.round(other.bottom)} to ${Math.round(bar.bottom)}px. Keep view-specific controls in the panel.` });
+          findings.push({ element: bar.name, message: `Navigation geometry changed between states. First item (${Math.round(other.x)}, ${Math.round(other.y)}) to (${Math.round(bar.x)}, ${Math.round(bar.y)}), bottom edge ${Math.round(other.bottom)} to ${Math.round(bar.bottom)}px. Keep view-specific controls in the panel.` });
       }
       return findings.length ? { status: "fail", findings } : result;
     }
