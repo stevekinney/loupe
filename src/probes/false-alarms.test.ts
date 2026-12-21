@@ -1381,6 +1381,29 @@ test("UI-290 catches selected segmented links that steal the navigation inset", 
   expect(await runProbe(screen(plain), false, "UI-290")).toEqual({ status: "pass" });
 });
 
+test("UI-290 measures a scrolled selected item against the full tab strip", async () => {
+  const page = await browser.newPage();
+  const scope = page.locator("body");
+  const probe = allProbes.find((candidate) => candidate.id === "UI-290")!;
+  try {
+    for (const direction of ["ltr", "rtl"]) for (const nested of [false, true]) {
+      const frame = "display:flex;width:128px;overflow:auto";
+      const items = '<a href="/first" aria-current="page" style="flex:none;width:96px;background:gold">First</a><a href="/second" style="flex:none;width:96px">Second</a>';
+      const strip = nested ? `<div style="${frame}">${items}</div>` : items;
+      await page.setContent(`<nav dir="${direction}" style="padding:6px;${nested ? "width:128px" : frame}">${strip}</nav>`);
+      const distance = await page.locator(nested ? "nav > div" : "nav").evaluate((element) => {
+        element.scrollLeft = getComputedStyle(element).direction === "rtl" ? -38 : 38;
+        return element.scrollLeft;
+      });
+      expect(Math.abs(distance)).toBe(38);
+      const check = () => probe.run({ page, scope, mode: "fixture" });
+      expect((await check()).status).toBe("pass");
+      await page.locator("a").first().evaluate((first) => { first.style.marginInlineStart = "-4px"; });
+      expect((await check()).status).toBe("fail");
+    }
+  } finally { await page.close(); }
+});
+
 test("UI-291 compares a searchable collection to its own frame, leaving reading columns alone", async () => {
   const search = '<input type="search" aria-label="Filter releases">';
   const results = '<article>November</article><article>October</article>';
@@ -1474,6 +1497,15 @@ test("UI-293 expects relevant actions inside an empty collection and keeps activ
   try {
     const empty = `<main><header><button>Add</button></header><section><input type="search"><p>No saved projects yet. Add one.</p></section></main>`;
     expect((await inspect(empty)).status).toBe("fail");
+    const toolbar = '<section><div role="toolbar"><button>Clear filters</button></div><h2>No results found</h2></section>';
+    expect((await inspect(toolbar)).status).toBe("pass");
+    for (const invalid of [
+      toolbar.replace("Clear filters", "Reset password"),
+      toolbar.replace("<button>", "<button disabled>"),
+      toolbar.replace("<section>", "<section><header>").replace("</div>", "</div></header>"),
+      toolbar.replace("<section>", "<main>").replace("</div>", "</div><section>").replace("</section>", "</section></main>"),
+      toolbar.replace("No results found", "No saved items yet"),
+    ]) expect((await inspect(invalid)).status).toBe("fail");
     const filtered = '<section><input type="search"><h2>No matching projects found</h2><button>Clear filters</button></section>';
     expect((await inspect(filtered)).status).toBe("pass");
     expect((await inspect(filtered.replace("<button>", "<button disabled>"))).status).toBe("fail");

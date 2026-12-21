@@ -11403,7 +11403,28 @@ function checkDestinations(root) {
       bottom: parseFloat(style.paddingBottom) || 0,
       left: parseFloat(style.paddingLeft) || 0
     };
-    const stolen = padding.left > 0 && selectedRect.left < barRect.left + border.left + padding.left - 1 || padding.right > 0 && selectedRect.right > barRect.right - border.right - padding.right + 1 || padding.top > 0 && selectedRect.top < barRect.top + border.top + padding.top - 1 || padding.bottom > 0 && selectedRect.bottom > barRect.bottom - border.bottom - padding.bottom + 1;
+    let left = barRect.left + border.left + padding.left;
+    let right = barRect.right - border.right - padding.right;
+    let top = barRect.top + border.top + padding.top;
+    let bottom = barRect.bottom - border.bottom - padding.bottom;
+    for (let parent = selected.parentElement;parent; parent = parent.parentElement) {
+      const layout = getComputedStyle(parent);
+      if (/^(auto|scroll|hidden|overlay)$/.test(layout.overflowX)) {
+        const extra = parent.scrollWidth - parent.clientWidth;
+        const origin = layout.direction === "rtl" ? -extra : 0;
+        left += origin - parent.scrollLeft;
+        right += origin - parent.scrollLeft + extra;
+      }
+      if (/^(auto|scroll|hidden|overlay)$/.test(layout.overflowY)) {
+        const extra = parent.scrollHeight - parent.clientHeight;
+        const origin = layout.flexDirection === "column-reverse" ? -extra : 0;
+        top += origin - parent.scrollTop;
+        bottom += origin - parent.scrollTop + extra;
+      }
+      if (parent === bar)
+        break;
+    }
+    const stolen = padding.left > 0 && selectedRect.left < left - 1 || padding.right > 0 && selectedRect.right > right + 1 || padding.top > 0 && selectedRect.top < top - 1 || padding.bottom > 0 && selectedRect.bottom > bottom + 1;
     const overlap = choices.some((choice) => {
       if (choice === selected)
         return false;
@@ -11551,7 +11572,7 @@ async function inspectEmptyCollections(scope) {
         const relevant = filtered ? recovery : ambiguousResults ? [...create, ...filterRecovery] : create;
         checked++;
         const element = text.slice(0, 60);
-        const actions = relevant.filter((control) => local(control) && visible(control) && !control.closest("header,nav,[role=toolbar],[inert]"));
+        const actions = relevant.filter((control) => local(control) && visible(control) && !control.closest("header,nav,[role=banner],[role=navigation],[inert]") && (!control.closest("[role=toolbar]") || (filtered || ambiguousResults) && filterRecovery.includes(control)));
         if (!actions.length)
           findings.push({ element, message: "Empty results need a usable local action to start or recover. Header actions alone leave the empty area stranded." });
         if (!filtered && search && visible(search) && /\byet\b/i.test(notice.innerText))
