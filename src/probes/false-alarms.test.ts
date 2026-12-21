@@ -1842,6 +1842,8 @@ test("UI-015 distinguishes wrapped pills that touch from spaced rows and joined 
     <span class="chip" style="width:70px">One</span><span class="chip" style="width:70px">Two</span>
     <span class="chip" style="width:70px">Three</span></div>`;
   expect((await runProbe(tags(0), false, "UI-015")).status).toBe("fail");
+  const longFirst = tags(0).replace("width:70px", "width:130px");
+  expect((await runProbe(longFirst, false, "UI-015")).status).toBe("fail");
   expect((await runProbe(tags(6), false, "UI-015")).status).toBe("pass");
   expect((await runProbe(tags(0).replace("<div", '<div role="radiogroup"'), false, "UI-015")).status).toBe("not-applicable");
 });

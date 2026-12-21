@@ -558,25 +558,19 @@ export const probes: Probe[] = [
           );
           if (pills.length >= 3) {
             const boxes = pills.map((pill) => pill.getBoundingClientRect()).filter((box) => box.width && box.height);
-            let bottom = boxes[0]?.bottom ?? 0;
-            let top = boxes[0]?.top ?? 0;
-            let columns = 1;
-            for (const box of boxes.slice(1)) {
-              if (box.top >= (top + bottom) / 2) {
-                if (columns > 1) {
-                  lists++;
-                  if (box.top <= bottom) {
-                    findings.push({ element: name(parent), message: `Wrapped chips or badges touch across rows (gap ${(box.top - bottom).toFixed(1)}px). Give the row a block gap.` });
-                    break;
-                  }
-                }
-                top = box.top;
-                bottom = box.bottom;
-                columns = 1;
-              } else {
-                bottom = Math.max(bottom, box.bottom);
-                columns++;
-              }
+            const rows: { top: number; bottom: number }[] = [];
+            for (const box of boxes) {
+              const last = rows.at(-1);
+              if (!last || box.top >= (last.top + last.bottom) / 2)
+                rows.push({ top: box.top, bottom: box.bottom });
+              else
+                last.bottom = Math.max(last.bottom, box.bottom);
+            }
+            if (rows.length > 1 && rows.length < boxes.length) {
+              lists++;
+              const gap = Math.min(...rows.slice(1).map((row, index) => row.top - rows[index]!.bottom));
+              if (gap <= 0)
+                findings.push({ element: name(parent), message: `Wrapped chips or badges touch across rows (gap ${gap.toFixed(1)}px). Give the row a block gap.` });
             }
           }
           // A list is a run of consecutive siblings of one kind; a heading or figure between two paragraphs ends the run.
