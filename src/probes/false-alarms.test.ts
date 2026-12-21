@@ -1437,6 +1437,9 @@ test("UI-292 detects interface middle dots in rendered text, attributes, options
   expect((await runProbe('<script>let mark = "·"</script><p hidden>Old · copy</p><input value="user · text"><textarea>user · text</textarea><p>Details for East</p>', false, "UI-292")).status).toBe("pass");
   expect((await runProbe('<div contenteditable>Title · text<p><span>Edited · content</span></p></div>', false, "UI-292")).status).toBe("pass");
   expect((await runProbe('<div style="display:contents">East · West</div>', false, "UI-292")).status).toBe("fail");
+  expect((await runProbe('<div style="display:contents;visibility:hidden">Old · copy</div>', false, "UI-292")).status).toBe("pass");
+  expect((await runProbe('<div style="display:contents"><span style="display:contents">East · West</span></div>', false, "UI-292")).status).toBe("fail");
+  expect((await runProbe('<div hidden><span style="display:contents">Old · copy</span></div>', false, "UI-292")).status).toBe("pass");
 });
 
 test("UI-293 expects relevant actions inside an empty collection and keeps active filters recoverable", async () => {
@@ -1539,6 +1542,36 @@ test("UI-290 compares the same switcher across views without treating normal con
         await page.setContent(pair(gap));
         const result = await probe.run({ page, scope: body, mode: "fixture", peers: [repeated] });
         expect(result.status).toBe(gap === 20 ? "pass" : "fail");
+      }
+    }
+  } finally { await page.close(); }
+});
+
+test("UI-290 distinguishes scrolling to the active tab from layout movement", async () => {
+  const page = await browser.newPage();
+  const probe = allProbes.find((candidate) => candidate.id === "UI-290")!;
+  try {
+    const scope = page.locator("body");
+    for (const nested of [false, true]) {
+      const tabs = (second: boolean, gap: number) => {
+        const strip = `<div style="display:flex;width:max-content;margin-left:${gap}px">
+          <button role="tab" aria-selected="${!second}" style="width:120px">Schedule</button>
+          <button role="tab" aria-selected="${second}" style="width:120px">Inbox</button></div>`;
+        const overflow = 'style="width:150px;overflow:auto"';
+        return nested ? `<nav><div ${overflow}>${strip}</div></nav>` : `<nav ${overflow}>${strip}</nav>`;
+      };
+      await page.setContent(tabs(false, 0));
+      const peer = await scope.evaluate(observeControls);
+      expect(peer.bars).toHaveLength(1);
+      for (const gap of [0, 6]) {
+        await page.setContent(tabs(true, gap));
+        const distance = await page.locator(nested ? "nav > div" : "nav").evaluate((node) => {
+          node.scrollLeft = node.scrollWidth;
+          return node.scrollLeft;
+        });
+        expect(distance).toBeGreaterThan(0);
+        const result = await probe.run({ page, scope, mode: "fixture", peers: [peer] });
+        expect(result.status).toBe(gap ? "fail" : "pass");
       }
     }
   } finally { await page.close(); }
