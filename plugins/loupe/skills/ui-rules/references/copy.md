@@ -85,3 +85,10 @@ Words in the interface that confuse, blame, or say nothing. Each rule names the 
 - **Fix**: Show the current value or a clearly labeled draft and name the action. If the value is unknown, say what the user can do next without implying a live reading.
 - **Check** (Rendered measurement): Compare a visible button’s text with its adjacent passive text. Look for the exact button name followed only by “unchanged”, “not set”, “unset” or “not selected”, ignoring case and trailing punctuation.
 - **Passes when**: No adjacent status consists solely of the action label and one of these empty-state phrases.
+
+### UI-292 Middle dots in interface copy
+
+- **Why it fails**: A middle dot leaves readers to guess how two labels or values relate.
+- **Fix**: Use sentences for status, explicit units for values and separate layout elements for independent facts.
+- **Check** (Rendered measurement): Inspect visible copy, labels, options, placeholders, titles and generated separators. Exclude hidden content and typed field values.
+- **Passes when**: No U+00B7 characters in interface copy.

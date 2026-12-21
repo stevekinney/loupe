@@ -180,8 +180,8 @@ var defects_default = [
     fix: "One padding value for every item in the list.",
     detection: {
       tier: "dom",
-      check: "For each list, collect the computed padding-top, padding-right, padding-bottom and padding-left of every item and count the distinct tuples.",
-      threshold: "Exactly 1 distinct padding tuple per list of sibling items.",
+      check: "Compare computed padding on sibling items. Two matching outer caps may finish a row or column when every internal seam and cross-axis inset agrees.",
+      threshold: "One padding tuple after accounting for symmetric outer caps. Report a single shifted interior or outer edge.",
       question: null,
       alternatives: []
     }
@@ -194,8 +194,8 @@ var defects_default = [
     fix: "Put the labels in a shared column, or stack them above the fields.",
     detection: {
       tier: "dom",
-      check: "At 375px and 1280px, compare the left edges of visible stacked inputs, selects, textareas and segmented controls in each form or field group. Measure a segmented control once at its outer edge. Check expanded panels too.",
-      threshold: "Max minus min left edge <= 1px across all fields in a form (1px for sub-pixel rounding).",
+      check: "Compare stacked controls at phone and desktop widths, including segmented fields and expanded panels. Compare adjacent actions with the actual input box, excluding its label, even when disabled.",
+      threshold: "Stacked field edges differ by at most 1px. Actions on the same row align at the top, center or bottom within 2px.",
       question: null,
       alternatives: []
     }
@@ -356,8 +356,8 @@ var defects_default = [
     fix: "A short scale: one title, one body size, one muted size for metadata.",
     detection: {
       tier: "dom",
-      check: "Collect the distinct (font-size, font-weight) pairs across all visible text elements on each page.",
-      threshold: "At most 6 distinct pairs per page. Six is the entry's budget, not a standard; tune it to the design system's scale.",
+      check: "Count distinct size and weight pairs for visible text. Check the shared navigation and page chrome together, then all content together including nested headings, navigation and loose text.",
+      threshold: "At most six pairs in either group. Never reset the count for each card or section.",
       question: null,
       alternatives: []
     }
@@ -694,8 +694,8 @@ var defects_default = [
     fix: "Show short choices together as radios or a segmented control. Keep an explicit option for leaving a setting alone when that differs from turning it off.",
     detection: {
       tier: "dom",
-      check: "Count the selectable options in each single-select field and report its name and rendered width. Ignore blank, hidden, disabled and prompt options. Count meaningful choices even when they serialize to the empty string.",
-      threshold: "No select has two to four choices unless the review documents a reason, such as long, variable labels or a constrained toolbar.",
+      check: "Count meaningful choices, including selectable empty values. Compare text in the rendered font with the field width. Check the same named field in other successful captures at this size and theme.",
+      threshold: "Flag two to four choices unless long labels require more space than the field offers or the same identified field has more than four choices in another captured state. Short binary menus still fail in narrow fields.",
       question: null,
       alternatives: []
     }
@@ -912,7 +912,7 @@ var defects_default = [
     fix: "Explain what will appear and offer the first action.",
     detection: {
       tier: "behavior",
-      check: "Use page.route to fulfill every list or collection API with an empty result, load each list screen, and read the text and controls inside the list container. Assert the container holds explanatory text and at least one link or button that starts the first action.",
+      check: "Inspect the empty view after scripted navigation. On a fresh page intercept collection responses and reload. Check the visible explanation and a local first action.",
       threshold: 'For every list screen with an empty response: container visible text excluding column headers is non-empty (>= 1 sentence, not only "No data") AND the container contains >= 1 visible a[href] or button.',
       question: null,
       alternatives: []
@@ -2481,8 +2481,8 @@ var defects_default = [
     fix: "Open in the same tab by default. When a new tab is truly needed, say so in the link text and show an icon.",
     detection: {
       tier: "dom",
-      check: 'Query every a[target="_blank"] on rendered pages and read its text content plus aria-label and visually hidden text. Assert the name includes a new-tab cue.',
-      threshold: 'Every a[target="_blank"] has accessible text matching /new (tab|window)|opens in/i (WCAG technique G201 advisory).',
+      check: "Check accessible names for new-tab warnings. Even with a warning, flag same-origin header and navigation destinations that force a new tab. Distinguish file references and downloads.",
+      threshold: "Ordinary internal navigation stays in the current tab. Links opening new tabs announce that behavior.",
       question: null,
       alternatives: [
         "eslint-plugin-react: jsx-no-target-blank"
@@ -4137,7 +4137,7 @@ var defects_default = [
     fix: "Put a container's actions in one group on one alignment line: a single row at the end of the container, or a stack that shares one left edge. Keep icon-only controls such as a menu button out of the count.",
     detection: {
       tier: "dom",
-      check: "For each container (form, fieldset, section, article, dialog, group or framed box), collect its visible actions that have a text label (button, input[type=submit|button], [role=button]), skipping icon-only controls, fixed or absolute boxes and anything in a nav, table, toolbar, menu or tab list. Group them into rows by vertical overlap, and take each row's leftmost and rightmost edge.",
+      check: "Compare the edges of labeled actions across rows within one container. Inspect side-by-side columns separately. Separate a disclosure heading from its panel actions and check the expanded panel itself.",
       threshold: "A container with actions in two or more rows has every row start at one left edge (within 2px) or end at one right edge (within 2px).",
       question: null,
       alternatives: []
@@ -4235,8 +4235,8 @@ var defects_default = [
     fix: "Put peer destinations together. Give a separate link a visible cue at rest and mark the current view where people navigate.",
     detection: {
       tier: "dom",
-      check: "Compare a header’s text links and view switches with their row and sibling navigation. Look for an underline, icon, fill, shadow or border.",
-      threshold: "No lone unmarked destination beside two or more styled controls. No active header destination while every navigation choice explicitly reports false.",
+      check: "Inspect navigation at rest. Measure the selected item against the rail padding and adjacent items. Capture each destination at matching widths and themes and compare the same navigation before and after switching.",
+      threshold: "No unmarked destination among styled actions, displaced selection, overlap or stolen inset. Shared navigation edges must stay within 1px across views.",
       question: null,
       alternatives: []
     }
@@ -4249,8 +4249,36 @@ var defects_default = [
     fix: "Use the frame for browsing and constrain the prose inside it. On phones stack the regions.",
     detection: {
       tier: "dom",
-      check: "Compare a searchable collection of two or more items with a sibling header or navigation above it.",
+      check: "Compare a searchable collection with the page frame. Look for stacked search and toggle filters leaving unused horizontal space when there is no occupied detail column. Inspect documentation with tasks or multiple destinations separately from long-form prose.",
       threshold: "In a frame at least 960px wide, a collection under 60% wide must not leave two gutters of at least 192px that differ by 16px or less.",
+      question: null,
+      alternatives: []
+    }
+  },
+  {
+    id: "UI-292",
+    category: "copy",
+    title: "Middle dots in interface copy",
+    why: "A middle dot leaves readers to guess how two labels or values relate.",
+    fix: "Use sentences for status, explicit units for values and separate layout elements for independent facts.",
+    detection: {
+      tier: "dom",
+      check: "Inspect visible copy, labels, options, placeholders, titles and generated separators. Exclude hidden content and typed field values.",
+      threshold: "No U+00B7 characters in interface copy.",
+      question: null,
+      alternatives: []
+    }
+  },
+  {
+    id: "UI-293",
+    category: "feedback",
+    title: "An empty collection without a useful next step",
+    why: "A filter over an empty list or instructions far from the action leave people stranded.",
+    fix: "Give first-time visitors a way to add or import an item. Keep applied filters visible and offer to clear them when nothing matches.",
+    detection: {
+      tier: "dom",
+      check: "Read the displayed empty collection in place after navigation. Check for a local enabled action, including in collections backed by browser storage.",
+      threshold: "A first-use collection offers an action without premature filters. An empty search has a usable way out.",
       question: null,
       alternatives: []
     }
@@ -5040,19 +5068,26 @@ var probes2 = [
             if (items.length < (semantic ? 2 : 3))
               continue;
             lists++;
-            const tuples = new Map;
-            for (const item of items) {
+            const values = items.map((item) => {
               const style = getComputedStyle(item);
-              const tuple = [
-                style.paddingTop,
-                style.paddingRight,
-                style.paddingBottom,
-                style.paddingLeft
-              ].join(" ");
-              if (!tuples.has(tuple))
-                tuples.set(tuple, item);
-            }
-            if (tuples.size > 1) {
+              return [style.paddingTop, style.paddingRight, style.paddingBottom, style.paddingLeft];
+            });
+            const tuples = new Set(values.map((row) => row.join(" ")));
+            if (tuples.size === 1)
+              continue;
+            const boxes = items.map((item) => item.getBoundingClientRect());
+            const balanced = (start, end) => {
+              const first = values[0];
+              const last = values.at(-1);
+              if (first[start] !== last[end] || parseFloat(first[start]) <= parseFloat(first[end]))
+                return false;
+              const normal = [...first];
+              normal[start] = first[end];
+              return values.every((row, i) => row.every((value, side) => i === 0 && side === start || i === values.length - 1 && side === end || value === normal[side]));
+            };
+            const column = boxes.every((box, i) => !i || box.top >= boxes[i - 1].bottom - 1);
+            const row = boxes.every((box, i) => !i || box.left >= boxes[i - 1].right - 1);
+            if (!(column && balanced(0, 2)) && !(row && balanced(3, 1))) {
               findings.push({
                 message: `${items.length} sibling items have ${tuples.size} distinct padding tuples (${[...tuples.keys()].join(" | ")}), expected exactly 1`,
                 element: name(items[0])
@@ -5150,6 +5185,34 @@ var probes2 = [
           }
           const out = [];
           let checked = 0;
+          for (const field of nativeFields) {
+            const input = field.getBoundingClientRect();
+            const label = field.labels?.[0];
+            if (!label || !visible(label) || label.getBoundingClientRect().top >= input.top - 2)
+              continue;
+            for (let wrapper = field.parentElement;wrapper && wrapper !== root; wrapper = wrapper.parentElement) {
+              const row = wrapper.parentElement;
+              if (!row || !root.contains(row) || wrapper.matches(boundaries) || !wrapper.contains(label))
+                continue;
+              const style = getComputedStyle(row);
+              if (!style.display.includes("grid") && !(style.display.includes("flex") && style.flexDirection.startsWith("row")))
+                continue;
+              const actions = [...row.querySelectorAll(":scope > button, :scope > [role=button], :scope > [role=group] > button")].filter((button) => !wrapper.contains(button) && visible(button) && button.innerText.trim());
+              for (const action of actions) {
+                const box = action.getBoundingClientRect();
+                if (box.left < input.right && box.right > input.left)
+                  continue;
+                if (Math.min(box.bottom, input.bottom) - Math.max(box.top, input.top) < Math.min(box.height, input.height) / 2)
+                  continue;
+                checked++;
+                const shift = (box.top + box.bottom - input.top - input.bottom) / 2;
+                if (Math.min(Math.abs(shift), Math.abs(box.bottom - input.bottom), Math.abs(box.top - input.top)) > 2)
+                  out.push({ element: name(action), message: `Action “${action.innerText.trim().slice(0, 48)}” sits ${Math.abs(shift).toFixed(1)}px ${shift < 0 ? "above" : "below"} the input center. Align the input and action, excluding the label.` });
+              }
+              if (actions.length)
+                break;
+            }
+          }
           for (const [container, members] of groups) {
             if (members.length < 2)
               continue;
@@ -8704,6 +8767,34 @@ var probes5 = [
           }
           return null;
         };
+        const layoutRegionOf = (element, container) => {
+          for (let node = element.parentElement;node && node !== container; node = node.parentElement) {
+            const parent = node.parentElement;
+            if (!parent)
+              continue;
+            const parentStyle = getComputedStyle(parent);
+            if (!parentStyle.display.includes("grid") && !(parentStyle.display.includes("flex") && parentStyle.flexDirection.startsWith("row")))
+              continue;
+            const box = node.getBoundingClientRect();
+            const beside = [...parent.children].some((peer) => {
+              if (peer === node || !peer.querySelector(actions))
+                return false;
+              const other = peer.getBoundingClientRect();
+              return other.width > 0 && other.height > 0 && (other.right <= box.left || other.left >= box.right) && other.top < box.bottom && other.bottom > box.top;
+            });
+            if (beside)
+              return node;
+          }
+          return container;
+        };
+        const isLocalDisclosure = (element, container) => {
+          if (!element.hasAttribute("aria-expanded"))
+            return false;
+          const target = document.getElementById(element.getAttribute("aria-controls") ?? "");
+          if (!target || !container.contains(target))
+            return false;
+          return element.nextElementSibling === target || element.parentElement?.nextElementSibling === target || !!element.closest("h1,h2,h3,h4,h5,h6,[role=heading]");
+        };
         const groups = new Map;
         for (const element of root.querySelectorAll(actions)) {
           if (!element.checkVisibility({ visibilityProperty: true }) || element.closest(skipped) || label(element) === "")
@@ -8717,6 +8808,8 @@ var probes5 = [
           const container = containerOf(element);
           if (!container)
             continue;
+          if (isLocalDisclosure(element, container))
+            continue;
           let floating = false;
           for (let node = element.parentElement;node && node !== container; node = node.parentElement) {
             const wrapper = getComputedStyle(node).position;
@@ -8725,10 +8818,8 @@ var probes5 = [
           }
           if (floating)
             continue;
-          groups.set(container, [
-            ...groups.get(container) ?? [],
-            { element, rect }
-          ]);
+          const region = layoutRegionOf(element, container);
+          groups.set(region, [...groups.get(region) ?? [], { element, rect }]);
         }
         const findings = [];
         let measured = 0;
@@ -8776,6 +8867,111 @@ var probes5 = [
     }
   }
 ];
+
+// src/probes/observations.ts
+function observeControls(root) {
+  const route = location.origin + location.pathname;
+  const visible = (element) => element.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true });
+  const selects = [];
+  const context = document.createElement("canvas").getContext("2d");
+  for (const select of root.querySelectorAll("select:not([multiple])")) {
+    if (select.size > 1 || !visible(select))
+      continue;
+    const label = select.labels?.[0]?.cloneNode(true);
+    label?.querySelectorAll("select").forEach((field) => field.remove());
+    const name = select.getAttribute("aria-label") || label?.textContent?.trim() || select.name || select.id;
+    const options = Array.from(select.options).filter((option, index) => option.label.trim() && !option.hidden && !option.disabled && !option.closest("optgroup[disabled], optgroup[hidden]") && !(index === 0 && /^(?:(?:select|choose|pick|please)\b|--)|(?:…|\.\.\.)$/i.test(option.label.trim())));
+    const style = getComputedStyle(select);
+    if (context)
+      context.font = [style.fontWeight, style.fontSize, style.fontFamily].join(" ");
+    const lengths = options.map((option) => context?.measureText(option.label.trim()).width ?? 0);
+    const width = Math.round(select.getBoundingClientRect().width);
+    const identity = select.id || select.name;
+    const key = identity && name ? JSON.stringify([route, identity, name]) : "";
+    selects.push({
+      key,
+      name,
+      width,
+      count: options.length,
+      longest: Math.max(0, ...lengths),
+      em: parseFloat(style.fontSize),
+      textWidth: lengths.reduce((sum, length) => sum + length, 0)
+    });
+  }
+  const bars = [];
+  for (const bar of root.querySelectorAll("nav, [role=navigation], [role=tablist]")) {
+    if (!visible(bar))
+      continue;
+    const candidates = [...bar.querySelectorAll("a[href],[role=tab],[role=radio],button[aria-pressed]")].filter(visible);
+    const groups = new Map;
+    for (const choice of candidates) {
+      const group = choice.closest("[role=tablist],[role=radiogroup]");
+      const owner = group && bar.contains(group) ? group : bar;
+      const choices = groups.get(owner) ?? [];
+      choices.push(choice);
+      groups.set(owner, choices);
+    }
+    const primary = [...groups.values()].find((choices) => choices.some((choice) => choice.matches("[aria-current]:not([aria-current=false]),[aria-selected=true],[aria-checked=true],[aria-pressed=true]")) && choices.length >= 2);
+    if (!primary)
+      continue;
+    const choices = primary;
+    const current = choices.findIndex((choice) => choice.matches("[aria-current]:not([aria-current=false]),[aria-selected=true],[aria-checked=true],[aria-pressed=true]"));
+    const labels = choices.map((item) => (item.getAttribute("aria-label") || item.innerText).trim());
+    if (new Set(labels).size !== labels.length || labels.includes(""))
+      continue;
+    const name = bar.getAttribute("aria-label") || bar.localName;
+    const box = bar.getBoundingClientRect();
+    const first = choices[0].getBoundingClientRect();
+    bars.push({
+      key: JSON.stringify([route, name, labels]),
+      name,
+      current,
+      x: first.x + scrollX,
+      y: first.y + scrollY,
+      bottom: box.bottom + scrollY
+    });
+  }
+  return { selects, bars };
+}
+function inspectCopy(root) {
+  const out = [];
+  const inspect = (element, source, text) => {
+    if (!text?.includes("·"))
+      return;
+    out.push({
+      element: element.localName + (element.id ? "#" + element.id : ""),
+      message: `Middle dot in ${source} “${text.trim().replace(/\s+/g, " ").slice(0, 80)}”. Name the relationship or use layout to separate fields.`
+    });
+  };
+  if (root === document.body)
+    inspect(root, "page title", document.title);
+  for (const element of [root, ...root.querySelectorAll("*")]) {
+    const style = getComputedStyle(element);
+    const rendered = style.display === "contents" ? !!element.parentElement?.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true }) : element.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true });
+    if (element.closest("script,style,template,noscript") || !rendered)
+      continue;
+    if (element instanceof HTMLTextAreaElement)
+      continue;
+    for (const node of element.childNodes)
+      if (node.nodeType === Node.TEXT_NODE)
+        inspect(element, "copy", node.textContent);
+    for (const attribute of ["aria-label", "alt", "placeholder", "title"])
+      inspect(element, attribute, element.getAttribute(attribute));
+    if (element instanceof HTMLInputElement && /^(submit|reset|button)$/.test(element.type))
+      inspect(element, "button", element.value);
+    if (element instanceof HTMLSelectElement) {
+      for (const option of element.options)
+        if (!option.hidden && !option.closest("optgroup[hidden]"))
+          inspect(element, "option", option.label);
+    }
+    for (const pseudo of ["::before", "::after"]) {
+      const style = getComputedStyle(element, pseudo);
+      if (style.display !== "none" && style.visibility === "visible")
+        inspect(element, pseudo, style.content);
+    }
+  }
+  return out;
+}
 
 // src/probes/categories/copy.ts
 function verdict4(findings) {
@@ -9159,6 +9355,15 @@ var probes6 = [
       if (!result.count)
         return { status: "not-applicable", reason: "No visible action buttons in scope." };
       return verdict4(result.findings);
+    }
+  },
+  {
+    id: "UI-292",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const findings = await scope.evaluate(inspectCopy);
+      return verdict4(findings);
     }
   }
 ];
@@ -10986,9 +11191,9 @@ var probes9 = [
     id: "UI-061",
     tier: "behavior",
     calibration: { representable: true },
-    async run({ page, scope, mode }) {
+    async run({ page, scope, mode, stepped }) {
       let cleanup = null;
-      if (mode === "page") {
+      if (mode === "page" && !stepped) {
         cleanup = await interceptRequests(page, ["fetch", "xhr"], emptyCollectionResponse);
         await page.reload();
         await page.waitForLoadState("networkidle", { timeout: 4000 }).catch(() => {
@@ -11543,6 +11748,44 @@ var probes9 = [
             return;
           });
       }
+    }
+  },
+  {
+    id: "UI-293",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const result = await scope.evaluate((root) => {
+        const findings = [];
+        let checked = 0;
+        const visible = (element) => element.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true });
+        const emptyMessage = /^(?:no (?:matching|saved) [^.!?\n]{2,80}|no (?:results|matches)\b|nothing here yet\b|your [\w ’'-]{2,45} is empty\b)/i;
+        const generic = /^no [\w ’'-]{2,45}(?: yet| found| available| to show| here| results| matches)(?:[.!?]|$)/i;
+        for (const notice of root.querySelectorAll("p,h1,h2,h3,h4,[role=status],[role=heading]")) {
+          const text = (notice.innerText || notice.textContent || "").trim();
+          if (!visible(notice) || !(emptyMessage.test(text) || generic.test(text)))
+            continue;
+          const panel = notice.closest("main,section,article,aside,[role=region],[role=main],[role=list],dialog") ?? root;
+          const local = notice.closest("[role=region],section,article") ?? notice.parentElement ?? panel;
+          const search = panel.querySelector("input[type=search],[role=searchbox]");
+          const controls = [...local.querySelectorAll("a[href],button,[role=button]")];
+          const label = (control) => control.getAttribute("aria-label") || control.innerText;
+          const create = /\b(create|import|add|start|new|save|upload|open|browse|choose|connect|load)\b/i;
+          if (!emptyMessage.test(text) && !search && !controls.some((control) => create.test(label(control))))
+            continue;
+          const filtered = /^no (matching|results|matches)\b/i.test(text) || search instanceof HTMLInputElement && !!search.value;
+          const relevant = filtered ? /\b(clear|reset|remove|show all|try again|change|edit|search|back)\b/i : create;
+          checked++;
+          const element = text.slice(0, 60);
+          const actions = controls.filter((control) => visible(control) && !control.matches(":disabled,[aria-disabled=true]") && !control.closest("header,nav,[role=toolbar],[inert]") && relevant.test(label(control)));
+          if (!actions.length)
+            findings.push({ element, message: "Empty results need a usable local action to start or recover. Header actions alone leave the empty area stranded." });
+          if (!filtered && search && visible(search) && /\byet\b/i.test(notice.innerText))
+            findings.push({ element, message: "Search is visible before the first item exists. Offer creation or import in the empty workspace." });
+        }
+        return { checked, findings };
+      });
+      return result.checked ? verdict6(result.findings) : { status: "not-applicable", reason: "No visible empty collection message." };
     }
   }
 ];
@@ -13458,38 +13701,28 @@ var probes12 = [
       representable: false,
       reason: "The fixed specimen replaces the select with a radio group, so it contains no select element; the rule has nothing to measure there and the probe correctly reports not-applicable instead of pass."
     },
-    async run({ scope }) {
-      const result = await scope.evaluate((root) => {
-        const selects = Array.from(root.querySelectorAll("select:not([multiple])")).filter((select) => select.size <= 1 && select.checkVisibility());
-        const findings = [];
-        for (const select of selects) {
-          const options = Array.from(select.options);
-          const real = options.filter((option, index) => {
-            if (!option.label.trim() || option.hidden || option.disabled)
-              return false;
-            if (index === 0 && /^(?:(?:select|choose|pick|please)\b|--)|(?:…|\.\.\.)$/i.test(option.label.trim()))
-              return false;
-            return true;
-          });
-          if (real.length >= 2 && real.length <= 4) {
-            const width = Math.round(select.getBoundingClientRect().width);
-            const label = select.labels?.[0]?.cloneNode(true);
-            label?.querySelectorAll("select").forEach((field) => field.remove());
-            const name = select.getAttribute("aria-label") || label?.textContent?.trim() || select.name || select.id;
-            findings.push({
-              message: `${real.length} choices in a ${width}px select. Show short choices together and check the arrow inset if a select stays.`,
-              element: name ? `select “${name}”` : "select"
-            });
-          }
-        }
-        return { findings, count: selects.length };
-      });
-      if (result.count === 0)
-        return {
-          status: "not-applicable",
-          reason: "No single-select elements in scope"
-        };
-      return done3(result.findings);
+    async run({ scope, peers = [] }) {
+      const { selects } = await scope.evaluate(observeControls);
+      if (!selects.length)
+        return { status: "not-applicable", reason: "No single-select elements in scope" };
+      const findings = [];
+      for (const select of selects) {
+        const { key, count, width, name, textWidth, longest, em } = select;
+        if (count < 2 || count > 4)
+          continue;
+        if (longest >= 6 * em && textWidth + count * em > width)
+          continue;
+        if (key && selects.filter((item) => item.key === key).length === 1 && peers.some(({ selects }) => {
+          const same = selects.filter((item) => item.key === key);
+          return same.length === 1 && same[0].count > 4;
+        }))
+          continue;
+        findings.push({
+          message: `${count} choices in a ${width}px select. Show short choices together and check the arrow inset if a select stays.`,
+          element: name ? `select “${name}”` : "select"
+        });
+      }
+      return done3(findings);
     }
   },
   {
@@ -16800,6 +17033,46 @@ function checkDestinations(root) {
       }
     }
   }
+  for (const bar of bars) {
+    if (!visible(bar))
+      continue;
+    const style = getComputedStyle(bar);
+    const choices = Array.from(bar.querySelectorAll('a[href], [role="link"], [role="tab"], [role="radio"], button')).filter(visible);
+    const selected = choices.find((choice) => choice.matches('[aria-current]:not([aria-current="false"]), [aria-selected="true"], [aria-pressed="true"], [aria-checked="true"]'));
+    if (!selected || choices.length < 2)
+      continue;
+    const selectedStyle = getComputedStyle(selected);
+    const filled = !transparent(selectedStyle.backgroundColor) || selectedStyle.backgroundImage !== "none";
+    if (!filled)
+      continue;
+    const barRect = bar.getBoundingClientRect();
+    const selectedRect = selected.getBoundingClientRect();
+    const border = {
+      top: parseFloat(style.borderTopWidth) || 0,
+      right: parseFloat(style.borderRightWidth) || 0,
+      bottom: parseFloat(style.borderBottomWidth) || 0,
+      left: parseFloat(style.borderLeftWidth) || 0
+    };
+    const padding = {
+      top: parseFloat(style.paddingTop) || 0,
+      right: parseFloat(style.paddingRight) || 0,
+      bottom: parseFloat(style.paddingBottom) || 0,
+      left: parseFloat(style.paddingLeft) || 0
+    };
+    const stolen = padding.left > 0 && selectedRect.left < barRect.left + border.left + padding.left - 1 || padding.right > 0 && selectedRect.right > barRect.right - border.right - padding.right + 1 || padding.top > 0 && selectedRect.top < barRect.top + border.top + padding.top - 1 || padding.bottom > 0 && selectedRect.bottom > barRect.bottom - border.bottom - padding.bottom + 1;
+    const overlap = choices.some((choice) => {
+      if (choice === selected)
+        return false;
+      const rect = choice.getBoundingClientRect();
+      return selectedRect.left < rect.right - 1 && selectedRect.right > rect.left + 1 && selectedRect.top < rect.bottom - 1 && selectedRect.bottom > rect.top + 1;
+    });
+    if (stolen || overlap) {
+      findings.push({
+        element: bar.localName,
+        message: "Selected segmented navigation item overlaps its peers or steals the navigation inset."
+      });
+    }
+  }
   if (!tested)
     return {
       status: "not-applicable",
@@ -16823,6 +17096,20 @@ function checkCollectionWidth(root) {
     ].join(" ");
     if (!field.matches('input[type="search"], [role="searchbox"]') && !field.closest('search, [role="search"]') && !/\b(search|filter|find)\b/i.test(name))
       continue;
+    const group = field.closest("search,[role=search],form,section,aside,main");
+    const host = group?.closest("main,[role=main]") ?? group;
+    const toggle = group?.querySelector("input[type=checkbox],[role=switch]");
+    if (group && host && toggle && visible(toggle)) {
+      const fieldBox = field.getBoundingClientRect();
+      const label = toggle.closest("label") ?? (toggle instanceof HTMLInputElement ? toggle.labels?.[0] : null);
+      const toggleBox = toggle.getBoundingClientRect();
+      const available = host.getBoundingClientRect().right - fieldBox.left;
+      const occupied = group !== host && [...host.children].some((peer) => !peer.contains(group) && visible(peer) && peer.getBoundingClientRect().left > fieldBox.right);
+      if (!occupied && toggleBox.top > fieldBox.bottom - 1 && toggleBox.top - fieldBox.bottom <= 64 && Math.abs(toggleBox.left - fieldBox.left) <= 16 && available > 2 * fieldBox.width && available > fieldBox.width + Math.max(label?.getBoundingClientRect().width ?? 0, 160) + 48) {
+        findings.push({ element: "search", message: `Search and its toggle stack with ${Math.round(available - fieldBox.width)}px unused beside the field. Keep related filters in one row when they fit.` });
+        inspected.add(group);
+      }
+    }
     for (let region = field.parentElement;region && region !== root; region = region.parentElement) {
       if (region.matches('header, [role="banner"]'))
         break;
@@ -18035,6 +18322,12 @@ var probes17 = [
           return null;
         const out = [];
         for (const link of links) {
+          if (!link.hasAttribute("href"))
+            continue;
+          if (!link.hasAttribute("download") && link.origin === location.origin && /^https?:$/.test(link.protocol) && link.closest("header,nav,[role=navigation],[role=banner]") && !/\.(pdf|zip|csv|xlsx?|docx?|png|jpe?g)$/i.test(link.pathname)) {
+            out.push({ element: link.localName, message: `Same-origin navigation “${link.innerText.trim().slice(0, 60)}” forces a new tab. Keep ordinary destinations in this tab and leave opening another to the reader.` });
+            continue;
+          }
           const labelledBy = (link.getAttribute("aria-labelledby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent ?? "").join(" ");
           const text = [
             link.textContent ?? "",
@@ -18129,8 +18422,18 @@ var probes17 = [
     id: "UI-290",
     tier: "dom",
     calibration: { representable: true },
-    async run({ scope }) {
-      return scope.evaluate(checkDestinations);
+    async run({ scope, peers = [] }) {
+      const result = await scope.evaluate(checkDestinations);
+      if (!peers.length)
+        return result;
+      const { bars } = await scope.evaluate(observeControls);
+      const findings = result.status === "fail" ? result.findings : [];
+      for (const bar of bars) {
+        const other = peers.flatMap((peer) => peer.bars).find((item) => item.key === bar.key && item.current !== bar.current && Math.max(Math.abs(item.x - bar.x), Math.abs(item.y - bar.y), Math.abs(item.bottom - bar.bottom)) > 1);
+        if (other)
+          findings.push({ element: bar.name, message: `Switching views moved the same navigation. First item (${Math.round(other.x)}, ${Math.round(other.y)}) to (${Math.round(bar.x)}, ${Math.round(bar.y)}), bottom edge ${Math.round(other.bottom)} to ${Math.round(bar.bottom)}px. Keep view-specific controls in the panel.` });
+      }
+      return findings.length ? { status: "fail", findings } : result;
     }
   },
   {
@@ -23799,36 +24102,36 @@ var probes24 = [
     },
     async run({ scope }) {
       const out = await scope.evaluate((root) => {
-        const pairs = new Map;
         const shown = (element) => getComputedStyle(element).visibility !== "hidden" && (getComputedStyle(element).display === "contents" || element.getClientRects().length > 0);
-        for (const element of root.querySelectorAll("*")) {
-          if (element.closest("script, style, noscript, svg"))
+        const shell = new Set;
+        const content = new Set;
+        for (const element of [root, ...root.querySelectorAll("*")]) {
+          if (element.closest("script, style, noscript, svg") || !shown(element))
             continue;
-          if (!shown(element))
+          if (![...element.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim()))
             continue;
           const style = getComputedStyle(element);
-          let hasText = false;
-          for (const child of element.childNodes) {
-            if (child.nodeType === Node.TEXT_NODE && child.data.trim())
-              hasText = true;
-          }
-          if (!hasText)
-            continue;
-          const key = `${style.fontSize} / ${style.fontWeight}`;
-          pairs.set(key, (pairs.get(key) ?? 0) + 1);
+          const chrome = element.closest("header, nav, footer, [role=banner], [role=navigation], [role=contentinfo]");
+          const nested = chrome?.closest("main, article, section, aside, dialog, [role=main], [role=region], [role=dialog]");
+          const pairs = chrome && !nested ? shell : content;
+          pairs.add(`${style.fontSize} / ${style.fontWeight}`);
         }
-        return [...pairs.keys()];
+        return [
+          { name: "navigation and page chrome", pairs: [...shell] },
+          { name: "page content", pairs: [...content] }
+        ].filter((region) => region.pairs.length);
       });
       if (out.length === 0)
         return {
           status: "not-applicable",
           reason: "No visible text in scope."
         };
-      return out.length > 6 ? {
+      const offenders = out.filter((region) => region.pairs.length > 6);
+      return offenders.length > 0 ? {
         status: "fail",
         findings: [
           {
-            message: `${out.length} distinct font-size/weight pairs > 6 (${out.join(", ")})`
+            message: offenders.map((region) => `${region.name}: ${region.pairs.length} distinct font-size/weight pairs > 6 (${region.pairs.join(", ")})`).join("; ")
           }
         ]
       } : { status: "pass" };
@@ -25359,7 +25662,7 @@ async function runProbe(browser, shared, probe, url, options) {
       };
     const scope = matches.first();
     const before = refusedResizes.get(page) ?? 0;
-    const result = await probe.run({ page, scope, mode: "page", stepped: Boolean(options.steps?.length || options.panels?.length) });
+    const result = await probe.run({ page, scope, mode: "page", peers: options.peers, stepped: Boolean(options.steps?.length || options.panels?.length) });
     if (result.status === "pass" && (refusedResizes.get(page) ?? 0) > before)
       return {
         status: "not-verified",

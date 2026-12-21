@@ -30,8 +30,8 @@ Text that is harder to read than it needs to be. Each rule names the defect, the
 
 - **Why it fails**: Five sizes, three weights, and two accent colors with no system, so nothing reads as most important.
 - **Fix**: A short scale: one title, one body size, one muted size for metadata.
-- **Check** (Rendered measurement): Collect the distinct (font-size, font-weight) pairs across all visible text elements on each page.
-- **Passes when**: At most 6 distinct pairs per page. Six is the entry's budget, not a standard; tune it to the design system's scale.
+- **Check** (Rendered measurement): Count distinct size and weight pairs for visible text. Check the shared navigation and page chrome together, then all content together including nested headings, navigation and loose text.
+- **Passes when**: At most six pairs in either group. Never reset the count for each card or section.
 
 ### UI-025 Centered paragraphs
 

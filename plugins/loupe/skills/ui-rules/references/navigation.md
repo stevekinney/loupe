@@ -100,8 +100,8 @@ Wayfinding and page chrome that get in the way. Each rule names the defect, the 
 
 - **Why it fails**: The report opens in a new tab with no warning, so the Back button stops working and screen reader users don't know they've changed tabs.
 - **Fix**: Open in the same tab by default. When a new tab is truly needed, say so in the link text and show an icon.
-- **Check** (Rendered measurement): Query every a[target="_blank"] on rendered pages and read its text content plus aria-label and visually hidden text. Assert the name includes a new-tab cue.
-- **Passes when**: Every a[target="_blank"] has accessible text matching /new (tab|window)|opens in/i (WCAG technique G201 advisory).
+- **Check** (Rendered measurement): Check accessible names for new-tab warnings. Even with a warning, flag same-origin header and navigation destinations that force a new tab. Distinguish file references and downloads.
+- **Passes when**: Ordinary internal navigation stays in the current tab. Links opening new tabs announce that behavior.
 - **Also**: eslint-plugin-react: jsx-no-target-blank
 
 ### UI-168 A jump link that lands under the sticky header
@@ -116,12 +116,12 @@ Wayfinding and page chrome that get in the way. Each rule names the defect, the 
 
 - **Why it fails**: A plain label beside buttons looks like status text. Opening it can leave the navigation with no current view.
 - **Fix**: Put peer destinations together. Give a separate link a visible cue at rest and mark the current view where people navigate.
-- **Check** (Rendered measurement): Compare a header’s text links and view switches with their row and sibling navigation. Look for an underline, icon, fill, shadow or border.
-- **Passes when**: No lone unmarked destination beside two or more styled controls. No active header destination while every navigation choice explicitly reports false.
+- **Check** (Rendered measurement): Inspect navigation at rest. Measure the selected item against the rail padding and adjacent items. Capture each destination at matching widths and themes and compare the same navigation before and after switching.
+- **Passes when**: No unmarked destination among styled actions, displaced selection, overlap or stolen inset. Shared navigation edges must stay within 1px across views.
 
 ### UI-291 A whole workspace squeezed to reading width
 
 - **Why it fails**: Capping search and results at paragraph width leaves room unused and pushes choices down the page.
 - **Fix**: Use the frame for browsing and constrain the prose inside it. On phones stack the regions.
-- **Check** (Rendered measurement): Compare a searchable collection of two or more items with a sibling header or navigation above it.
+- **Check** (Rendered measurement): Compare a searchable collection with the page frame. Look for stacked search and toggle filters leaving unused horizontal space when there is no occupied detail column. Inspect documentation with tasks or multiple destinations separately from long-form prose.
 - **Passes when**: In a frame at least 960px wide, a collection under 60% wide must not leave two gutters of at least 192px that differ by 16px or less.

@@ -43,8 +43,8 @@ Inputs that make people guess, retype, or fail. Each rule names the defect, the 
 
 - **Why it fails**: A menu costs an extra click to compare two or three short choices. A wide, mostly empty field gives them more space than they need.
 - **Fix**: Show short choices together as radios or a segmented control. Keep an explicit option for leaving a setting alone when that differs from turning it off.
-- **Check** (Rendered measurement): Count the selectable options in each single-select field and report its name and rendered width. Ignore blank, hidden, disabled and prompt options. Count meaningful choices even when they serialize to the empty string.
-- **Passes when**: No select has two to four choices unless the review documents a reason, such as long, variable labels or a constrained toolbar.
+- **Check** (Rendered measurement): Count meaningful choices, including selectable empty values. Compare text in the rendered font with the field width. Check the same named field in other successful captures at this size and theme.
+- **Passes when**: Flag two to four choices unless long labels require more space than the field offers or the same identified field has more than four choices in another captured state. Short binary menus still fail in narrow fields.
 
 ### UI-047 Password rules revealed only after failure
 

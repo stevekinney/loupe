@@ -1,6 +1,6 @@
 # The Loupe catalog
 
-Every defect Loupe looks for: 288 rules in 25 areas. Each rule names the defect, why it fails the person using the screen, and the fix, with a picture of the defect on the left and the fixed version on the right. This page is generated from `src/catalog/defects.json`; don't edit it by hand.
+Every defect Loupe looks for: 290 rules in 25 areas. Each rule names the defect, why it fails the person using the screen, and the fix, with a picture of the defect on the left and the fixed version on the right. This page is generated from `src/catalog/defects.json`; don't edit it by hand.
 
 The pictures are screenshots of `fixtures/specimens.html`, which holds every rule as a planted defect beside its fixed control. Open it from a checkout to try the ones that respond to hover, focus or typing. A still can't show a defect that only appears on interaction, at another width, or over time, so some pairs look alike.
 
@@ -9,7 +9,7 @@ The pictures are screenshots of `fixtures/specimens.html`, which holds every rul
 | Check | Rules |
 | :-- | --: |
 | Source pattern | 15 |
-| Rendered measurement | 113 |
+| Rendered measurement | 115 |
 | Accessibility engine | 11 |
 | Scripted interaction | 116 |
 | Human judgment | 33 |
@@ -26,7 +26,7 @@ A source pattern is a search over the changed files. A rendered measurement read
 | [Color and contrast](#color-and-contrast) | 11 | Color that hides information or carries it alone. |
 | [Forms](#forms) | 12 | Inputs that make people guess, retype, or fail. |
 | [Buttons and controls](#buttons-and-controls) | 11 | Actions that are hard to find, hit, or trust. |
-| [Feedback and states](#feedback-and-states) | 10 | Empty, loading, saving, and error moments left unhandled. |
+| [Feedback and states](#feedback-and-states) | 11 | Empty, loading, saving, and error moments left unhandled. |
 | [Navigation and layout](#navigation-and-layout) | 17 | Wayfinding and page chrome that get in the way. |
 | [Tables and data](#tables-and-data) | 15 | Numbers, dates, and charts that mislead or slow reading. |
 | [Anti-patterns](#anti-patterns) | 10 | Designs that work against the person using them. |
@@ -35,7 +35,7 @@ A source pattern is a search over the changed files. A rendered measurement read
 | [Touch and mobile](#touch-and-mobile) | 11 | Desktop assumptions that fall apart on a phone. |
 | [Internationalization](#internationalization) | 11 | Text, names, and numbers that only work in one language or country. |
 | [Images and media](#images-and-media) | 10 | Pictures, video, and icons that crop, blur, blare, or clash. |
-| [Microcopy](#microcopy) | 12 | Words in the interface that confuse, blame, or say nothing. |
+| [Microcopy](#microcopy) | 13 | Words in the interface that confuse, blame, or say nothing. |
 | [Keyboard and focus](#keyboard-and-focus) | 12 | Focus that gets clipped, hidden, lost, or sent somewhere the person can't see. |
 | [Form mechanics](#form-mechanics) | 12 | Form wiring that looks right and behaves wrong: the wrong button submits, the wrong field turns red. |
 | [State and timing](#state-and-timing) | 10 | Interfaces that tell the wrong story once requests are slow, fail, or arrive out of order. |
@@ -583,6 +583,12 @@ One slow chart blocks the whole page, even the parts that already loaded. The fi
 When every item has a red count, people stop seeing any of them. The fix: Badge only what needs action. Checked by: human judgment.
 
 ![Badges on everything: the defect on the left, the fix on the right](fixtures/catalog/UI-070.png)
+
+### UI-293 An empty collection without a useful next step
+
+A filter over an empty list or instructions far from the action leave people stranded. The fix: Give first-time visitors a way to add or import an item. Keep applied filters visible and offer to clear them when nothing matches. Checked by: rendered measurement.
+
+![An empty collection without a useful next step: the defect on the left, the fix on the right](fixtures/catalog/UI-293.png)
 
 ## Navigation and layout
 
@@ -1267,6 +1273,12 @@ A row of blank fields with the same caption makes people scan each message for a
 “Track order unchanged” beside “Track order” leaves the sequence and the next action hidden. The fix: Show the current value or a clearly labeled draft and name the action. If the value is unknown, say what the user can do next without implying a live reading. Checked by: rendered measurement.
 
 ![A status repeats the button without showing the setting: the defect on the left, the fix on the right](fixtures/catalog/UI-288.png)
+
+### UI-292 Middle dots in interface copy
+
+A middle dot leaves readers to guess how two labels or values relate. The fix: Use sentences for status, explicit units for values and separate layout elements for independent facts. Checked by: rendered measurement.
+
+![Middle dots in interface copy: the defect on the left, the fix on the right](fixtures/catalog/UI-292.png)
 
 ## Keyboard and focus
 

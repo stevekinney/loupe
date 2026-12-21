@@ -45,6 +45,10 @@ Each state in the brief is something you will build and later capture. A state y
 ### Layout
 
 - Content sets the width. Running text is 45 to 75 characters a line. A form is as wide as its longest field needs, not as wide as the window. Tables and canvases may fill the space.
+- Capture sibling views together at matching widths and themes (UI-290). Switch back and compare navigation and the first content edge. Check the selected segment at both ends. A control that only belongs to one view goes inside it. Ordinary internal links should preserve Back navigation (UI-167).
+- Inspect forms with panels open and controls disabled. Compare actions with their input, excluding the label (UI-013). For short menus, show the same control with a real larger inventory if it varies (UI-046).
+- Check first use, populated, filtered and zero-match collections separately (UI-061, UI-291, UI-293). Find the action inside the empty space and try it. Compare wide filter rows with their available space. Inspect task-oriented documentation at full desktop width. Compare alternate editors for the same gesture, controls hidden behind redundant tabs and inline help that shifts the workspace.
+- Read generated and accessible copy as well as labels. Replace middle dots with meaning or layout (UI-292).
 - Group destinations with their peers and show which view is open. Check before hover, especially when a header mixes destinations with commands. At desktop width, give search, results and detail the room they need. Apply reading width to paragraphs inside the workspace (UI-290, UI-291).
 - The phone layout is its own design. Decide what stacks, what collapses and what moves, instead of letting the desktop layout squeeze.
 - Design for the input as well as the width. A touch screen has no hover, so anything shown on hover needs another way to reach it, and targets grow for a finger.

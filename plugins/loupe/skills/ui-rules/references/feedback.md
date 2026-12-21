@@ -6,7 +6,7 @@ Empty, loading, saving, and error moments left unhandled. Each rule names the de
 
 - **Why it fails**: "No data" under bare headers tells people nothing about what belongs here or how to start.
 - **Fix**: Explain what will appear and offer the first action.
-- **Check** (Scripted interaction): Use page.route to fulfill every list or collection API with an empty result, load each list screen, and read the text and controls inside the list container. Assert the container holds explanatory text and at least one link or button that starts the first action.
+- **Check** (Scripted interaction): Inspect the empty view after scripted navigation. On a fresh page intercept collection responses and reload. Check the visible explanation and a local first action.
 - **Passes when**: For every list screen with an empty response: container visible text excluding column headers is non-empty (>= 1 sentence, not only "No data") AND the container contains >= 1 visible a[href] or button.
 
 ### UI-062 A spinner with no context
@@ -72,3 +72,10 @@ Empty, loading, saving, and error moments left unhandled. Each rule names the de
 - **Fix**: Badge only what needs action.
 - **Check** (Human judgment): Pre-filter: in Playwright, count elements matching the project's badge selector (for example [class*=badge], [data-badge]) per view and list each with its text. A reviewer inspects views where the count is high.
 - **Reviewer asks**: Does every badge on the screen mark something the user needs to act on, rather than decorating items for information alone?
+
+### UI-293 An empty collection without a useful next step
+
+- **Why it fails**: A filter over an empty list or instructions far from the action leave people stranded.
+- **Fix**: Give first-time visitors a way to add or import an item. Keep applied filters visible and offer to clear them when nothing matches.
+- **Check** (Rendered measurement): Read the displayed empty collection in place after navigation. Check for a local enabled action, including in collections backed by browser storage.
+- **Passes when**: A first-use collection offers an action without premature filters. An empty search has a usable way out.
