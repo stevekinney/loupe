@@ -96,7 +96,7 @@ export function inspectCopy(root: Element) {
     if (!box?.checkVisibility({ checkOpacity: true })) continue;
     // Text nodes in editable controls represent their value data, not interface copy. A visible display:contents
     // wrapper is intentionally not excluded: its text still renders through its parent.
-    if (!(element instanceof HTMLTextAreaElement) && !(element instanceof HTMLElement && element.isContentEditable)) {
+    if (!element.matches("textarea,option,optgroup") && !(element instanceof HTMLElement && element.isContentEditable)) {
       for (const node of element.childNodes)
         if (node.nodeType === Node.TEXT_NODE) inspect(element, "copy", node.textContent);
     }
@@ -104,9 +104,20 @@ export function inspectCopy(root: Element) {
       inspect(element, attribute, element.getAttribute(attribute));
     if (element instanceof HTMLInputElement && /^(submit|reset|button)$/.test(element.type))
       inspect(element, "button", element.value);
-    if (element instanceof HTMLSelectElement)
-      for (const option of element.options)
-        if (!option.hidden && !option.closest("optgroup[hidden]")) inspect(element, "option", option.label);
+    if (element instanceof HTMLSelectElement) {
+      // Closed native menus give even their usable options no layout box. Check
+      // the styles on the item and group before reading the displayed label.
+      for (const item of element.querySelectorAll<HTMLOptionElement | HTMLOptGroupElement>("option,optgroup")) {
+        if (item.closest("[hidden]") || getComputedStyle(item).visibility !== "visible") continue;
+        const group = item.closest("optgroup");
+        const suppressed = [item, group].some((part) => {
+          if (!part) return false;
+          const style = getComputedStyle(part);
+          return style.display === "none" || style.opacity === "0" || style.contentVisibility === "hidden";
+        });
+        if (!suppressed) inspect(item, "option label", item.label);
+      }
+    }
     for (const pseudo of ["::before", "::after"]) {
       const style = getComputedStyle(element, pseudo);
       if (style.display !== "none" && style.visibility === "visible" && style.opacity !== "0")

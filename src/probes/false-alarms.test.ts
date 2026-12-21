@@ -1438,6 +1438,14 @@ test("UI-292 detects interface middle dots in rendered text, attributes, options
   expect((await runProbe('<div contenteditable>Title · text<p><span>Edited · content</span></p></div>', false, "UI-292")).status).toBe("pass");
   expect((await runProbe('<div style="display:contents">East · West</div>', false, "UI-292")).status).toBe("fail");
   expect((await runProbe('<div style="display:contents;visibility:hidden">Old · copy</div>', false, "UI-292")).status).toBe("pass");
+  for (const style of ["display:none", "visibility:hidden", "opacity:0", "visibility:visible"]) {
+    const expected = style === "visibility:visible" ? "fail" : "pass";
+    for (const item of [`<option style="${style}">Old · item</option>`,
+      `<optgroup style="${style}" label="Group"><option>Old · item</option></optgroup>`,
+      `<optgroup style="${style}" label="Old · group"><option>Other</option></optgroup>`]) {
+      expect((await runProbe(`<select><option>New</option>${item}</select>`, false, "UI-292")).status).toBe(expected);
+    }
+  }
   for (const pseudo of ["before", "after"]) {
     const generated = (opacity: number) => `<style>p::${pseudo}{content:"·";opacity:${opacity}}</style><p>Details</p>`;
     expect((await runProbe(generated(0), false, "UI-292")).status).toBe("pass");
