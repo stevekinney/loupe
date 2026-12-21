@@ -1486,6 +1486,19 @@ test("UI-293 expects relevant actions inside an empty collection and keeps activ
     expect((await runProbe(result.replace("<button>", "<button disabled>"), false, "UI-293")).status).toBe("fail");
     expect((await runProbe(result.replace("No projects found", "No projects yet"), false, "UI-293")).status).toBe("fail");
   }
+  for (const graphic of [
+    '<img src="data:," alt="Create project">',
+    '<svg width="24" height="24"><title>Create project</title><circle r="8"/></svg>',
+    '<span role="img" aria-label="Create project">+</span>',
+  ]) {
+    const panel = `<section><h2>No projects yet.</h2><button>${graphic}</button></section>`;
+    expect((await runProbe(panel, false, "UI-293")).status).toBe("pass");
+    for (const invalid of [
+      panel.replace("<button>", '<button aria-label="Help">'),
+      panel.replace("<button>", "<button disabled>"),
+      panel.replace("<button>", '<button><span aria-hidden="true">').replace("</button>", "</span></button>"),
+    ]) expect((await runProbe(invalid, false, "UI-293")).status).toBe("fail");
+  }
   const members = "<section><h2>No members yet</h2><button>Invite people</button></section>";
   expect((await runProbe(members, false, "UI-293")).status).toBe("pass");
   expect((await runProbe(members.replace("<button>", "<button disabled>"), false, "UI-293")).status).toBe("fail");
