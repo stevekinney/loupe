@@ -82,7 +82,7 @@ export function inspectCopy(root: Element) {
     if (element.closest("script,style,template,noscript") || !rendered) continue;
     // Text nodes in editable controls represent their value data, not interface copy. A visible display:contents
     // wrapper is intentionally not excluded: its text still renders through its parent.
-    if (!(element instanceof HTMLTextAreaElement)) {
+    if (!(element instanceof HTMLTextAreaElement) && !(element instanceof HTMLElement && element.isContentEditable)) {
       for (const node of element.childNodes)
         if (node.nodeType === Node.TEXT_NODE) inspect(element, "copy", node.textContent);
     }

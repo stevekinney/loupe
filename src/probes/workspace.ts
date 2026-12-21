@@ -211,10 +211,21 @@ export function checkCollectionWidth(root: Element): ProbeResult {
       const fieldBox = field.getBoundingClientRect();
       const label = toggle.closest("label") ?? (toggle instanceof HTMLInputElement ? toggle.labels?.[0] : null);
       const toggleBox = toggle.getBoundingClientRect();
-      const available = host.getBoundingClientRect().right - fieldBox.left;
-      const occupied = group !== host && [...host.children].some((peer) =>
-        !peer.contains(group) && visible(peer) && peer.getBoundingClientRect().left > fieldBox.right);
-      if (!occupied && toggleBox.top > fieldBox.bottom - 1 && toggleBox.top - fieldBox.bottom <= 64 &&
+      // Only count free space on this row. A grid or flex layout can be nested
+      // between the main landmark and the filter, with a separate detail column.
+      let right = host.getBoundingClientRect().right;
+      for (let column: Element | null = field; column && column !== host; column = column.parentElement) {
+        const parent: Element | null = column.parentElement;
+        if (!parent) break;
+        for (const peer of parent.children) {
+          if (peer === column || peer.contains(toggle) || !visible(peer)) continue;
+          const box = peer.getBoundingClientRect();
+          if (box.left >= fieldBox.right && box.top < fieldBox.bottom && box.bottom > fieldBox.top)
+            right = Math.min(right, box.left);
+        }
+      }
+      const available = right - fieldBox.left;
+      if (toggleBox.top > fieldBox.bottom - 1 && toggleBox.top - fieldBox.bottom <= 64 &&
           Math.abs(toggleBox.left - fieldBox.left) <= 16 && available > 2 * fieldBox.width &&
           available > fieldBox.width + Math.max(label?.getBoundingClientRect().width ?? 0, 160) + 48) {
         findings.push({ element: "search", message: `Search and its toggle stack with ${Math.round(available - fieldBox.width)}px unused beside the field. Keep related filters in one row when they fit.` });

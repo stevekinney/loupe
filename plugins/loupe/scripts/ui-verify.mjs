@@ -100,7 +100,7 @@ function inspectCopy(root) {
     const rendered = style.display === "contents" ? !!element.parentElement?.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true }) : element.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true });
     if (element.closest("script,style,template,noscript") || !rendered)
       continue;
-    if (!(element instanceof HTMLTextAreaElement)) {
+    if (!(element instanceof HTMLTextAreaElement) && !(element instanceof HTMLElement && element.isContentEditable)) {
       for (const node of element.childNodes)
         if (node.nodeType === Node.TEXT_NODE)
           inspect(element, "copy", node.textContent);
@@ -18051,9 +18051,21 @@ function checkCollectionWidth(root) {
       const fieldBox = field.getBoundingClientRect();
       const label = toggle.closest("label") ?? (toggle instanceof HTMLInputElement ? toggle.labels?.[0] : null);
       const toggleBox = toggle.getBoundingClientRect();
-      const available = host.getBoundingClientRect().right - fieldBox.left;
-      const occupied = group !== host && [...host.children].some((peer) => !peer.contains(group) && visible(peer) && peer.getBoundingClientRect().left > fieldBox.right);
-      if (!occupied && toggleBox.top > fieldBox.bottom - 1 && toggleBox.top - fieldBox.bottom <= 64 && Math.abs(toggleBox.left - fieldBox.left) <= 16 && available > 2 * fieldBox.width && available > fieldBox.width + Math.max(label?.getBoundingClientRect().width ?? 0, 160) + 48) {
+      let right = host.getBoundingClientRect().right;
+      for (let column = field;column && column !== host; column = column.parentElement) {
+        const parent = column.parentElement;
+        if (!parent)
+          break;
+        for (const peer of parent.children) {
+          if (peer === column || peer.contains(toggle) || !visible(peer))
+            continue;
+          const box = peer.getBoundingClientRect();
+          if (box.left >= fieldBox.right && box.top < fieldBox.bottom && box.bottom > fieldBox.top)
+            right = Math.min(right, box.left);
+        }
+      }
+      const available = right - fieldBox.left;
+      if (toggleBox.top > fieldBox.bottom - 1 && toggleBox.top - fieldBox.bottom <= 64 && Math.abs(toggleBox.left - fieldBox.left) <= 16 && available > 2 * fieldBox.width && available > fieldBox.width + Math.max(label?.getBoundingClientRect().width ?? 0, 160) + 48) {
         findings.push({ element: "search", message: `Search and its toggle stack with ${Math.round(available - fieldBox.width)}px unused beside the field. Keep related filters in one row when they fit.` });
         inspected.add(group);
       }
