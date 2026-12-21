@@ -1270,3 +1270,59 @@ test("UI-013 measures a native radio segment once at its group edge", async () =
   expect((await runProbe(fixture(16), false, "UI-013")).status).toBe("fail");
   expect((await runProbe(fixture(0), false, "UI-013")).status).toBe("pass");
 });
+
+test("UI-290 finds a lone text destination among outlined actions before hover", async () => {
+  const screen = (action: string) => `<header><strong>Projects</strong>
+    <div role="toolbar">${action}<button>Import</button><button>New project</button></div></header>
+    <nav><a aria-current="page" href="/work">Work</a> <a href="/files">Files</a></nav>`;
+  const plain = 'style="background:transparent;border:none;text-decoration:none"';
+  for (const action of [
+    `<button aria-pressed="false" ${plain}>Reference</button>`,
+    `<a href="/directory" ${plain}>Directory</a>`,
+  ]) {
+    expect((await runProbe(screen(action), false, "UI-290")).status).toBe("fail");
+    expect((await runProbe(screen(action), false, "UI-290", "nav")).status).toBe("pass");
+  }
+  for (const action of [
+    '<button aria-pressed="false">Reference</button>',
+    '<a href="/directory">Directory</a>',
+    '<svg role="link" aria-label="Help" width="20" height="20"><text y="16">?</text></svg>',
+    '<a href="/help" style="text-decoration:none"><span style="text-decoration:underline">Help</span></a>',
+    `<button ${plain}>Cancel</button>`,
+    `<button disabled aria-pressed="false" ${plain}>Reference</button>`,
+    `<button aria-pressed="false" ${plain}><svg width="16" height="16"><circle cx="8" cy="8" r="7"/></svg>Help</button>`,
+    `<button aria-pressed="false" ${plain}>Help</button><button aria-pressed="false" ${plain}>Updates</button>`,
+  ]) expect((await runProbe(screen(action), false, "UI-290")).status).toBe("pass");
+});
+
+test("UI-290 distinguishes a displaced current destination from an unrelated active toggle", async () => {
+  const screen = (selected: boolean) => `<header><button aria-pressed="true">Reports</button></header>
+    <nav><div role="radiogroup"><button role="radio" aria-checked="${selected}">Account</button>
+    <button role="radio" aria-checked="false">Team</button></div></nav>`;
+  expect((await runProbe(screen(false), false, "UI-290")).status).toBe("fail");
+  expect((await runProbe(screen(true), false, "UI-290")).status).toBe("pass");
+});
+
+test("UI-291 compares a searchable collection to its own frame, leaving reading columns alone", async () => {
+  const search = '<input type="search" aria-label="Filter releases">';
+  const results = '<article>November</article><article>October</article>';
+  const screen = (content: string, width = 520, frame = 1120) => `<div style="width:${frame}px;margin:auto">
+    <header>Releases</header><main style="width:${width}px;margin:auto">${content}</main></div>`;
+  const result = await runProbe(screen(search + results), false, "UI-291");
+  expect(result.status).toBe("fail");
+  if (result.status === "fail") expect(result.findings[0]?.message).toMatch(/520.*1120/);
+  const split = '<nav>' + search + '<button>Invoices</button><button>Expenses</button></nav><article>Detail</article>';
+  expect((await runProbe(screen(split, 1120), false, "UI-291")).status).toBe("pass");
+  expect((await runProbe(screen(split), false, "UI-291")).status).toBe("fail");
+  expect((await runProbe(screen(search + results, 1120), false, "UI-291")).status).toBe("pass");
+  for (const html of [
+    screen(results), screen(search + '<article>Single guide</article>'),
+    screen(search + results, 350, 375),
+    screen(search + results, 480, 650),
+    screen('<div hidden>' + search + '</div>' + results),
+    screen('<form><input aria-label="Name"><input aria-label="Address"></form>'),
+    screen(search + '<article>Story</article><article hidden>Draft</article>'),
+    screen('<article style="max-width:40em;margin:auto">Long article</article>', 1120),
+    screen('<div style="display:grid;grid-template-columns:1fr 1fr"><section>' + search + results + '</section><aside>Preview</aside></div>',1120),
+  ]) expect((await runProbe(html, false, "UI-291")).status).not.toBe("fail");
+});

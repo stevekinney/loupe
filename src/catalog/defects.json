@@ -4219,5 +4219,33 @@
       "question": "Is there one visible, vertically centered arrow with clear space between it, the value and the field’s end edge?",
       "alternatives": []
     }
+  },
+  {
+    "id": "UI-290",
+    "category": "navigation",
+    "title": "A destination lost among header actions",
+    "why": "A plain label beside buttons looks like status text. Opening it can leave the navigation with no current view.",
+    "fix": "Put peer destinations together. Give a separate link a visible cue at rest and mark the current view where people navigate.",
+    "detection": {
+      "tier": "dom",
+      "check": "Compare a header’s text links and view switches with their row and sibling navigation. Look for an underline, icon, fill, shadow or border.",
+      "threshold": "No lone unmarked destination beside two or more styled controls. No active header destination while every navigation choice explicitly reports false.",
+      "question": null,
+      "alternatives": []
+    }
+  },
+  {
+    "id": "UI-291",
+    "category": "navigation",
+    "title": "A whole workspace squeezed to reading width",
+    "why": "Capping search and results at paragraph width leaves room unused and pushes choices down the page.",
+    "fix": "Use the frame for browsing and constrain the prose inside it. On phones stack the regions.",
+    "detection": {
+      "tier": "dom",
+      "check": "Compare a searchable collection of two or more items with a sibling header or navigation above it.",
+      "threshold": "In a frame at least 960px wide, a collection under 60% wide must not leave two gutters of at least 192px that differ by 16px or less.",
+      "question": null,
+      "alternatives": []
+    }
   }
 ]

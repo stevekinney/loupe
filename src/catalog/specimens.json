@@ -3144,5 +3144,27 @@
       "style": "",
       "html": "<label class=\"ux-col\" style=\"width:220px\">Time zone<span style=\"position:relative\"><select class=\"ux-in\" style=\"appearance:none;padding-right:36px\"><option>Pacific time</option><option>Mountain time</option><option>Central time</option><option>Eastern time</option><option>Alaska time</option></select><span aria-hidden=\"true\" style=\"position:absolute;right:13px;top:50%;width:8px;height:8px;border:solid currentColor;border-width:0 2px 2px 0;transform:translateY(-70%) rotate(45deg);pointer-events:none\"></span></span></label>"
     }
+  },
+  {
+    "id": "UI-290",
+    "defect": {
+      "style": "align-items:stretch",
+      "html": "<header class=\"ux-row\" style=\"justify-content:end\"><button type=\"button\" aria-pressed=\"false\" style=\"font:inherit;color:inherit;border:0;background:none\">Guide</button><button class=\"ux-btn ux-s\">Import</button><button class=\"ux-btn ux-p\">Create</button></header><nav class=\"ux-row\" aria-label=\"Views\"><a href=\"#all\" aria-current=\"page\" style=\"font-weight:700\">Projects</a><a href=\"#team\">Team</a></nav>"
+    },
+    "fixed": {
+      "style": "align-items:stretch",
+      "html": "<header class=\"ux-row\" style=\"justify-content:end\"><button class=\"ux-btn ux-s\">Import</button><button class=\"ux-btn ux-p\">Create</button></header><nav class=\"ux-row\" aria-label=\"Views\"><a href=\"#all\" aria-current=\"page\" style=\"font-weight:700\">Projects</a><a href=\"#team\">Team</a><a href=\"#topics\">Guide</a></nav>"
+    }
+  },
+  {
+    "id": "UI-291",
+    "defect": {
+      "style": "align-items:stretch",
+      "html": "<header class=\"ux-box\" style=\"padding:5px 8px;font-weight:600\">Help center</header><section style=\"width:46%;margin:auto;\"><div class=\"ux-col\"><input type=\"search\" class=\"ux-in\" placeholder=\"Filter\" aria-label=\"Search topics\"></div><article class=\"ux-box\">Billing<br>View invoices</article><article class=\"ux-box\">Team<br>Invite members</article></section>"
+    },
+    "fixed": {
+      "style": "align-items:stretch",
+      "html": "<header class=\"ux-box\" style=\"padding:5px 8px;font-weight:600\">Help center</header><section style=\"display:grid;grid-template-columns:42% auto;gap:10px;\"><div class=\"ux-col\"><input type=\"search\" class=\"ux-in\" placeholder=\"Filter\" aria-label=\"Search topics\"><strong>Billing</strong><span>Team</span></div><article class=\"ux-box\"><strong>Billing</strong><p>View invoices and update payment details.</p></article></section>"
+    }
   }
 ]

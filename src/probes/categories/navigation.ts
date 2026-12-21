@@ -1,3 +1,4 @@
+import { checkCollectionWidth, checkDestinations } from "../workspace";
 import type { Locator, Page } from "playwright";
 import type { Finding, Probe, ProbeResult } from "../types";
 
@@ -1719,6 +1720,25 @@ export const probes: Probe[] = [
           });
       }
       return verdict(findings);
+    },
+  },
+  {
+    id: "UI-290",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      return scope.evaluate(checkDestinations);
+    },
+  },
+  {
+    id: "UI-291",
+    tier: "dom",
+    calibration: {
+      representable: false,
+      reason: "The catalog pair illustrates the two layouts in miniature. Measuring unused desktop space requires a frame at least 960px wide.",
+    },
+    async run({ scope }) {
+      return scope.evaluate(checkCollectionWidth);
     },
   },
 ];
