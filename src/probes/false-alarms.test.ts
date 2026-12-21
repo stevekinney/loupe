@@ -1484,8 +1484,8 @@ test("UI-290 compares the same switcher across views without treating normal con
     const scope = page.locator("body");
     await page.setContent(tab(false, 4));
     const peer = await scope.evaluate(observeControls);
-    for (const space of [4, 8]) {
-      await page.setContent(tab(true, space) + "<main>Messages</main>");
+    for (const second of [true, false]) for (const space of [4, 8]) {
+      await page.setContent(tab(second, space) + "<main>Messages</main>");
       expect((await probe.run({ page, scope, mode: "fixture", peers: [peer] })).status).toBe(space === 4 ? "pass" : "fail");
     }
   } finally { await page.close(); }

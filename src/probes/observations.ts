@@ -46,7 +46,7 @@ export function observeControls(root: Element) {
     const name = bar.getAttribute("aria-label") || bar.localName;
     const box = bar.getBoundingClientRect();
     const first = choices[0]!.getBoundingClientRect();
-    bars.push({ key: JSON.stringify([route, name, labels]), name, current,
+    bars.push({ key: JSON.stringify([route, name, labels]), name, current, insetX: first.x - box.x, insetY: first.y - box.y, height: box.height,
       x: first.x + scrollX, y: first.y + scrollY, bottom: box.bottom + scrollY });
   }
   return { selects, bars };

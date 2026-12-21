@@ -1741,10 +1741,14 @@ export const probes: Probe[] = [
       const findings = result.status === "fail" ? result.findings : [];
       for (const bar of bars) {
         const other = peers.flatMap((peer) => peer.bars).find((item) =>
-          item.key === bar.key && item.current !== bar.current &&
-          Math.max(Math.abs(item.x - bar.x), Math.abs(item.y - bar.y), Math.abs(item.bottom - bar.bottom)) > 1);
+          item.key === bar.key && (
+            // Content above the navigation can change without changing the active view.
+            // In that case compare the navigation's own spacing, not its page position.
+            Math.max(Math.abs(item.insetX - bar.insetX), Math.abs(item.insetY - bar.insetY), Math.abs(item.height - bar.height)) > 1 ||
+            (item.current !== bar.current && Math.max(Math.abs(item.x - bar.x), Math.abs(item.y - bar.y), Math.abs(item.bottom - bar.bottom)) > 1)
+          ));
         if (other) findings.push({ element: bar.name, message:
-          `Switching views moved the same navigation. First item (${Math.round(other.x)}, ${Math.round(other.y)}) to (${Math.round(bar.x)}, ${Math.round(bar.y)}), bottom edge ${Math.round(other.bottom)} to ${Math.round(bar.bottom)}px. Keep view-specific controls in the panel.` });
+          `Navigation geometry changed between states. First item (${Math.round(other.x)}, ${Math.round(other.y)}) to (${Math.round(bar.x)}, ${Math.round(bar.y)}), bottom edge ${Math.round(other.bottom)} to ${Math.round(bar.bottom)}px. Keep view-specific controls in the panel.` });
       }
       return findings.length ? { status: "fail", findings } : result;
     },
