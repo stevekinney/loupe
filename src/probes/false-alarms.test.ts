@@ -1415,6 +1415,14 @@ test("UI-013 measures disabled peer actions against the input rather than its la
   expect((await runProbe(row("flex-start").replace("20px", "40px"), false, "UI-013")).status).toBe("fail");
   expect((await runProbe(row("flex-start").replace("display:flex", "display:flex;flex-wrap:wrap;width:180px"), false, "UI-013")).status).not.toBe("fail");
   expect((await runProbe(row("end"), false, "UI-013")).status).toBe("pass");
+  for (const type of ["submit", "button", "reset", "image"]) {
+    const native = (align: string) => row(align).replace(/<button.*?<\/button>/,
+      `<input type="${type}" ${type === "image" ? 'alt="Apply rate"' : 'value="Apply rate"'} style="height:28px;width:96px">`);
+    const broken = await runProbe(native("center"), false, "UI-013");
+    expect(broken.status).toBe("fail");
+    if (broken.status === "fail") expect(broken.findings[0]?.message).toContain("Apply rate");
+    expect((await runProbe(native("end"), false, "UI-013")).status).toBe("pass");
+  }
 });
 
 test("UI-024 counts loose content and all related sections inside app roots", async () => {
