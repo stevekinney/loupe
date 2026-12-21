@@ -1614,7 +1614,8 @@ test("UI-294 distinguishes contextual help from support actions and requires a n
     '<button>FX order help</button><button>Add order to sound</button>',
     '<button aria-label="Help with invoices"><span hidden>?</span></button>',
     '<span role="button" tabindex="0">Export help</span>',
-    '<button title="Help with invoices"><svg hidden width="12" height="12"></svg></button>',
+    '<button title="Help with invoices"><svg width="12" height="12"></svg></button>',
+    '<button aria-label="Export help"><svg style="display:none"><text>?</text></svg></button>',
     '<button>?</button>',
     '<button aria-label="Help">?</button>',
   ]) expect((await runProbe(markup, false, "UI-294")).status).toBe("fail");

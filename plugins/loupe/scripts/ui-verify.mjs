@@ -152,7 +152,7 @@ async function inspectContextualHelp(scope) {
         const style = getComputedStyle(part);
         if (!part.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) || !part.getBoundingClientRect().width || !part.getBoundingClientRect().height)
           return false;
-        if (part.matches("svg,img,canvas,[role=img]") || style.maskImage !== "none" || style.backgroundImage.includes("url("))
+        if (part.matches("img,canvas,svg :is(path,use,circle,rect,polygon,polyline,ellipse,text,image)") || style.maskImage !== "none" || style.backgroundImage.includes("url("))
           return true;
         return ["::before", "::after"].some((pseudo) => {
           const icon = getComputedStyle(part, pseudo);
