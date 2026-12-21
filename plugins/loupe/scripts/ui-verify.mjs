@@ -12717,7 +12717,7 @@ var probes9 = [
             const caption = control instanceof HTMLInputElement ? control.type === "image" ? control.alt : control.value || (control.type === "reset" ? "Reset" : "") : control.innerText;
             return control.getAttribute("aria-label") || caption || control.title;
           };
-          const create = /\b(create|import|add|start|new|save|upload|open|browse|choose|connect|load)\b/i;
+          const create = /\b(create|import|add|invite|start|new|save|upload|open|browse|choose|connect|load)\b/i;
           const collection = /^no (?!changes?\b|updates?\b|errors?\b|warnings?\b)[\w ’'-]+s (?:yet|found|available|to show|here)\b/i.test(text);
           if (!emptyMessage.test(text) && !collection && !search && !controls.some((control) => create.test(label(control))))
             continue;
@@ -17993,6 +17993,7 @@ function checkDestinations(root) {
     const filled = !transparent(selectedStyle.backgroundColor) || selectedStyle.backgroundImage !== "none";
     if (!filled)
       continue;
+    tested = true;
     const barRect = bar.getBoundingClientRect();
     const selectedRect = selected.getBoundingClientRect();
     const border = {

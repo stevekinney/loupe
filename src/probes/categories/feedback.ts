@@ -913,7 +913,7 @@ export const probes: Probe[] = [
               : control.innerText;
             return control.getAttribute("aria-label") || caption || control.title;
           };
-          const create = /\b(create|import|add|start|new|save|upload|open|browse|choose|connect|load)\b/i;
+          const create = /\b(create|import|add|invite|start|new|save|upload|open|browse|choose|connect|load)\b/i;
           // A plural collection can be empty even when the whole action area was omitted.
           // A standalone status such as “No changes yet” does not identify a collection.
           const collection = /^no (?!changes?\b|updates?\b|errors?\b|warnings?\b)[\w ’'-]+s (?:yet|found|available|to show|here)\b/i.test(text);

@@ -132,6 +132,7 @@ export function checkDestinations(root: Element): ProbeResult {
     const selectedStyle = getComputedStyle(selected);
     const filled = !transparent(selectedStyle.backgroundColor) || selectedStyle.backgroundImage !== "none";
     if (!filled) continue;
+    tested = true;
     const barRect = bar.getBoundingClientRect();
     const selectedRect = selected.getBoundingClientRect();
     const border = {
