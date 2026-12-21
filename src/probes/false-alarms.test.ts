@@ -1372,6 +1372,11 @@ test("UI-290 catches selected segmented links that steal the navigation inset", 
   expect((await runProbe(screen(broken), false, "UI-290")).status).toBe("fail");
   const balanced = '<a href="/live" aria-current="page" style="background:#fff;padding:8px 16px">Live</a><a href="/library" style="padding:8px 16px">Library</a>';
   expect(await runProbe(screen(balanced), false, "UI-290")).toEqual({ status: "pass" });
+  for (const container of ["article", 'div role="dialog"']) {
+    const nested = (links: string) => `<${container}>${screen(links)}</${container.split(" ")[0]}>`;
+    expect((await runProbe(nested(broken), false, "UI-290")).status).toBe("fail");
+    expect((await runProbe(nested(balanced), false, "UI-290")).status).toBe("pass");
+  }
   const plain = '<a href="/live" aria-current="page" style="padding:8px 16px">Live</a><a href="/library" style="padding:8px 16px">Library</a>';
   expect(await runProbe(screen(plain), false, "UI-290")).toEqual({ status: "pass" });
 });
@@ -1458,6 +1463,10 @@ test("UI-293 expects relevant actions inside an empty collection and keeps activ
     expect((await runProbe(view, false, "UI-293")).status).toBe("pass");
     expect((await runProbe(view.replace("<input", "<input disabled"), false, "UI-293")).status).toBe("fail");
   }
+  const members = "<section><h2>No members yet</h2><button>Invite people</button></section>";
+  expect((await runProbe(members, false, "UI-293")).status).toBe("pass");
+  expect((await runProbe(members.replace("<button>", "<button disabled>"), false, "UI-293")).status).toBe("fail");
+  expect((await runProbe(members.replace("No members yet", "No matching members"), false, "UI-293")).status).toBe("fail");
   const nested = "<main><div><div><h2>No projects yet.</h2></div><button>Create project</button></div></main>";
   expect((await runProbe(nested, false, "UI-293")).status).toBe("pass");
   expect((await runProbe(nested.replace("<button>", "<header><button>").replace("</button>", "</button></header>"), false, "UI-293")).status).toBe("fail");
