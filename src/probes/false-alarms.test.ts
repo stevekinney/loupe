@@ -1404,7 +1404,11 @@ test("UI-013 measures disabled peer actions against the input rather than its la
   const row = (align: string) => `<div style="display:flex;align-items:${align}">
     <div><label for="rate" style="display:block;line-height:20px">Rate</label><input style="height:28px" id="rate"></div>
     <button disabled style="height:28px">Apply rate</button></div>`;
-  expect((await runProbe(row("center"), false, "UI-013")).status).toBe("fail");
+  for (const align of ["center", "flex-start"]) {
+    expect((await runProbe(row(align), false, "UI-013")).status).toBe("fail");
+  }
+  expect((await runProbe(row("flex-start").replace("20px", "40px"), false, "UI-013")).status).toBe("fail");
+  expect((await runProbe(row("flex-start").replace("display:flex", "display:flex;flex-wrap:wrap;width:180px"), false, "UI-013")).status).not.toBe("fail");
   expect((await runProbe(row("end"), false, "UI-013")).status).toBe("pass");
 });
 
@@ -1441,6 +1445,9 @@ test("UI-293 expects relevant actions inside an empty collection and keeps activ
   }
   expect((await runProbe('<section><h2>No matching sounds</h2><button>Help</button></section>', false, "UI-293")).status).toBe("fail");
   expect((await runProbe('<section><p>No matching files</p><button aria-label="Reset filters"></button></section>', false, "UI-293")).status).toBe("pass");
+  const nested = "<main><div><div><h2>No projects yet.</h2></div><button>Create project</button></div></main>";
+  expect((await runProbe(nested, false, "UI-293")).status).toBe("pass");
+  expect((await runProbe(nested.replace("<button>", "<header><button>").replace("</button>", "</button></header>"), false, "UI-293")).status).toBe("fail");
   expect((await runProbe("<p>No projects yet.</p>", false, "UI-293")).status).toBe("fail");
   expect((await runProbe("<p>No changes yet.</p>", false, "UI-293")).status).toBe("not-applicable");
 });
@@ -1489,11 +1496,12 @@ test("UI-290 compares the same switcher across views without treating normal con
   const page = await browser.newPage();
   const probe = allProbes.find((probe) => probe.id === "UI-290")!;
   try {
-    const scope = page.locator("body");
+    const scope = page.locator("nav");
     await page.route("https://example.org/**", (route) => route.fulfill({ contentType: "text/html", body: "<main></main>" }));
     await page.goto("https://example.org/overview");
     await page.setContent(tab(false, 4));
     const peer = await scope.evaluate(observeControls);
+    expect(peer.bars).toHaveLength(1);
     await page.goto("https://example.org/inbox");
     for (const second of [true, false]) for (const space of [4, 8]) {
       await page.setContent(tab(second, space) + "<main>Messages</main>");
