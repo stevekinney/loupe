@@ -23,7 +23,7 @@
     "fix": "Size buttons with padding and let the label set the width.",
     "detection": {
       "tier": "dom",
-      "check": "Set a 30-character label on each button and set the root font size to 200% (WCAG 1.4.4 Resize Text). For each button, compare the label text range rect with the button rect and its scrollWidth with its clientWidth. The label is the button's visible text: leave out visually hidden words.",
+      "check": "Check short labels beside icons in navigation and toolbars for unintended wrapping at the original size. Set a 30-character label on each button and set the root font size to 200% (WCAG 1.4.4 Resize Text). For each button, compare the label text range rect with the button rect and its scrollWidth with its clientWidth. The label is the button's visible text: leave out visually hidden words.",
       "threshold": "For every button, scrollWidth <= clientWidth + 1 and the label's Range.getBoundingClientRect() lies fully inside the button's getBoundingClientRect() at 200% text size.",
       "question": null,
       "alternatives": [
@@ -187,7 +187,7 @@
     "fix": "Put the labels in a shared column, or stack them above the fields.",
     "detection": {
       "tier": "dom",
-      "check": "Compare stacked controls at phone and desktop widths, including segmented fields and expanded panels. Compare adjacent actions with the actual input box, excluding its label, even when disabled.",
+      "check": "Compare stacked controls at phone and desktop widths, including segmented fields and expanded panels. Compare adjacent actions with the actual input or group of choices, excluding its label, even when disabled.",
       "threshold": "Stacked field edges differ by at most 1px. Actions on the same row align at the top, center or bottom within 2px.",
       "question": null,
       "alternatives": []
@@ -215,7 +215,7 @@
     "fix": "Let the parent own spacing with gap.",
     "detection": {
       "tier": "dom",
-      "check": "For each stacked list, compute the gaps between consecutive sibling bounding boxes. As a pre-filter, grep stylesheets for margin rules on list children.",
+      "check": "Check that wrapped rows of chips, badges and pills leave visible space between lines. For each stacked list, compute the gaps between consecutive sibling bounding boxes. As a pre-filter, grep stylesheets for margin rules on list children.",
       "threshold": "Max gap minus min gap <= 1px within each list (1px for sub-pixel rounding).",
       "question": null,
       "alternatives": []

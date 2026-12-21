@@ -30,7 +30,7 @@ var defects_default = [
     fix: "Size buttons with padding and let the label set the width.",
     detection: {
       tier: "dom",
-      check: "Set a 30-character label on each button and set the root font size to 200% (WCAG 1.4.4 Resize Text). For each button, compare the label text range rect with the button rect and its scrollWidth with its clientWidth. The label is the button's visible text: leave out visually hidden words.",
+      check: "Check short labels beside icons in navigation and toolbars for unintended wrapping at the original size. Set a 30-character label on each button and set the root font size to 200% (WCAG 1.4.4 Resize Text). For each button, compare the label text range rect with the button rect and its scrollWidth with its clientWidth. The label is the button's visible text: leave out visually hidden words.",
       threshold: "For every button, scrollWidth <= clientWidth + 1 and the label's Range.getBoundingClientRect() lies fully inside the button's getBoundingClientRect() at 200% text size.",
       question: null,
       alternatives: [
@@ -194,7 +194,7 @@ var defects_default = [
     fix: "Put the labels in a shared column, or stack them above the fields.",
     detection: {
       tier: "dom",
-      check: "Compare stacked controls at phone and desktop widths, including segmented fields and expanded panels. Compare adjacent actions with the actual input box, excluding its label, even when disabled.",
+      check: "Compare stacked controls at phone and desktop widths, including segmented fields and expanded panels. Compare adjacent actions with the actual input or group of choices, excluding its label, even when disabled.",
       threshold: "Stacked field edges differ by at most 1px. Actions on the same row align at the top, center or bottom within 2px.",
       question: null,
       alternatives: []
@@ -222,7 +222,7 @@ var defects_default = [
     fix: "Let the parent own spacing with gap.",
     detection: {
       tier: "dom",
-      check: "For each stacked list, compute the gaps between consecutive sibling bounding boxes. As a pre-filter, grep stylesheets for margin rules on list children.",
+      check: "Check that wrapped rows of chips, badges and pills leave visible space between lines. For each stacked list, compute the gaps between consecutive sibling bounding boxes. As a pre-filter, grep stylesheets for margin rules on list children.",
       threshold: "Max gap minus min gap <= 1px within each list (1px for sub-pixel rounding).",
       question: null,
       alternatives: []
@@ -5255,6 +5255,37 @@ var probes2 = [
                 break;
             }
           }
+          for (const group of segmented) {
+            const parent = group.parentElement;
+            if (!parent || ![...parent.children].some((label) => label !== group && label instanceof HTMLElement && visible(label) && label.textContent?.trim() && label.getBoundingClientRect().bottom <= group.getBoundingClientRect().top + 1))
+              continue;
+            const field = group.getBoundingClientRect();
+            const wrapper = parent.getBoundingClientRect();
+            for (let row = parent.parentElement;row && root.contains(row); row = row.parentElement) {
+              const style = getComputedStyle(row);
+              if (row.matches(boundaries) || style.display.includes("grid") && row !== parent.parentElement)
+                break;
+              if (!style.display.includes("flex") || !style.flexDirection.startsWith("row"))
+                continue;
+              for (const action of row.querySelectorAll(actionSelector)) {
+                if (parent.contains(action) || !visible(action) || !caption(action))
+                  continue;
+                const branch = action.closest(boundaries);
+                if (branch && row.contains(branch))
+                  continue;
+                const box = action.getBoundingClientRect();
+                if (box.left < field.right && box.right > field.left)
+                  continue;
+                if (box.bottom <= wrapper.top || box.top >= wrapper.bottom)
+                  continue;
+                checked++;
+                const delta = (box.top + box.bottom - field.top - field.bottom) / 2;
+                if (Math.min(Math.abs(delta), Math.abs(box.bottom - field.bottom), Math.abs(box.top - field.top)) > 2)
+                  out.push({ element: name(action), message: `Action “${caption(action).slice(0, 48)}” sits ${Math.abs(delta).toFixed(1)}px ${delta < 0 ? "above" : "below"} the segmented field center. Align the choices and action, excluding the label.` });
+              }
+              break;
+            }
+          }
           for (const [container, members] of groups) {
             if (members.length < 2)
               continue;
@@ -5373,6 +5404,30 @@ var probes2 = [
         let lists = 0;
         for (const parent of [root, ...root.querySelectorAll("*")]) {
           const semantic = parent.matches("ul,ol,menu,[role=list]");
+          const pills = [...parent.children].filter((child) => /(?:^|[-_\s])(chip|badge|pill)(?:$|[-_\s])/i.test(child.getAttribute("class") ?? "") && child.checkVisibility() && !child.closest("[role=radiogroup],[role=tablist]"));
+          if (pills.length >= 3) {
+            const boxes = pills.map((pill) => pill.getBoundingClientRect()).filter((box) => box.width && box.height);
+            let bottom = boxes[0]?.bottom ?? 0;
+            let top = boxes[0]?.top ?? 0;
+            let columns = 1;
+            for (const box of boxes.slice(1)) {
+              if (box.top >= (top + bottom) / 2) {
+                if (columns > 1) {
+                  lists++;
+                  if (box.top <= bottom) {
+                    findings.push({ element: name(parent), message: `Wrapped chips or badges touch across rows (gap ${(box.top - bottom).toFixed(1)}px). Give the row a block gap.` });
+                    break;
+                  }
+                }
+                top = box.top;
+                bottom = box.bottom;
+                columns = 1;
+              } else {
+                bottom = Math.max(bottom, box.bottom);
+                columns++;
+              }
+            }
+          }
           const runs = [];
           let run = [];
           let runKey = "";
@@ -10956,10 +11011,24 @@ var probes8 = [
           const main = document.querySelector('main, [role="main"]');
           const rect = main?.getBoundingClientRect();
           const text = root.innerText ?? "";
+          const fixedStage = !!main && !!rect && (!rect.width || !rect.height) && [...main.querySelectorAll("*")].some((stage) => {
+            if (getComputedStyle(stage).position !== "fixed")
+              return false;
+            const box = stage.getBoundingClientRect();
+            if (box.left > 0 || box.top > 0 || box.right < innerWidth || box.bottom < innerHeight)
+              return false;
+            return [...stage.querySelectorAll("a[href],button,input,textarea,select,summary,[tabindex],[contenteditable=true]")].some((control) => {
+              if (control.closest("[inert],:disabled,[aria-disabled=true]") || !control.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true }))
+                return false;
+              const target = control.getBoundingClientRect();
+              return target.width > 0 && target.height > 0 && control.contains(document.elementFromPoint(target.x + target.width / 2, target.y + target.height / 2));
+            });
+          });
           return {
             hasMain: !!main,
             mainWidth: rect?.width ?? 0,
             mainHeight: rect?.height ?? 0,
+            fixedStage,
             text,
             length: text.replace(/\s+/g, " ").trim().length
           };
@@ -10971,7 +11040,7 @@ var probes8 = [
         await page.setViewportSize({ width: 812, height: 375 });
         const landscape = await measure();
         const findings = [];
-        if (landscape.hasMain && (landscape.mainWidth <= 0 || landscape.mainHeight <= 0)) {
+        if (landscape.hasMain && !landscape.fixedStage && (landscape.mainWidth <= 0 || landscape.mainHeight <= 0)) {
           findings.push({
             message: `main landmark is ${Math.round(landscape.mainWidth)}x${Math.round(landscape.mainHeight)} at 812x375`,
             element: "main"
@@ -11573,7 +11642,8 @@ async function inspectEmptyCollections(scope) {
         checked++;
         const element = text.slice(0, 60);
         const actions = relevant.filter((control) => local(control) && (!control.closest("[role=toolbar]") || (filtered || ambiguousResults) && filterRecovery.includes(control)));
-        if (!actions.length)
+        const composer = !filtered && /\b(messages|comments|replies)\b/i.test(text) && [...panel.querySelectorAll('textarea:enabled:not([readonly]), [contenteditable="true"]')].some((editor) => local(editor) && !editor.closest("[aria-disabled=true],[aria-readonly=true]") && [...(editor.closest("form") ?? panel).querySelectorAll("button,[role=button],input[type=submit]")].some((control) => local(control) && /\b(send|post|reply)\b/i.test(control.getAttribute("aria-label") || control.innerText || control.value || "")));
+        if (!actions.length && !composer)
           findings.push({ element, message: "Empty results need a usable local action to start or recover. Header actions alone leave the empty area stranded." });
         if (!filtered && searches.length && /\byet\b/i.test(notice.innerText))
           findings.push({ element, message: "Search is visible before the first item exists. Offer creation or import in the empty workspace." });
@@ -11663,9 +11733,9 @@ var probes9 = [
             if (leaf.closest("button, a, label, option, [role=button]"))
               continue;
             const text = (words(leaf, true).join(" ").split(/(?<=[.!?])\s/)[0] ?? "").trim();
-            if (!emptyText.test(text))
-              continue;
             const structural = leaf.closest(containerSelector);
+            if (!emptyText.test(text) || structural && !/\b(yet|found|available|to show|here|no data|empty|nothing|there (?:are|is))\b/i.test(text) && !/^no\s+(?:matching\b|[\w ’'-]*s\b)/i.test(text))
+              continue;
             if (structural) {
               containers.add(structural);
               continue;
@@ -12420,8 +12490,10 @@ var probeList = [
             continue;
           const style = getComputedStyle(element);
           const outlineStyle = style.outlineStyle;
+          const outlineColor = style.outlineColor;
+          const transparentOutline = outlineColor === "transparent" || /rgba\([^)]*,\s*0\s*\)$/i.test(outlineColor);
           let outline = 0;
-          if (outlineStyle !== "none" && outlineStyle !== "hidden") {
+          if (outlineStyle !== "none" && outlineStyle !== "hidden" && !transparentOutline) {
             const width = outlineStyle === "auto" ? Math.max(parseFloat(style.outlineWidth), 2) : parseFloat(style.outlineWidth);
             outline = width + parseFloat(style.outlineOffset || "0");
           }
@@ -18930,6 +19002,25 @@ var probeList3 = [
             });
           }
         };
+        for (const button of buttons) {
+          if (!button.closest("nav,header,[role=navigation],[role=toolbar]") || !button.querySelector("svg,img") || button.querySelector("br"))
+            continue;
+          const words = button.innerText.trim().split(/\s+/);
+          if (words.length < 2 || words.length > 3)
+            continue;
+          const walker = document.createTreeWalker(button, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode();node; node = walker.nextNode()) {
+            if (!node.textContent?.trim() || visuallyHidden(node.parentElement) || node.parentElement?.closest("svg"))
+              continue;
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            const lines = [...range.getClientRects()].filter((rect) => rect.width > 0);
+            if (lines.length && lines.some((line) => line.top >= lines[0].bottom - 1)) {
+              findings.push({ element: name(button), message: `Short navigation label “${words.join(" ")}” wraps beside its icon at the original text size. Give the action its intrinsic width.` });
+              break;
+            }
+          }
+        }
         documentElement.style.fontSize = "200%";
         try {
           for (const button of buttons) {

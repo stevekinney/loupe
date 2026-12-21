@@ -378,7 +378,16 @@ export async function inspectEmptyCollections(scope: Locator) {
         const actions = relevant.filter((control) =>
           local(control) &&
           (!control.closest('[role=toolbar]') || ((filtered || ambiguousResults) && filterRecovery.includes(control))));
-        if (!actions.length)
+        // An editable composer is the local first action for a new conversation.
+        // Send often stays disabled until the author enters the first character.
+        const composer = !filtered && /\b(messages|comments|replies)\b/i.test(text) &&
+          [...panel.querySelectorAll('textarea:enabled:not([readonly]), [contenteditable="true"]')].some((editor) =>
+            local(editor) && !editor.closest('[aria-disabled=true],[aria-readonly=true]') &&
+            [...(editor.closest("form") ?? panel).querySelectorAll<HTMLElement>('button,[role=button],input[type=submit]')]
+              .some((control) => local(control) && /\b(send|post|reply)\b/i.test(
+                control.getAttribute("aria-label") || control.innerText || (control as HTMLInputElement).value || "",
+              )));
+        if (!actions.length && !composer)
           findings.push({ element, message: "Empty results need a usable local action to start or recover. Header actions alone leave the empty area stranded." });
         if (!filtered && searches.length && /\byet\b/i.test(notice.innerText))
           findings.push({ element, message: "Search is visible before the first item exists. Offer creation or import in the empty workspace." });

@@ -125,8 +125,16 @@ export const probes: Probe[] = [
                 .join(" ")
                 .split(/(?<=[.!?])\s/)[0] ?? ""
             ).trim();
-            if (!emptyText.test(text)) continue;
             const structural = leaf.closest(containerSelector);
+            // A static item such as “No router.” is ordinary list content, not an empty-state announcement. In a
+            // collection, require an explicit empty-state marker or a plural noun before treating it as the message.
+            if (
+              !emptyText.test(text) ||
+              (structural &&
+                !/\b(yet|found|available|to show|here|no data|empty|nothing|there (?:are|is))\b/i.test(text) &&
+                !/^no\s+(?:matching\b|[\w ’'-]*s\b)/i.test(text))
+            )
+              continue;
             if (structural) {
               containers.add(structural);
               continue;

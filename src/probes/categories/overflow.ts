@@ -359,6 +359,25 @@ const probeList: Probe[] = [
             });
           }
         };
+        // A compact action sharing a navigation row with icons should get
+        // enough space for its short label before text enlargement or translation.
+        for (const button of buttons) {
+          if (!button.closest('nav,header,[role=navigation],[role=toolbar]') ||
+              !button.querySelector("svg,img") || button.querySelector("br")) continue;
+          const words = button.innerText.trim().split(/\s+/);
+          if (words.length < 2 || words.length > 3) continue;
+          const walker = document.createTreeWalker(button, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            if (!node.textContent?.trim() || visuallyHidden(node.parentElement) || node.parentElement?.closest("svg")) continue;
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            const lines = [...range.getClientRects()].filter((rect) => rect.width > 0);
+            if (lines.length && lines.some((line) => line.top >= lines[0]!.bottom - 1)) {
+              findings.push({ element: name(button), message: `Short navigation label “${words.join(" ")}” wraps beside its icon at the original text size. Give the action its intrinsic width.` });
+              break;
+            }
+          }
+        }
         // WCAG 1.4.4 Resize Text: text at 200%.
         documentElement.style.fontSize = "200%";
         try {

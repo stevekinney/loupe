@@ -384,6 +384,35 @@ export const probes: Probe[] = [
                 if (actions.length) break;
               }
             }
+            // A labeled choice group can sit beside independent actions. Look through
+            // plain wrappers, but only compare items in the same horizontal flex row.
+            for (const group of segmented) {
+              const parent = group.parentElement;
+              if (!parent || ![...parent.children].some((label) =>
+                label !== group && label instanceof HTMLElement && visible(label) &&
+                label.textContent?.trim() && label.getBoundingClientRect().bottom <= group.getBoundingClientRect().top + 1,
+              )) continue;
+              const field = group.getBoundingClientRect();
+              const wrapper = parent.getBoundingClientRect();
+              for (let row = parent.parentElement; row && root.contains(row); row = row.parentElement) {
+                const style = getComputedStyle(row);
+                if (row.matches(boundaries) || style.display.includes("grid") && row !== parent.parentElement) break;
+                if (!style.display.includes("flex") || !style.flexDirection.startsWith("row")) continue;
+                for (const action of row.querySelectorAll<HTMLElement>(actionSelector)) {
+                  if (parent.contains(action) || !visible(action) || !caption(action)) continue;
+                  const branch = action.closest(boundaries);
+                  if (branch && row.contains(branch)) continue;
+                  const box = action.getBoundingClientRect();
+                  if (box.left < field.right && box.right > field.left) continue;
+                  if (box.bottom <= wrapper.top || box.top >= wrapper.bottom) continue;
+                  checked++;
+                  const delta = (box.top + box.bottom - field.top - field.bottom) / 2;
+                  if (Math.min(Math.abs(delta), Math.abs(box.bottom - field.bottom), Math.abs(box.top - field.top)) > 2)
+                    out.push({ element: name(action), message: `Action “${caption(action).slice(0, 48)}” sits ${Math.abs(delta).toFixed(1)}px ${delta < 0 ? "above" : "below"} the segmented field center. Align the choices and action, excluding the label.` });
+                }
+                break;
+              }
+            }
             for (const [container, members] of groups) {
               if (members.length < 2) continue;
               checked++;
@@ -521,6 +550,35 @@ export const probes: Probe[] = [
         let lists = 0;
         for (const parent of [root, ...root.querySelectorAll<Element>("*")]) {
           const semantic = parent.matches("ul,ol,menu,[role=list]");
+          // Pills often wrap as inline boxes, with word spacing between columns
+          // but no space at all between lines. Variant classes need not match.
+          const pills = [...parent.children].filter((child) =>
+            /(?:^|[-_\s])(chip|badge|pill)(?:$|[-_\s])/i.test(child.getAttribute("class") ?? "") &&
+            child.checkVisibility() && !child.closest('[role=radiogroup],[role=tablist]'),
+          );
+          if (pills.length >= 3) {
+            const boxes = pills.map((pill) => pill.getBoundingClientRect()).filter((box) => box.width && box.height);
+            let bottom = boxes[0]?.bottom ?? 0;
+            let top = boxes[0]?.top ?? 0;
+            let columns = 1;
+            for (const box of boxes.slice(1)) {
+              if (box.top >= (top + bottom) / 2) {
+                if (columns > 1) {
+                  lists++;
+                  if (box.top <= bottom) {
+                    findings.push({ element: name(parent), message: `Wrapped chips or badges touch across rows (gap ${(box.top - bottom).toFixed(1)}px). Give the row a block gap.` });
+                    break;
+                  }
+                }
+                top = box.top;
+                bottom = box.bottom;
+                columns = 1;
+              } else {
+                bottom = Math.max(bottom, box.bottom);
+                columns++;
+              }
+            }
+          }
           // A list is a run of consecutive siblings of one kind; a heading or figure between two paragraphs ends the run.
           const runs: HTMLElement[][] = [];
           let run: HTMLElement[] = [];
