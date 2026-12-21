@@ -293,51 +293,45 @@ export const probes: Probe[] = [
               ),
               ...segmented,
             ];
-            // Fields that share a row with another field sit side by side on purpose; only stacked fields have a left edge to share.
-            const stacked = fields.filter((field) => {
-              const rect = field.getBoundingClientRect();
-              return !fields.some((other) => {
-                if (other === field) return false;
-                const otherRect = other.getBoundingClientRect();
-                const overlap =
-                  Math.min(rect.bottom, otherRect.bottom) -
-                  Math.max(rect.top, otherRect.top);
-                return overlap > Math.min(rect.height, otherRect.height) / 2;
-              });
-            });
+            // A sidebar field beside a form neither shares its row nor belongs to its column.
+            const landmarks = "html,body,main,header,footer,nav,aside,[role=main],[role=banner],[role=contentinfo],[role=navigation],[role=complementary]";
+            const boundaries = landmarks + ",section,article,details,dialog,[role=region],[role=dialog],form,fieldset,[role=form]";
+            const regions = new Map<Element, HTMLElement[]>();
+            for (const field of fields) {
+              const nearest = field.parentElement?.closest(boundaries);
+              const region = nearest && root.contains(nearest) ? nearest : root;
+              const members = regions.get(region) ?? [];
+              members.push(field);
+              regions.set(region, members);
+            }
             const groups = new Map<Element, HTMLElement[]>();
-            for (const field of stacked) {
-              const containers = "form,fieldset,[role=form],[role=group]";
-              let container = field.parentElement?.closest(containers) ?? null;
-              while (
-                container?.matches('[role="group"]') &&
-                stacked.filter((other) => container!.contains(other)).length < 2
-              ) {
-                container = container.parentElement?.closest(containers) ?? null;
-              }
-              if (!container) {
-                // Outside a form, the nearest ancestor that holds two stacked fields stands in for one,
-                // but never a whole page region: a header search box and a footer field are not one form.
-                container = field.parentElement;
-                while (
-                  container &&
-                  container !== root &&
-                  stacked.filter((other) => container!.contains(other)).length <
-                    2
-                ) {
-                  container = container.parentElement;
+            for (const [region, members] of regions) {
+              // Fields on the same row are side by side on purpose.
+              const stacked = members.filter((field) => {
+                const rect = field.getBoundingClientRect();
+                return !members.some((other) => {
+                  if (other === field) return false;
+                  const box = other.getBoundingClientRect();
+                  const overlap = Math.min(rect.bottom, box.bottom) - Math.max(rect.top, box.top);
+                  return overlap > Math.min(rect.height, box.height) / 2;
+                });
+              });
+              for (const field of stacked) {
+                // Prefer a declared group when it contains multiple rows. A one-field role=group
+                // wraps a single control. Otherwise use the nearest shared container inside this region.
+                const shared = (box: Element) => stacked.some((other) => other !== field && box.contains(other));
+                let container = field.parentElement?.closest("[role=group]") ?? null;
+                while (container && region.contains(container) && !shared(container))
+                  container = container.parentElement?.closest("[role=group]") ?? null;
+                if (!container || !region.contains(container)) {
+                  container = region.matches("form,fieldset,[role=form]") ? region : field.parentElement;
+                  while (container && container !== region && !shared(container))
+                    container = container.parentElement;
+                  if (!container || container.matches(landmarks) ||
+                      (container === root && inPageMode && !root.matches(boundaries))) continue;
                 }
-                if (
-                  container &&
-                  (container.matches(
-                    "html,body,main,header,footer,nav,aside,[role=main],[role=banner],[role=contentinfo],[role=navigation]",
-                  ) ||
-                    (container === root && inPageMode))
-                )
-                  container = null;
+                groups.set(container, [...(groups.get(container) ?? []), field]);
               }
-              if (!container) continue;
-              groups.set(container, [...(groups.get(container) ?? []), field]);
             }
             const out: { message: string; element: string }[] = [];
             let checked = 0;

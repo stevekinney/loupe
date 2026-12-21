@@ -1234,3 +1234,20 @@ test("UI-013 counts segmented toggle buttons once and ignores toolbars and invis
   expect((await runProbe(fixture(12), false, "UI-013")).status).toBe("fail");
   expect((await runProbe(fixture(0), false, "UI-013")).status).toBe("pass");
 });
+
+test("UI-013 keeps fields in different page regions out of the same form and row", async () => {
+  const fixture = (offset: number) => `<!doctype html><title>Settings</title>
+    <div>
+      <header><select><option>Channel</option></select></header>
+      <main style="display:grid;grid-template-columns:1fr 1fr">
+        <section>
+          <div role="radiogroup" style="margin-left:${offset}px"><button role="radio">On</button><button role="radio">Off</button></div>
+          <input style="display:block;margin-top:40px">
+        </section>
+        <aside><input aria-label="Search"></aside>
+      </main>
+      <footer style="margin-left:70px"><input aria-label="Subscribe"></footer>
+    </div>`;
+  expect((await runProbe(fixture(0), false, "UI-013")).status).toBe("pass");
+  expect((await runProbe(fixture(15), false, "UI-013")).status).toBe("fail");
+});
