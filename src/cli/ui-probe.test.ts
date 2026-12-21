@@ -21,3 +21,22 @@ test("the committed ui-probe.mjs runs on Node and lists every probe (run `bun ru
     .map((line) => line.split("\t")[0]);
   expect(listed).toEqual(allProbes.map((probe) => probe.id));
 });
+
+test("standalone probes report the failing accordion sibling even when another passes", () => {
+  const html = `<style>input {display:block}</style>
+    <details name="group"><summary>General</summary><form><input><input></form></details>
+    <details name="group"><summary>Advanced</summary><form><input><input style="margin-left:20px"></form></details>`;
+  const result = Bun.spawnSync(["node", script, "--url", "data:text/html," + encodeURIComponent(html), "--rules", "UI-013", "--json"]);
+  expect(result.exitCode).toBe(1);
+  expect(JSON.parse(result.stdout.toString())).toEqual([
+    expect.objectContaining({ id: "UI-013", status: "fail", detail: expect.stringContaining("Advanced") }),
+  ]);
+});
+
+test("a disclosure can reveal a sibling panel without aria-controls", () => {
+  const html = `<h2><button aria-expanded="false" onclick="this.setAttribute('aria-expanded','true');this.parentElement.nextElementSibling.hidden=false">More</button></h2>
+    <section hidden><form style="display:grid"><input><input></form></section>`;
+  const result = Bun.spawnSync(["node", script, "--url", "data:text/html," + encodeURIComponent(html), "--rules", "UI-013", "--json"]);
+  expect(result.exitCode).toBe(0);
+  expect(JSON.parse(result.stdout.toString())[0].status).toBe("pass");
+}, 10_000);

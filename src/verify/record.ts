@@ -4,6 +4,7 @@
  * Nothing here touches the file system, so every rule about readiness is testable on plain objects.
  */
 import type { ProbeRow } from "../cli/run-probes";
+import type { Panel } from "./panels";
 import type { StepOutcome } from "./steps";
 
 export type Theme = "light" | "dark";
@@ -18,7 +19,7 @@ export type Slice = {
 };
 
 export type Cell = {
-  /** `<page>@<width>-<theme>`, e.g. `settings@375-light`. */
+  /** The page, optional disclosure path and viewport, e.g. `settings@panel-1@375-light`. */
   id: string;
   page: string;
   url: string;
@@ -39,6 +40,8 @@ export type Cell = {
   readiness?: { selector: string; visible: boolean };
   /** The scripted steps that put the page into this state, each with whether it ran. */
   steps?: StepOutcome[];
+  /** The disclosures opened after the scripted steps for this cell. */
+  panels?: Panel[];
   /** A modal was open, so the capture is the viewport and not the full page. */
   viewportOnly?: boolean;
   /** Viewport-height pieces of the capture, present when the page is taller than the viewport. */
@@ -441,7 +444,7 @@ export function renderReport(
       for (const row of run.rows)
         counts.set(row.status, (counts.get(row.status) ?? 0) + 1);
       lines.push(
-        `- ${run.page} at ${run.width} px${run.theme ? ` (${run.theme})` : ""}: exit ${run.exitCode}, ${[...counts].map(([status, count]) => `${count} ${status}`).join(", ")}${run.scope ? `; scope: \`${run.scope}\`` : ""}`,
+        `- ${run.cell ?? run.page} at ${run.width} px${run.theme ? ` (${run.theme})` : ""}: exit ${run.exitCode}, ${[...counts].map(([status, count]) => `${count} ${status}`).join(", ")}${run.scope ? `; scope: \`${run.scope}\`` : ""}`,
       );
     }
     lines.push("");

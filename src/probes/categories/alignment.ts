@@ -243,7 +243,15 @@ export const probes: Probe[] = [
           const outcome = await scope.evaluate((root, inPageMode) => {
             const name = (element: Element) =>
               `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
-            const fields = [
+            const visible = (element: HTMLElement) => {
+              const rect = element.getBoundingClientRect();
+              return (
+                rect.width > 0 &&
+                rect.height > 0 &&
+                element.checkVisibility({ visibilityProperty: true })
+              );
+            };
+            const nativeFields = [
               ...root.querySelectorAll<HTMLElement>("input,select,textarea"),
             ].filter((field) => {
               if (
@@ -262,9 +270,29 @@ export const probes: Probe[] = [
                 ].includes(field.type)
               )
                 return false;
-              const rect = field.getBoundingClientRect();
-              return rect.width > 0 && rect.height > 0;
+              return visible(field);
             });
+            // Measure the visible choice group, not the padding on a wrapper or each of its buttons.
+            // A set of independent toolbar toggles is not a field.
+            const candidates = [
+              ...root.querySelectorAll<HTMLElement>(
+                '[role="radiogroup"], [data-segmented], [class*="segment" i]',
+              ),
+            ].filter((group) =>
+              visible(group) &&
+              !group.closest('nav, [role="toolbar"], [role="navigation"], [role="tablist"]') &&
+              !group.matches('[class*="choice-grid" i]') &&
+              group.querySelectorAll('[role="radio"], button[aria-pressed]').length >= 2,
+            );
+            const segmented = candidates.filter(
+              (group) => !candidates.some((other) => other !== group && group.contains(other)),
+            );
+            const fields = [
+              ...nativeFields.filter(
+                (field) => !segmented.some((group) => group.contains(field)),
+              ),
+              ...segmented,
+            ];
             // Fields that share a row with another field sit side by side on purpose; only stacked fields have a left edge to share.
             const stacked = fields.filter((field) => {
               const rect = field.getBoundingClientRect();
@@ -279,9 +307,14 @@ export const probes: Probe[] = [
             });
             const groups = new Map<Element, HTMLElement[]>();
             for (const field of stacked) {
-              let container: Element | null = field.closest(
-                "form,fieldset,[role=form],[role=group]",
-              );
+              const containers = "form,fieldset,[role=form],[role=group]";
+              let container = field.parentElement?.closest(containers) ?? null;
+              while (
+                container?.matches('[role="group"]') &&
+                stacked.filter((other) => container!.contains(other)).length < 2
+              ) {
+                container = container.parentElement?.closest(containers) ?? null;
+              }
               if (!container) {
                 // Outside a form, the nearest ancestor that holds two stacked fields stands in for one,
                 // but never a whole page region: a header search box and a footer field are not one form.

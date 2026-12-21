@@ -9,7 +9,15 @@ Every option of `ui-verify.mjs` beyond the ones the skill shows. `node "<Loupe p
 - **Your own set**: `--widths 375,1024` and `--themes light,dark` replace the tier's values. Use the person's width when you are reproducing what they saw.
 - **Past the widest breakpoint**: when the change touches layout, include one width wider than the project's widest layout breakpoint, such as 1600 px. Neither tier's 1280 reaches a rule written for wide screens, and the full tier's 1920 runs only off this machine.
 
-Each page at each width and theme is one cell, named `<page>@<width>-<theme>`, such as `settings@375-light`. Widths and themes you didn't capture are listed under Not verified.
+The initial view of each page at each width and theme is one cell, named `<page>@<width>-<theme>`, such as `settings@375-light`. Widths and themes you didn't capture are listed under Not verified.
+
+## Expanded panels
+
+Loupe keeps the initial view and adds a cell for each visible, closed inline disclosure in the probe region. It recognizes native details, disclosure buttons that reference an inline panel, and accordion or collapsible headers that mount a region or reveal a hidden sibling when opened. Navigation, popups and submit buttons are excluded. Use a test page where reloading and replaying the page steps is safe.
+
+Each expansion starts from a fresh page. Siblings get separate captures even when opening one closes another. Nested cells replay their parent first. A cell such as `settings@panel-2-1@375-light` records the trigger labels under steps, carries the page's scope and required checks, and needs its own verdict. A disclosure that cannot be replayed blocks verification.
+
+Check that each relevant panel appears in the record. For custom controls outside these patterns, use a named page with an explicit `--step` and `--ready`. Inspect each expanded form at narrow and wide widths. Compare the start of each segmented control with neighboring fields, counting the whole group once.
 
 ## Canvas boards
 

@@ -18,9 +18,9 @@ Edges, gaps, and rhythm that drift because nothing shared a system. Each rule na
 
 ### UI-013 Labels and fields on ragged edges
 
-- **Why it fails**: Each input starts wherever its label happens to end.
+- **Why it fails**: Fields start wherever their labels end, especially when a segmented control sits beside shorter labels.
 - **Fix**: Put the labels in a shared column, or stack them above the fields.
-- **Check** (Rendered measurement): For each form, read getBoundingClientRect().left of every input, select and textarea, at 375px and 1280px.
+- **Check** (Rendered measurement): At 375px and 1280px, compare the left edges of visible stacked inputs, selects, textareas and segmented controls in each form or field group. Measure a segmented control once at its outer edge. Check expanded panels too.
 - **Passes when**: Max minus min left edge <= 1px across all fields in a form (1px for sub-pixel rounding).
 
 ### UI-014 Button labels sag below center

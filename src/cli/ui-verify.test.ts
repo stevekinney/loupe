@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { VerificationRecord } from "../verify/record";
 import { repositoryRoot } from "../generate/generate";
 
 const script = join(
@@ -661,3 +662,41 @@ describe("the commit of a served page", () => {
     }
   }, 30_000);
 });
+
+test("closed disclosures get distinct screenshots and scoped probes, including lazy and nested panels", () => {
+  const html = join(folder, "disclosures.html");
+  const out = join(folder, "panels");
+  writeFileSync(html, `<!doctype html><title>Settings</title>
+    <style>input {display:block} [role=radiogroup] {margin-left:28px}</style>
+    <details><summary>Out of scope</summary>Other</details>
+    <main>
+      <details><summary>Info</summary>Help</details>
+      <div class="collapsible">
+        <button type="button" aria-expanded="false" onclick="this.setAttribute('aria-expanded','true');this.setAttribute('aria-controls','settings');this.nextElementSibling.hidden=false">Settings</button>
+        <section id="settings" hidden>
+          <details><summary>Output</summary>
+            <form><input aria-label="Name"><div role="radiogroup" aria-label="Mode"><button role="radio">A</button><button role="radio">B</button></div></form>
+          </details>
+        </section>
+      </div>
+      <form><button aria-expanded="false" aria-controls="settings">Submit</button></form>
+      <button type="button" aria-expanded="false" aria-haspopup="menu" aria-controls="settings">Menu</button>
+      <button type="button" aria-expanded="false" aria-controls="broken">Broken</button><div id="broken" hidden>Not opened</div>
+    </main>`);
+  const capture = verify("capture", "--page", `form=file://${html}`, "--widths", "800",
+    "--rules", "UI-013", "--probe-scope", "form=main", "--out", out);
+  expect(capture.code).toBe(0);
+  const { cells, probes }: VerificationRecord = JSON.parse(readFileSync(join(out, "record.json"), "utf8"));
+  expect(cells.map((cell) => cell.steps?.map((step) => step.action) ?? [])).toEqual([
+    [], ["expand Info"], ["expand Settings"], ["expand Broken"], ["expand Settings", "expand Output"],
+  ]);
+  expect(new Set(cells.map((cell) => cell.capture)).size).toBe(5);
+  expect(probes.map((run) => [run.scope, run.rows[0]?.status])).toEqual([
+    ["main", "not-applicable"], ["main", "not-applicable"], ["main", "not-applicable"],
+    ["main", "not-verified"], ["main", "fail"],
+  ]);
+  const check = verify("check", "--record", out);
+  expect(check.code).toBe(1);
+  expect(check.out).toContain('step "expand Broken" failed');
+  expect(check.out).toContain(`UI-013 failed on ${cells[4]?.id}`);
+}, 30_000);

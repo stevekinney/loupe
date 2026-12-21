@@ -14,7 +14,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { arch, platform, release } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { captureCell, captureHeight } from "../verify/capture-cell";
+import { captureStates, captureHeight } from "../verify/capture-cell";
 import { parseBoards, serveBoards } from "../verify/canvas-boards";
 import pluginManifest from "../../plugins/loupe/.claude-plugin/plugin.json";
 import {
@@ -67,6 +67,7 @@ Commands:
   check      --record <folder> [--revision <full commit SHA>] [--require-probe <page>=<ids>]
              [--probe-scope <page>=<selector>]
 
+Each closed inline disclosure in scope also gets its own expanded capture and probes.
 Steps put a page into a state its URL can't reach. Each is one action:
   click:<selector>  hover:<selector>  focus:<selector>  wait:<selector>
   fill:<selector>=<value>  press:<key>
@@ -350,15 +351,15 @@ async function capture(
     for (const page of pages)
       for (const theme of themes)
         for (const width of boardWidths.get(page.name) ?? widths) {
-          const cell = await captureCell(
+          const states = await captureStates(
             browser,
             folder,
-            { ...page, readySelector: ready.get(page.name), steps: steps.get(page.name) },
+            { ...page, readySelector: ready.get(page.name), steps: steps.get(page.name), scope: probeScopes.get(page.name) },
             width,
             theme,
           );
-          cells.push(cell);
-          console.error(`captured ${cell.id}`);
+          cells.push(...states);
+          for (const cell of states) console.error(`captured ${cell.id}`);
         }
     for (const cell of cells) {
         const required = requiredProbes.get(cell.page);
@@ -376,6 +377,7 @@ async function capture(
           colorScheme: cell.theme,
           readySelector: ready.get(cell.page),
           steps: steps.get(cell.page),
+          panels: cell.panels,
           fixedWidth: boardWidths.has(cell.page),
         });
         const exitCode = probeExitCode(rows);
