@@ -682,13 +682,13 @@
   {
     "id": "UI-046",
     "category": "forms",
-    "title": "A dropdown for two choices",
-    "why": "A select hides a yes-or-no answer behind an extra click and shows neither option.",
-    "fix": "Use radio buttons when there are only a few options.",
+    "title": "A dropdown hides a handful of choices",
+    "why": "A menu costs an extra click to compare two or three short choices. A wide, mostly empty field gives them more space than they need.",
+    "fix": "Show short choices together as radios or a segmented control. Keep an explicit option for leaving a setting alone when that differs from turning it off.",
     "detection": {
       "tier": "dom",
-      "check": "For every single-select `select` element, count `select.options` excluding an empty-valued placeholder option. List every select with fewer than 5 options for review.",
-      "threshold": "Zero single-select `select` elements with 2 to 4 non-placeholder options (those should be radio buttons); a documented exception list is allowed.",
+      "check": "Count the selectable options in each single-select field and report its name and rendered width. Ignore blank, hidden, disabled and prompt options. Count meaningful choices even when they serialize to the empty string.",
+      "threshold": "No select has two to four choices unless the review documents a reason, such as long, variable labels or a constrained toolbar.",
       "question": null,
       "alternatives": []
     }
@@ -4175,6 +4175,48 @@
       "check": "For each checkbox, radio or switch, take the left edge of its label text (the first rendered line of its label, not counting the control) and the left edge of its description (the visible elements named by aria-describedby, or the label's own element that sits below the label text). Compare them when the description is below the label.",
       "threshold": "The description's left edge is no more than 2px to the right of the label text's left edge.",
       "question": null,
+      "alternatives": []
+    }
+  },
+  {
+    "id": "UI-287",
+    "category": "copy",
+    "title": "The same empty-state caption under every control",
+    "why": "A row of blank fields with the same caption makes people scan each message for a difference. The setting names and values get lost.",
+    "fix": "Explain the empty state once for the group. Give each control one legible value, keep zero distinct from unset, and let people edit it precisely.",
+    "detection": {
+      "tier": "dom",
+      "check": "Group visible, empty text and number fields by sibling containers. Look for the same short English caption such as “Unchanged” or “Not set” in at least three containers. Exclude field names, actions, alerts and hidden text.",
+      "threshold": "Fewer than three sibling fields repeat the same empty-state caption.",
+      "question": null,
+      "alternatives": []
+    }
+  },
+  {
+    "id": "UI-288",
+    "category": "copy",
+    "title": "A status repeats the button without showing the setting",
+    "why": "“Track order unchanged” beside “Track order” leaves the sequence and the next action hidden.",
+    "fix": "Show the current value or a clearly labeled draft and name the action. If the value is unknown, say what the user can do next without implying a live reading.",
+    "detection": {
+      "tier": "dom",
+      "check": "Compare a visible button’s text with its adjacent passive text. Look for the exact button name followed only by “unchanged”, “not set”, “unset” or “not selected”, ignoring case and trailing punctuation.",
+      "threshold": "No adjacent status consists solely of the action label and one of these empty-state phrases.",
+      "question": null,
+      "alternatives": []
+    }
+  },
+  {
+    "id": "UI-289",
+    "category": "forms",
+    "title": "A select arrow crowds the edge or the selected value",
+    "why": "An arrow against the border looks clipped. An arrow over the last letters hides the chosen value.",
+    "fix": "Reserve space for one indicator. Inset it from the edge, keep the field clickable across its width and check the longest value with the actual theme and host styles.",
+    "detection": {
+      "tier": "judgment",
+      "check": "Inspect a closed select at native scale, idle and focused. Compare the space around the arrow with the text inset in a narrow and a wide capture. Check the host that draws it, since browser indicators can differ.",
+      "threshold": null,
+      "question": "Is there one visible, vertically centered arrow with clear space between it, the value and the field’s end edge?",
       "alternatives": []
     }
   }

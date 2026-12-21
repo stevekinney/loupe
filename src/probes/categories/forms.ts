@@ -412,23 +412,22 @@ export const probes: Probe[] = [
         for (const select of selects) {
           const options = Array.from(select.options);
           const real = options.filter((option, index) => {
-            if (option.getAttribute("value") === "" || option.value === "")
-              return false;
+            if (!option.label.trim() || option.hidden || option.disabled) return false;
             if (
               index === 0 &&
-              (option.disabled ||
-                option.hidden ||
-                /^\s*(select|choose|pick|please|--)|…\s*$|\.\.\.\s*$/i.test(
-                  option.text,
-                ))
+              /^(?:(?:select|choose|pick|please)\b|--)|(?:…|\.\.\.)$/i.test(option.label.trim())
             )
               return false;
             return true;
           });
           if (real.length >= 2 && real.length <= 4) {
+            const width = Math.round(select.getBoundingClientRect().width);
+            const label = select.labels?.[0]?.cloneNode(true) as HTMLElement | undefined;
+            label?.querySelectorAll("select").forEach((field) => field.remove());
+            const name = select.getAttribute("aria-label") || label?.textContent?.trim() || select.name || select.id;
             findings.push({
-              message: `${real.length} non-placeholder options (limit: 5 or more, otherwise use radio buttons)`,
-              element: `select${select.id ? `#${select.id}` : select.name ? `[name=${select.name}]` : ""}`,
+              message: `${real.length} choices in a ${width}px select. Show short choices together and check the arrow inset if a select stays.`,
+              element: name ? `select “${name}”` : "select",
             });
           }
         }

@@ -1,6 +1,6 @@
 # The Loupe catalog
 
-Every defect Loupe looks for: 283 rules in 25 areas. Each rule names the defect, why it fails the person using the screen, and the fix, with a picture of the defect on the left and the fixed version on the right. This page is generated from `src/catalog/defects.json`; don't edit it by hand.
+Every defect Loupe looks for: 286 rules in 25 areas. Each rule names the defect, why it fails the person using the screen, and the fix, with a picture of the defect on the left and the fixed version on the right. This page is generated from `src/catalog/defects.json`; don't edit it by hand.
 
 The pictures are screenshots of `fixtures/specimens.html`, which holds every rule as a planted defect beside its fixed control. Open it from a checkout to try the ones that respond to hover, focus or typing. A still can't show a defect that only appears on interaction, at another width, or over time, so some pairs look alike.
 
@@ -9,10 +9,10 @@ The pictures are screenshots of `fixtures/specimens.html`, which holds every rul
 | Check | Rules |
 | :-- | --: |
 | Source pattern | 15 |
-| Rendered measurement | 109 |
+| Rendered measurement | 111 |
 | Accessibility engine | 11 |
 | Scripted interaction | 116 |
-| Human judgment | 32 |
+| Human judgment | 33 |
 
 A source pattern is a search over the changed files. A rendered measurement reads values from the page in a real browser. An accessibility engine check is a named axe-core rule. A scripted interaction drives the page with keyboard, pointer, network or clock, then asserts. A human judgment is a yes-or-no question a reviewer answers from the rendered screen.
 
@@ -24,7 +24,7 @@ A source pattern is a search over the changed files. A rendered measurement read
 | [Alignment and spacing](#alignment-and-spacing) | 16 | Edges, gaps, and rhythm that drift because nothing shared a system. |
 | [Typography](#typography) | 13 | Text that is harder to read than it needs to be. |
 | [Color and contrast](#color-and-contrast) | 11 | Color that hides information or carries it alone. |
-| [Forms](#forms) | 11 | Inputs that make people guess, retype, or fail. |
+| [Forms](#forms) | 12 | Inputs that make people guess, retype, or fail. |
 | [Buttons and controls](#buttons-and-controls) | 11 | Actions that are hard to find, hit, or trust. |
 | [Feedback and states](#feedback-and-states) | 10 | Empty, loading, saving, and error moments left unhandled. |
 | [Navigation and layout](#navigation-and-layout) | 15 | Wayfinding and page chrome that get in the way. |
@@ -35,7 +35,7 @@ A source pattern is a search over the changed files. A rendered measurement read
 | [Touch and mobile](#touch-and-mobile) | 11 | Desktop assumptions that fall apart on a phone. |
 | [Internationalization](#internationalization) | 11 | Text, names, and numbers that only work in one language or country. |
 | [Images and media](#images-and-media) | 10 | Pictures, video, and icons that crop, blur, blare, or clash. |
-| [Microcopy](#microcopy) | 10 | Words in the interface that confuse, blame, or say nothing. |
+| [Microcopy](#microcopy) | 12 | Words in the interface that confuse, blame, or say nothing. |
 | [Keyboard and focus](#keyboard-and-focus) | 12 | Focus that gets clipped, hidden, lost, or sent somewhere the person can't see. |
 | [Form mechanics](#form-mechanics) | 12 | Form wiring that looks right and behaves wrong: the wrong button submits, the wrong field turns red. |
 | [State and timing](#state-and-timing) | 10 | Interfaces that tell the wrong story once requests are slow, fail, or arrive out of order. |
@@ -408,11 +408,11 @@ Separate boxes break paste and autofill, and can't hold international numbers. T
 
 ![A phone number split across boxes: the defect on the left, the fix on the right](fixtures/catalog/UI-045.png)
 
-### UI-046 A dropdown for two choices
+### UI-046 A dropdown hides a handful of choices
 
-A select hides a yes-or-no answer behind an extra click and shows neither option. The fix: Use radio buttons when there are only a few options. Checked by: rendered measurement.
+A menu costs an extra click to compare two or three short choices. A wide, mostly empty field gives them more space than they need. The fix: Show short choices together as radios or a segmented control. Keep an explicit option for leaving a setting alone when that differs from turning it off. Checked by: rendered measurement.
 
-![A dropdown for two choices: the defect on the left, the fix on the right](fixtures/catalog/UI-046.png)
+![A dropdown hides a handful of choices: the defect on the left, the fix on the right](fixtures/catalog/UI-046.png)
 
 ### UI-047 Password rules revealed only after failure
 
@@ -443,6 +443,12 @@ The field shouts "invalid" before the person has finished the address. Type in b
 The button sits on its own row far below the composer, or off to one side, so it doesn't read as the end of that input and the person looks for how to send. The fix: Attach the button to the composer: inside the field's frame, on the same row beside it, or directly under it on one of its edges, within 16px. Checked by: rendered measurement.
 
 ![A send button stranded from the box it submits: the defect on the left, the fix on the right](fixtures/catalog/UI-281.png)
+
+### UI-289 A select arrow crowds the edge or the selected value
+
+An arrow against the border looks clipped. An arrow over the last letters hides the chosen value. The fix: Reserve space for one indicator. Inset it from the edge, keep the field clickable across its width and check the longest value with the actual theme and host styles. Checked by: human judgment.
+
+![A select arrow crowds the edge or the selected value: the defect on the left, the fix on the right](fixtures/catalog/UI-289.png)
 
 ## Buttons and controls
 
@@ -1237,6 +1243,18 @@ Missing data shows up as raw placeholders, undefined, and NaN. The fix: Give eve
 A cutesy message about a failed payment is no help to someone worried about money, and it doesn't say whether they were charged. The fix: Be calm and specific: what failed, whether they were charged, and what to try next. Checked by: human judgment.
 
 ![Jokes in a payment failure: the defect on the left, the fix on the right](fixtures/catalog/UI-160.png)
+
+### UI-287 The same empty-state caption under every control
+
+A row of blank fields with the same caption makes people scan each message for a difference. The setting names and values get lost. The fix: Explain the empty state once for the group. Give each control one legible value, keep zero distinct from unset, and let people edit it precisely. Checked by: rendered measurement.
+
+![The same empty-state caption under every control: the defect on the left, the fix on the right](fixtures/catalog/UI-287.png)
+
+### UI-288 A status repeats the button without showing the setting
+
+“Track order unchanged” beside “Track order” leaves the sequence and the next action hidden. The fix: Show the current value or a clearly labeled draft and name the action. If the value is unknown, say what the user can do next without implying a live reading. Checked by: rendered measurement.
+
+![A status repeats the button without showing the setting: the defect on the left, the fix on the right](fixtures/catalog/UI-288.png)
 
 ## Keyboard and focus
 

@@ -3111,5 +3111,38 @@
       "style": "",
       "html": "<div style=\"display:flex;gap:8px;align-items:flex-start;width:250px\"><input type=\"checkbox\" id=\"digest-f\" aria-describedby=\"digest-note-f\" style=\"margin:3px 0 0;width:18px;height:18px\"><div><label for=\"digest-f\" style=\"font-weight:600\">Weekly digest</label><div id=\"digest-note-f\" class=\"ux-sm\" style=\"margin-left:0\">A summary of new activity, every Monday.</div></div></div>"
     }
+  },
+  {
+    "id": "UI-287",
+    "defect": {
+      "style": "",
+      "html": "<div class=\"ux-col\" style=\"width:260px\"><div style=\"display:flex;gap:10px\"><div class=\"ux-col\" style=\"flex:1;min-width:0;align-items:center\"><label class=\"ux-lbl\" for=\"defect-Bass\">Bass</label><input id=\"defect-Bass\" type=\"number\" class=\"ux-in\" style=\"text-align:center\" placeholder=\"0–127\"><span class=\"ux-sm\">Unchanged</span></div><div class=\"ux-col\" style=\"flex:1;min-width:0;align-items:center\"><label class=\"ux-lbl\" for=\"defect-Guitar\">Guitar</label><input id=\"defect-Guitar\" type=\"number\" class=\"ux-in\" style=\"text-align:center\" placeholder=\"0–127\"><span class=\"ux-sm\">Unchanged</span></div><div class=\"ux-col\" style=\"flex:1;min-width:0;align-items:center\"><label class=\"ux-lbl\" for=\"defect-Drums\">Drums</label><input id=\"defect-Drums\" type=\"number\" class=\"ux-in\" style=\"text-align:center\" placeholder=\"0–127\"><span class=\"ux-sm\">Unchanged</span></div></div></div>"
+    },
+    "fixed": {
+      "style": "",
+      "html": "<div class=\"ux-col\" style=\"width:260px\"><span class=\"ux-sm\">Leave a track blank to keep its level.</span><div style=\"display:flex;gap:10px\"><div class=\"ux-col\" style=\"flex:1;min-width:0;align-items:center\"><label class=\"ux-lbl\" for=\"fixed-Bass\">Bass</label><input id=\"fixed-Bass\" type=\"number\" class=\"ux-in\" style=\"text-align:center\" placeholder=\"—\"></div><div class=\"ux-col\" style=\"flex:1;min-width:0;align-items:center\"><label class=\"ux-lbl\" for=\"fixed-Guitar\">Guitar</label><input id=\"fixed-Guitar\" type=\"number\" class=\"ux-in\" style=\"text-align:center\" placeholder=\"—\"></div><div class=\"ux-col\" style=\"flex:1;min-width:0;align-items:center\"><label class=\"ux-lbl\" for=\"fixed-Drums\">Drums</label><input id=\"fixed-Drums\" type=\"number\" class=\"ux-in\" style=\"text-align:center\" placeholder=\"—\"></div></div></div>"
+    }
+  },
+  {
+    "id": "UI-288",
+    "defect": {
+      "style": "",
+      "html": "<div class=\"ux-row\"><span class=\"ux-sm\">Track order unchanged</span><button class=\"ux-btn ux-s\">Track order</button></div>"
+    },
+    "fixed": {
+      "style": "",
+      "html": "<div class=\"ux-col\"><span class=\"ux-sm\">Draft track order</span><div class=\"ux-row\"><strong>Bass → Guitar → Drums</strong><button class=\"ux-btn ux-s\">Reorder</button></div></div>"
+    }
+  },
+  {
+    "id": "UI-289",
+    "defect": {
+      "style": "",
+      "html": "<label class=\"ux-col\" style=\"width:220px\">Time zone<span style=\"position:relative\"><select class=\"ux-in\" style=\"appearance:none;padding-right:12px\"><option>Pacific time</option><option>Mountain time</option><option>Central time</option><option>Eastern time</option><option>Alaska time</option></select><span aria-hidden=\"true\" style=\"position:absolute;right:1px;top:50%;width:8px;height:8px;border:solid currentColor;border-width:0 2px 2px 0;transform:translateY(-70%) rotate(45deg);pointer-events:none\"></span></span></label>"
+    },
+    "fixed": {
+      "style": "",
+      "html": "<label class=\"ux-col\" style=\"width:220px\">Time zone<span style=\"position:relative\"><select class=\"ux-in\" style=\"appearance:none;padding-right:36px\"><option>Pacific time</option><option>Mountain time</option><option>Central time</option><option>Eastern time</option><option>Alaska time</option></select><span aria-hidden=\"true\" style=\"position:absolute;right:13px;top:50%;width:8px;height:8px;border:solid currentColor;border-width:0 2px 2px 0;transform:translateY(-70%) rotate(45deg);pointer-events:none\"></span></span></label>"
+    }
   }
 ]

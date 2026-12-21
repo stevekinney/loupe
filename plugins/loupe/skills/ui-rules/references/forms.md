@@ -39,12 +39,12 @@ Inputs that make people guess, retype, or fail. Each rule names the defect, the 
 - **Check** (Rendered measurement): Locate each phone entry by `input[type=tel]` or `autocomplete` starting with `tel`, and its surrounding label group. Assert the group holds exactly one text input with no `maxlength` below 15.
 - **Passes when**: Exactly 1 phone input per phone field and `maxlength` either absent or >= 15 (E.164 allows up to 15 digits); zero groups of 2 or more adjacent short inputs.
 
-### UI-046 A dropdown for two choices
+### UI-046 A dropdown hides a handful of choices
 
-- **Why it fails**: A select hides a yes-or-no answer behind an extra click and shows neither option.
-- **Fix**: Use radio buttons when there are only a few options.
-- **Check** (Rendered measurement): For every single-select `select` element, count `select.options` excluding an empty-valued placeholder option. List every select with fewer than 5 options for review.
-- **Passes when**: Zero single-select `select` elements with 2 to 4 non-placeholder options (those should be radio buttons); a documented exception list is allowed.
+- **Why it fails**: A menu costs an extra click to compare two or three short choices. A wide, mostly empty field gives them more space than they need.
+- **Fix**: Show short choices together as radios or a segmented control. Keep an explicit option for leaving a setting alone when that differs from turning it off.
+- **Check** (Rendered measurement): Count the selectable options in each single-select field and report its name and rendered width. Ignore blank, hidden, disabled and prompt options. Count meaningful choices even when they serialize to the empty string.
+- **Passes when**: No select has two to four choices unless the review documents a reason, such as long, variable labels or a constrained toolbar.
 
 ### UI-047 Password rules revealed only after failure
 
@@ -82,3 +82,10 @@ Inputs that make people guess, retype, or fail. Each rule names the defect, the 
 - **Fix**: Attach the button to the composer: inside the field's frame, on the same row beside it, or directly under it on one of its edges, within 16px.
 - **Check** (Rendered measurement): For each form or container that holds exactly one field, a multi-line one (textarea, [contenteditable] or [role=textbox]), and exactly one submit action (type=submit, or a name that starts with send, post, reply, comment, submit, add, ask or save), measure the distance between the field's border box and the button's border box.
 - **Passes when**: The button overlaps the field, or the distance between their border boxes is 16px or less.
+
+### UI-289 A select arrow crowds the edge or the selected value
+
+- **Why it fails**: An arrow against the border looks clipped. An arrow over the last letters hides the chosen value.
+- **Fix**: Reserve space for one indicator. Inset it from the edge, keep the field clickable across its width and check the longest value with the actual theme and host styles.
+- **Check** (Human judgment): Inspect a closed select at native scale, idle and focused. Compare the space around the arrow with the text inset in a narrow and a wide capture. Check the host that draws it, since browser indicators can differ.
+- **Reviewer asks**: Is there one visible, vertically centered arrow with clear space between it, the value and the field’s end edge?

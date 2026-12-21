@@ -681,8 +681,8 @@ var plugin_default = {
   name: "loupe",
   displayName: "Loupe",
   icon: "./assets/icon.png",
-  version: "0.12.1",
-  description: "Design guidance, interface rules and visual verification for coding agents: a design step before building, 283 known UI defects each with its fix and check, and screenshots of every state reviewed before the work is called done.",
+  version: "0.13.0",
+  description: "Design guidance, interface rules and visual verification for coding agents: a design step before building, 286 known UI defects each with its fix and check, and screenshots of every state reviewed before the work is called done.",
   author: { name: "Lost Gradient", url: "https://github.com/stevekinney" },
   homepage: "https://github.com/stevekinney/loupe",
   repository: "https://github.com/stevekinney/loupe",
@@ -1508,13 +1508,13 @@ var defects_default = [
   {
     id: "UI-046",
     category: "forms",
-    title: "A dropdown for two choices",
-    why: "A select hides a yes-or-no answer behind an extra click and shows neither option.",
-    fix: "Use radio buttons when there are only a few options.",
+    title: "A dropdown hides a handful of choices",
+    why: "A menu costs an extra click to compare two or three short choices. A wide, mostly empty field gives them more space than they need.",
+    fix: "Show short choices together as radios or a segmented control. Keep an explicit option for leaving a setting alone when that differs from turning it off.",
     detection: {
       tier: "dom",
-      check: "For every single-select `select` element, count `select.options` excluding an empty-valued placeholder option. List every select with fewer than 5 options for review.",
-      threshold: "Zero single-select `select` elements with 2 to 4 non-placeholder options (those should be radio buttons); a documented exception list is allowed.",
+      check: "Count the selectable options in each single-select field and report its name and rendered width. Ignore blank, hidden, disabled and prompt options. Count meaningful choices even when they serialize to the empty string.",
+      threshold: "No select has two to four choices unless the review documents a reason, such as long, variable labels or a constrained toolbar.",
       question: null,
       alternatives: []
     }
@@ -5001,6 +5001,48 @@ var defects_default = [
       check: "For each checkbox, radio or switch, take the left edge of its label text (the first rendered line of its label, not counting the control) and the left edge of its description (the visible elements named by aria-describedby, or the label's own element that sits below the label text). Compare them when the description is below the label.",
       threshold: "The description's left edge is no more than 2px to the right of the label text's left edge.",
       question: null,
+      alternatives: []
+    }
+  },
+  {
+    id: "UI-287",
+    category: "copy",
+    title: "The same empty-state caption under every control",
+    why: "A row of blank fields with the same caption makes people scan each message for a difference. The setting names and values get lost.",
+    fix: "Explain the empty state once for the group. Give each control one legible value, keep zero distinct from unset, and let people edit it precisely.",
+    detection: {
+      tier: "dom",
+      check: "Group visible, empty text and number fields by sibling containers. Look for the same short English caption such as “Unchanged” or “Not set” in at least three containers. Exclude field names, actions, alerts and hidden text.",
+      threshold: "Fewer than three sibling fields repeat the same empty-state caption.",
+      question: null,
+      alternatives: []
+    }
+  },
+  {
+    id: "UI-288",
+    category: "copy",
+    title: "A status repeats the button without showing the setting",
+    why: "“Track order unchanged” beside “Track order” leaves the sequence and the next action hidden.",
+    fix: "Show the current value or a clearly labeled draft and name the action. If the value is unknown, say what the user can do next without implying a live reading.",
+    detection: {
+      tier: "dom",
+      check: "Compare a visible button’s text with its adjacent passive text. Look for the exact button name followed only by “unchanged”, “not set”, “unset” or “not selected”, ignoring case and trailing punctuation.",
+      threshold: "No adjacent status consists solely of the action label and one of these empty-state phrases.",
+      question: null,
+      alternatives: []
+    }
+  },
+  {
+    id: "UI-289",
+    category: "forms",
+    title: "A select arrow crowds the edge or the selected value",
+    why: "An arrow against the border looks clipped. An arrow over the last letters hides the chosen value.",
+    fix: "Reserve space for one indicator. Inset it from the edge, keep the field clickable across its width and check the longest value with the actual theme and host styles.",
+    detection: {
+      tier: "judgment",
+      check: "Inspect a closed select at native scale, idle and focused. Compare the space around the arrow with the text inset in a narrow and a wide capture. Check the host that draws it, since browser indicators can differ.",
+      threshold: null,
+      question: "Is there one visible, vertically centered arrow with clear space between it, the value and the field’s end edge?",
       alternatives: []
     }
   }
@@ -9800,6 +9842,91 @@ var probes6 = [
         };
       return verdict4(outcome.findings);
     }
+  },
+  {
+    id: "UI-287",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const result = await scope.evaluate((root) => {
+        const fields = "input:not([type]),input:is([type=text],[type=number]),textarea";
+        const empty = Array.from(root.querySelectorAll(fields)).filter((field) => !field.value && field.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
+        const groups = new Map;
+        for (const field of empty) {
+          for (let block = field.parentElement;block && block !== root; block = block.parentElement) {
+            if (block.querySelectorAll(fields).length !== 1)
+              break;
+            const group = block.parentElement;
+            if (!group)
+              break;
+            const caption = Array.from(block.querySelectorAll("span,small,p,div,output")).find((el) => {
+              if (el.childElementCount || el.closest("button,a,label,[role=button],[role=alert],[role=radio]"))
+                return false;
+              if (!/^(?:unchanged|leave unchanged|not set|unset|no value|as is)[.!]?$/i.test(el.textContent.trim()))
+                return false;
+              return el.offsetWidth > 1 && el.offsetHeight > 1 && el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+            });
+            if (!caption)
+              continue;
+            const text = caption.innerText.trim().toLowerCase();
+            const captions = groups.get(group) ?? new Map;
+            const peers = captions.get(text) ?? new Set;
+            peers.add(block);
+            captions.set(text, peers);
+            groups.set(group, captions);
+            break;
+          }
+        }
+        const findings = [];
+        for (const [group, captions] of groups) {
+          for (const [text, peers] of captions) {
+            if (peers.size >= 3)
+              findings.push({
+                element: group.localName + (group.id ? "#" + group.id : ""),
+                message: peers.size + " sibling fields repeat “" + text + "”. Explain the empty state once and keep zero distinct."
+              });
+          }
+        }
+        return { count: empty.length, findings };
+      });
+      if (!result.count)
+        return { status: "not-applicable", reason: "No visible empty text or number fields in scope." };
+      return verdict4(result.findings);
+    }
+  },
+  {
+    id: "UI-288",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const result = await scope.evaluate((root) => {
+        const visible = (el) => el.offsetWidth > 1 && el.offsetHeight > 1 && el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+        const normalize = (s) => s.trim().toLowerCase().replace(/\s+/g, " ").replace(/[.!:…]+$/, "");
+        const buttons = Array.from(root.querySelectorAll("button:not([role]),[role=button]")).filter((el) => visible(el) && !el.hasAttribute("aria-pressed"));
+        const findings = [];
+        for (const button of buttons) {
+          const action = normalize(button.innerText);
+          if (!action)
+            continue;
+          for (const hint of [button.previousElementSibling, button.nextElementSibling]) {
+            if (!(hint instanceof HTMLElement) || !visible(hint) || hint.matches("a,button,input,label,select,textarea,[role=button],[role=alert]") || hint.querySelector("button,input,select,textarea,a,[role=button]"))
+              continue;
+            const text = normalize(hint.innerText);
+            const subject = text.replace(/\s+(?:unchanged|not set|unset|not selected)$/, "");
+            if (text !== subject && subject === action) {
+              findings.push({
+                element: button.localName + (button.id ? "#" + button.id : ""),
+                message: "“" + text + "” repeats “" + action + "”. Show the value or preview and name the action."
+              });
+            }
+          }
+        }
+        return { count: buttons.length, findings };
+      });
+      if (!result.count)
+        return { status: "not-applicable", reason: "No visible action buttons in scope." };
+      return verdict4(result.findings);
+    }
   }
 ];
 
@@ -14105,16 +14232,20 @@ var probes12 = [
         for (const select of selects) {
           const options = Array.from(select.options);
           const real = options.filter((option, index) => {
-            if (option.getAttribute("value") === "" || option.value === "")
+            if (!option.label.trim() || option.hidden || option.disabled)
               return false;
-            if (index === 0 && (option.disabled || option.hidden || /^\s*(select|choose|pick|please|--)|…\s*$|\.\.\.\s*$/i.test(option.text)))
+            if (index === 0 && /^(?:(?:select|choose|pick|please)\b|--)|(?:…|\.\.\.)$/i.test(option.label.trim()))
               return false;
             return true;
           });
           if (real.length >= 2 && real.length <= 4) {
+            const width = Math.round(select.getBoundingClientRect().width);
+            const label = select.labels?.[0]?.cloneNode(true);
+            label?.querySelectorAll("select").forEach((field) => field.remove());
+            const name = select.getAttribute("aria-label") || label?.textContent?.trim() || select.name || select.id;
             findings.push({
-              message: `${real.length} non-placeholder options (limit: 5 or more, otherwise use radio buttons)`,
-              element: `select${select.id ? `#${select.id}` : select.name ? `[name=${select.name}]` : ""}`
+              message: `${real.length} choices in a ${width}px select. Show short choices together and check the arrow inset if a select stays.`,
+              element: name ? `select “${name}”` : "select"
             });
           }
         }

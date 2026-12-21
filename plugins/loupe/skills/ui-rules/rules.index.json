@@ -316,7 +316,7 @@
   },
   {
     "id": "UI-046",
-    "title": "A dropdown for two choices",
+    "title": "A dropdown hides a handful of choices",
     "category": "forms",
     "tier": "dom",
     "card": "references/forms.md"
@@ -1979,5 +1979,26 @@
     "category": "alignment",
     "tier": "dom",
     "card": "references/alignment.md"
+  },
+  {
+    "id": "UI-287",
+    "title": "The same empty-state caption under every control",
+    "category": "copy",
+    "tier": "dom",
+    "card": "references/copy.md"
+  },
+  {
+    "id": "UI-288",
+    "title": "A status repeats the button without showing the setting",
+    "category": "copy",
+    "tier": "dom",
+    "card": "references/copy.md"
+  },
+  {
+    "id": "UI-289",
+    "title": "A select arrow crowds the edge or the selected value",
+    "category": "forms",
+    "tier": "judgment",
+    "card": "references/forms.md"
   }
 ]
