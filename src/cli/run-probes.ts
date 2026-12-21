@@ -8,7 +8,8 @@ import type { Browser, Page } from "playwright";
 import { categories, defects } from "../catalog/load";
 import { allProbes } from "../probes/all";
 import type { Probe, ProbeResult } from "../probes/types";
-import { waitForExpectedState, watchRequests } from "../verify/page-ready";
+import { waitForExpectedState, waitForQuietDom, watchRequests } from "../verify/page-ready";
+import { closedPanels, expandPanels, type Panel } from "../verify/panels";
 import { type Step, runSteps } from "../verify/steps";
 
 export type ProbeRow = {
@@ -21,6 +22,7 @@ export type ProbeRow = {
 export type ProbeOptions = {
   scope: string;
   strictScope?: boolean;
+  panels?: Panel[];
   width: number;
   height: number;
   colorScheme?: "light" | "dark";
@@ -52,7 +54,7 @@ function holdContextWidth(browser: Browser, page: Page): () => void {
 }
 
 /** Loads the page and brings it to the named state; returns why it couldn't, or undefined when it did. */
-async function reachState(page: Page, url: string, options: ProbeOptions): Promise<string | undefined> {
+async function reachState(page: Page, url: string, options: ProbeOptions, discover?: (panel: Panel) => void): Promise<string | undefined> {
   if (options.fixedWidth)
     page.setViewportSize = async (size) => {
       // A width sweep keeps the height and is measured at the board's own width, which the report says. A rotation
@@ -73,6 +75,19 @@ async function reachState(page: Page, url: string, options: ProbeOptions): Promi
       return `expected state never became visible (${options.readySelector})`;
     // A page that renders from a fetch is empty at load; read it once its requests are done and it has painted.
     await watch.settled();
+    if (options.panels?.length || discover) {
+      const scope = page.locator(options.scope);
+      if (options.strictScope && await scope.count() !== 1)
+        return `expected one scope ${options.scope} for the disclosure`;
+      const { steps, root } = await expandPanels(page, scope.first(), options.panels ?? []);
+      const failed = steps.find((step) => !step.ok);
+      if (failed) return `step "${failed.action}" failed: ${failed.error}`;
+      if (steps.length && !(await watch.settled())) return "The expanded panel did not settle.";
+      // A panel can paint its heading before the fields shown in the screenshot have mounted.
+      if (!(await waitForQuietDom(page))) return "The page kept changing while checking disclosures.";
+      if (discover)
+        for (const child of await closedPanels(root)) discover(child);
+    }
     return undefined;
   } finally {
     watch.stop();
@@ -202,7 +217,7 @@ async function runProbe(
       };
     const scope = matches.first();
     const before = refusedResizes.get(page) ?? 0;
-    const result = await probe.run({ page, scope, mode: "page", stepped: Boolean(options.steps?.length) });
+    const result = await probe.run({ page, scope, mode: "page", stepped: Boolean(options.steps?.length || options.panels?.length) });
     // A pass that depended on a rotation the board cannot take measured one layout twice, so it proves nothing.
     if (result.status === "pass" && (refusedResizes.get(page) ?? 0) > before)
       return {
@@ -227,6 +242,7 @@ export async function runProbes(
   url: string,
   probes: Probe[],
   options: ProbeOptions,
+  discover?: (panel: Panel) => void,
 ): Promise<ProbeRow[]> {
   const shared = await browser.newPage({
     viewport: { width: options.width, height: options.height },
@@ -234,7 +250,7 @@ export async function runProbes(
   });
   const rows: ProbeRow[] = [];
   try {
-    const missingState = await reachState(shared, url, options);
+    const missingState = await reachState(shared, url, options, discover);
     for (const probe of probes) {
       if (options.colorScheme && probe.tier !== "behavior") {
         await shared.emulateMedia({ colorScheme: options.colorScheme });
@@ -253,6 +269,31 @@ export async function runProbes(
     await shared.close();
   }
   return rows;
+}
+
+/** Standalone output keeps one row per rule. An unmeasured panel can never mask a failure or become a pass. */
+export async function runPageProbes(
+  browser: Browser, url: string, probes: Probe[], options: ProbeOptions,
+): Promise<ProbeRow[]> {
+  const paths: Panel[][] = [[]];
+  const results: ProbeRow[] = [];
+  const severity = { "not-applicable": 0, pass: 1, "not-verified": 2, fail: 3 };
+  for (const panels of paths) {
+    const rows = await runProbes(browser, url, probes, { ...options, panels },
+      (child) => paths.push([...panels, child]));
+    const state = panels.map((panel) => panel.label || `panel ${panel.index + 1}`).join(" / ");
+    for (const [index, row] of rows.entries()) {
+      const prior = results[index];
+      if (state && severity[row.status] >= 2) row.detail = `${state}: ${row.detail}`;
+      if (prior && severity[prior.status] >= 2 && severity[row.status] >= 2) {
+        prior.detail += `; ${row.status}: ${row.detail}`;
+        if (row.status === "fail") prior.status = "fail";
+      } else if (!prior || severity[row.status] > severity[prior.status]) {
+        results[index] = row;
+      }
+    }
+  }
+  return results;
 }
 
 /** 0 when nothing failed and everything ran, 1 when a rule failed, 2 when some rules were not verified. */

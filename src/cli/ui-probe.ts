@@ -8,12 +8,14 @@ import { parseArgs } from "node:util";
 import {
   loadPlaywright,
   probeExitCode,
-  runProbes,
+  runPageProbes,
   selectProbes,
   titleOf,
 } from "./run-probes";
 
 const usage = `Usage: ui-probe --url <url> [options]
+
+Closed inline disclosures in scope are also probed one at a time.
 
 Options:
   --url <url>          Page to check (http, https or file URL). Required unless --list.
@@ -66,7 +68,7 @@ async function main(): Promise<number> {
   const browser = await chromium.launch({ headless: true });
   let rows;
   try {
-    rows = await runProbes(browser, values.url, probes, {
+    rows = await runPageProbes(browser, values.url, probes, {
       scope: values.scope,
       ...(values.ready === undefined ? {} : { readySelector: values.ready }),
       width: Number(values.width),

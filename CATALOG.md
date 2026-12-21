@@ -140,7 +140,7 @@ Each item was styled on its own, so the text starts at a different edge in each 
 
 ### UI-013 Labels and fields on ragged edges
 
-Each input starts wherever its label happens to end. The fix: Put the labels in a shared column, or stack them above the fields. Checked by: rendered measurement.
+Fields start wherever their labels end, especially when a segmented control sits beside shorter labels. The fix: Put the labels in a shared column, or stack them above the fields. Checked by: rendered measurement.
 
 ![Labels and fields on ragged edges: the defect on the left, the fix on the right](fixtures/catalog/UI-013.png)
 

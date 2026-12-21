@@ -38,7 +38,7 @@ Write the list before you capture, starting from the brief if you wrote one with
 - **A neighbour**: one existing screen in the same product that the change didn't touch, to judge consistency against.
 - **Its siblings**: when the change touches a page's frame (its width, padding, header or the shell around it), every other page of the same kind: all the list pages, all the settings sections. A frame that differs on one page is invisible until the two are captured side by side.
 
-Each state is its own named page. A state that needs a query parameter, a fixture, or a seeded record gets its own URL. A state that needs interaction gets the same URL under another name, with `--step` actions that reach it. A state you can reach neither way goes in your report as not verified, with the reason.
+Give each starting state its own named page. Loupe keeps that capture and opens recognized inline disclosures one at a time. Review the expanded cells too. Check the record for each panel you expected, especially forms with segmented controls. If a custom panel is missing, capture it with an explicit `--step` and `--ready`. A state that needs a query parameter, a fixture, or a seeded record gets its own URL. A state that needs interaction gets the same URL under another name, with `--step` actions that reach it. A state you can reach neither way goes in your report as not verified, with the reason.
 
 Capture with content a real account would have. Three short sample rows hide the overflow, wrapping and truncation that a long name or an empty list shows.
 

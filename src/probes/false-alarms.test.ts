@@ -1180,3 +1180,93 @@ test("UI-046 counts a selectable empty value and identifies the field, while exc
   }
   expect(await runProbe(field("Choose…"), false, "UI-046")).toEqual({status: "pass"});
 });
+
+test("UI-013 measures one segmented control box without counting its buttons", async () => {
+  const fixture = `<!doctype html><title>Routing</title>
+    <form style="font:14px sans-serif;display:grid;gap:8px;width:520px">
+      <div style="display:grid;grid-template-columns:120px 1fr"><label for="source">Source</label><select id="source"><option>Input</option></select></div>
+      <div style="display:grid;grid-template-columns:120px 1fr"><span>Mode</span><div role="radiogroup" aria-label="Mode" style="margin-left:24px"><button type="button" aria-pressed="true">Keep</button><button type="button" aria-pressed="false">Replace</button></div></div>
+      <div style="display:grid;grid-template-columns:120px 1fr"><label for="tempo">Tempo</label><input id="tempo" type="number"></div>
+    </form>`;
+  expect((await runProbe(fixture, false, "UI-013")).status).toBe("fail");
+});
+
+test("UI-013 passes aligned mixed controls when labels stack on a narrow layout", async () => {
+  const fixture = `<!doctype html><title>Routing</title>
+    <form style="font:14px sans-serif;display:grid;gap:8px;width:240px">
+      <div style="display:grid;grid-template-columns:1fr"><label for="source">Source</label><select id="source"><option>Input</option></select></div>
+      <div style="display:grid;grid-template-columns:1fr"><span>Mode</span><div role="radiogroup" aria-label="Mode"><button type="button" aria-pressed="true">Keep</button><button type="button" aria-pressed="false">Replace</button></div></div>
+      <div style="display:grid;grid-template-columns:1fr"><label for="tempo">Tempo</label><input id="tempo" type="number"></div>
+    </form>`;
+  expect(await runProbe(fixture, false, "UI-013")).toEqual({ status: "pass" });
+});
+
+test("UI-013 measures the visible group inside a padded segmented wrapper", async () => {
+  const fixture = `<!doctype html><title>Routing</title>
+    <form style="font:14px sans-serif;display:grid;gap:8px;width:520px">
+      <div><select style="margin-left:0"><option>Input</option></select></div>
+      <div role="group"><div class="segmented-control-container"><div class="segmented-control" style="margin-left:18px" role="radiogroup" aria-label="Mode"><button type="button" role="radio" aria-pressed="true">Keep</button><button type="button" role="radio" aria-pressed="false">Replace</button></div></div></div>
+      <div><input type="number"></div>
+      <nav aria-label="Unrelated actions" style="margin-left:80px"><button type="button" aria-pressed="true">One</button><button type="button" aria-pressed="false">Two</button></nav>
+    </form>`;
+  expect((await runProbe(fixture, false, "UI-013")).status).toBe("fail");
+});
+
+test("UI-013 does not join separate effect grids through a role group", async () => {
+  const fixture = `<!doctype html><title>Routing</title>
+    <div role="group" style="font:14px sans-serif;display:grid;gap:8px;width:520px">
+      <div class="effects" style="display:grid;grid-template-columns:1fr 1fr"><select><option>A</option></select><select><option>B</option></select></div>
+      <div class="settings" style="display:grid;gap:8px"><select><option>Input</option></select><div class="segmented-control-container" style="margin-left:-3px;padding:3px"><div role="radiogroup" aria-orientation="vertical" aria-label="Mode"><button type="button" role="radio" aria-pressed="true">Keep</button><button type="button" role="radio" aria-pressed="false">Replace</button></div></div><input type="number"></div>
+    </div>`;
+  expect(await runProbe(fixture, false, "UI-013")).toEqual({ status: "pass" });
+});
+
+test("UI-013 counts segmented toggle buttons once and ignores toolbars and invisible groups", async () => {
+  const fixture = (offset: number) => `<!doctype html><title>Output</title>
+    <form>
+      <input aria-label="Tempo">
+      <div data-segmented role="group" style="margin-left:${offset}px">
+        <button type="button" aria-pressed="true">On</button><button type="button" aria-pressed="false">Off</button>
+      </div>
+      <div role="toolbar" aria-label="Actions" style="margin-left:60px"><button aria-pressed="true">Bold</button><button aria-pressed="false">Italic</button></div>
+      <div role="radiogroup" style="visibility:hidden;margin-left:90px"><button role="radio">Yes</button><button role="radio">No</button></div>
+    </form>`;
+  expect((await runProbe(fixture(12), false, "UI-013")).status).toBe("fail");
+  expect((await runProbe(fixture(0), false, "UI-013")).status).toBe("pass");
+});
+
+test("UI-013 keeps fields in different page regions out of the same form and row", async () => {
+  const fixture = (offset: number) => `<!doctype html><title>Settings</title>
+    <div>
+      <header><select><option>Channel</option></select></header>
+      <main style="display:grid;grid-template-columns:1fr 1fr">
+        <section>
+          <div role="radiogroup" style="margin-left:${offset}px"><button role="radio">On</button><button role="radio">Off</button></div>
+          <input style="display:block;margin-top:40px">
+        </section>
+        <aside><input aria-label="Search"></aside>
+      </main>
+      <footer style="margin-left:70px"><input aria-label="Subscribe"></footer>
+    </div>`;
+  expect((await runProbe(fixture(0), false, "UI-013")).status).toBe("pass");
+  expect((await runProbe(fixture(15), false, "UI-013")).status).toBe("fail");
+});
+
+test("UI-013 keeps related rows of a declared form together across section wrappers", async () => {
+  const fixture = `<!doctype html><title>Device</title><form>
+    <section><select><option>Source</option></select></section>
+    <article><div role="radiogroup" style="margin-left:24px"><button role="radio">On</button><button role="radio">Off</button></div></article>
+  </form>`;
+  expect((await runProbe(fixture, false, "UI-013")).status).toBe("fail");
+});
+
+test("UI-013 measures a native radio segment once at its group edge", async () => {
+  const fixture = (offset: number) => `<!doctype html><title>Device</title><form>
+    <input aria-label="Name">
+    <div data-segmented style="margin-left:${offset}px">
+      <label><input type="radio" name="mode">On</label><label><input type="radio" name="mode">Off</label>
+    </div>
+  </form>`;
+  expect((await runProbe(fixture(16), false, "UI-013")).status).toBe("fail");
+  expect((await runProbe(fixture(0), false, "UI-013")).status).toBe("pass");
+});

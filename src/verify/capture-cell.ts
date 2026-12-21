@@ -3,7 +3,8 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, Page } from "playwright";
 import { collectBoxes } from "./boxes";
-import { waitForExpectedState } from "./page-ready";
+import { waitForExpectedState, waitForQuietDom } from "./page-ready";
+import { closedPanels, expandPanels, type Panel } from "./panels";
 import { cellId, type Cell, type Column, type Slice, type Theme } from "./record";
 import { type Step, runSteps } from "./steps";
 
@@ -78,19 +79,37 @@ export function measureColumn(): Column | null {
   };
 }
 
+type CapturePage = {
+  name: string;
+  url: string;
+  readySelector?: string;
+  steps?: { action: string; step: Step }[];
+  scope?: string;
+};
+
+export async function captureStates(
+  browser: Browser, folder: string, page: CapturePage, width: number, theme: Theme,
+): Promise<Cell[]> {
+  const paths: Panel[][] = [[]];
+  const cells: Cell[] = [];
+  for (const panels of paths) {
+    cells.push(await captureCell(browser, folder, page, width, theme, panels, (child) =>
+      paths.push([...panels, child])));
+  }
+  return cells;
+}
+
 export async function captureCell(
   browser: Browser,
   folder: string,
-  page: {
-    name: string;
-    url: string;
-    readySelector?: string;
-    steps?: { action: string; step: Step }[];
-  },
+  page: CapturePage,
   width: number,
   theme: Theme,
+  panels: Panel[] = [],
+  discover?: (panel: Panel) => void,
 ): Promise<Cell> {
-  const id = cellId(page.name, width, theme);
+  const suffix = panels.length ? "@panel-" + panels.map((panel) => panel.index + 1).join("-") : "";
+  const id = cellId(page.name + suffix, width, theme);
   const context = await browser.newContext({
     viewport: { width, height: captureHeight },
     colorScheme: theme,
@@ -106,33 +125,21 @@ export async function captureCell(
   });
   try {
     const response = await tab.goto(page.url, { waitUntil: "load" });
-    const steps = page.steps?.length ? await runSteps(tab, page.steps) : undefined;
+    const steps = page.steps?.length ? await runSteps(tab, page.steps) : [];
     const readiness = page.readySelector === undefined ? undefined : {
       selector: page.readySelector,
       visible: await waitForExpectedState(tab, page.readySelector),
     };
+    let root = tab.locator(page.scope ?? "body");
+    if (panels.length && readiness?.visible !== false && steps.every((step) => step.ok)) {
+      const expanded = await expandPanels(tab, root, panels);
+      steps.push(...expanded.steps);
+      root = expanded.root;
+    }
     await tab.evaluate(() => document.fonts.ready.then(() => undefined));
-    // Wait until the DOM has been quiet for half a second; give up after five and say so.
-    const settled = await tab
-      .waitForFunction(
-        () =>
-          new Promise<boolean>((done) => {
-            let timer = setTimeout(() => done(true), 500);
-            new MutationObserver(() => {
-              clearTimeout(timer);
-              timer = setTimeout(() => done(true), 500);
-            }).observe(document.documentElement, {
-              subtree: true,
-              childList: true,
-              attributes: true,
-              characterData: true,
-            });
-          }),
-        undefined,
-        { timeout: 5_000 },
-      )
-      .then(() => true)
-      .catch(() => false);
+    const settled = await waitForQuietDom(tab);
+    if (discover && readiness?.visible !== false && steps.every((step) => step.ok) && await root.count() === 1)
+      for (const child of await closedPanels(root)) discover(child);
     // An open modal belongs to the viewport: a full-page image shows its backdrop ending partway down a page it
     // really covers, and a reviewer reports that as a defect. Capture what a person sees instead.
     const modalOpen = await isModalOpen(tab);
@@ -189,7 +196,8 @@ export async function captureCell(
       pageErrors,
       unsettled: !settled,
       ...(readiness === undefined ? {} : { readiness }),
-      ...(steps === undefined ? {} : { steps }),
+      ...(steps.length ? { steps } : {}),
+      ...(panels.length ? { panels } : {}),
       ...(modalOpen ? { viewportOnly: true } : {}),
       ...(slices.length ? { slices } : {}),
       ...(tops.length > maximumSlices ? { slicesTruncated: true } : {}),

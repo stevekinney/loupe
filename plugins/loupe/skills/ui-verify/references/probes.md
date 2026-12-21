@@ -13,6 +13,8 @@ The page must be reachable from this machine: a running dev server, a preview UR
 - `--width 375 --height 812` sets the viewport; several rules also resize it themselves.
 - `--json` prints machine-readable results; `--list` prints every rule the script can check.
 
+The standalone command checks the starting view and each [expanded panel](capture.md#expanded-panels) in scope. It returns one result per rule. A failure in any panel wins, followed by an unverified state, a pass, then not applicable. Failure details name the panel. For screenshots and a separate result for every state, use `ui-verify capture`.
+
 Pick the categories from the areas in question, the same way the `ui-rules` skill picks reference cards.
 
 ## Results

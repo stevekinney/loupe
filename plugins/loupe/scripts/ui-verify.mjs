@@ -134,6 +134,102 @@ function watchRequests(page) {
 async function waitForExpectedState(page, selector) {
   return page.locator(selector).first().waitFor({ state: "visible", timeout: 5000 }).then(() => true, () => false);
 }
+async function waitForQuietDom(page) {
+  return page.evaluate(() => new Promise((resolve) => {
+    const finish = (settled) => {
+      observer.disconnect();
+      clearTimeout(quiet);
+      clearTimeout(deadline);
+      resolve(settled);
+    };
+    const deadline = setTimeout(() => finish(false), 5000);
+    let quiet = setTimeout(() => finish(true), 500);
+    const observer = new MutationObserver(() => {
+      clearTimeout(quiet);
+      quiet = setTimeout(() => finish(true), 500);
+    });
+    observer.observe(document.documentElement, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      characterData: true
+    });
+  })).catch(() => false);
+}
+
+// src/verify/panels.ts
+var triggers = "details > summary:first-of-type, button[aria-expanded]";
+var timeout = 5000;
+var heading = 'h1,h2,h3,h4,h5,h6,[role="heading"]';
+async function closedPanels(root) {
+  return root.locator(triggers).evaluateAll((elements) => {
+    const excluded = 'nav, [role="navigation"], [role="menu"], [role="listbox"], [role="tree"], [role="tablist"], [role="toolbar"], [popover]';
+    const modal = document.querySelector("dialog:modal") ?? [...document.querySelectorAll('[aria-modal="true"]')].find((el) => el.getClientRects().length);
+    return elements.flatMap((element, index) => {
+      if (modal && !modal.contains(element) || element.closest(excluded) || element.closest('[inert], [aria-hidden="true"]') || !element.checkVisibility({ visibilityProperty: true }))
+        return [];
+      const label = (element.getAttribute("aria-label") || element.textContent || "").trim().replace(/\s+/g, " ");
+      if (element.tagName === "SUMMARY")
+        return element.parentElement?.hasAttribute("open") ? [] : [{ index, label, kind: "details" }];
+      if (!(element instanceof HTMLButtonElement) || element.getAttribute("aria-expanded") !== "false" || element.matches(':disabled, [aria-disabled="true"], [aria-haspopup]:not([aria-haspopup="false"]), [popovertarget], [commandfor], [role]:not([role="button"])') || element.form && element.type !== "button")
+        return [];
+      const id = element.getAttribute("aria-controls");
+      const target = id && document.getElementById(id);
+      if (target) {
+        if (target.contains(element) || target.closest(excluded) || target.matches('dialog, [role="dialog"], [role="alertdialog"], [role="tooltip"], a, input, select, button'))
+          return [];
+      } else if (!element.closest('h1,h2,h3,h4,h5,h6,[role="heading"],[class*="collapsible" i],[class*="accordion" i],[class*="disclosure" i],[data-accordion-item]')) {
+        return [];
+      }
+      return [{ index, label, kind: "button" }];
+    });
+  });
+}
+async function expandPanels(page, root, path) {
+  const steps = [];
+  for (const panel of path) {
+    const action = `expand ${panel.label || `panel ${panel.index + 1}`}`;
+    try {
+      const trigger = root.locator(triggers).nth(panel.index);
+      await trigger.waitFor({ state: "visible", timeout });
+      const match = (await closedPanels(root)).find((item) => item.index === panel.index);
+      if (match?.label !== panel.label || match.kind !== panel.kind)
+        throw new Error("The closed disclosure changed or disappeared before replay.");
+      const handle = await trigger.elementHandle({ timeout });
+      const sibling = await handle.evaluate((button, heading) => button.parentElement?.matches(heading), heading) ? trigger.locator("xpath=../following-sibling::*[1]") : trigger.locator("xpath=following-sibling::*[1]");
+      const previous = panel.kind === "button" && await sibling.isVisible() ? await sibling.elementHandle({ timeout }) : null;
+      await handle.click({ timeout });
+      if (panel.kind === "details") {
+        root = trigger.locator("xpath=parent::details[@open]");
+      } else {
+        const opened = await page.waitForFunction(({ button, heading, previous }) => {
+          if (button.getAttribute("aria-expanded") !== "true")
+            return;
+          const id = button.getAttribute("aria-controls");
+          if (id)
+            return document.getElementById(id) ? "#" + CSS.escape(id) : undefined;
+          const header = button.parentElement?.matches(heading) ? button.parentElement : button;
+          const next = header.nextElementSibling;
+          if (next !== previous && next?.checkVisibility({ visibilityProperty: true }))
+            return "sibling";
+        }, { button: handle, heading, previous }, { timeout });
+        const selector = await opened.jsonValue();
+        root = selector === "sibling" ? sibling : root.locator("css=" + selector);
+      }
+      await root.waitFor({ state: "visible", timeout });
+      await root.evaluate(async (element) => {
+        const transitions = element.getAnimations().filter((animation) => animation.playState === "running" && Number.isFinite(animation.effect?.getComputedTiming().endTime));
+        await Promise.allSettled(transitions.map((animation) => animation.finished));
+      }, undefined, { timeout });
+      steps.push({ action, ok: true });
+    } catch (error) {
+      steps.push({ action, ok: false, error: error.message.split(`
+`)[0] });
+      break;
+    }
+  }
+  return { root, steps };
+}
 
 // src/verify/record.ts
 var emptyLedger = () => ({ verdicts: {}, references: [] });
@@ -352,10 +448,12 @@ function renderReport(record, readiness, ledger, comparisons = []) {
   if (record.probes.length) {
     lines.push("## Probes", "");
     for (const run of record.probes) {
+      const panels = record.cells.find((cell) => cell.id === run.cell)?.panels;
+      const state = panels?.map((panel) => panel.label || `panel ${panel.index + 1}`).join(" / ");
       const counts = new Map;
       for (const row of run.rows)
         counts.set(row.status, (counts.get(row.status) ?? 0) + 1);
-      lines.push(`- ${run.page} at ${run.width} px${run.theme ? ` (${run.theme})` : ""}: exit ${run.exitCode}, ${[...counts].map(([status, count]) => `${count} ${status}`).join(", ")}${run.scope ? `; scope: \`${run.scope}\`` : ""}`);
+      lines.push(`- ${run.page}${state ? ` / ${state}` : ""} at ${run.width} px${run.theme ? ` (${run.theme})` : ""}: exit ${run.exitCode}, ${[...counts].map(([status, count]) => `${count} ${status}`).join(", ")}${run.scope ? `; scope: \`${run.scope}\`` : ""}`);
     }
     lines.push("");
   }
@@ -511,8 +609,17 @@ function measureColumn() {
     heading: (heading.textContent ?? "").trim().replace(/\s+/g, " ").slice(0, 60)
   };
 }
-async function captureCell(browser, folder, page, width, theme) {
-  const id = cellId(page.name, width, theme);
+async function captureStates(browser, folder, page, width, theme) {
+  const paths = [[]];
+  const cells = [];
+  for (const panels of paths) {
+    cells.push(await captureCell(browser, folder, page, width, theme, panels, (child) => paths.push([...panels, child])));
+  }
+  return cells;
+}
+async function captureCell(browser, folder, page, width, theme, panels = [], discover) {
+  const suffix = panels.length ? "@panel-" + panels.map((panel) => panel.index + 1).join("-") : "";
+  const id = cellId(page.name + suffix, width, theme);
   const context = await browser.newContext({
     viewport: { width, height: captureHeight },
     colorScheme: theme
@@ -528,26 +635,24 @@ async function captureCell(browser, folder, page, width, theme) {
   });
   try {
     const response = await tab.goto(page.url, { waitUntil: "load" });
-    const steps = page.steps?.length ? await runSteps(tab, page.steps) : undefined;
+    const steps = page.steps?.length ? await runSteps(tab, page.steps) : [];
     const readiness = page.readySelector === undefined ? undefined : {
       selector: page.readySelector,
       visible: await waitForExpectedState(tab, page.readySelector)
     };
+    let root = tab.locator(page.scope ?? "body");
+    if (panels.length && readiness?.visible !== false && steps.every((step) => step.ok)) {
+      const expanded = await expandPanels(tab, root, panels);
+      steps.push(...expanded.steps);
+      root = expanded.root;
+    }
     await tab.evaluate(() => document.fonts.ready.then(() => {
       return;
     }));
-    const settled = await tab.waitForFunction(() => new Promise((done) => {
-      let timer = setTimeout(() => done(true), 500);
-      new MutationObserver(() => {
-        clearTimeout(timer);
-        timer = setTimeout(() => done(true), 500);
-      }).observe(document.documentElement, {
-        subtree: true,
-        childList: true,
-        attributes: true,
-        characterData: true
-      });
-    }), undefined, { timeout: 5000 }).then(() => true).catch(() => false);
+    const settled = await waitForQuietDom(tab);
+    if (discover && readiness?.visible !== false && steps.every((step) => step.ok) && await root.count() === 1)
+      for (const child of await closedPanels(root))
+        discover(child);
     const modalOpen = await isModalOpen(tab);
     const image = await tab.screenshot({
       fullPage: !modalOpen,
@@ -598,7 +703,8 @@ async function captureCell(browser, folder, page, width, theme) {
       pageErrors,
       unsettled: !settled,
       ...readiness === undefined ? {} : { readiness },
-      ...steps === undefined ? {} : { steps },
+      ...steps.length ? { steps } : {},
+      ...panels.length ? { panels } : {},
       ...modalOpen ? { viewportOnly: true } : {},
       ...slices.length ? { slices } : {},
       ...tops.length > maximumSlices ? { slicesTruncated: true } : {},
@@ -681,7 +787,7 @@ var plugin_default = {
   name: "loupe",
   displayName: "Loupe",
   icon: "./assets/icon.png",
-  version: "0.13.0",
+  version: "0.14.0",
   description: "Design guidance, interface rules and visual verification for coding agents: a design step before building, 286 known UI defects each with its fix and check, and screenshots of every state reviewed before the work is called done.",
   author: { name: "Lost Gradient", url: "https://github.com/stevekinney" },
   homepage: "https://github.com/stevekinney/loupe",
@@ -1009,11 +1115,11 @@ var defects_default = [
     id: "UI-013",
     category: "alignment",
     title: "Labels and fields on ragged edges",
-    why: "Each input starts wherever its label happens to end.",
+    why: "Fields start wherever their labels end, especially when a segmented control sits beside shorter labels.",
     fix: "Put the labels in a shared column, or stack them above the fields.",
     detection: {
       tier: "dom",
-      check: "For each form, read getBoundingClientRect().left of every input, select and textarea, at 375px and 1280px.",
+      check: "At 375px and 1280px, compare the left edges of visible stacked inputs, selects, textareas and segmented controls in each form or field group. Measure a segmented control once at its outer edge. Check expanded panels too.",
       threshold: "Max minus min left edge <= 1px across all fields in a form (1px for sub-pixel rounding).",
       question: null,
       alternatives: []
@@ -5871,7 +5977,11 @@ var probes2 = [
       const findings = await acrossViewports(page, mode, [375, 1280], async (label) => {
         const outcome = await scope.evaluate((root, inPageMode) => {
           const name = (element) => `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
-          const fields = [
+          const visible = (element) => {
+            const rect = element.getBoundingClientRect();
+            return rect.width > 0 && rect.height > 0 && element.checkVisibility({ visibilityProperty: true });
+          };
+          const nativeFields = [
             ...root.querySelectorAll("input,select,textarea")
           ].filter((field) => {
             if (field instanceof HTMLInputElement && [
@@ -5887,33 +5997,54 @@ var probes2 = [
               "file"
             ].includes(field.type))
               return false;
-            const rect = field.getBoundingClientRect();
-            return rect.width > 0 && rect.height > 0;
+            return visible(field);
           });
-          const stacked = fields.filter((field) => {
-            const rect = field.getBoundingClientRect();
-            return !fields.some((other) => {
-              if (other === field)
-                return false;
-              const otherRect = other.getBoundingClientRect();
-              const overlap = Math.min(rect.bottom, otherRect.bottom) - Math.max(rect.top, otherRect.top);
-              return overlap > Math.min(rect.height, otherRect.height) / 2;
-            });
-          });
+          const candidates = [
+            ...root.querySelectorAll('[role="radiogroup"], [data-segmented], [class*="segment" i]')
+          ].filter((group) => visible(group) && !group.closest('nav, [role="toolbar"], [role="navigation"], [role="tablist"]') && !group.matches('[class*="choice-grid" i]') && group.querySelectorAll('[role="radio"], input[type="radio"], button[aria-pressed]').length >= 2);
+          const segmented = candidates.filter((group) => !candidates.some((other) => other !== group && group.contains(other)));
+          const fields = [
+            ...nativeFields.filter((field) => !segmented.some((group) => group.contains(field))),
+            ...segmented
+          ];
+          const landmarks = "html,body,main,header,footer,nav,aside,[role=main],[role=banner],[role=contentinfo],[role=navigation],[role=complementary]";
+          const forms = "form,fieldset,[role=form]";
+          const boundaries = landmarks + ",section,article,details,dialog,[role=region],[role=dialog]";
+          const regions = new Map;
+          for (const field of fields) {
+            const owner = field.parentElement?.closest(landmarks + "," + forms);
+            const nearest = owner?.matches(forms) ? owner : field.parentElement?.closest(boundaries);
+            const region = nearest && root.contains(nearest) ? nearest : root;
+            const members = regions.get(region) ?? [];
+            members.push(field);
+            regions.set(region, members);
+          }
           const groups = new Map;
-          for (const field of stacked) {
-            let container = field.closest("form,fieldset,[role=form],[role=group]");
-            if (!container) {
-              container = field.parentElement;
-              while (container && container !== root && stacked.filter((other) => container.contains(other)).length < 2) {
-                container = container.parentElement;
+          for (const [region, members] of regions) {
+            const stacked = members.filter((field) => {
+              const rect = field.getBoundingClientRect();
+              return !members.some((other) => {
+                if (other === field)
+                  return false;
+                const box = other.getBoundingClientRect();
+                const overlap = Math.min(rect.bottom, box.bottom) - Math.max(rect.top, box.top);
+                return overlap > Math.min(rect.height, box.height) / 2;
+              });
+            });
+            for (const field of stacked) {
+              const shared = (box) => stacked.some((other) => other !== field && box.contains(other));
+              let container = field.parentElement?.closest("[role=group]") ?? null;
+              while (container && region.contains(container) && !shared(container))
+                container = container.parentElement?.closest("[role=group]") ?? null;
+              if (!container || !region.contains(container)) {
+                container = region.matches(forms) ? region : field.parentElement;
+                while (container && container !== region && !shared(container))
+                  container = container.parentElement;
+                if (!container || container.matches(landmarks) || container === root && inPageMode && !root.matches(boundaries + "," + forms))
+                  continue;
               }
-              if (container && (container.matches("html,body,main,header,footer,nav,aside,[role=main],[role=banner],[role=contentinfo],[role=navigation]") || container === root && inPageMode))
-                container = null;
+              groups.set(container, [...groups.get(container) ?? [], field]);
             }
-            if (!container)
-              continue;
-            groups.set(container, [...groups.get(container) ?? [], field]);
           }
           const out = [];
           let checked = 0;
@@ -25681,7 +25812,7 @@ function holdContextWidth(browser, page) {
     delete target.newPage;
   };
 }
-async function reachState(page, url, options) {
+async function reachState(page, url, options, discover) {
   if (options.fixedWidth)
     page.setViewportSize = async (size) => {
       const current = page.viewportSize();
@@ -25699,6 +25830,22 @@ async function reachState(page, url, options) {
     if (options.readySelector && !await waitForExpectedState(page, options.readySelector))
       return `expected state never became visible (${options.readySelector})`;
     await watch.settled();
+    if (options.panels?.length || discover) {
+      const scope = page.locator(options.scope);
+      if (options.strictScope && await scope.count() !== 1)
+        return `expected one scope ${options.scope} for the disclosure`;
+      const { steps, root } = await expandPanels(page, scope.first(), options.panels ?? []);
+      const failed = steps.find((step) => !step.ok);
+      if (failed)
+        return `step "${failed.action}" failed: ${failed.error}`;
+      if (steps.length && !await watch.settled())
+        return "The expanded panel did not settle.";
+      if (!await waitForQuietDom(page))
+        return "The page kept changing while checking disclosures.";
+      if (discover)
+        for (const child of await closedPanels(root))
+          discover(child);
+    }
     return;
   } finally {
     watch.stop();
@@ -25780,7 +25927,7 @@ async function runProbe(browser, shared, probe, url, options) {
       };
     const scope = matches.first();
     const before = refusedResizes.get(page) ?? 0;
-    const result = await probe.run({ page, scope, mode: "page", stepped: Boolean(options.steps?.length) });
+    const result = await probe.run({ page, scope, mode: "page", stepped: Boolean(options.steps?.length || options.panels?.length) });
     if (result.status === "pass" && (refusedResizes.get(page) ?? 0) > before)
       return {
         status: "not-verified",
@@ -25799,14 +25946,14 @@ async function runProbe(browser, shared, probe, url, options) {
       await page.close();
   }
 }
-async function runProbes(browser, url, probes, options) {
+async function runProbes(browser, url, probes, options, discover) {
   const shared = await browser.newPage({
     viewport: { width: options.width, height: options.height },
     colorScheme: options.colorScheme
   });
   const rows = [];
   try {
-    const missingState = await reachState(shared, url, options);
+    const missingState = await reachState(shared, url, options, discover);
     for (const probe of probes) {
       if (options.colorScheme && probe.tier !== "behavior") {
         await shared.emulateMedia({ colorScheme: options.colorScheme });
@@ -25852,6 +25999,7 @@ Commands:
   check      --record <folder> [--revision <full commit SHA>] [--require-probe <page>=<ids>]
              [--probe-scope <page>=<selector>]
 
+Each closed inline disclosure in scope also gets its own expanded capture and probes.
 Steps put a page into a state its URL can't reach. Each is one action:
   click:<selector>  hover:<selector>  focus:<selector>  wait:<selector>
   fill:<selector>=<value>  press:<key>
@@ -26064,9 +26212,10 @@ async function capture(values) {
     for (const page of pages)
       for (const theme of themes)
         for (const width of boardWidths.get(page.name) ?? widths) {
-          const cell = await captureCell(browser, folder, { ...page, readySelector: ready.get(page.name), steps: steps.get(page.name) }, width, theme);
-          cells.push(cell);
-          console.error(`captured ${cell.id}`);
+          const states = await captureStates(browser, folder, { ...page, readySelector: ready.get(page.name), steps: steps.get(page.name), scope: probeScopes.get(page.name) }, width, theme);
+          cells.push(...states);
+          for (const cell of states)
+            console.error(`captured ${cell.id}`);
         }
     for (const cell of cells) {
       const required = requiredProbes.get(cell.page);
@@ -26085,6 +26234,7 @@ async function capture(values) {
         colorScheme: cell.theme,
         readySelector: ready.get(cell.page),
         steps: steps.get(cell.page),
+        panels: cell.panels,
         fixedWidth: boardWidths.has(cell.page)
       });
       const exitCode = probeExitCode(rows);
