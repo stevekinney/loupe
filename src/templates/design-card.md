@@ -45,6 +45,7 @@ Each state in the brief is something you will build and later capture. A state y
 ### Layout
 
 - Content sets the width. Running text is 45 to 75 characters a line. A form is as wide as its longest field needs, not as wide as the window. Tables and canvases may fill the space.
+- Group destinations with their peers and show which view is open. Check before hover, especially when a header mixes destinations with commands. At desktop width, give search, results and detail the room they need. Apply reading width to paragraphs inside the workspace (UI-290, UI-291).
 - The phone layout is its own design. Decide what stacks, what collapses and what moves, instead of letting the desktop layout squeeze.
 - Design for the input as well as the width. A touch screen has no hover, so anything shown on hover needs another way to reach it, and targets grow for a finger.
 - Decide what happens to text that doesn't fit: wrap it, shorten it, or truncate it with a way to read the rest. A tooltip is not a way on a touch screen.

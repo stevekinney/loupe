@@ -1,6 +1,6 @@
 # The Loupe catalog
 
-Every defect Loupe looks for: 286 rules in 25 areas. Each rule names the defect, why it fails the person using the screen, and the fix, with a picture of the defect on the left and the fixed version on the right. This page is generated from `src/catalog/defects.json`; don't edit it by hand.
+Every defect Loupe looks for: 288 rules in 25 areas. Each rule names the defect, why it fails the person using the screen, and the fix, with a picture of the defect on the left and the fixed version on the right. This page is generated from `src/catalog/defects.json`; don't edit it by hand.
 
 The pictures are screenshots of `fixtures/specimens.html`, which holds every rule as a planted defect beside its fixed control. Open it from a checkout to try the ones that respond to hover, focus or typing. A still can't show a defect that only appears on interaction, at another width, or over time, so some pairs look alike.
 
@@ -9,7 +9,7 @@ The pictures are screenshots of `fixtures/specimens.html`, which holds every rul
 | Check | Rules |
 | :-- | --: |
 | Source pattern | 15 |
-| Rendered measurement | 111 |
+| Rendered measurement | 113 |
 | Accessibility engine | 11 |
 | Scripted interaction | 116 |
 | Human judgment | 33 |
@@ -27,7 +27,7 @@ A source pattern is a search over the changed files. A rendered measurement read
 | [Forms](#forms) | 12 | Inputs that make people guess, retype, or fail. |
 | [Buttons and controls](#buttons-and-controls) | 11 | Actions that are hard to find, hit, or trust. |
 | [Feedback and states](#feedback-and-states) | 10 | Empty, loading, saving, and error moments left unhandled. |
-| [Navigation and layout](#navigation-and-layout) | 15 | Wayfinding and page chrome that get in the way. |
+| [Navigation and layout](#navigation-and-layout) | 17 | Wayfinding and page chrome that get in the way. |
 | [Tables and data](#tables-and-data) | 15 | Numbers, dates, and charts that mislead or slow reading. |
 | [Anti-patterns](#anti-patterns) | 10 | Designs that work against the person using them. |
 | [Modals and overlays](#modals-and-overlays) | 10 | Layers that trap people, cover things, or throw away their work. |
@@ -677,6 +677,18 @@ The report opens in a new tab with no warning, so the Back button stops working 
 “Jump to Billing” scrolls the heading to the very top, where the sticky header covers it, so it looks like the link went somewhere random. The fix: Give jump targets scroll-margin-top equal to the header's height, so they land just below it. Checked by: scripted interaction.
 
 ![A jump link that lands under the sticky header: the defect on the left, the fix on the right](fixtures/catalog/UI-168.png)
+
+### UI-290 A destination lost among header actions
+
+A plain label beside buttons looks like status text. Opening it can leave the navigation with no current view. The fix: Put peer destinations together. Give a separate link a visible cue at rest and mark the current view where people navigate. Checked by: rendered measurement.
+
+![A destination lost among header actions: the defect on the left, the fix on the right](fixtures/catalog/UI-290.png)
+
+### UI-291 A whole workspace squeezed to reading width
+
+Capping search and results at paragraph width leaves room unused and pushes choices down the page. The fix: Use the frame for browsing and constrain the prose inside it. On phones stack the regions. Checked by: rendered measurement.
+
+![A whole workspace squeezed to reading width: the defect on the left, the fix on the right](fixtures/catalog/UI-291.png)
 
 ## Tables and data
 

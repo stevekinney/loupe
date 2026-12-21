@@ -2000,5 +2000,19 @@
     "category": "forms",
     "tier": "judgment",
     "card": "references/forms.md"
+  },
+  {
+    "id": "UI-290",
+    "title": "A destination lost among header actions",
+    "category": "navigation",
+    "tier": "dom",
+    "card": "references/navigation.md"
+  },
+  {
+    "id": "UI-291",
+    "title": "A whole workspace squeezed to reading width",
+    "category": "navigation",
+    "tier": "dom",
+    "card": "references/navigation.md"
   }
 ]

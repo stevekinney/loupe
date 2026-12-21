@@ -1,0 +1,225 @@
+import type { ProbeResult } from "./types";
+
+// These run inside the page. Keep every comparison local to one app frame.
+export function checkDestinations(root: Element): ProbeResult {
+  const visible = (node: Element) =>
+    node.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) &&
+    node.getBoundingClientRect().width > 0 &&
+    node.getBoundingClientRect().height > 0;
+  const transparent = (color: string) =>
+    color === "transparent" ||
+    /^(?:rgba|hsla)\(.+,\s*0\)$|\/\s*0%?\)$/.test(color);
+  const hasCue = (node: Element) => {
+    const style = getComputedStyle(node);
+    return (
+      !transparent(style.backgroundColor) ||
+      style.backgroundImage !== "none" ||
+      style.boxShadow !== "none" ||
+      style.textDecorationLine.includes("underline") ||
+      Array.from(node.querySelectorAll("span, u, strong, em")).some(
+        (child) =>
+          visible(child) &&
+          getComputedStyle(child).textDecorationLine.includes("underline"),
+      ) ||
+      ["top", "right", "bottom", "left"].some(
+        (side) =>
+          parseFloat(style.getPropertyValue(`border-${side}-width`)) > 0 &&
+          !transparent(style.getPropertyValue(`border-${side}-color`)),
+      ) ||
+      node.matches("svg, img, [role=img]") ||
+      Array.from(node.querySelectorAll("svg, img, [role=img]")).some(visible)
+    );
+  };
+  const navigation = 'nav, [role="navigation"], [role="tablist"]';
+  const actions =
+    'a[href], button, [role="link"], [role="button"], [role="tab"], [role="radio"], select';
+  const bars = Array.from(root.querySelectorAll(navigation));
+  if (root.matches(navigation)) bars.unshift(root);
+  const findings = [];
+  let tested = false;
+  for (const bar of bars) {
+    if (
+      !visible(bar) ||
+      bar.closest('footer, [role="contentinfo"], [role="dialog"], article')
+    )
+      continue;
+    const choices = Array.from(bar.querySelectorAll(actions)).filter(visible);
+    if (choices.length < 2) continue;
+    tested = true;
+    // A selected button in the banner can't stand in for a current item in
+    // the switcher. Only infer a missing selection from explicit false states.
+    const empty = choices.every((choice) =>
+      choice.matches(
+        '[aria-checked="false"], [aria-selected="false"], [aria-pressed="false"]',
+      ),
+    );
+    const frame = bar.closest('nav, [role="navigation"]') ?? bar;
+    if (bar !== frame && root.contains(frame)) continue;
+    const banner = frame.closest('header, [role="banner"]');
+    const parent = frame.parentElement;
+    if (!parent || !root.contains(parent)) continue;
+    const headers =
+      banner && root.contains(banner)
+        ? [banner]
+        : parent.querySelectorAll(':scope > header, :scope > [role="banner"]');
+    for (const header of headers) {
+      if (!visible(header)) continue;
+      const items = Array.from(header.querySelectorAll(actions)).filter(
+        (item) =>
+          !item.closest(navigation) &&
+          !item.matches(':disabled, [aria-disabled="true"]') &&
+          visible(item),
+      );
+      for (const item of items) {
+        if (
+          !item.matches(
+            'a[href], [role="link"], [aria-pressed], [aria-current], [aria-controls]',
+          ) ||
+          item.matches(
+            '[aria-haspopup], [aria-expanded], [download], [target="_blank"]',
+          )
+        )
+          continue;
+        // SVG links and icon-only actions have no visible HTML text to mistake for a label.
+        if (!(item instanceof HTMLElement)) continue;
+        const label = item.innerText.trim().replace(/\s+/g, " ");
+        if (!label) continue;
+        const element = `${item.localName} "${label.slice(0, 60)}"`;
+        if (
+          empty &&
+          item.matches(
+            '[aria-pressed="true"], [aria-current]:not([aria-current="false"])',
+          )
+        ) {
+          findings.push({
+            element,
+            message: `Active header destination outside navigation. All ${choices.length} choices are unselected. Show the current view in the same group as its peers.`,
+          });
+          continue;
+        }
+        if (
+          hasCue(item) ||
+          item.closest('h1, h2, [role="heading"]') ||
+          item.querySelector("h1, h2, [role=heading]")
+        )
+          continue;
+        const rect = item.getBoundingClientRect();
+        const peers = items.filter((peer) => {
+          if (peer === item || !item.parentElement?.contains(peer))
+            return false;
+          const other = peer.getBoundingClientRect();
+          return other.top < rect.bottom && other.bottom > rect.top;
+        });
+        if (peers.length >= 2 && peers.every(hasCue)) {
+          findings.push({
+            element,
+            message: `Only text destination without a visible cue beside ${peers.length} styled header controls. Group it with navigation or give it a visible resting state.`,
+          });
+        }
+      }
+    }
+  }
+  if (!tested)
+    return {
+      status: "not-applicable",
+      reason: "No visible multi-choice navigation in scope.",
+    };
+  return findings.length ? { status: "fail", findings } : { status: "pass" };
+}
+
+export function checkCollectionWidth(root: Element): ProbeResult {
+  const visible = (node: Element) =>
+    node.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) &&
+    node.getBoundingClientRect().width > 0 &&
+    node.getBoundingClientRect().height > 0;
+  const searches = root.querySelectorAll<HTMLInputElement>(
+    'input[type="search"], [role="searchbox"], input[type="text"], input:not([type])',
+  );
+  const inspected = new Set<Element>();
+  const findings = [];
+  for (const field of searches) {
+    if (
+      !visible(field) ||
+      field.closest('article, dialog, [role="dialog"], aside, footer')
+    )
+      continue;
+    const name = [
+      field.getAttribute("aria-label"),
+      field.placeholder,
+      ...Array.from(field.labels ?? [], (label) => label.innerText),
+      ...(field.getAttribute("aria-labelledby") ?? "")
+        .split(/\s+/)
+        .map((id) => document.getElementById(id)?.textContent),
+    ].join(" ");
+    if (
+      !field.matches('input[type="search"], [role="searchbox"]') &&
+      !field.closest('search, [role="search"]') &&
+      !/\b(search|filter|find)\b/i.test(name)
+    )
+      continue;
+
+    // Compare a whole collection with its own preceding chrome. A narrow
+    // search box or article inside a full-width workspace is fine.
+    for (
+      let region = field.parentElement;
+      region && region !== root;
+      region = region.parentElement
+    ) {
+      if (region.matches('header, [role="banner"]')) break;
+      if (region.matches('nav, [role="navigation"]')) continue;
+      const parent = region.parentElement;
+      if (!parent) break;
+      const area = region.getBoundingClientRect();
+      const frame = Array.from(parent.children).find(
+        (sibling) =>
+          sibling.matches(
+            'header, nav, [role="banner"], [role="navigation"], [role="tablist"]',
+          ) &&
+          sibling.getBoundingClientRect().bottom <= area.top + 1 &&
+          sibling.getBoundingClientRect().width >= 960 &&
+          visible(sibling),
+      );
+      if (!frame) continue;
+      if (inspected.has(region)) break;
+      const results = region.querySelectorAll(
+        'article, [role="article"], [role="row"], tbody tr, li, [role="listitem"], [role="option"], nav button, nav a[href], [role="navigation"] [role="link"]',
+      );
+      let count = 0;
+      for (const result of results) {
+        if (
+          result.parentElement?.closest(
+            'article, [role="article"], li, [role="listitem"]',
+          )
+        )
+          continue;
+        if (visible(result) && ++count === 2) break;
+      }
+      if (count < 2) continue;
+      inspected.add(region);
+      const bounds = frame.getBoundingClientRect();
+      const left = area.left - bounds.left;
+      const right = bounds.right - area.right;
+      if (
+        area.width < bounds.width * 0.6 &&
+        Math.min(left, right) >= 192 &&
+        Math.abs(left - right) <= 16
+      ) {
+        findings.push({
+          element:
+            region.getAttribute("aria-label") ||
+            region.querySelector("h1,h2,h3")?.textContent?.trim() ||
+            region.localName,
+          message: `Search and results occupy ${Math.round(area.width)}px of a ${Math.round(bounds.width)}px frame with ${Math.round(left)}px and ${Math.round(right)}px gutters. Use the space for browsing and limit line length inside the detail.`,
+        });
+      }
+      break;
+    }
+  }
+  if (!inspected.size)
+    return {
+      status: "not-applicable",
+      reason:
+        "No searchable collection with wide sibling navigation or header in scope.",
+    };
+  return findings.length ? { status: "fail", findings } : { status: "pass" };
+}

@@ -111,3 +111,17 @@ Wayfinding and page chrome that get in the way. Each rule names the defect, the 
 - **Check** (Scripted interaction): With a sticky header present, click each in-page a[href^="#"] link in Playwright, wait for scrolling to settle, and compare the target's top with the header's bottom.
 - **Passes when**: For each jump link: target getBoundingClientRect().top >= sticky header getBoundingClientRect().bottom (0 px tolerance) after scroll settles.
 - **Also**: stylelint: declaration-property-value-allowed-list for scroll-margin-top
+
+### UI-290 A destination lost among header actions
+
+- **Why it fails**: A plain label beside buttons looks like status text. Opening it can leave the navigation with no current view.
+- **Fix**: Put peer destinations together. Give a separate link a visible cue at rest and mark the current view where people navigate.
+- **Check** (Rendered measurement): Compare a header’s text links and view switches with their row and sibling navigation. Look for an underline, icon, fill, shadow or border.
+- **Passes when**: No lone unmarked destination beside two or more styled controls. No active header destination while every navigation choice explicitly reports false.
+
+### UI-291 A whole workspace squeezed to reading width
+
+- **Why it fails**: Capping search and results at paragraph width leaves room unused and pushes choices down the page.
+- **Fix**: Use the frame for browsing and constrain the prose inside it. On phones stack the regions.
+- **Check** (Rendered measurement): Compare a searchable collection of two or more items with a sibling header or navigation above it.
+- **Passes when**: In a frame at least 960px wide, a collection under 60% wide must not leave two gutters of at least 192px that differ by 16px or less.

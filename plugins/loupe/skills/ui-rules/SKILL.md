@@ -6,7 +6,7 @@ description: Use while designing, writing, or editing user-interface code, style
 
 # Interface rules
 
-This skill holds 286 rules for interface work, one per known defect, grouped into reference cards by area. Each rule says why the defect fails, what the fix does, and how to check for it, with a pass condition you can measure or a question a reviewer can answer.
+This skill holds 288 rules for interface work, one per known defect, grouped into reference cards by area. Each rule says why the defect fails, what the fix does, and how to check for it, with a pass condition you can measure or a question a reviewer can answer.
 
 ## Precedence
 
@@ -60,7 +60,7 @@ These cards say what must be true of the result. They don't teach how to build a
 | [Forms](references/forms.md) | 12 | Inputs that make people guess, retype, or fail. |
 | [Buttons and controls](references/controls.md) | 11 | Actions that are hard to find, hit, or trust. |
 | [Feedback and states](references/feedback.md) | 10 | Empty, loading, saving, and error moments left unhandled. |
-| [Navigation and layout](references/navigation.md) | 15 | Wayfinding and page chrome that get in the way. |
+| [Navigation and layout](references/navigation.md) | 17 | Wayfinding and page chrome that get in the way. |
 | [Tables and data](references/data.md) | 15 | Numbers, dates, and charts that mislead or slow reading. |
 | [Anti-patterns](references/patterns.md) | 10 | Designs that work against the person using them. |
 | [Modals and overlays](references/modals.md) | 10 | Layers that trap people, cover things, or throw away their work. |
