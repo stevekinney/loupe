@@ -1,3 +1,4 @@
+import { observeControls } from "./observations";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { type Browser, chromium } from "playwright";
 import { runProbes, selectProbes } from "../cli/run-probes";
@@ -57,6 +58,34 @@ async function runProbe(html: string, submitFirst: boolean, id = "UI-050", scope
     await page.close();
   }
 }
+
+const insetList = (rows: string) => `<!doctype html><ul style="margin:0;padding:0;list-style:none">${rows}</ul>`;
+
+test("UI-012 allows balanced outer caps but catches an interior inset mismatch", async () => {
+  const balanced = insetList(
+    `<li style="padding:8px 8px 2px">One</li><li style="padding:2px 8px 8px">Two</li>`,
+  );
+  expect(await runProbe(balanced, false, "UI-012")).toEqual({ status: "pass" });
+  const mismatched = insetList(
+    `<li style="padding:8px 8px 2px">One</li><li style="padding:2px 12px 8px">Two</li>`,
+  );
+  expect((await runProbe(mismatched, false, "UI-012")).status).toBe("fail");
+  const interior = insetList(
+    `<li style="padding:8px 8px 2px">One</li><li style="padding:2px 8px">Two</li><li style="padding:2px 8px 8px">Three</li>`,
+  );
+  expect(await runProbe(interior, false, "UI-012")).toEqual({ status: "pass" });
+  const interiorMismatch = insetList(
+    `<li style="padding:8px 8px 2px">One</li><li style="padding:2px 8px 4px">Two</li><li style="padding:2px 8px 8px">Three</li>`,
+  );
+  expect((await runProbe(interiorMismatch, false, "UI-012")).status).toBe("fail");
+});
+
+test("UI-024 budgets shell and content regions independently without splitting nested navigation", async () => {
+  const repeated = Array.from({ length: 7 }, (_, index) => `<span style="font-size:${10 + index}px;font-weight:${400 + index}">Item</span>`).join("");
+  expect((await runProbe(`<header>${repeated}</header><main><nav>${repeated}</nav></main>`, false, "UI-024")).status).toBe("fail");
+  const six = Array.from({ length: 6 }, (_, index) => `<span style="font-size:${10 + index}px;font-weight:${400 + index}">Item</span>`).join("");
+  expect(await runProbe(`<header><span style="font-size:12px">Shell</span></header><main><nav>${six}</nav></main>`, false, "UI-024")).toEqual({ status: "pass" });
+});
 
 test("UI-050 passes a form whose error was already showing from a submit", async () => {
   expect(await runProbe(form("touched"), true)).toEqual({ status: "pass" });
@@ -800,6 +829,40 @@ test("UI-280 passes buttons side by side in one row, even at both ends of it", a
   expect(await runProbe(row, false, "UI-280")).toEqual({ status: "pass" });
 });
 
+test("UI-280 leaves a disclosure heading and its copy action alone when collapsed or expanded", async () => {
+  const fixture = (hidden: boolean) =>
+    page(
+      `<section class="card"><div><button aria-expanded="${!hidden}" aria-controls="clipboard">Sound-design clipboard</button></div><div id="clipboard" ${hidden ? "hidden" : ""}><p>Copy settings within this session.</p><button>Copy confirmed settings</button></div></section>`,
+    );
+  expect((await runProbe(fixture(true), false, "UI-280")).status).not.toBe("fail");
+  expect((await runProbe(fixture(false), false, "UI-280")).status).not.toBe("fail");
+});
+
+test("UI-280 separates parallel columns but still checks every row inside each", async () => {
+  const columns = (edge: string) => page(
+    `<section class="card" style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+      <div><button>Edit A</button><p>A</p><div style="text-align:${edge}"><button>Cancel A</button></div></div>
+      <div style="text-align:right"><p>B details</p><button>Edit B</button></div>
+    </section>`,
+  );
+  expect(await runProbe(columns("left"), false, "UI-280")).toEqual({ status: "pass" });
+  expect((await runProbe(columns("right"), false, "UI-280")).status).toBe("fail");
+});
+
+test("UI-280 still catches drifting actions inside an expanded panel", async () => {
+  const expanded = page(
+    `<section class="card"><button aria-expanded="true" aria-controls="panel">Details</button><div id="panel"><div><button>Apply setting</button></div><div style="text-align:right"><button>Choose another</button></div></div></section>`,
+  );
+  expect((await runProbe(expanded, false, "UI-280")).status).toBe("fail");
+});
+
+test("UI-280 does not discard an aria-expanded action that is part of an action group", async () => {
+  const actions = page(
+    `<section class="card"><div><button aria-expanded="true">Show options</button></div><div style="text-align:right"><button>Save plan</button></div></section>`,
+  );
+  expect((await runProbe(actions, false, "UI-280")).status).toBe("fail");
+});
+
 test("UI-280 leaves an icon-only menu button and a button in another container alone", async () => {
   const menu = page(
     `<section class="card"><div style="text-align:right"><button aria-label="More"><svg width="16" height="16"></svg></button></div><div><button>Edit plan</button> <button>Cancel plan</button></div></section>`,
@@ -1303,6 +1366,44 @@ test("UI-290 distinguishes a displaced current destination from an unrelated act
   expect((await runProbe(screen(true), false, "UI-290")).status).toBe("pass");
 });
 
+test("UI-290 catches selected segmented links that steal the navigation inset", async () => {
+  const screen = (links: string) => `<nav style="display:flex;gap:2px;padding:3px;border:1px solid #ccc;background:#eee">${links}</nav>`;
+  const broken = '<a href="/live" aria-current="page" style="margin-left:-4px;background:#fff;padding:8px 16px">Live</a><a href="/library" style="padding:8px 16px">Library</a>';
+  expect((await runProbe(screen(broken), false, "UI-290")).status).toBe("fail");
+  const balanced = '<a href="/live" aria-current="page" style="background:#fff;padding:8px 16px">Live</a><a href="/library" style="padding:8px 16px">Library</a>';
+  expect(await runProbe(screen(balanced), false, "UI-290")).toEqual({ status: "pass" });
+  for (const container of ["article", 'div role="dialog"']) {
+    const nested = (links: string) => `<${container}>${screen(links)}</${container.split(" ")[0]}>`;
+    expect((await runProbe(nested(broken), false, "UI-290")).status).toBe("fail");
+    expect((await runProbe(nested(balanced), false, "UI-290")).status).toBe("pass");
+  }
+  const plain = '<a href="/live" aria-current="page" style="padding:8px 16px">Live</a><a href="/library" style="padding:8px 16px">Library</a>';
+  expect(await runProbe(screen(plain), false, "UI-290")).toEqual({ status: "pass" });
+});
+
+test("UI-290 measures a scrolled selected item against the full tab strip", async () => {
+  const page = await browser.newPage();
+  const scope = page.locator("body");
+  const probe = allProbes.find((candidate) => candidate.id === "UI-290")!;
+  try {
+    for (const direction of ["ltr", "rtl"]) for (const nested of [false, true]) {
+      const frame = "display:flex;width:128px;overflow:auto";
+      const items = '<a href="/first" aria-current="page" style="flex:none;width:96px;background:gold">First</a><a href="/second" style="flex:none;width:96px">Second</a>';
+      const strip = nested ? `<div style="${frame}">${items}</div>` : items;
+      await page.setContent(`<nav dir="${direction}" style="padding:6px;${nested ? "width:128px" : frame}">${strip}</nav>`);
+      const distance = await page.locator(nested ? "nav > div" : "nav").evaluate((element) => {
+        element.scrollLeft = getComputedStyle(element).direction === "rtl" ? -38 : 38;
+        return element.scrollLeft;
+      });
+      expect(Math.abs(distance)).toBe(38);
+      const check = () => probe.run({ page, scope, mode: "fixture" });
+      expect((await check()).status).toBe("pass");
+      await page.locator("a").first().evaluate((first) => { first.style.marginInlineStart = "-4px"; });
+      expect((await check()).status).toBe("fail");
+    }
+  } finally { await page.close(); }
+});
+
 test("UI-291 compares a searchable collection to its own frame, leaving reading columns alone", async () => {
   const search = '<input type="search" aria-label="Filter releases">';
   const results = '<article>November</article><article>October</article>';
@@ -1325,4 +1426,354 @@ test("UI-291 compares a searchable collection to its own frame, leaving reading 
     screen('<article style="max-width:40em;margin:auto">Long article</article>', 1120),
     screen('<div style="display:grid;grid-template-columns:1fr 1fr"><section>' + search + results + '</section><aside>Preview</aside></div>',1120),
   ]) expect((await runProbe(html, false, "UI-291")).status).not.toBe("fail");
+});
+
+test("UI-013 measures disabled peer actions against the input rather than its label", async () => {
+  const row = (align: string) => `<div style="display:flex;align-items:${align}">
+    <div><label for="rate" style="display:block;line-height:20px">Rate</label><input style="height:28px" id="rate"></div>
+    <button disabled style="height:28px">Apply rate</button></div>`;
+  for (const align of ["center", "flex-start"]) {
+    expect((await runProbe(row(align), false, "UI-013")).status).toBe("fail");
+  }
+  expect((await runProbe(row("flex-start").replace("20px", "40px"), false, "UI-013")).status).toBe("fail");
+  expect((await runProbe(row("flex-start").replace("display:flex", "display:flex;flex-wrap:wrap;width:180px"), false, "UI-013")).status).not.toBe("fail");
+  expect((await runProbe(row("end"), false, "UI-013")).status).toBe("pass");
+  for (const type of ["submit", "button", "reset", "image"]) {
+    const native = (align: string) => row(align).replace(/<button.*?<\/button>/,
+      `<input type="${type}" ${type === "image" ? 'alt="Apply rate"' : 'value="Apply rate"'} style="height:28px;width:96px">`);
+    const broken = await runProbe(native("center"), false, "UI-013");
+    expect(broken.status).toBe("fail");
+    if (broken.status === "fail") expect(broken.findings[0]?.message).toContain("Apply rate");
+    expect((await runProbe(native("end"), false, "UI-013")).status).toBe("pass");
+  }
+});
+
+test("UI-024 counts loose content and all related sections inside app roots", async () => {
+  const six = [10,11,12,13,14,15].map((size) => `<section style="font-size:${size}px">Details</section>`).join("");
+  const app = (extra: string) => `<div><nav style="font-size:20px">Home</nav><main>${six}</main>${extra}</div>`;
+  expect((await runProbe(app(""), false, "UI-024")).status).toBe("pass");
+  expect((await runProbe(app("Footer copy"), false, "UI-024")).status).toBe("fail");
+  expect((await runProbe("<header></header>", false, "UI-024")).status).toBe("not-applicable");
+});
+
+test("UI-292 detects interface middle dots in rendered text, attributes, options and pseudo-elements", async () => {
+  for (const defect of ["<p>East &middot; West</p>", '<div aria-label="Item·Detail"></div>',
+    '<select><option>Top · North</option></select>', '<style>span::after{content:"·"}</style><span>Tools</span>',
+    '<div contenteditable aria-label="Editor · notes">Hello</div>',
+    '<div contenteditable><p contenteditable="false">Pinned · help</p></div>',
+    '<textarea placeholder="Notes · optional"></textarea>', '<textarea aria-label="Name · Role"></textarea>',
+    '<textarea title="Name · Role"></textarea>', '<input placeholder="Hello · World">']) {
+    expect((await runProbe(defect, false, "UI-292")).status).toBe("fail");
+  }
+  expect((await runProbe('<script>let mark = "·"</script><p hidden>Old · copy</p><input value="user · text"><textarea>user · text</textarea><p>Details for East</p>', false, "UI-292")).status).toBe("pass");
+  expect((await runProbe('<div contenteditable>Title · text<p><span>Edited · content</span></p></div>', false, "UI-292")).status).toBe("pass");
+  expect((await runProbe('<div style="display:contents">East · West</div>', false, "UI-292")).status).toBe("fail");
+  expect((await runProbe('<div style="display:contents;visibility:hidden">Old · copy</div>', false, "UI-292")).status).toBe("pass");
+  for (const style of ["display:none", "visibility:hidden", "opacity:0", "visibility:visible"]) {
+    const expected = style === "visibility:visible" ? "fail" : "pass";
+    for (const item of [`<option style="${style}">Old · item</option>`,
+      `<optgroup style="${style}" label="Group"><option>Old · item</option></optgroup>`,
+      `<optgroup style="${style}" label="Old · group"><option>Other</option></optgroup>`]) {
+      expect((await runProbe(`<select><option>New</option>${item}</select>`, false, "UI-292")).status).toBe(expected);
+    }
+  }
+  for (const pseudo of ["before", "after"]) {
+    const generated = (opacity: number) => `<style>p::${pseudo}{content:"·";opacity:${opacity}}</style><p>Details</p>`;
+    expect((await runProbe(generated(0), false, "UI-292")).status).toBe("pass");
+    expect((await runProbe(generated(0.8), false, "UI-292")).status).toBe("fail");
+  }
+  expect((await runProbe('<div style="display:contents"><span style="display:contents">East · West</span></div>', false, "UI-292")).status).toBe("fail");
+  expect((await runProbe('<div hidden><span style="display:contents">Old · copy</span></div>', false, "UI-292")).status).toBe("pass");
+});
+
+test("UI-293 expects relevant actions inside an empty collection and keeps active filters recoverable", async () => {
+  const page = await browser.newPage();
+  const probe = allProbes.find((candidate) => candidate.id === "UI-293")!;
+  const scope = page.locator("body");
+  const inspect = async (html: string) => {
+    await page.setContent(html);
+    return probe.run({ page, scope, mode: "fixture" });
+  };
+  try {
+    const empty = `<main><header><button>Add</button></header><section><input type="search"><p>No saved projects yet. Add one.</p></section></main>`;
+    expect((await inspect(empty)).status).toBe("fail");
+    const collection = "<div><h2>No projects yet.</h2><button>Create project</button></div>";
+    for (const region of ["section", "header", "nav", "aside"]) for (const value of ["", "active"]) {
+      const other = `<${region}><input type="search" value="${value}"></${region}>`;
+      expect((await inspect(`<main>${other}${collection}</main>`)).status).toBe("pass");
+      expect((await inspect(`<main>${other}<input type="search">${collection}</main>`)).status).toBe("fail");
+    }
+    expect((await inspect(`<main><input type="search" hidden value="active">${collection}</main>`)).status).toBe("pass");
+    const toolbar = '<section><div role="toolbar"><button>Clear filters</button></div><h2>No results found</h2></section>';
+    expect((await inspect(toolbar)).status).toBe("pass");
+    for (const invalid of [
+      toolbar.replace("Clear filters", "Reset password"),
+      toolbar.replace("<button>", "<button disabled>"),
+      toolbar.replace("<section>", "<section><header>").replace("</div>", "</div></header>"),
+      toolbar.replace("<section>", "<main>").replace("</div>", "</div><section>").replace("</section>", "</section></main>"),
+      toolbar.replace("No results found", "No saved items yet"),
+    ]) expect((await inspect(invalid)).status).toBe("fail");
+    const filtered = '<section><input type="search"><h2>No matching projects found</h2><button>Clear filters</button></section>';
+    expect((await inspect(filtered)).status).toBe("pass");
+    expect((await inspect(filtered.replace("<button>", "<button disabled>"))).status).toBe("fail");
+    expect((await inspect("<section><h2>No saved projects yet</h2><button>Create project</button></section>")).status).toBe("pass");
+    for (const message of ["Nothing here yet", "Your library is empty", "No projects yet."]) {
+      expect((await inspect(`<section><h2>${message}</h2></section>`)).status).toBe("fail");
+      expect((await inspect(`<section><h2>${message}</h2><button>Create project</button></section>`)).status).toBe("pass");
+      expect((await inspect(`<section><h2>${message}</h2><button disabled>Create project</button></section>`)).status).toBe("fail");
+    }
+    expect((await inspect('<section><h2>No matching sounds</h2><button>Help</button></section>')).status).toBe("fail");
+    expect((await inspect('<section><p>No matching files</p><button aria-label="Reset filters"></button></section>')).status).toBe("pass");
+    for (const [notice, type, action] of [
+      ["No saved projects yet", "button", 'value="Create project"'],
+      ["No saved projects yet", "submit", 'value="Import project"'],
+      ["No matching files", "reset", 'value="Reset filters"'],
+      ["No saved projects yet", "image", 'alt="Add project"'],
+    ]) {
+      const view = `<section><h2>${notice}</h2><input type="${type}" ${action}></section>`;
+      expect((await inspect(view)).status).toBe("pass");
+      expect((await inspect(view.replace("<input", "<input disabled"))).status).toBe("fail");
+    }
+    for (const field of ["<select><option>Open</option></select>", "<input type=checkbox checked>"]) {
+      const result = `<section>${field}<h2>No projects found</h2><button>Clear filters</button></section>`;
+      expect((await inspect(result)).status).toBe("pass");
+      expect((await inspect(result.replace("Clear filters", "Reset password"))).status).toBe("fail");
+      expect((await inspect(result.replace("<button>", "<button disabled>"))).status).toBe("fail");
+      expect((await inspect(result.replace("No projects found", "No projects yet"))).status).toBe("fail");
+    }
+    for (const graphic of [
+      '<img src="data:," alt="Create project">',
+      '<svg width="24" height="24"><title>Create project</title><circle r="8"/></svg>',
+      '<span role="img" aria-label="Create project">+</span>',
+    ]) {
+      const panel = `<section><h2>No projects yet.</h2><button>${graphic}</button></section>`;
+      expect((await inspect(panel)).status).toBe("pass");
+      for (const invalid of [
+        panel.replace("<button>", '<button aria-label="Help">'),
+        panel.replace("<button>", "<button disabled>"),
+        panel.replace("<button>", '<button><span aria-hidden="true">').replace("</button>", "</span></button>"),
+      ]) expect((await inspect(invalid)).status).toBe("fail");
+    }
+    const members = "<section><h2>No members yet</h2><button>Invite people</button></section>";
+    expect((await inspect(members)).status).toBe("pass");
+    expect((await inspect(members.replace("<button>", "<button disabled>"))).status).toBe("fail");
+    expect((await inspect(members.replace("No members yet", "No matching members"))).status).toBe("fail");
+    const nested = "<main><div><div><h2>No projects yet.</h2></div><button>Create project</button></div></main>";
+    expect((await inspect(nested)).status).toBe("pass");
+    expect((await inspect(nested.replace("<button>", "<header><button>").replace("</button>", "</button></header>"))).status).toBe("fail");
+    expect((await inspect("<p>No projects yet.</p>")).status).toBe("fail");
+    expect((await inspect("<p>No changes yet.</p>")).status).toBe("not-applicable");
+  } finally {
+    await page.close();
+  }
+});
+
+test("UI-167 keeps announced internal navigation in the same tab but allows external reference documents", async () => {
+  const probe = allProbes.find((probe) => probe.id === "UI-167")!;
+  const page = await browser.newPage();
+  try {
+    await page.route("https://example.org/**", (route) => route.fulfill({ contentType: "text/html", body: "<nav></nav>" }));
+    await page.goto("https://example.org/");
+    for (const [href, expected] of [["/help","fail"],["https://other.example/help","pass"],["/manual.pdf","pass"]] as const) {
+      await page.setContent(`<nav><a target="_blank" href="${href}">Open in new tab</a></nav>`);
+      expect((await probe.run({ page, scope: page.locator("body"), mode: "fixture" })).status).toBe(expected);
+    }
+  } finally { await page.close(); }
+});
+
+test("UI-046 needs actual label pressure or a matched large menu in another state", async () => {
+  const menu = (width: number, choices: string[], label = "Scope") => `<select aria-label="${label}" id="scope" style="width:${width}px">${choices.map((name) => `<option>${name}</option>`).join("")}</select>`;
+  const long = ["All sources", "Connected device", "Imported files and snapshots"];
+  expect((await runProbe(menu(200, long), false, "UI-046")).status).toBe("pass");
+  expect((await runProbe(menu(600, long), false, "UI-046")).status).toBe("fail");
+  expect((await runProbe(menu(42, ["On", "Off"]), false, "UI-046")).status).toBe("fail");
+  const probe = allProbes.find((probe) => probe.id === "UI-046")!;
+  const page = await browser.newPage();
+  try {
+    const scope = page.locator("body");
+    await page.route("https://example.org/**", (route) => route.fulfill({ contentType: "text/html", body: "<main></main>" }));
+    await page.goto("https://example.org/overview");
+    await page.setContent(menu(200, ["One", "Two", "Three", "Four", "Five"]));
+    const peer = await scope.evaluate(observeControls);
+    for (const label of ["Scope", "Channel"]) {
+      await page.setContent(menu(200, ["One", "Two"], label));
+      expect((await probe.run({ page, scope, mode: "fixture" })).status).toBe("fail");
+      expect((await probe.run({ page, scope, mode: "fixture", peers: [peer] })).status).toBe(label === "Scope" ? "pass" : "fail");
+    }
+    await page.goto("https://example.org/inbox");
+    await page.setContent(menu(200, ["One", "Two"]));
+    expect((await probe.run({ page, scope, mode: "fixture", peers: [peer] })).status).toBe("fail");
+  } finally { await page.close(); }
+});
+
+test("UI-290 compares the same switcher across views without treating normal content changes as jumps", async () => {
+  const tab = (second: boolean, space: number) => `<nav role="tablist" style="padding-bottom:${space}px">
+    <button role="tab" aria-selected="${!second}">Schedule</button><button role="tab" aria-selected="${second}">Inbox</button></nav>`;
+  const page = await browser.newPage();
+  const probe = allProbes.find((probe) => probe.id === "UI-290")!;
+  try {
+    const scope = page.locator("nav");
+    await page.route("https://example.org/**", (route) => route.fulfill({ contentType: "text/html", body: "<main></main>" }));
+    await page.goto("https://example.org/overview");
+    await page.setContent(tab(false, 4));
+    const peer = await scope.evaluate(observeControls);
+    expect(peer.bars).toHaveLength(1);
+    await page.goto("https://example.org/inbox");
+    for (const second of [true, false]) for (const space of [4, 8]) {
+      await page.setContent(tab(second, space) + "<main>Messages</main>");
+      expect((await probe.run({ page, scope, mode: "fixture", peers: [peer] })).status).toBe(space === 4 ? "pass" : "fail");
+    }
+    const body = page.locator("body");
+    for (const [top, bottom] of [["header", "footer"], ["div", "div"]]) {
+      const pair = (gap: number) => `<${top}>${tab(false, 4)}</${top}><${bottom}>${tab(false, gap)}</${bottom}>`;
+      await page.setContent(pair(20));
+      const repeated = await body.evaluate(observeControls);
+      expect(repeated.bars).toHaveLength(2);
+      for (const gap of [20, 24]) {
+        await page.setContent(pair(gap));
+        const result = await probe.run({ page, scope: body, mode: "fixture", peers: [repeated] });
+        expect(result.status).toBe(gap === 20 ? "pass" : "fail");
+      }
+    }
+  } finally { await page.close(); }
+});
+
+test("UI-290 distinguishes scrolling to the active tab from layout movement", async () => {
+  const page = await browser.newPage();
+  const probe = allProbes.find((candidate) => candidate.id === "UI-290")!;
+  try {
+    const scope = page.locator("body");
+    for (const nested of [false, true]) {
+      const tabs = (second: boolean, gap: number) => {
+        const strip = `<div style="display:flex;width:max-content;margin-left:${gap}px">
+          <button role="tab" aria-selected="${!second}" style="width:120px">Schedule</button>
+          <button role="tab" aria-selected="${second}" style="width:120px">Inbox</button></div>`;
+        const overflow = 'style="width:150px;overflow:auto"';
+        return nested ? `<nav><div ${overflow}>${strip}</div></nav>` : `<nav ${overflow}>${strip}</nav>`;
+      };
+      await page.setContent(tabs(false, 0));
+      const peer = await scope.evaluate(observeControls);
+      expect(peer.bars).toHaveLength(1);
+      for (const gap of [0, 6]) {
+        await page.setContent(tabs(true, gap));
+        const distance = await page.locator(nested ? "nav > div" : "nav").evaluate((node) => {
+          node.scrollLeft = node.scrollWidth;
+          return node.scrollLeft;
+        });
+        expect(distance).toBeGreaterThan(0);
+        const result = await probe.run({ page, scope, mode: "fixture", peers: [peer] });
+        expect(result.status).toBe(gap ? "fail" : "pass");
+      }
+    }
+  } finally { await page.close(); }
+});
+
+test("UI-290 distinguishes page and panel scrolling from moving fixed, sticky or in-flow navigation", async () => {
+  const page = await browser.newPage();
+  const probe = allProbes.find((candidate) => candidate.id === "UI-290")!;
+  const scope = page.locator("body");
+  try {
+    for (const position of ["fixed", "sticky", "static"]) {
+      for (const nested of [false, true]) {
+        const tabs = '<nav role="tablist"><button role="tab" aria-selected="true">Schedule</button><button role="tab">Inbox</button></nav>';
+        const header = nested ? `<header style="position:${position};top:0">${tabs}</header>`
+          : tabs.replace("<nav", `<nav style="position:${position};top:0;width:100%"`);
+        await page.setContent(`<!doctype html><style>body{margin:0}</style>
+          <div id="frame" style="${nested ? "height:300px;overflow:auto" : ""}">
+          <div style="height:24px"></div>${header}<div style="height:1800px"></div></div>`);
+        const scrolled = await page.evaluate((nested) => {
+          window.scrollTo(0, 0);
+          const frame = nested ? document.getElementById("frame")! : document.scrollingElement!;
+          frame.scrollTop = 0;
+          return frame.scrollTop;
+        }, nested);
+        expect(scrolled).toBe(0);
+        const peer = await scope.evaluate(observeControls);
+        expect(peer.bars).toHaveLength(1);
+        const distance = await page.evaluate((nested) => {
+          const frame = nested ? document.getElementById("frame")! : document.scrollingElement!;
+          frame.scrollTop = 100;
+          return frame.scrollTop;
+        }, nested);
+        expect(distance).toBe(100);
+        const check = () => probe.run({ page, scope, mode: "fixture", peers: [peer] });
+        expect((await check()).status).toBe("pass");
+        await page.locator("nav").evaluate((nav) => { nav.style.transform = "translateY(8px)"; });
+        expect((await check()).status).toBe("fail");
+      }
+    }
+  } finally { await page.close(); }
+});
+
+test("UI-290 keeps a primary radio navigation stable when secondary controls appear in one view", async () => {
+  const navigation = (secondary: boolean, offset: number) => `<nav aria-label="Workspace" style="display:flex;align-items:center;height:44px">
+    <div role="radiogroup" style="transform:translateY(${offset}px)"><button role="radio" aria-checked="${!secondary}">Overview</button><button role="radio" aria-checked="${secondary}">Controls</button></div>
+    ${secondary ? '<div role="radiogroup" aria-label="Mode"><button role="radio" aria-checked="true">Manual</button><button role="radio" aria-checked="false">Automatic</button></div>' : ''}</nav>`;
+  const page = await browser.newPage();
+  const probe = allProbes.find((candidate) => candidate.id === "UI-290")!;
+  try {
+    const scope = page.locator("body");
+    await page.setContent(navigation(false, 0));
+    const peer = await scope.evaluate(observeControls);
+    await page.setContent(navigation(true, 0));
+    expect((await probe.run({ page, scope, mode: "fixture", peers: [peer] })).status).toBe("pass");
+    for (const selected of [false, true]) {
+      await page.setContent('<div style="height:80px"></div>' + navigation(selected, 0));
+      expect((await probe.run({ page, scope, mode: "fixture", peers: [peer] })).status).toBe("fail");
+    }
+    await page.setContent(navigation(true, 20));
+    expect((await probe.run({ page, scope, mode: "fixture", peers: [peer] })).status).toBe("fail");
+  } finally { await page.close(); }
+});
+
+test("UI-291 finds stacked search and toggle controls with unused space in the same collection", async () => {
+  const filter = (width: number, inline: boolean) => `<main style="width:${width}px">
+    <section style="display:${inline ? "flex" : "block"};width:fit-content">
+      <input style="display:block;width:225px" type="search"><label><input type="checkbox">Pinned only</label>
+      <p>No saved documents yet.</p></section></main>`;
+  expect((await runProbe(filter(1080, false), false, "UI-291")).status).toBe("fail");
+  const related = '<label><input type="checkbox">Pinned only</label>';
+  for (const item of [
+    '<ul style="padding:0"><li><label><input type="checkbox">First document</label></li></ul>',
+    '<article><input type="checkbox" aria-label="Select first document"></article>',
+    '<div role="option"><input type="checkbox" aria-label="Pinned only"></div>',
+    '<fieldset><label><input type="checkbox">First document</label></fieldset>',
+    '<div role="row"><input type="checkbox" aria-label="Select first document"></div>',
+    '<div role="listitem"><button role="switch">Available</button></div>',
+    '<label><input type="checkbox">First document</label><label><input type="checkbox">Second document</label>',
+  ]) {
+    const results = filter(1080, false).replace(related, item);
+    expect((await runProbe(results, false, "UI-291")).status).not.toBe("fail");
+  }
+  const filters = filter(1080, false).replace(related, '<div role="search"><label><input type="checkbox">Archived</label></div>');
+  expect((await runProbe(filters, false, "UI-291")).status).toBe("fail");
+  const columns = (width: number) => filter(1080, false)
+    .replace("<section", `<div style="display:grid;grid-template-columns:${width}px 1fr"><section`)
+    .replace("</main>", "<article>Selected document</article></div></main>");
+  expect((await runProbe(columns(320), false, "UI-291")).status).not.toBe("fail");
+  expect((await runProbe(columns(690), false, "UI-291")).status).toBe("fail");
+  for (const html of [filter(320, false), filter(1080, true)])
+    expect((await runProbe(html, false, "UI-291")).status).not.toBe("fail");
+});
+
+test("UI-294 distinguishes contextual help from support actions and requires a named, visible cue", async () => {
+  for (const markup of [
+    '<button>FX order help</button><button>Add order to sound</button>',
+    '<button aria-label="Help with invoices"><span hidden>?</span></button>',
+    '<button aria-label="Help with invoices"><span style="opacity:0">?</span></button>',
+    '<span role="button" tabindex="0">Export help</span>',
+    '<button title="Help with invoices"><svg width="12" height="12"></svg></button>',
+    '<button aria-label="Export help"><svg style="display:none"><text>?</text></svg></button>',
+    '<button>?</button>',
+    '<button aria-label="Help">?</button>',
+  ]) expect((await runProbe(markup, false, "UI-294")).status).toBe("fail");
+  for (const markup of [
+    '<button aria-label="How effect order works"><span aria-hidden="true">?</span></button>',
+    '<button aria-label="Help with invoices"><svg width="16" height="16"><text y="12">?</text></svg></button>',
+    '<span id="topic">Export help</span><button aria-labelledby="topic">?</button>',
+    '<button title="Export help"><span aria-hidden="true">?</span></button>',
+    '<style>button::before{content:"?"}</style><button>Sorting help</button>',
+  ]) expect((await runProbe(markup, false, "UI-294")).status).toBe("pass");
+  const unrelated = '<nav><a href="/help">Help</a></nav><button>Contact support</button><button>Get help</button><button>Need help?</button><button hidden>Export help</button>';
+  expect((await runProbe(unrelated, false, "UI-294")).status).toBe("not-applicable");
 });

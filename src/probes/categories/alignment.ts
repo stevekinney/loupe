@@ -200,18 +200,27 @@ export const probes: Probe[] = [
           for (const items of groups.values()) {
             if (items.length < (semantic ? 2 : 3)) continue;
             lists++;
-            const tuples = new Map<string, HTMLElement>();
-            for (const item of items) {
+            const values = items.map((item) => {
               const style = getComputedStyle(item);
-              const tuple = [
-                style.paddingTop,
-                style.paddingRight,
-                style.paddingBottom,
-                style.paddingLeft,
-              ].join(" ");
-              if (!tuples.has(tuple)) tuples.set(tuple, item);
-            }
-            if (tuples.size > 1) {
+              return [style.paddingTop, style.paddingRight, style.paddingBottom, style.paddingLeft];
+            });
+            const tuples = new Set(values.map((row) => row.join(" ")));
+            if (tuples.size === 1) continue;
+            // Only the two outer edges may share a larger inset. Compare every remaining edge.
+            const boxes = items.map((item) => item.getBoundingClientRect());
+            const balanced = (start: number, end: number) => {
+              const first = values[0]!;
+              const last = values.at(-1)!;
+              if (first[start] !== last[end] || parseFloat(first[start]!) <= parseFloat(first[end]!)) return false;
+              const normal = [...first];
+              normal[start] = first[end]!;
+              return values.every((row, i) => row.every((value, side) =>
+                (i === 0 && side === start) || (i === values.length - 1 && side === end) || value === normal[side],
+              ));
+            };
+            const column = boxes.every((box, i) => !i || box.top >= boxes[i - 1]!.bottom - 1);
+            const row = boxes.every((box, i) => !i || box.left >= boxes[i - 1]!.right - 1);
+            if (!(column && balanced(0, 2)) && !(row && balanced(3, 1))) {
               findings.push({
                 message: `${items.length} sibling items have ${tuples.size} distinct padding tuples (${[...tuples.keys()].join(" | ")}), expected exactly 1`,
                 element: name(items[0]!),
@@ -252,7 +261,7 @@ export const probes: Probe[] = [
               );
             };
             const nativeFields = [
-              ...root.querySelectorAll<HTMLElement>("input,select,textarea"),
+              ...root.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>("input,select,textarea"),
             ].filter((field) => {
               if (
                 field instanceof HTMLInputElement &&
@@ -338,6 +347,43 @@ export const probes: Probe[] = [
             }
             const out: { message: string; element: string }[] = [];
             let checked = 0;
+            const actionSelector = ':is(button,[role=button],input:is([type=button],[type=submit],[type=reset],[type=image]))';
+            const caption = (action: HTMLElement) => {
+              const label = action.getAttribute("aria-label") || action.title;
+              if (label) return label;
+              if (action instanceof HTMLInputElement) {
+                if (action.type === "image") return action.alt || "Submit";
+                if (["submit", "reset", "button"].includes(action.type)) return action.value.trim() || action.type;
+              }
+              return action.innerText.trim() || action.querySelector("img")?.alt || "";
+            };
+            // A label adds height to the wrapper. Compare the actual input with the adjacent actions.
+            for (const field of nativeFields) {
+              const input = field.getBoundingClientRect();
+              const label = field.labels?.[0];
+              if (!label || !visible(label) || label.getBoundingClientRect().top >= input.top - 2) continue;
+              for (let wrapper = field.parentElement; wrapper && wrapper !== root; wrapper = wrapper.parentElement) {
+                const row = wrapper.parentElement;
+                if (!row || !root.contains(row) || wrapper.matches(boundaries) || !wrapper.contains(label)) continue;
+                const style = getComputedStyle(row);
+                if (!style.display.includes("grid") && !(style.display.includes("flex") && style.flexDirection.startsWith("row"))) continue;
+                const actions = [...row.querySelectorAll<HTMLElement>(
+                  `:scope > ${actionSelector}, :scope > [role=group] > ${actionSelector}`,
+                )].filter((button) => !wrapper.contains(button) && visible(button) && caption(button));
+                const fieldBox = wrapper.getBoundingClientRect();
+                for (const action of actions) {
+                  const box = action.getBoundingClientRect();
+                  if (box.left < input.right && box.right > input.left) continue;
+                  // Row membership comes from the labeled field. A button can sit entirely beside its label.
+                  if (box.bottom <= fieldBox.top || box.top >= fieldBox.bottom) continue;
+                  checked++;
+                  const shift = (box.top + box.bottom - input.top - input.bottom) / 2;
+                  if (Math.min(Math.abs(shift), Math.abs(box.bottom - input.bottom), Math.abs(box.top - input.top)) > 2)
+                    out.push({ element: name(action), message: `Action “${caption(action).slice(0, 48)}” sits ${Math.abs(shift).toFixed(1)}px ${shift < 0 ? "above" : "below"} the input center. Align the input and action, excluding the label.` });
+                }
+                if (actions.length) break;
+              }
+            }
             for (const [container, members] of groups) {
               if (members.length < 2) continue;
               checked++;

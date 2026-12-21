@@ -1,3 +1,4 @@
+import { inspectEmptyCollections } from "../workspace";
 import type { Page, Route } from "playwright";
 import type { Finding, Probe, ProbeResult } from "../types";
 
@@ -72,9 +73,9 @@ export const probes: Probe[] = [
     // The specimen is the already-empty screen: the probe reads the rendered empty state, and in page mode it
     // first fulfils every fetch and XHR with an empty collection.
     calibration: { representable: true },
-    async run({ page, scope, mode }) {
+    async run({ page, scope, mode, stepped }) {
       let cleanup: (() => Promise<void>) | null = null;
-      if (mode === "page") {
+      if (mode === "page" && !stepped) {
         cleanup = await interceptRequests(
           page,
           ["fetch", "xhr"],
@@ -879,6 +880,15 @@ export const probes: Probe[] = [
         await cleanup?.();
         for (const route of held) await route.abort().catch(() => undefined);
       }
+    },
+  },
+  {
+    id: "UI-293",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const result = await inspectEmptyCollections(scope);
+      return result.checked ? verdict(result.findings) : { status: "not-applicable", reason: "No visible empty collection message." };
     },
   },
 ];

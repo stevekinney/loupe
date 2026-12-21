@@ -12,7 +12,7 @@ An agent that builds an interface fails in three ways. It writes a known defect,
 
 ```mermaid
 flowchart TD
-  catalog[Catalog: 288 defects] --> generator[Generator]
+  catalog[Catalog: 292 defects] --> generator[Generator]
   generator --> cards[Rule cards]
   generator --> specimens[Specimen page]
   generator --> catalogPage[CATALOG.md]
@@ -21,7 +21,7 @@ flowchart TD
   rules --> build[Agent designs and builds]
   build --> verify[ui-verify skill]
   verify --> script[ui-verify.mjs: capture, steps, slices]
-  probes[Probes: 229 browser checks] --> script
+  probes[Probes: 232 browser checks] --> script
   script --> record[Record: screenshots, results, gaps]
   record --> verdicts[Agent's cold verdicts]
   verdicts --> reviewer[ui-reviewer agent]
@@ -31,17 +31,17 @@ flowchart TD
 
 ## The catalog
 
-`src/catalog/defects.json` is the single source for every rule. Each of the 288 entries has a stable ID such as `UI-034`, an area, a title, why it fails, the fix, and one check. [CATALOG.md](../CATALOG.md) shows them all with a picture of each.
+`src/catalog/defects.json` is the single source for every rule. Each of the 292 entries has a stable ID such as `UI-034`, an area, a title, why it fails, the fix, and one check. [CATALOG.md](../CATALOG.md) shows them all with a picture of each.
 
 A check has one of five tiers, which says how it runs:
 
 | Tier | How it runs | Rules |
 | :-- | :-- | --: |
 | Source pattern | A search over the changed files | 15 |
-| Rendered measurement | Values read from the page in a real browser, such as `scrollWidth` or computed styles | 113 |
+| Rendered measurement | Values read from the page in a real browser, such as `scrollWidth` or computed styles | 116 |
 | Accessibility engine | A named axe-core rule | 11 |
 | Scripted interaction | Keyboard, pointer, network or clock driven through Playwright, then asserted | 116 |
-| Human judgment | A yes-or-no question a reviewer answers from the rendered screen | 33 |
+| Human judgment | A yes-or-no question a reviewer answers from the rendered screen | 34 |
 
 A measured check has an exact pass condition. A judgment check has a question in place of one.
 
@@ -102,7 +102,7 @@ Four things in `capture` exist because of a specific way mistakes get through:
 
 ## The probes
 
-A probe is one rule's check as code, for the 229 rules whose tier is rendered measurement or scripted interaction. `src/probes/categories/` holds them by area. `ui-verify.mjs capture` runs the selected probes on every cell (every rendered-measurement probe when it is given no category or rules), and `ui-probe.mjs` runs them on one page without a record. Both use the Playwright installed in your project.
+A probe is one rule's check as code, for the 232 rules whose tier is rendered measurement or scripted interaction. `src/probes/categories/` holds them by area. `ui-verify.mjs capture` runs the selected probes on every cell (every rendered-measurement probe when it is given no category or rules), and `ui-probe.mjs` runs them on one page without a record. Both use the Playwright installed in your project.
 
 A probe reports fail, pass, not applicable, or not verified. Not verified is never folded into a pass.
 
@@ -110,7 +110,7 @@ A probe reports fail, pass, not applicable, or not verified. Not verified is nev
 
 Every probe has to fail a page with its defect and pass the same page with the fix:
 
-- **98 probes** are proven against the catalog's own specimens in `fixtures/specimens.html`.
+- **101 probes** are proven against the catalog's own specimens in `fixtures/specimens.html`.
 - **129 probes** measure something a specimen can't hold, such as a phone-sized viewport, a route change, a network response, or a real dialog. Each is proven against a purpose-built page pair in `fixtures/pages/<rule>/`, served from a local server.
 - **2 probes** can't be proven in a headless browser against a local server. `fixtures/pages/unprovable.json` records why, and the tests fail if any other probe lacks a proof.
 
@@ -178,7 +178,7 @@ After changing a specimen, run `bun run catalog:images` to redraw the pictures i
 
 `bun run check` type-checks, runs the tests (about two minutes, most of it the browser proofs), and validates the plugin and marketplace. The tests fail when any generated file is out of date with the catalog, and a headless browser test fails when a fixture stage is missing, empty, or identical to its counterpart.
 
-The routing evals spend real model usage, so they stay out of `check`. Run them with `bun run eval:routing`, which caps the cost at eight US dollars. `bun run calibrate:reviewer` scores `ui-reviewer` on the 30 judgment rules' specimens. It reads `ANTHROPIC_API_KEY` from the environment (run it under `with-anthropic-credentials` or export the key yourself), calls the API directly with the agent's prompt and Read, Grep and Glob tools over the plugin folder, and stops starting captures after 8 million tokens (set `LOUPE_CALIBRATION_BUDGET_TOKENS` to change it). Set `LOUPE_CALIBRATION_MODEL=codex` to score with Codex instead, which writes `calibration/ui-reviewer.codex.json`. The specimens are cropped so no label shows. It measures recall (planted defects found) and false alarms (fixed controls flagged for the same defect) on a held-out two thirds of the rules.
+The routing evals spend real model usage, so they stay out of `check`. Run them with `bun run eval:routing`, which caps the cost at eight US dollars. `bun run calibrate:reviewer` scores `ui-reviewer` on the 34 judgment rules' specimens. It reads `ANTHROPIC_API_KEY` from the environment (run it under `with-anthropic-credentials` or export the key yourself), calls the API directly with the agent's prompt and Read, Grep and Glob tools over the plugin folder, and stops starting captures after 8 million tokens (set `LOUPE_CALIBRATION_BUDGET_TOKENS` to change it). Set `LOUPE_CALIBRATION_MODEL=codex` to score with Codex instead, which writes `calibration/ui-reviewer.codex.json`. The specimens are cropped so no label shows. It measures recall (planted defects found) and false alarms (fixed controls flagged for the same defect) on a held-out two thirds of the rules.
 
 Tested with Claude Code 2.1.333.
 

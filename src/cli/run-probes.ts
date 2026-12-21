@@ -22,6 +22,7 @@ export type ProbeRow = {
 export type ProbeOptions = {
   scope: string;
   strictScope?: boolean;
+  peers?: import("../probes/observations").Observations[];
   panels?: Panel[];
   width: number;
   height: number;
@@ -217,7 +218,7 @@ async function runProbe(
       };
     const scope = matches.first();
     const before = refusedResizes.get(page) ?? 0;
-    const result = await probe.run({ page, scope, mode: "page", stepped: Boolean(options.steps?.length || options.panels?.length) });
+    const result = await probe.run({ page, scope, mode: "page", peers: options.peers, stepped: Boolean(options.steps?.length || options.panels?.length) });
     // A pass that depended on a rotation the board cannot take measured one layout twice, so it proves nothing.
     if (result.status === "pass" && (refusedResizes.get(page) ?? 0) > before)
       return {

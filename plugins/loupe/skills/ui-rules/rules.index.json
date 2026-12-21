@@ -2014,5 +2014,33 @@
     "category": "navigation",
     "tier": "dom",
     "card": "references/navigation.md"
+  },
+  {
+    "id": "UI-292",
+    "title": "Middle dots in interface copy",
+    "category": "copy",
+    "tier": "dom",
+    "card": "references/copy.md"
+  },
+  {
+    "id": "UI-293",
+    "title": "An empty collection without a useful next step",
+    "category": "feedback",
+    "tier": "dom",
+    "card": "references/feedback.md"
+  },
+  {
+    "id": "UI-294",
+    "title": "Contextual help looks like another command",
+    "category": "copy",
+    "tier": "dom",
+    "card": "references/copy.md"
+  },
+  {
+    "id": "UI-295",
+    "title": "An action makes sense only after you try it",
+    "category": "copy",
+    "tier": "judgment",
+    "card": "references/copy.md"
   }
 ]

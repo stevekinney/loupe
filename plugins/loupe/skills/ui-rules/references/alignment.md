@@ -13,15 +13,15 @@ Edges, gaps, and rhythm that drift because nothing shared a system. Each rule na
 
 - **Why it fails**: Each item was styled on its own, so the text starts at a different edge in each one.
 - **Fix**: One padding value for every item in the list.
-- **Check** (Rendered measurement): For each list, collect the computed padding-top, padding-right, padding-bottom and padding-left of every item and count the distinct tuples.
-- **Passes when**: Exactly 1 distinct padding tuple per list of sibling items.
+- **Check** (Rendered measurement): Compare computed padding on sibling items. Two matching outer caps may finish a row or column when every internal seam and cross-axis inset agrees.
+- **Passes when**: One padding tuple after accounting for symmetric outer caps. Report a single shifted interior or outer edge.
 
 ### UI-013 Labels and fields on ragged edges
 
 - **Why it fails**: Fields start wherever their labels end, especially when a segmented control sits beside shorter labels.
 - **Fix**: Put the labels in a shared column, or stack them above the fields.
-- **Check** (Rendered measurement): At 375px and 1280px, compare the left edges of visible stacked inputs, selects, textareas and segmented controls in each form or field group. Measure a segmented control once at its outer edge. Check expanded panels too.
-- **Passes when**: Max minus min left edge <= 1px across all fields in a form (1px for sub-pixel rounding).
+- **Check** (Rendered measurement): Compare stacked controls at phone and desktop widths, including segmented fields and expanded panels. Compare adjacent actions with the actual input box, excluding its label, even when disabled.
+- **Passes when**: Stacked field edges differ by at most 1px. Actions on the same row align at the top, center or bottom within 2px.
 
 ### UI-014 Button labels sag below center
 

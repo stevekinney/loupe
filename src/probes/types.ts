@@ -11,6 +11,8 @@ export type ProbeContext = {
   mode: "fixture" | "page";
   /** True when the page was put into this state by --step actions, so it is not a page nobody has touched. */
   stepped?: boolean;
+  /** Successfully captured peers at this viewport and theme in the current run. */
+  peers?: import("./observations").Observations[];
 };
 
 export type Finding = {

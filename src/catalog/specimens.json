@@ -3166,5 +3166,49 @@
       "style": "align-items:stretch",
       "html": "<header class=\"ux-box\" style=\"padding:5px 8px;font-weight:600\">Help center</header><section style=\"display:grid;grid-template-columns:42% auto;gap:10px;\"><div class=\"ux-col\"><input type=\"search\" class=\"ux-in\" placeholder=\"Filter\" aria-label=\"Search topics\"><strong>Billing</strong><span>Team</span></div><article class=\"ux-box\"><strong>Billing</strong><p>View invoices and update payment details.</p></article></section>"
     }
+  },
+  {
+    "id": "UI-292",
+    "defect": {
+      "style": "",
+      "html": "<div class=\"ux-box\">Offline · Edit · Save locally</div>"
+    },
+    "fixed": {
+      "style": "",
+      "html": "<div class=\"ux-box\"><strong>Offline</strong><p>Edit and save locally.</p></div>"
+    }
+  },
+  {
+    "id": "UI-293",
+    "defect": {
+      "style": "",
+      "html": "<section class=\"ux-box\"><input type=\"search\" placeholder=\"Find projects\"><p>No saved projects yet. Add one.</p></section>"
+    },
+    "fixed": {
+      "style": "",
+      "html": "<section class=\"ux-box\"><h3>No saved projects yet</h3><p>Start with a blank project.</p><button class=\"ux-btn ux-p\">Create project</button></section>"
+    }
+  },
+  {
+    "id": "UI-294",
+    "defect": {
+      "style": "",
+      "html": "<div class=\"ux-row\"><button class=\"ux-btn ux-s\">Export help</button><button class=\"ux-btn ux-p\">Export PDF</button></div>"
+    },
+    "fixed": {
+      "style": "",
+      "html": "<div class=\"ux-row\"><strong>Export</strong><button class=\"ux-btn ux-s\" aria-label=\"How export works\" style=\"border-radius:50%;width:28px;height:28px;padding:0\">?</button><button class=\"ux-btn ux-p\">Export PDF</button></div>"
+    }
+  },
+  {
+    "id": "UI-295",
+    "defect": {
+      "style": "",
+      "html": "<div class=\"ux-col\"><strong>Signal chain</strong><span>Drive → Echo → Reverb</span><button class=\"ux-btn ux-s\">Add order to sound</button></div>"
+    },
+    "fixed": {
+      "style": "",
+      "html": "<div class=\"ux-col\"><strong>Signal chain</strong><span>Drive → Echo → Reverb</span><button class=\"ux-btn ux-s\">Use this effect order</button><span class=\"ux-sm\">The order changes when you send the sound.</span></div>"
+    }
   }
 ]

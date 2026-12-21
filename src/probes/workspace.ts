@@ -1,3 +1,4 @@
+import type { Locator } from "playwright";
 import type { ProbeResult } from "./types";
 
 // These run inside the page. Keep every comparison local to one app frame.
@@ -119,6 +120,74 @@ export function checkDestinations(root: Element): ProbeResult {
       }
     }
   }
+  for (const bar of bars) {
+    if (!visible(bar)) continue;
+    const style = getComputedStyle(bar);
+    const choices = Array.from(
+      bar.querySelectorAll<HTMLElement>('a[href], [role="link"], [role="tab"], [role="radio"], button'),
+    ).filter(visible);
+    const selected = choices.find((choice) =>
+      choice.matches('[aria-current]:not([aria-current="false"]), [aria-selected="true"], [aria-pressed="true"], [aria-checked="true"]'),
+    );
+    if (!selected || choices.length < 2) continue;
+    const selectedStyle = getComputedStyle(selected);
+    const filled = !transparent(selectedStyle.backgroundColor) || selectedStyle.backgroundImage !== "none";
+    if (!filled) continue;
+    tested = true;
+    const barRect = bar.getBoundingClientRect();
+    const selectedRect = selected.getBoundingClientRect();
+    const border = {
+      top: parseFloat(style.borderTopWidth) || 0,
+      right: parseFloat(style.borderRightWidth) || 0,
+      bottom: parseFloat(style.borderBottomWidth) || 0,
+      left: parseFloat(style.borderLeftWidth) || 0,
+    };
+    const padding = {
+      top: parseFloat(style.paddingTop) || 0,
+      right: parseFloat(style.paddingRight) || 0,
+      bottom: parseFloat(style.paddingBottom) || 0,
+      left: parseFloat(style.paddingLeft) || 0,
+    };
+    // Padding belongs to the ends of the complete strip. Its scrollport can
+    // clip either end, even when the scrollable element is a nested wrapper.
+    let left = barRect.left + border.left + padding.left;
+    let right = barRect.right - border.right - padding.right;
+    let top = barRect.top + border.top + padding.top;
+    let bottom = barRect.bottom - border.bottom - padding.bottom;
+    for (let parent = selected.parentElement; parent; parent = parent.parentElement) {
+      const layout = getComputedStyle(parent);
+      if (/^(auto|scroll|hidden|overlay)$/.test(layout.overflowX)) {
+        const extra = parent.scrollWidth - parent.clientWidth;
+        const origin = layout.direction === "rtl" ? -extra : 0;
+        left += origin - parent.scrollLeft;
+        right += origin - parent.scrollLeft + extra;
+      }
+      if (/^(auto|scroll|hidden|overlay)$/.test(layout.overflowY)) {
+        const extra = parent.scrollHeight - parent.clientHeight;
+        const origin = layout.flexDirection === "column-reverse" ? -extra : 0;
+        top += origin - parent.scrollTop;
+        bottom += origin - parent.scrollTop + extra;
+      }
+      if (parent === bar) break;
+    }
+    const stolen =
+      (padding.left > 0 && selectedRect.left < left - 1) ||
+      (padding.right > 0 && selectedRect.right > right + 1) ||
+      (padding.top > 0 && selectedRect.top < top - 1) ||
+      (padding.bottom > 0 && selectedRect.bottom > bottom + 1);
+    const overlap = choices.some((choice) => {
+      if (choice === selected) return false;
+      const rect = choice.getBoundingClientRect();
+      return selectedRect.left < rect.right - 1 && selectedRect.right > rect.left + 1 &&
+        selectedRect.top < rect.bottom - 1 && selectedRect.bottom > rect.top + 1;
+    });
+    if (stolen || overlap) {
+      findings.push({
+        element: bar.localName,
+        message: "Selected segmented navigation item overlaps its peers or steals the navigation inset.",
+      });
+    }
+  }
   if (!tested)
     return {
       status: "not-applicable",
@@ -157,6 +226,51 @@ export function checkCollectionWidth(root: Element): ProbeResult {
       !/\b(search|filter|find)\b/i.test(name)
     )
       continue;
+
+    // Only compare related filters in the same workspace. A populated detail column is occupied space.
+    const group = field.closest('search,[role=search],form,section,aside,main');
+    const host = group?.closest('main,[role=main]') ?? group;
+    // A checkbox in the first result may sit directly below the query. Require
+    // a search control group or an explicit filter label outside result items.
+    const labelOf = (node: HTMLElement) =>
+      node.closest("label") ?? (node instanceof HTMLInputElement ? node.labels?.[0] : null);
+    const toggles = group?.querySelectorAll<HTMLElement>('input[type=checkbox],[role=switch]') ?? [];
+    const toggle = [...toggles].find((node) => {
+      if (!visible(node)) return false;
+      const item = node.closest('li,article,tr,[role=listitem],[role=article],[role=row],[role=option],[role=treeitem]');
+      if (item && !item.contains(field)) return false;
+      const controls = node.closest('search,[role=search],[role=toolbar],fieldset');
+      if (controls?.contains(field) || controls?.matches('search,[role=search]')) return true;
+      const title = node.getAttribute("aria-label") || labelOf(node)?.innerText ||
+        (node.getAttribute("aria-labelledby") ?? "").split(/\s+/).map((id) => document.getElementById(id)?.textContent).join(" ").trim() ||
+        node.innerText;
+      return /\b(?:only|filter|show|hide|include|exclude|favorites?|favourites?|pinned|starred)\b/i.test(title);
+    });
+    if (group && host && toggle) {
+      const fieldBox = field.getBoundingClientRect();
+      const label = labelOf(toggle);
+      const toggleBox = toggle.getBoundingClientRect();
+      // Only count free space on this row. A grid or flex layout can be nested
+      // between the main landmark and the filter, with a separate detail column.
+      let right = host.getBoundingClientRect().right;
+      for (let column: Element | null = field; column && column !== host; column = column.parentElement) {
+        const parent: Element | null = column.parentElement;
+        if (!parent) break;
+        for (const peer of parent.children) {
+          if (peer === column || peer.contains(toggle) || !visible(peer)) continue;
+          const box = peer.getBoundingClientRect();
+          if (box.left >= fieldBox.right && box.top < fieldBox.bottom && box.bottom > fieldBox.top)
+            right = Math.min(right, box.left);
+        }
+      }
+      const available = right - fieldBox.left;
+      if (toggleBox.top > fieldBox.bottom - 1 && toggleBox.top - fieldBox.bottom <= 64 &&
+          Math.abs(toggleBox.left - fieldBox.left) <= 16 && available > 2 * fieldBox.width &&
+          available > fieldBox.width + Math.max(label?.getBoundingClientRect().width ?? 0, 160) + 48) {
+        findings.push({ element: "search", message: `Search and its toggle stack with ${Math.round(available - fieldBox.width)}px unused beside the field. Keep related filters in one row when they fit.` });
+        inspected.add(group);
+      }
+    }
 
     // Compare a whole collection with its own preceding chrome. A narrow
     // search box or article inside a full-width workspace is fine.
@@ -222,4 +336,56 @@ export function checkCollectionWidth(root: Element): ProbeResult {
         "No searchable collection with wide sibling navigation or header in scope.",
     };
   return findings.length ? { status: "fail", findings } : { status: "pass" };
+}
+
+// Match rendered action names using the same accessible-name algorithm as the
+// browser tests. A child image, referenced label or SVG can name a button.
+export async function inspectEmptyCollections(scope: Locator) {
+  const namedActions = (name: RegExp) =>
+    scope.getByRole("button", { name, disabled: false }).or(scope.getByRole("link", { name, disabled: false })).elementHandles();
+  const create = await namedActions(/\b(create|import|add|invite|start|new|save|upload|open|browse|choose|connect|load)\b/i);
+  const recovery = await namedActions(/\b(clear|reset|remove|show all|try again|change|edit|search|back)\b/i);
+  const filterRecovery = await namedActions(/\b(?:(?:clear|reset|remove|edit|change) (?:all )?(?:filters?|search|criteria)|show all)\b/i);
+  try {
+    return await scope.evaluate((root, { create, recovery, filterRecovery }) => {
+      const findings: { message: string; element: string }[] = [];
+      let checked = 0;
+      const visible = (element: Element) => element.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true });
+      const emptyMessage = /^(?:no (?:matching|saved) [^.!?\n]{2,80}|no (?:results|matches)\b|nothing here yet\b|your [\w ’'-]{2,45} is empty\b)/i;
+      const generic = /^no [\w ’'-]{2,45}(?: yet| found| available| to show| here| results| matches)(?:[.!?]|$)/i;
+      for (const notice of root.querySelectorAll<HTMLElement>("p,h1,h2,h3,h4,[role=status],[role=heading]")) {
+        const text = (notice.innerText || notice.textContent || "").trim();
+        if (!visible(notice) || !(emptyMessage.test(text) || generic.test(text))) continue;
+        const regions = 'main,section,article,aside,[role=region],[role=main],[role=list],dialog';
+        const panel = notice.closest(regions) ?? root;
+        // The notice, its filters and its actions can have separate wrappers,
+        // but they must all belong to this collection in the inspected scope.
+        const local = (control: Node): control is Element =>
+          control instanceof Element && root.contains(control) && (control.closest(regions) ?? root) === panel &&
+          !control.closest('header,nav,[role=banner],[role=navigation],[inert]') && visible(control);
+        const searches = [...panel.querySelectorAll('input[type=search],[role=searchbox]')].filter(local);
+        // A plural collection can be empty even when the whole action area was omitted.
+        // A standalone status such as “No changes yet” does not identify a collection.
+        const collection = /^no (?!changes?\b|updates?\b|errors?\b|warnings?\b)[\w ’'-]+s (?:yet|found|available|to show|here)\b/i.test(text);
+        if (!emptyMessage.test(text) && !collection && !searches.length && !create.some(local)) continue;
+        const filtered = /^no (matching|results|matches)\b/i.test(text) || searches.some((search) => search instanceof HTMLInputElement && !!search.value);
+        // “No projects found” can follow a non-text filter or an empty collection.
+        // Accept explicit filter recovery in this case without counting unrelated resets.
+        const ambiguousResults = /\bfound\b/i.test(text);
+        const relevant = filtered ? recovery : ambiguousResults ? [...create, ...filterRecovery] : create;
+        checked++;
+        const element = text.slice(0, 60);
+        const actions = relevant.filter((control) =>
+          local(control) &&
+          (!control.closest('[role=toolbar]') || ((filtered || ambiguousResults) && filterRecovery.includes(control))));
+        if (!actions.length)
+          findings.push({ element, message: "Empty results need a usable local action to start or recover. Header actions alone leave the empty area stranded." });
+        if (!filtered && searches.length && /\byet\b/i.test(notice.innerText))
+          findings.push({ element, message: "Search is visible before the first item exists. Offer creation or import in the empty workspace." });
+      }
+      return { checked, findings };
+    }, { create, recovery, filterRecovery });
+  } finally {
+    await Promise.all([...create, ...recovery, ...filterRecovery].map((handle) => handle.dispose()));
+  }
 }
