@@ -424,10 +424,12 @@ function renderReport(record, readiness, ledger, comparisons = []) {
   if (record.probes.length) {
     lines.push("## Probes", "");
     for (const run of record.probes) {
+      const panels = record.cells.find((cell) => cell.id === run.cell)?.panels;
+      const state = panels?.map((panel) => panel.label || `panel ${panel.index + 1}`).join(" / ");
       const counts = new Map;
       for (const row of run.rows)
         counts.set(row.status, (counts.get(row.status) ?? 0) + 1);
-      lines.push(`- ${run.cell ?? run.page} at ${run.width} px${run.theme ? ` (${run.theme})` : ""}: exit ${run.exitCode}, ${[...counts].map(([status, count]) => `${count} ${status}`).join(", ")}${run.scope ? `; scope: \`${run.scope}\`` : ""}`);
+      lines.push(`- ${run.page}${state ? ` / ${state}` : ""} at ${run.width} px${run.theme ? ` (${run.theme})` : ""}: exit ${run.exitCode}, ${[...counts].map(([status, count]) => `${count} ${status}`).join(", ")}${run.scope ? `; scope: \`${run.scope}\`` : ""}`);
     }
     lines.push("");
   }

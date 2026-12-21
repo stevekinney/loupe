@@ -697,6 +697,8 @@ test("closed disclosures get distinct screenshots and scoped probes, including l
   ]);
   const check = verify("check", "--record", out);
   expect(check.code).toBe(1);
+  expect(check.out).toContain("form at 800 px (light): exit 0, 1 not-applicable");
+  expect(check.out).toContain("form / Settings / Output at 800 px (light): exit 1, 1 fail");
   expect(check.out).toContain('step "expand Broken" failed');
   expect(check.out).toContain(`UI-013 failed on ${cells[4]?.id}`);
 }, 30_000);
