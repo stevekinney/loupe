@@ -207,10 +207,25 @@ export function checkCollectionWidth(root: Element): ProbeResult {
     // Only compare related filters in the same workspace. A populated detail column is occupied space.
     const group = field.closest('search,[role=search],form,section,aside,main');
     const host = group?.closest('main,[role=main]') ?? group;
-    const toggle = group?.querySelector<HTMLElement>('input[type=checkbox],[role=switch]');
-    if (group && host && toggle && visible(toggle)) {
+    // A checkbox in the first result may sit directly below the query. Require
+    // a search control group or an explicit filter label outside result items.
+    const labelOf = (node: HTMLElement) =>
+      node.closest("label") ?? (node instanceof HTMLInputElement ? node.labels?.[0] : null);
+    const toggles = group?.querySelectorAll<HTMLElement>('input[type=checkbox],[role=switch]') ?? [];
+    const toggle = [...toggles].find((node) => {
+      if (!visible(node)) return false;
+      const item = node.closest('li,article,tr,[role=listitem],[role=article],[role=row],[role=option],[role=treeitem]');
+      if (item && !item.contains(field)) return false;
+      const controls = node.closest('search,[role=search],[role=toolbar],fieldset');
+      if (controls?.contains(field) || controls?.matches('search,[role=search]')) return true;
+      const title = node.getAttribute("aria-label") || labelOf(node)?.innerText ||
+        (node.getAttribute("aria-labelledby") ?? "").split(/\s+/).map((id) => document.getElementById(id)?.textContent).join(" ").trim() ||
+        node.innerText;
+      return /\b(?:only|filter|show|hide|include|exclude|favorites?|favourites?|pinned|starred)\b/i.test(title);
+    });
+    if (group && host && toggle) {
       const fieldBox = field.getBoundingClientRect();
-      const label = toggle.closest("label") ?? (toggle instanceof HTMLInputElement ? toggle.labels?.[0] : null);
+      const label = labelOf(toggle);
       const toggleBox = toggle.getBoundingClientRect();
       // Only count free space on this row. A grid or flex layout can be nested
       // between the main landmark and the filter, with a separate detail column.

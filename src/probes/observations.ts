@@ -47,7 +47,6 @@ export function observeControls(root: Element) {
       choice.matches('[aria-current]:not([aria-current=false]),[aria-selected=true],[aria-checked=true],[aria-pressed=true]')) && choices.length >= 2);
     if (!primary) continue;
     const choices = primary;
-    const current = choices.findIndex((choice) => choice.matches('[aria-current]:not([aria-current=false]),[aria-selected=true],[aria-checked=true],[aria-pressed=true]'));
     const labels = choices.map((item) => (item.getAttribute("aria-label") || item.innerText).trim());
     if (new Set(labels).size !== labels.length || labels.includes("")) continue;
     const name = bar.getAttribute("aria-label") || bar.localName;
@@ -68,7 +67,7 @@ export function observeControls(root: Element) {
     const identity = JSON.stringify([location.origin, landmark?.getAttribute("role") || landmark?.localName, name, labels]);
     const instance = instances.get(identity) ?? 0;
     instances.set(identity, instance + 1);
-    bars.push({ key: identity + "#" + instance, name, current, insetX: x - box.x, insetY: y - box.y, height: box.height,
+    bars.push({ key: identity + "#" + instance, name, insetX: x - box.x, insetY: y - box.y, height: box.height,
       x: x + scrollX, y: y + scrollY, bottom: box.bottom + scrollY });
   }
   return { selects, bars };

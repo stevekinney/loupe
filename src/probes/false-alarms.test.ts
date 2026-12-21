@@ -1628,6 +1628,8 @@ test("UI-291 finds stacked search and toggle controls with unused space in the s
   for (const item of [
     '<ul style="padding:0"><li><label><input type="checkbox">First document</label></li></ul>',
     '<article><input type="checkbox" aria-label="Select first document"></article>',
+    '<div role="option"><input type="checkbox" aria-label="Pinned only"></div>',
+    '<fieldset><label><input type="checkbox">First document</label></fieldset>',
     '<div role="row"><input type="checkbox" aria-label="Select first document"></div>',
     '<div role="listitem"><button role="switch">Available</button></div>',
     '<label><input type="checkbox">First document</label><label><input type="checkbox">Second document</label>',

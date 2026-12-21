@@ -58,7 +58,6 @@ function observeControls(root) {
     if (!primary)
       continue;
     const choices = primary;
-    const current = choices.findIndex((choice) => choice.matches("[aria-current]:not([aria-current=false]),[aria-selected=true],[aria-checked=true],[aria-pressed=true]"));
     const labels = choices.map((item) => (item.getAttribute("aria-label") || item.innerText).trim());
     if (new Set(labels).size !== labels.length || labels.includes(""))
       continue;
@@ -80,7 +79,6 @@ function observeControls(root) {
     bars.push({
       key: identity + "#" + instance,
       name,
-      current,
       insetX: x - box.x,
       insetY: y - box.y,
       height: box.height,
@@ -18146,10 +18144,23 @@ function checkCollectionWidth(root) {
       continue;
     const group = field.closest("search,[role=search],form,section,aside,main");
     const host = group?.closest("main,[role=main]") ?? group;
-    const toggle = group?.querySelector("input[type=checkbox],[role=switch]");
-    if (group && host && toggle && visible(toggle)) {
+    const labelOf = (node) => node.closest("label") ?? (node instanceof HTMLInputElement ? node.labels?.[0] : null);
+    const toggles = group?.querySelectorAll("input[type=checkbox],[role=switch]") ?? [];
+    const toggle = [...toggles].find((node) => {
+      if (!visible(node))
+        return false;
+      const item = node.closest("li,article,tr,[role=listitem],[role=article],[role=row],[role=option],[role=treeitem]");
+      if (item && !item.contains(field))
+        return false;
+      const controls = node.closest("search,[role=search],[role=toolbar],fieldset");
+      if (controls?.contains(field) || controls?.matches("search,[role=search]"))
+        return true;
+      const title = node.getAttribute("aria-label") || labelOf(node)?.innerText || (node.getAttribute("aria-labelledby") ?? "").split(/\s+/).map((id) => document.getElementById(id)?.textContent).join(" ").trim() || node.innerText;
+      return /\b(?:only|filter|show|hide|include|exclude|favorites?|favourites?|pinned|starred)\b/i.test(title);
+    });
+    if (group && host && toggle) {
       const fieldBox = field.getBoundingClientRect();
-      const label = toggle.closest("label") ?? (toggle instanceof HTMLInputElement ? toggle.labels?.[0] : null);
+      const label = labelOf(toggle);
       const toggleBox = toggle.getBoundingClientRect();
       let right = host.getBoundingClientRect().right;
       for (let column = field;column && column !== host; column = column.parentElement) {
@@ -19489,7 +19500,7 @@ var probes17 = [
       const { bars } = await scope.evaluate(observeControls);
       const findings = result.status === "fail" ? result.findings : [];
       for (const bar of bars) {
-        const other = peers.flatMap((peer) => peer.bars).find((item) => item.key === bar.key && (Math.max(Math.abs(item.insetX - bar.insetX), Math.abs(item.insetY - bar.insetY), Math.abs(item.height - bar.height)) > 1 || item.current !== bar.current && Math.max(Math.abs(item.x - bar.x), Math.abs(item.y - bar.y), Math.abs(item.bottom - bar.bottom)) > 1));
+        const other = peers.flatMap((peer) => peer.bars).find((item) => item.key === bar.key && Math.max(Math.abs(item.insetX - bar.insetX), Math.abs(item.insetY - bar.insetY), Math.abs(item.height - bar.height), Math.abs(item.x - bar.x), Math.abs(item.y - bar.y), Math.abs(item.bottom - bar.bottom)) > 1);
         if (other)
           findings.push({ element: bar.name, message: `Navigation geometry changed between states. First item (${Math.round(other.x)}, ${Math.round(other.y)}) to (${Math.round(bar.x)}, ${Math.round(bar.y)}), bottom edge ${Math.round(other.bottom)} to ${Math.round(bar.bottom)}px. Keep view-specific controls in the panel.` });
       }
