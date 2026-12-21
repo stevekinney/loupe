@@ -1,3 +1,4 @@
+import { inspectEmptyCollections } from "../workspace";
 import type { Page, Route } from "playwright";
 import type { Finding, Probe, ProbeResult } from "../types";
 
@@ -886,58 +887,7 @@ export const probes: Probe[] = [
     tier: "dom",
     calibration: { representable: true },
     async run({ scope }) {
-      const result = await scope.evaluate((root) => {
-        const findings: { message: string; element: string }[] = [];
-        let checked = 0;
-        const visible = (element: Element) => element.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true });
-        const emptyMessage = /^(?:no (?:matching|saved) [^.!?\n]{2,80}|no (?:results|matches)\b|nothing here yet\b|your [\w ’'-]{2,45} is empty\b)/i;
-        const generic = /^no [\w ’'-]{2,45}(?: yet| found| available| to show| here| results| matches)(?:[.!?]|$)/i;
-        for (const notice of root.querySelectorAll<HTMLElement>("p,h1,h2,h3,h4,[role=status],[role=heading]")) {
-          const text = (notice.innerText || notice.textContent || "").trim();
-          if (!visible(notice) || !(emptyMessage.test(text) || generic.test(text))) continue;
-          const regions = 'main,section,article,aside,[role=region],[role=main],[role=list],dialog';
-          const panel = notice.closest(regions) ?? root;
-          const search = panel.querySelector('input[type=search],[role=searchbox]');
-          // Text and actions may have separate wrappers. Stay within the same collection
-          // and never use another region's action to satisfy this notice.
-          const controls = [...panel.querySelectorAll<HTMLElement>(
-            'a[href],button,[role=button],input:is([type=button],[type=submit],[type=reset],[type=image])',
-          )]
-            .filter((control) => root.contains(control) && (control.closest(regions) ?? root) === panel);
-          const label = (control: HTMLElement) => {
-            const labelledBy = control.getAttribute("aria-labelledby")?.trim().split(/\s+/)
-              .map((id) => document.getElementById(id)?.textContent).join(" ").trim();
-            if (labelledBy) return labelledBy;
-            const caption = control instanceof HTMLInputElement
-              ? control.type === "image" ? control.alt : control.value || (control.type === "reset" ? "Reset" : "")
-              : control.innerText;
-            return control.getAttribute("aria-label") || caption || control.title;
-          };
-          const create = /\b(create|import|add|invite|start|new|save|upload|open|browse|choose|connect|load)\b/i;
-          // A plural collection can be empty even when the whole action area was omitted.
-          // A standalone status such as “No changes yet” does not identify a collection.
-          const collection = /^no (?!changes?\b|updates?\b|errors?\b|warnings?\b)[\w ’'-]+s (?:yet|found|available|to show|here)\b/i.test(text);
-          if (!emptyMessage.test(text) && !collection && !search && !controls.some((control) => create.test(label(control)))) continue;
-          const filtered = /^no (matching|results|matches)\b/i.test(text) || (search instanceof HTMLInputElement && !!search.value);
-          // “No projects found” can follow a non-text filter or an empty collection.
-          // Accept explicit filter recovery in this case without counting unrelated resets.
-          const ambiguousResults = /\bfound\b/i.test(text);
-          const recovery = /\b(clear|reset|remove|show all|try again|change|edit|search|back)\b/i;
-          const filterRecovery = /\b(?:(?:clear|reset|remove|edit|change) (?:all )?(?:filters?|search|criteria)|show all)\b/i;
-          const relevant = (name: string) => filtered ? recovery.test(name) :
-            create.test(name) || (ambiguousResults && filterRecovery.test(name));
-          checked++;
-          const element = text.slice(0, 60);
-          const actions = controls.filter((control) =>
-            visible(control) && !control.matches(':disabled,[aria-disabled=true]') &&
-            !control.closest('header,nav,[role=toolbar],[inert]') && relevant(label(control)));
-          if (!actions.length)
-            findings.push({ element, message: "Empty results need a usable local action to start or recover. Header actions alone leave the empty area stranded." });
-          if (!filtered && search && visible(search) && /\byet\b/i.test(notice.innerText))
-            findings.push({ element, message: "Search is visible before the first item exists. Offer creation or import in the empty workspace." });
-        }
-        return { checked, findings };
-      });
+      const result = await inspectEmptyCollections(scope);
       return result.checked ? verdict(result.findings) : { status: "not-applicable", reason: "No visible empty collection message." };
     },
   },

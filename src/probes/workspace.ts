@@ -1,3 +1,4 @@
+import type { Locator } from "playwright";
 import type { ProbeResult } from "./types";
 
 // These run inside the page. Keep every comparison local to one app frame.
@@ -313,4 +314,55 @@ export function checkCollectionWidth(root: Element): ProbeResult {
         "No searchable collection with wide sibling navigation or header in scope.",
     };
   return findings.length ? { status: "fail", findings } : { status: "pass" };
+}
+
+// Match rendered action names using the same accessible-name algorithm as the
+// browser tests. A child image, referenced label or SVG can name a button.
+export async function inspectEmptyCollections(scope: Locator) {
+  const namedActions = (name: RegExp) =>
+    scope.getByRole("button", { name, disabled: false }).or(scope.getByRole("link", { name, disabled: false })).elementHandles();
+  const create = await namedActions(/\b(create|import|add|invite|start|new|save|upload|open|browse|choose|connect|load)\b/i);
+  const recovery = await namedActions(/\b(clear|reset|remove|show all|try again|change|edit|search|back)\b/i);
+  const filterRecovery = await namedActions(/\b(?:(?:clear|reset|remove|edit|change) (?:all )?(?:filters?|search|criteria)|show all)\b/i);
+  try {
+    return await scope.evaluate((root, { create, recovery, filterRecovery }) => {
+      const findings: { message: string; element: string }[] = [];
+      let checked = 0;
+      const visible = (element: Element) => element.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true });
+      const emptyMessage = /^(?:no (?:matching|saved) [^.!?\n]{2,80}|no (?:results|matches)\b|nothing here yet\b|your [\w ’'-]{2,45} is empty\b)/i;
+      const generic = /^no [\w ’'-]{2,45}(?: yet| found| available| to show| here| results| matches)(?:[.!?]|$)/i;
+      for (const notice of root.querySelectorAll<HTMLElement>("p,h1,h2,h3,h4,[role=status],[role=heading]")) {
+        const text = (notice.innerText || notice.textContent || "").trim();
+        if (!visible(notice) || !(emptyMessage.test(text) || generic.test(text))) continue;
+        const regions = 'main,section,article,aside,[role=region],[role=main],[role=list],dialog';
+        const panel = notice.closest(regions) ?? root;
+        const search = panel.querySelector('input[type=search],[role=searchbox]');
+        // Text and actions may have separate wrappers. Stay within the same collection
+        // and never use another region's action to satisfy this notice.
+        const local = (control: Node): control is Element =>
+          control instanceof Element && root.contains(control) && (control.closest(regions) ?? root) === panel;
+        // A plural collection can be empty even when the whole action area was omitted.
+        // A standalone status such as “No changes yet” does not identify a collection.
+        const collection = /^no (?!changes?\b|updates?\b|errors?\b|warnings?\b)[\w ’'-]+s (?:yet|found|available|to show|here)\b/i.test(text);
+        if (!emptyMessage.test(text) && !collection && !search && !create.some(local)) continue;
+        const filtered = /^no (matching|results|matches)\b/i.test(text) || (search instanceof HTMLInputElement && !!search.value);
+        // “No projects found” can follow a non-text filter or an empty collection.
+        // Accept explicit filter recovery in this case without counting unrelated resets.
+        const ambiguousResults = /\bfound\b/i.test(text);
+        const relevant = filtered ? recovery : ambiguousResults ? [...create, ...filterRecovery] : create;
+        checked++;
+        const element = text.slice(0, 60);
+        const actions = relevant.filter((control) =>
+          local(control) && visible(control) &&
+          !control.closest('header,nav,[role=toolbar],[inert]'));
+        if (!actions.length)
+          findings.push({ element, message: "Empty results need a usable local action to start or recover. Header actions alone leave the empty area stranded." });
+        if (!filtered && search && visible(search) && /\byet\b/i.test(notice.innerText))
+          findings.push({ element, message: "Search is visible before the first item exists. Offer creation or import in the empty workspace." });
+      }
+      return { checked, findings };
+    }, { create, recovery, filterRecovery });
+  } finally {
+    await Promise.all([...create, ...recovery, ...filterRecovery].map((handle) => handle.dispose()));
+  }
 }
