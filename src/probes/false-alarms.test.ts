@@ -1445,6 +1445,16 @@ test("UI-293 expects relevant actions inside an empty collection and keeps activ
   }
   expect((await runProbe('<section><h2>No matching sounds</h2><button>Help</button></section>', false, "UI-293")).status).toBe("fail");
   expect((await runProbe('<section><p>No matching files</p><button aria-label="Reset filters"></button></section>', false, "UI-293")).status).toBe("pass");
+  for (const [notice, type, action] of [
+    ["No saved projects yet", "button", 'value="Create project"'],
+    ["No saved projects yet", "submit", 'value="Import project"'],
+    ["No matching files", "reset", 'value="Reset filters"'],
+    ["No saved projects yet", "image", 'alt="Add project"'],
+  ]) {
+    const view = `<section><h2>${notice}</h2><input type="${type}" ${action}></section>`;
+    expect((await runProbe(view, false, "UI-293")).status).toBe("pass");
+    expect((await runProbe(view.replace("<input", "<input disabled"), false, "UI-293")).status).toBe("fail");
+  }
   const nested = "<main><div><div><h2>No projects yet.</h2></div><button>Create project</button></div></main>";
   expect((await runProbe(nested, false, "UI-293")).status).toBe("pass");
   expect((await runProbe(nested.replace("<button>", "<header><button>").replace("</button>", "</button></header>"), false, "UI-293")).status).toBe("fail");
@@ -1506,6 +1516,18 @@ test("UI-290 compares the same switcher across views without treating normal con
     for (const second of [true, false]) for (const space of [4, 8]) {
       await page.setContent(tab(second, space) + "<main>Messages</main>");
       expect((await probe.run({ page, scope, mode: "fixture", peers: [peer] })).status).toBe(space === 4 ? "pass" : "fail");
+    }
+    const body = page.locator("body");
+    for (const [top, bottom] of [["header", "footer"], ["div", "div"]]) {
+      const pair = (gap: number) => `<${top}>${tab(false, 4)}</${top}><${bottom}>${tab(false, gap)}</${bottom}>`;
+      await page.setContent(pair(20));
+      const repeated = await body.evaluate(observeControls);
+      expect(repeated.bars).toHaveLength(2);
+      for (const gap of [20, 24]) {
+        await page.setContent(pair(gap));
+        const result = await probe.run({ page, scope: body, mode: "fixture", peers: [repeated] });
+        expect(result.status).toBe(gap === 20 ? "pass" : "fail");
+      }
     }
   } finally { await page.close(); }
 });
