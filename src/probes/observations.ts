@@ -109,7 +109,8 @@ export function inspectCopy(root: Element) {
         if (!option.hidden && !option.closest("optgroup[hidden]")) inspect(element, "option", option.label);
     for (const pseudo of ["::before", "::after"]) {
       const style = getComputedStyle(element, pseudo);
-      if (style.display !== "none" && style.visibility === "visible") inspect(element, pseudo, style.content);
+      if (style.display !== "none" && style.visibility === "visible" && style.opacity !== "0")
+        inspect(element, pseudo, style.content);
     }
   }
   return out;
@@ -139,6 +140,7 @@ export async function inspectContextualHelp(scope: Locator): Promise<ProbeResult
         const style = getComputedStyle(part);
         if (!part.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) ||
             !part.getBoundingClientRect().width || !part.getBoundingClientRect().height) return false;
+        if ([...part.childNodes].some((child) => child.nodeType === Node.TEXT_NODE && child.textContent?.trim() === "?")) return true;
         if (part.matches("img,canvas,svg :is(path,use,circle,rect,polygon,polyline,ellipse,text,image)") || style.maskImage !== "none" || style.backgroundImage.includes("url(")) return true;
         return ["::before", "::after"].some((pseudo) => {
           const icon = getComputedStyle(part, pseudo);
@@ -146,7 +148,7 @@ export async function inspectContextualHelp(scope: Locator): Promise<ProbeResult
             (icon.content.includes("?") || (icon.content !== "none" && (icon.maskImage !== "none" || icon.backgroundImage.includes("url("))));
         });
       });
-      if (!graphic && !/(^|\s)\?(\s|$)/.test(node.innerText))
+      if (!graphic)
         findings.push({ element: node.innerText.trim().slice(0, 60) || node.localName,
           message: "Contextual help lacks a visible cue. Put a question mark beside the control it explains and keep the topic in its accessible name." });
     }

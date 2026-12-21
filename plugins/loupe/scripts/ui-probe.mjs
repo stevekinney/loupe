@@ -9019,7 +9019,7 @@ function inspectCopy(root) {
     }
     for (const pseudo of ["::before", "::after"]) {
       const style = getComputedStyle(element, pseudo);
-      if (style.display !== "none" && style.visibility === "visible")
+      if (style.display !== "none" && style.visibility === "visible" && style.opacity !== "0")
         inspect(element, pseudo, style.content);
     }
   }
@@ -9043,6 +9043,8 @@ async function inspectContextualHelp(scope) {
         const style = getComputedStyle(part);
         if (!part.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) || !part.getBoundingClientRect().width || !part.getBoundingClientRect().height)
           return false;
+        if ([...part.childNodes].some((child) => child.nodeType === Node.TEXT_NODE && child.textContent?.trim() === "?"))
+          return true;
         if (part.matches("img,canvas,svg :is(path,use,circle,rect,polygon,polyline,ellipse,text,image)") || style.maskImage !== "none" || style.backgroundImage.includes("url("))
           return true;
         return ["::before", "::after"].some((pseudo) => {
@@ -9050,7 +9052,7 @@ async function inspectContextualHelp(scope) {
           return icon.display !== "none" && icon.visibility === "visible" && icon.opacity !== "0" && (icon.content.includes("?") || icon.content !== "none" && (icon.maskImage !== "none" || icon.backgroundImage.includes("url(")));
         });
       });
-      if (!graphic && !/(^|\s)\?(\s|$)/.test(node.innerText))
+      if (!graphic)
         findings.push({
           element: node.innerText.trim().slice(0, 60) || node.localName,
           message: "Contextual help lacks a visible cue. Put a question mark beside the control it explains and keep the topic in its accessible name."
