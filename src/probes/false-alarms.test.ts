@@ -1621,6 +1621,43 @@ test("UI-290 distinguishes scrolling to the active tab from layout movement", as
   } finally { await page.close(); }
 });
 
+test("UI-290 distinguishes page and panel scrolling from moving fixed, sticky or in-flow navigation", async () => {
+  const page = await browser.newPage();
+  const probe = allProbes.find((candidate) => candidate.id === "UI-290")!;
+  const scope = page.locator("body");
+  try {
+    for (const position of ["fixed", "sticky", "static"]) {
+      for (const nested of [false, true]) {
+        const tabs = '<nav role="tablist"><button role="tab" aria-selected="true">Schedule</button><button role="tab">Inbox</button></nav>';
+        const header = nested ? `<header style="position:${position};top:0">${tabs}</header>`
+          : tabs.replace("<nav", `<nav style="position:${position};top:0;width:100%"`);
+        await page.setContent(`<!doctype html><style>body{margin:0}</style>
+          <div id="frame" style="${nested ? "height:300px;overflow:auto" : ""}">
+          <div style="height:24px"></div>${header}<div style="height:1800px"></div></div>`);
+        const scrolled = await page.evaluate((nested) => {
+          window.scrollTo(0, 0);
+          const frame = nested ? document.getElementById("frame")! : document.scrollingElement!;
+          frame.scrollTop = 0;
+          return frame.scrollTop;
+        }, nested);
+        expect(scrolled).toBe(0);
+        const peer = await scope.evaluate(observeControls);
+        expect(peer.bars).toHaveLength(1);
+        const distance = await page.evaluate((nested) => {
+          const frame = nested ? document.getElementById("frame")! : document.scrollingElement!;
+          frame.scrollTop = 100;
+          return frame.scrollTop;
+        }, nested);
+        expect(distance).toBe(100);
+        const check = () => probe.run({ page, scope, mode: "fixture", peers: [peer] });
+        expect((await check()).status).toBe("pass");
+        await page.locator("nav").evaluate((nav) => { nav.style.transform = "translateY(8px)"; });
+        expect((await check()).status).toBe("fail");
+      }
+    }
+  } finally { await page.close(); }
+});
+
 test("UI-290 keeps a primary radio navigation stable when secondary controls appear in one view", async () => {
   const navigation = (secondary: boolean, offset: number) => `<nav aria-label="Workspace" style="display:flex;align-items:center;height:44px">
     <div role="radiogroup" style="transform:translateY(${offset}px)"><button role="radio" aria-checked="${!secondary}">Overview</button><button role="radio" aria-checked="${secondary}">Controls</button></div>
