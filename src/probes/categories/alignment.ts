@@ -295,10 +295,13 @@ export const probes: Probe[] = [
             ];
             // A sidebar field beside a form neither shares its row nor belongs to its column.
             const landmarks = "html,body,main,header,footer,nav,aside,[role=main],[role=banner],[role=contentinfo],[role=navigation],[role=complementary]";
-            const boundaries = landmarks + ",section,article,details,dialog,[role=region],[role=dialog],form,fieldset,[role=form]";
+            const forms = "form,fieldset,[role=form]";
+            const boundaries = landmarks + ",section,article,details,dialog,[role=region],[role=dialog]";
             const regions = new Map<Element, HTMLElement[]>();
             for (const field of fields) {
-              const nearest = field.parentElement?.closest(boundaries);
+              // Wrappers inside one declared form do not split its column. A sidebar still does.
+              const owner = field.parentElement?.closest(landmarks + "," + forms);
+              const nearest = owner?.matches(forms) ? owner : field.parentElement?.closest(boundaries);
               const region = nearest && root.contains(nearest) ? nearest : root;
               const members = regions.get(region) ?? [];
               members.push(field);
@@ -324,11 +327,11 @@ export const probes: Probe[] = [
                 while (container && region.contains(container) && !shared(container))
                   container = container.parentElement?.closest("[role=group]") ?? null;
                 if (!container || !region.contains(container)) {
-                  container = region.matches("form,fieldset,[role=form]") ? region : field.parentElement;
+                  container = region.matches(forms) ? region : field.parentElement;
                   while (container && container !== region && !shared(container))
                     container = container.parentElement;
                   if (!container || container.matches(landmarks) ||
-                      (container === root && inPageMode && !root.matches(boundaries))) continue;
+                      (container === root && inPageMode && !root.matches(boundaries + "," + forms))) continue;
                 }
                 groups.set(container, [...(groups.get(container) ?? []), field]);
               }

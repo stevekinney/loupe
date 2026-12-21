@@ -1251,3 +1251,11 @@ test("UI-013 keeps fields in different page regions out of the same form and row
   expect((await runProbe(fixture(0), false, "UI-013")).status).toBe("pass");
   expect((await runProbe(fixture(15), false, "UI-013")).status).toBe("fail");
 });
+
+test("UI-013 keeps related rows of a declared form together across section wrappers", async () => {
+  const fixture = `<!doctype html><title>Device</title><form>
+    <section><select><option>Source</option></select></section>
+    <article><div role="radiogroup" style="margin-left:24px"><button role="radio">On</button><button role="radio">Off</button></div></article>
+  </form>`;
+  expect((await runProbe(fixture, false, "UI-013")).status).toBe("fail");
+});
