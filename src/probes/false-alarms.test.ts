@@ -1423,11 +1423,14 @@ test("UI-024 counts loose content and all related sections inside app roots", as
 test("UI-292 detects interface middle dots in rendered text, attributes, options and pseudo-elements", async () => {
   for (const defect of ["<p>East &middot; West</p>", '<div aria-label="Item·Detail"></div>',
     '<select><option>Top · North</option></select>', '<style>span::after{content:"·"}</style><span>Tools</span>',
+    '<div contenteditable aria-label="Editor · notes">Hello</div>',
+    '<div contenteditable><p contenteditable="false">Pinned · help</p></div>',
     '<textarea placeholder="Notes · optional"></textarea>', '<textarea aria-label="Name · Role"></textarea>',
     '<textarea title="Name · Role"></textarea>', '<input placeholder="Hello · World">']) {
     expect((await runProbe(defect, false, "UI-292")).status).toBe("fail");
   }
   expect((await runProbe('<script>let mark = "·"</script><p hidden>Old · copy</p><input value="user · text"><textarea>user · text</textarea><p>Details for East</p>', false, "UI-292")).status).toBe("pass");
+  expect((await runProbe('<div contenteditable>Title · text<p><span>Edited · content</span></p></div>', false, "UI-292")).status).toBe("pass");
   expect((await runProbe('<div style="display:contents">East · West</div>', false, "UI-292")).status).toBe("fail");
 });
 
@@ -1555,6 +1558,11 @@ test("UI-291 finds stacked search and toggle controls with unused space in the s
       <input style="display:block;width:225px" type="search"><label><input type="checkbox">Pinned only</label>
       <p>No saved documents yet.</p></section></main>`;
   expect((await runProbe(filter(1080, false), false, "UI-291")).status).toBe("fail");
+  const columns = (width: number) => filter(1080, false)
+    .replace("<section", `<div style="display:grid;grid-template-columns:${width}px 1fr"><section`)
+    .replace("</main>", "<article>Selected document</article></div></main>");
+  expect((await runProbe(columns(320), false, "UI-291")).status).not.toBe("fail");
+  expect((await runProbe(columns(690), false, "UI-291")).status).toBe("fail");
   for (const html of [filter(320, false), filter(1080, true)])
     expect((await runProbe(html, false, "UI-291")).status).not.toBe("fail");
 });
