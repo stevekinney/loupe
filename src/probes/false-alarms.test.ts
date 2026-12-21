@@ -1148,6 +1148,8 @@ test("UI-287 groups repeated empty captions only within one set of empty control
   for (const text of ['<span hidden>Unchanged</span>', '<button>Unchanged</button>', '<small>Hz</small>', '<span style="position:absolute;clip-path:inset(50%);width:1px;height:1px">Unset</span>']) {
     expect((await runProbe(controls([text, text, text]), false, "UI-287")).status).not.toBe("fail");
   }
+  const wrapped = '<div class="field"><div><input><span>Unchanged</span></div></div>';
+  expect((await runProbe(wrapped.repeat(3), false, "UI-287")).status).toBe("fail");
   const pair = "<section>" + controls([caption, caption]) + "</section>";
   expect((await runProbe(pair + pair, false, "UI-287")).status).not.toBe("fail");
 });

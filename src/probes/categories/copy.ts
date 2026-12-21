@@ -388,26 +388,27 @@ export const probes: Probe[] = [
         );
         const groups = new Map<Element, Map<string, Set<Element>>>();
         for (const field of empty) {
-          // A caption belongs to one field. Stop before a shared hint for the whole group.
-          for (let block = field.parentElement; block && block !== root; block = block.parentElement) {
-            if (block.querySelectorAll(fields).length !== 1) break;
-            const group = block.parentElement;
-            if (!group) break;
-            const caption = Array.from(block.querySelectorAll<HTMLElement>("span,small,p,div,output")).find((el) => {
-              if (el.childElementCount || el.closest('button,a,label,[role=button],[role=alert],[role=radio]')) return false;
-              if (!/^(?:unchanged|leave unchanged|not set|unset|no value|as is)[.!]?$/i.test(el.textContent.trim())) return false;
-              return el.offsetWidth > 1 && el.offsetHeight > 1 &&
-                el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
-            });
-            if (!caption) continue;
-            const text = caption.innerText.trim().toLowerCase();
-            const captions = groups.get(group) ?? new Map<string, Set<Element>>();
-            const peers = captions.get(text) ?? new Set<Element>();
-            peers.add(block);
-            captions.set(text, peers);
-            groups.set(group, captions);
-            break;
+          // Climb past layout wrappers to the sibling that owns just this field.
+          let block: Element = field;
+          while (block.parentElement && block.parentElement !== root &&
+            block.parentElement.querySelectorAll(fields).length === 1) {
+            block = block.parentElement;
           }
+          const group = block.parentElement;
+          if (block === field || !group) continue;
+          const caption = Array.from(block.querySelectorAll<HTMLElement>("span,small,p,div,output")).find((el) => {
+            if (el.childElementCount || el.closest('button,a,label,[role=button],[role=alert],[role=radio]')) return false;
+            if (!/^(?:unchanged|leave unchanged|not set|unset|no value|as is)[.!]?$/i.test(el.textContent.trim())) return false;
+            return el.offsetWidth > 1 && el.offsetHeight > 1 &&
+              el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+          });
+          if (!caption) continue;
+          const text = caption.innerText.trim().toLowerCase();
+          const captions = groups.get(group) ?? new Map<string, Set<Element>>();
+          const peers = captions.get(text) ?? new Set<Element>();
+          peers.add(block);
+          captions.set(text, peers);
+          groups.set(group, captions);
         }
         const findings: Finding[] = [];
         for (const [group, captions] of groups) {
