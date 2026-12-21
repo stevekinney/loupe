@@ -12808,10 +12808,13 @@ var probes9 = [
           if (!emptyMessage.test(text) && !collection && !search && !controls.some((control) => create.test(label(control))))
             continue;
           const filtered = /^no (matching|results|matches)\b/i.test(text) || search instanceof HTMLInputElement && !!search.value;
-          const relevant = filtered ? /\b(clear|reset|remove|show all|try again|change|edit|search|back)\b/i : create;
+          const ambiguousResults = /\bfound\b/i.test(text);
+          const recovery = /\b(clear|reset|remove|show all|try again|change|edit|search|back)\b/i;
+          const filterRecovery = /\b(?:(?:clear|reset|remove|edit|change) (?:all )?(?:filters?|search|criteria)|show all)\b/i;
+          const relevant = (name) => filtered ? recovery.test(name) : create.test(name) || ambiguousResults && filterRecovery.test(name);
           checked++;
           const element = text.slice(0, 60);
-          const actions = controls.filter((control) => visible(control) && !control.matches(":disabled,[aria-disabled=true]") && !control.closest("header,nav,[role=toolbar],[inert]") && relevant.test(label(control)));
+          const actions = controls.filter((control) => visible(control) && !control.matches(":disabled,[aria-disabled=true]") && !control.closest("header,nav,[role=toolbar],[inert]") && relevant(label(control)));
           if (!actions.length)
             findings.push({ element, message: "Empty results need a usable local action to start or recover. Header actions alone leave the empty area stranded." });
           if (!filtered && search && visible(search) && /\byet\b/i.test(notice.innerText))

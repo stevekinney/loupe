@@ -1471,6 +1471,13 @@ test("UI-293 expects relevant actions inside an empty collection and keeps activ
     expect((await runProbe(view, false, "UI-293")).status).toBe("pass");
     expect((await runProbe(view.replace("<input", "<input disabled"), false, "UI-293")).status).toBe("fail");
   }
+  for (const field of ["<select><option>Open</option></select>", "<input type=checkbox checked>"]) {
+    const result = `<section>${field}<h2>No projects found</h2><button>Clear filters</button></section>`;
+    expect((await runProbe(result, false, "UI-293")).status).toBe("pass");
+    expect((await runProbe(result.replace("Clear filters", "Reset password"), false, "UI-293")).status).toBe("fail");
+    expect((await runProbe(result.replace("<button>", "<button disabled>"), false, "UI-293")).status).toBe("fail");
+    expect((await runProbe(result.replace("No projects found", "No projects yet"), false, "UI-293")).status).toBe("fail");
+  }
   const members = "<section><h2>No members yet</h2><button>Invite people</button></section>";
   expect((await runProbe(members, false, "UI-293")).status).toBe("pass");
   expect((await runProbe(members.replace("<button>", "<button disabled>"), false, "UI-293")).status).toBe("fail");
