@@ -6367,6 +6367,19 @@ var probes2 = [
           }
           const out = [];
           let checked = 0;
+          const actionSelector = ":is(button,[role=button],input:is([type=button],[type=submit],[type=reset],[type=image]))";
+          const caption = (action) => {
+            const label = action.getAttribute("aria-label") || action.title;
+            if (label)
+              return label;
+            if (action instanceof HTMLInputElement) {
+              if (action.type === "image")
+                return action.alt || "Submit";
+              if (["submit", "reset", "button"].includes(action.type))
+                return action.value.trim() || action.type;
+            }
+            return action.innerText.trim() || action.querySelector("img")?.alt || "";
+          };
           for (const field of nativeFields) {
             const input = field.getBoundingClientRect();
             const label = field.labels?.[0];
@@ -6379,7 +6392,7 @@ var probes2 = [
               const style = getComputedStyle(row);
               if (!style.display.includes("grid") && !(style.display.includes("flex") && style.flexDirection.startsWith("row")))
                 continue;
-              const actions = [...row.querySelectorAll(":scope > button, :scope > [role=button], :scope > [role=group] > button")].filter((button) => !wrapper.contains(button) && visible(button) && button.innerText.trim());
+              const actions = [...row.querySelectorAll(`:scope > ${actionSelector}, :scope > [role=group] > ${actionSelector}`)].filter((button) => !wrapper.contains(button) && visible(button) && caption(button));
               const fieldBox = wrapper.getBoundingClientRect();
               for (const action of actions) {
                 const box = action.getBoundingClientRect();
@@ -6390,7 +6403,7 @@ var probes2 = [
                 checked++;
                 const shift = (box.top + box.bottom - input.top - input.bottom) / 2;
                 if (Math.min(Math.abs(shift), Math.abs(box.bottom - input.bottom), Math.abs(box.top - input.top)) > 2)
-                  out.push({ element: name(action), message: `Action “${action.innerText.trim().slice(0, 48)}” sits ${Math.abs(shift).toFixed(1)}px ${shift < 0 ? "above" : "below"} the input center. Align the input and action, excluding the label.` });
+                  out.push({ element: name(action), message: `Action “${caption(action).slice(0, 48)}” sits ${Math.abs(shift).toFixed(1)}px ${shift < 0 ? "above" : "below"} the input center. Align the input and action, excluding the label.` });
               }
               if (actions.length)
                 break;
