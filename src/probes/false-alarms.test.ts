@@ -1348,6 +1348,29 @@ test("UI-013 keeps related rows of a declared form together across section wrapp
   expect((await runProbe(fixture, false, "UI-013")).status).toBe("fail");
 });
 
+test("UI-012 compares visible starts across wrapped navigation rows, excluding hit padding", async () => {
+  const navigation = (offset: number) => `<!doctype html><nav style="display:flex;flex-flow:row wrap;align-items:center;gap:8px;padding:8px 12px;width:360px">
+    <a href="/" style="padding:5px 0">CINDER</a><button style="flex:1">Search</button><a hidden href="/hidden">Hidden</a>
+    <div style="flex-basis:100%;display:flex;align-items:center;gap:8px"><a href="/theme" style="padding:${offset}px"><svg width="16" height="16" aria-hidden="true"></svg><span>Theme builder</span></a>
+    <div role="toolbar" style="display:flex;gap:4px;margin-left:auto"><button style="padding:8px"><svg width="16" height="16" aria-hidden="true"></svg></button><button style="padding:8px"><svg width="16" height="16" aria-hidden="true"></svg></button><button style="padding:8px"><svg width="16" height="16" aria-hidden="true"></svg></button></div></div>
+    </nav>`;
+  expect((await runProbe(navigation(0), false, "UI-012")).status).toBe("pass");
+  for (const direction of ["ltr", "rtl"]) {
+    const result = await runProbe(navigation(8).replace("<nav ", `<nav dir="${direction}" `), false, "UI-012", "nav");
+    expect(result.status).toBe("fail");
+    expect(JSON.stringify(result)).toContain("differ by 8.0px");
+  }
+});
+
+test("UI-012 ignores vertical sidebars and centered wrapped navigation", async () => {
+  const sidebar = `<nav style="display:flex;flex-direction:column;width:220px"><a href="/">CINDER</a><a href="/one">One</a><a href="/two">Two</a></nav>`;
+  const centered = `<nav style="display:flex;flex-flow:row wrap;justify-content:center;gap:8px;width:140px"><a href="/">Brand</a><a href="/one">One</a><a href="/two">Two</a><a href="/three">Three</a></nav>`;
+  const noList = `<nav style="display:flex;flex-flow:row wrap"><a href="/">Only</a></nav>`;
+  expect((await runProbe(sidebar, false, "UI-012")).status).toBe("pass");
+  expect((await runProbe(centered, false, "UI-012")).status).toBe("pass");
+  expect(await runProbe(noList, false, "UI-012")).toEqual({ status: "not-applicable", reason: "No lists of sibling items in scope." });
+});
+
 test("UI-013 measures a native radio segment once at its group edge", async () => {
   const fixture = (offset: number) => `<!doctype html><title>Device</title><form>
     <input aria-label="Name">

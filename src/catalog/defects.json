@@ -173,8 +173,8 @@
     "fix": "One padding value for every item in the list.",
     "detection": {
       "tier": "dom",
-      "check": "Compare computed padding on sibling items. Two matching outer caps may finish a row or column when every internal seam and cross-axis inset agrees.",
-      "threshold": "One padding tuple after accounting for symmetric outer caps. Report a single shifted interior or outer edge.",
+      "check": "Compare computed padding on sibling items. Two matching outer caps may finish a row or column when every internal seam and cross-axis inset agrees. In a two-row navigation bar compare the visible starts of the rows, including icons.",
+      "threshold": "One padding tuple after accounting for symmetric outer caps. Report a single shifted interior or outer edge. Allow at most 2px between visible navigation row starts.",
       "question": null,
       "alternatives": []
     }

@@ -13,8 +13,8 @@ Edges, gaps, and rhythm that drift because nothing shared a system. Each rule na
 
 - **Why it fails**: Each item was styled on its own, so the text starts at a different edge in each one.
 - **Fix**: One padding value for every item in the list.
-- **Check** (Rendered measurement): Compare computed padding on sibling items. Two matching outer caps may finish a row or column when every internal seam and cross-axis inset agrees.
-- **Passes when**: One padding tuple after accounting for symmetric outer caps. Report a single shifted interior or outer edge.
+- **Check** (Rendered measurement): Compare computed padding on sibling items. Two matching outer caps may finish a row or column when every internal seam and cross-axis inset agrees. In a two-row navigation bar compare the visible starts of the rows, including icons.
+- **Passes when**: One padding tuple after accounting for symmetric outer caps. Report a single shifted interior or outer edge. Allow at most 2px between visible navigation row starts.
 
 ### UI-013 Labels and fields on ragged edges
 
