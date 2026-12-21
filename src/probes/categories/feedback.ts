@@ -900,9 +900,19 @@ export const probes: Probe[] = [
           const search = panel.querySelector('input[type=search],[role=searchbox]');
           // Text and actions may have separate wrappers. Stay within the same collection
           // and never use another region's action to satisfy this notice.
-          const controls = [...panel.querySelectorAll<HTMLElement>('a[href],button,[role=button]')]
+          const controls = [...panel.querySelectorAll<HTMLElement>(
+            'a[href],button,[role=button],input:is([type=button],[type=submit],[type=reset],[type=image])',
+          )]
             .filter((control) => root.contains(control) && (control.closest(regions) ?? root) === panel);
-          const label = (control: HTMLElement) => control.getAttribute("aria-label") || control.innerText;
+          const label = (control: HTMLElement) => {
+            const labelledBy = control.getAttribute("aria-labelledby")?.trim().split(/\s+/)
+              .map((id) => document.getElementById(id)?.textContent).join(" ").trim();
+            if (labelledBy) return labelledBy;
+            const caption = control instanceof HTMLInputElement
+              ? control.type === "image" ? control.alt : control.value || (control.type === "reset" ? "Reset" : "")
+              : control.innerText;
+            return control.getAttribute("aria-label") || caption || control.title;
+          };
           const create = /\b(create|import|add|start|new|save|upload|open|browse|choose|connect|load)\b/i;
           // A plural collection can be empty even when the whole action area was omitted.
           // A standalone status such as “No changes yet” does not identify a collection.

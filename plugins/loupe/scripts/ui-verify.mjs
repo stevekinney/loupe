@@ -37,6 +37,7 @@ function observeControls(root) {
     });
   }
   const bars = [];
+  const instances = new Map;
   const navigation = "nav, [role=navigation], [role=tablist]";
   const regions = [...root.querySelectorAll(navigation)];
   if (root instanceof HTMLElement && root.matches(navigation))
@@ -64,8 +65,12 @@ function observeControls(root) {
     const name = bar.getAttribute("aria-label") || bar.localName;
     const box = bar.getBoundingClientRect();
     const first = choices[0].getBoundingClientRect();
+    const landmark = bar.closest("header,footer,main,aside,[role=banner],[role=contentinfo],[role=main],[role=complementary]");
+    const identity = JSON.stringify([location.origin, landmark?.getAttribute("role") || landmark?.localName, name, labels]);
+    const instance = instances.get(identity) ?? 0;
+    instances.set(identity, instance + 1);
     bars.push({
-      key: JSON.stringify([location.origin, name, labels]),
+      key: identity + "#" + instance,
       name,
       current,
       insetX: first.x - box.x,
@@ -12704,8 +12709,14 @@ var probes9 = [
           const regions = "main,section,article,aside,[role=region],[role=main],[role=list],dialog";
           const panel = notice.closest(regions) ?? root;
           const search = panel.querySelector("input[type=search],[role=searchbox]");
-          const controls = [...panel.querySelectorAll("a[href],button,[role=button]")].filter((control) => root.contains(control) && (control.closest(regions) ?? root) === panel);
-          const label = (control) => control.getAttribute("aria-label") || control.innerText;
+          const controls = [...panel.querySelectorAll("a[href],button,[role=button],input:is([type=button],[type=submit],[type=reset],[type=image])")].filter((control) => root.contains(control) && (control.closest(regions) ?? root) === panel);
+          const label = (control) => {
+            const labelledBy = control.getAttribute("aria-labelledby")?.trim().split(/\s+/).map((id) => document.getElementById(id)?.textContent).join(" ").trim();
+            if (labelledBy)
+              return labelledBy;
+            const caption = control instanceof HTMLInputElement ? control.type === "image" ? control.alt : control.value || (control.type === "reset" ? "Reset" : "") : control.innerText;
+            return control.getAttribute("aria-label") || caption || control.title;
+          };
           const create = /\b(create|import|add|start|new|save|upload|open|browse|choose|connect|load)\b/i;
           const collection = /^no (?!changes?\b|updates?\b|errors?\b|warnings?\b)[\w ’'-]+s (?:yet|found|available|to show|here)\b/i.test(text);
           if (!emptyMessage.test(text) && !collection && !search && !controls.some((control) => create.test(label(control))))

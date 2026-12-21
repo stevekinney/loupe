@@ -25,6 +25,7 @@ export function observeControls(root: Element) {
       textWidth: lengths.reduce((sum, length) => sum + length, 0) });
   }
   const bars = [];
+  const instances = new Map<string, number>();
   const navigation = 'nav, [role=navigation], [role=tablist]';
   const regions = [...root.querySelectorAll<HTMLElement>(navigation)];
   if (root instanceof HTMLElement && root.matches(navigation)) regions.unshift(root);
@@ -49,7 +50,13 @@ export function observeControls(root: Element) {
     const name = bar.getAttribute("aria-label") || bar.localName;
     const box = bar.getBoundingClientRect();
     const first = choices[0]!.getBoundingClientRect();
-    bars.push({ key: JSON.stringify([location.origin, name, labels]), name, current, insetX: first.x - box.x, insetY: first.y - box.y, height: box.height,
+    // Repeated destinations in a header and footer are distinct navigation instances.
+    // Match by landmark and occurrence, independently of their geometry and selected item.
+    const landmark = bar.closest('header,footer,main,aside,[role=banner],[role=contentinfo],[role=main],[role=complementary]');
+    const identity = JSON.stringify([location.origin, landmark?.getAttribute("role") || landmark?.localName, name, labels]);
+    const instance = instances.get(identity) ?? 0;
+    instances.set(identity, instance + 1);
+    bars.push({ key: identity + "#" + instance, name, current, insetX: first.x - box.x, insetY: first.y - box.y, height: box.height,
       x: first.x + scrollX, y: first.y + scrollY, bottom: box.bottom + scrollY });
   }
   return { selects, bars };
