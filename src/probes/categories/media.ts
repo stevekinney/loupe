@@ -297,6 +297,7 @@ export const probes: Probe[] = [
         height: number;
         broken: number;
         bare: number;
+        video: boolean;
       };
       // A card is the nearest list item, article, figure, card-like or link ancestor of an image. It is
       // keyed by its child-index path from the scope, so it can be found again after a reload even when
@@ -337,6 +338,12 @@ export const probes: Probe[] = [
               const card = cardOf(image);
               if (card && card !== root) byKey.set(pathOf(card), card);
             }
+            // A video with no size of its own takes its poster's shape, so the video's own box is what to compare.
+            // One that plays by itself moves on to the clip's shape at a moment no check can predict, so it is left out.
+            for (const video of root.querySelectorAll<HTMLVideoElement>(
+              "video[poster]:not([autoplay])",
+            ))
+              byKey.set(pathOf(video), video);
           }
           const painted = (value: string) =>
             value !== "rgba(0, 0, 0, 0)" && value !== "transparent";
@@ -346,6 +353,7 @@ export const probes: Probe[] = [
             height: number;
             broken: number;
             bare: number;
+            video: boolean;
           }[] = [];
           for (const [key, card] of byKey) {
             const box = card.getBoundingClientRect();
@@ -394,6 +402,7 @@ export const probes: Probe[] = [
               height: box.height,
               broken,
               bare,
+              video: card.matches("video"),
             });
           }
           return cards;
@@ -421,11 +430,29 @@ export const probes: Probe[] = [
           ]),
         )
         .catch(() => undefined);
+      // A video says nothing when its poster fails, and a server that answers a missing file with its home page
+      // leaves no failed request either. Loading the same address as an image settles it.
+      const brokenPosters = await scope.evaluate((root) =>
+        Promise.all(
+          [...root.querySelectorAll<HTMLVideoElement>("video[poster]")]
+            .filter((video) => video.poster !== "")
+            .map(
+              (video) =>
+                new Promise<string | null>((resolve) => {
+                  const image = new Image();
+                  image.onload = () => resolve(null);
+                  image.onerror = () => resolve(video.poster.slice(0, 200));
+                  setTimeout(() => resolve(null), 1500);
+                  image.src = video.poster;
+                }),
+            ),
+        ),
+      );
       const before: Card[] = await measure(null);
-      if (before.length === 0)
+      if (before.length === 0 && brokenPosters.length === 0)
         return {
           status: "not-applicable",
-          reason: "No img elements in scope.",
+          reason: "No img elements or video posters in scope.",
         };
       const failImages = (route: {
         request(): { resourceType(): string };
@@ -443,7 +470,12 @@ export const probes: Probe[] = [
       } finally {
         await page.unroute("**/*", failImages);
       }
-      const findings: Finding[] = [];
+      const findings: Finding[] = [
+        ...new Set(brokenPosters.filter((poster) => poster !== null)),
+      ].map((poster) => ({
+        message: `the video poster ${poster} did not load as an image`,
+        element: "video",
+      }));
       for (const card of before) {
         const failed = after.find((candidate) => candidate.key === card.key);
         if (!failed) {
@@ -457,7 +489,7 @@ export const probes: Probe[] = [
           Math.abs(failed.height - card.height) > 1
         ) {
           findings.push({
-            message: `card ${card.key} is ${Math.round(failed.width)}x${Math.round(failed.height)} with failed images, ${Math.round(card.width)}x${Math.round(card.height)} on a normal load; limit 1px`,
+            message: `${card.video ? "video" : "card"} ${card.key} is ${Math.round(failed.width)}x${Math.round(failed.height)} with failed images, ${Math.round(card.width)}x${Math.round(card.height)} on a normal load; limit 1px`,
           });
         }
         if (failed.bare > 0) {

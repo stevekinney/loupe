@@ -1170,7 +1170,7 @@ A small thumbnail stretched across a wide slot comes out soft and smeared. The f
 
 ### UI-145 A broken image collapses the card
 
-When the image fails to load, the browser shows a tiny icon and the alt text, and the card loses its shape. The fix: Reserve the image's space and show a neutral placeholder when it fails. Checked by: scripted interaction.
+When the image fails to load, the browser shows a tiny icon and the alt text, and the card loses its shape. A video whose poster fails shows an empty box, often in another shape. The fix: Reserve the space with a width and height or an aspect ratio, and show a neutral placeholder when the image or poster fails. Checked by: scripted interaction.
 
 ![A broken image collapses the card: the defect on the left, the fix on the right](fixtures/catalog/UI-145.png)
 

@@ -1820,9 +1820,12 @@ ${before}<button type="button" class="row" aria-expanded="false" aria-controls="
   });
 </script>`;
 
-test("UI-296 fails an icon that pokes past the page or a scrolling panel while it turns", async () => {
+test("UI-296 fails an icon that pokes past the page while it turns", async () => {
   const onPage = await measure("UI-296", disclosure());
   expect(onPage).toMatchObject({ status: "fail", findings: [{ element: "svg.turn" }] });
+});
+
+test("UI-296 fails an icon that pokes past a scrolling panel, and one in a native disclosure", async () => {
   const inPanel = await measure(
     "UI-296",
     disclosure(".side { width: 300px; height: 400px; overflow-y: auto }", { before: `<div class="side">`, after: `</div>` }),
@@ -1861,11 +1864,14 @@ test("UI-296 passes a page that drops the turn under reduced motion, and fails i
   expect((await measure("UI-296", page)).status).toBe("fail");
 });
 
-test("UI-296 passes a turn that an ancestor or the page itself clips", async () => {
+test("UI-296 passes a turn that an ancestor clips", async () => {
   const clipped = (overflow: string) =>
     disclosure(`.card { overflow: ${overflow} }`, { before: `<div class="card">`, after: `</div>` });
   expect(await measure("UI-296", clipped("hidden"))).toEqual({ status: "pass" });
   expect(await measure("UI-296", clipped("clip"))).toEqual({ status: "pass" });
+});
+
+test("UI-296 passes a turn on a page that can't scroll sideways", async () => {
   expect(await measure("UI-296", disclosure("body { overflow-x: hidden }"))).toEqual({ status: "pass" });
 });
 
@@ -2036,4 +2042,51 @@ test("UI-275 passes narrow text that stacking would not help", async () => {
   };
   for (const [name, html] of Object.entries(pages))
     expect({ name, status: (await measure("UI-275", html)).status }).toEqual({ name, status: "pass" });
+});
+
+// UI-145 also covers a video's poster. The page is served by a route, because the probe reloads it.
+async function measurePoster(attributes: string) {
+  const picture = Buffer.from(await Bun.file(new URL("../../fixtures/pages/UI-145/lake.jpg", import.meta.url)).arrayBuffer());
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  try {
+    await page.route("http://posters.test/**", (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === "/lake.jpg") return route.fulfill({ contentType: "image/jpeg", body: picture });
+      if (path === "/missing.jpg") return route.fulfill({ status: 404, body: "" });
+      // Any other address gets the page itself, as a single-page application's server does.
+      return route.fulfill({
+        contentType: "text/html",
+        body: `<!doctype html><title>Tour</title><main><article><video controls preload="none" ${attributes}></video><p>See it in two minutes.</p></article></main>`,
+      });
+    });
+    await page.goto("http://posters.test/");
+    const [probe] = selectProbes("UI-145");
+    return await probe!.run({ page, scope: page.locator("body"), mode: "page" });
+  } finally {
+    await page.close();
+  }
+}
+const sized = `style="width:640px;aspect-ratio:16/9"`;
+
+test("UI-145 fails a video poster that is missing or that the server answers with a page", async () => {
+  expect((await measurePoster(`${sized} poster="missing.jpg"`)).status).toBe("fail");
+  const page = await measurePoster(`${sized} poster="gone.jpg"`);
+  expect(page.status === "fail" && page.findings).toEqual([
+    { message: "the video poster http://posters.test/gone.jpg did not load as an image", element: "video" },
+  ]);
+});
+
+test("UI-145 fails a video that takes its shape from its poster, and passes one with a size of its own", async () => {
+  const unsized = await measurePoster(`poster="lake.jpg"`);
+  expect(unsized.status === "fail" && unsized.findings[0]!.message).toMatch(/^video .* is 300x150 with failed images/);
+  expect(await measurePoster(`${sized} poster="lake.jpg"`)).toEqual({ status: "pass" });
+});
+
+test("UI-145 leaves the shape of a video that plays by itself alone, and still checks its poster", async () => {
+  expect(await measurePoster(`autoplay muted poster="lake.jpg"`)).toEqual({ status: "pass" });
+  expect((await measurePoster(`autoplay muted poster="missing.jpg"`)).status).toBe("fail");
+});
+
+test("UI-145 leaves a video without a poster alone", async () => {
+  expect((await measurePoster(sized)).status).toBe("not-applicable");
 });

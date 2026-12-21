@@ -34,10 +34,10 @@ Pictures, video, and icons that crop, blur, blare, or clash. Each rule names the
 
 ### UI-145 A broken image collapses the card
 
-- **Why it fails**: When the image fails to load, the browser shows a tiny icon and the alt text, and the card loses its shape.
-- **Fix**: Reserve the image's space and show a neutral placeholder when it fails.
-- **Check** (Scripted interaction): Record each image card's bounding box on a normal load. Reload with `page.route` aborting or fulfilling every image request with a 404, then compare the boxes and check that no failed `img` is left bare.
-- **Passes when**: Each card's width and height with failed images are within 1 CSS px of the baseline, and every `img` with `complete === true` and `naturalWidth === 0` has a visible fallback (placeholder element or styled background) rather than only the browser's broken-image rendering.
+- **Why it fails**: When the image fails to load, the browser shows a tiny icon and the alt text, and the card loses its shape. A video whose poster fails shows an empty box, often in another shape.
+- **Fix**: Reserve the space with a width and height or an aspect ratio, and show a neutral placeholder when the image or poster fails.
+- **Check** (Scripted interaction): Record each image card's bounding box, and the box of each video that has a poster and does not play by itself, on a normal load. Load each poster address as an image too, because a server that answers a missing file with a page reports no failure. Reload with `page.route` aborting or fulfilling every image request with a 404, then compare the boxes and check that no failed `img` is left bare.
+- **Passes when**: Every video poster loads as an image. With failed images, each card's and each such video's width and height are within 1 CSS px of the baseline, and every `img` with `complete === true` and `naturalWidth === 0` has a visible fallback (placeholder element or styled background) rather than only the browser's broken-image rendering.
 
 ### UI-146 Video with no captions
 
