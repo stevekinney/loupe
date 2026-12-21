@@ -50,6 +50,12 @@ Each state in the brief is something you will build and later capture. A state y
 - Decide what happens to text that doesn't fit: wrap it, shorten it, or truncate it with a way to read the rest. A tooltip is not a way on a touch screen.
 - Match density to the job. A tool someone uses all day is compact and shows a lot. A flow someone uses once a year has room and explains itself.
 
+### Controls as a group
+
+- Try the decision in words before picking a widget. When two to four short answers fit together, show them side by side. A setting you can leave alone needs a distinct choice for that state. Check the arrow inset on any select you keep.
+- Sketch the empty, partly filled and complete group. Give each setting a name and one readable value. Keep zero distinct from unset. Explain a shared range or empty state once. Try precise entry and clearing with a keyboard and by touch.
+- For a sequence or route, show what connects to what and where it starts. Name the action that changes it. Distinguish a proposed layout from a known live value, and make the consequence of applying it visible before the user commits.
+
 ### Type and color
 
 - Use the project's type scale. Tighten line height on headings, keep body text near 1.5, and use tabular numerals in any column of numbers.

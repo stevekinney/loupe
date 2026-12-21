@@ -376,4 +376,90 @@ export const probes: Probe[] = [
       return verdict(outcome.findings);
     },
   },
+  {
+    id: "UI-287",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const result = await scope.evaluate((root) => {
+        const fields = 'input:not([type]),input:is([type=text],[type=number]),textarea';
+        const empty = Array.from(root.querySelectorAll<HTMLInputElement>(fields)).filter(
+          (field) => !field.value && field.checkVisibility({ opacityProperty: true, visibilityProperty: true }),
+        );
+        const groups = new Map<Element, Map<string, Set<Element>>>();
+        for (const field of empty) {
+          // Climb past layout wrappers to the sibling that owns just this field.
+          let block: Element = field;
+          const region = field.closest("section, article, form, fieldset, aside, dialog, [role=region], [role=group], [role=tabpanel], [role=dialog], [role=form]");
+          while (block.parentElement && block.parentElement !== root &&
+            block.parentElement !== region && block.parentElement.querySelectorAll(fields).length === 1) {
+            block = block.parentElement;
+          }
+          const group = block.parentElement;
+          if (block === field || !group) continue;
+          const caption = Array.from(block.querySelectorAll<HTMLElement>("span,small,p,div,output")).find((el) => {
+            if (el.childElementCount || el.closest('button,a,label,[role=button],[role=alert],[role=radio]')) return false;
+            if (!/^(?:unchanged|leave unchanged|not set|unset|no value|as is)[.!]?$/i.test(el.textContent.trim())) return false;
+            return el.offsetWidth > 1 && el.offsetHeight > 1 &&
+              el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+          });
+          if (!caption) continue;
+          const text = caption.innerText.trim().toLowerCase();
+          const captions = groups.get(group) ?? new Map<string, Set<Element>>();
+          const peers = captions.get(text) ?? new Set<Element>();
+          peers.add(block);
+          captions.set(text, peers);
+          groups.set(group, captions);
+        }
+        const findings: Finding[] = [];
+        for (const [group, captions] of groups) {
+          for (const [text, peers] of captions) {
+            if (peers.size >= 3) findings.push({
+              element: group.localName + (group.id ? "#" + group.id : ""),
+              message: peers.size + ' sibling fields repeat “' + text + '”. Explain the empty state once and keep zero distinct.',
+            });
+          }
+        }
+        return { count: empty.length, findings };
+      });
+      if (!result.count) return { status: "not-applicable", reason: "No visible empty text or number fields in scope." };
+      return verdict(result.findings);
+    },
+  },
+  {
+    id: "UI-288",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const result = await scope.evaluate((root) => {
+        const visible = (el: HTMLElement) => el.offsetWidth > 1 && el.offsetHeight > 1 &&
+          el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+        const normalize = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ").replace(/[.!:…]+$/, "");
+        const buttons = Array.from(root.querySelectorAll<HTMLElement>(
+          'button:not([role]),[role=button]',
+        )).filter((el) => visible(el) && !el.hasAttribute("aria-pressed"));
+        const findings: Finding[] = [];
+        for (const button of buttons) {
+          const action = normalize(button.innerText);
+          if (!action) continue;
+          for (const hint of [button.previousElementSibling, button.nextElementSibling]) {
+            if (!(hint instanceof HTMLElement) || !visible(hint) ||
+                hint.matches("a,button,input,label,select,textarea,[role=button],[role=alert]") ||
+                hint.querySelector("button,input,select,textarea,a,[role=button]")) continue;
+            const text = normalize(hint.innerText);
+            const subject = text.replace(/\s+(?:unchanged|not set|unset|not selected)$/, "");
+            if (text !== subject && subject === action) {
+              findings.push({
+                element: button.localName + (button.id ? "#" + button.id : ""),
+                message: '“' + text + '” repeats “' + action + '”. Show the value or preview and name the action.',
+              });
+            }
+          }
+        }
+        return { count: buttons.length, findings };
+      });
+      if (!result.count) return { status: "not-applicable", reason: "No visible action buttons in scope." };
+      return verdict(result.findings);
+    },
+  },
 ];

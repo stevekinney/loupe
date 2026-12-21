@@ -1136,3 +1136,47 @@ test("UI-002 counts clip as hiding only when its rectangle is a pixel or two", a
   );
   expect(await runProbe(classic, false, "UI-002")).toEqual({ status: "pass" });
 });
+
+test("UI-287 groups repeated empty captions only within one set of empty controls", async () => {
+  const controls = (states: string[], value = "") =>
+    states.map((text, i) => `<div><label>Track ${i + 1}<input type="number" value="${value}"></label>${text}</div>`).join("");
+  const caption = "<span>Unchanged</span>";
+  const repeated = [caption, caption, caption];
+  expect((await runProbe(controls(repeated), false, "UI-287")).status).toBe("fail");
+  expect((await runProbe(controls([caption, "", caption]), false, "UI-287")).status).toBe("pass");
+  expect((await runProbe(controls(repeated, "0"), false, "UI-287")).status).not.toBe("fail");
+  for (const text of ['<span hidden>Unchanged</span>', '<button>Unchanged</button>', '<small>Hz</small>', '<span style="position:absolute;clip-path:inset(50%);width:1px;height:1px">Unset</span>']) {
+    expect((await runProbe(controls([text, text, text]), false, "UI-287")).status).not.toBe("fail");
+  }
+  const wrapped = '<div class="field"><div><input><span>Unchanged</span></div></div>';
+  expect((await runProbe(wrapped.repeat(3), false, "UI-287")).status).toBe("fail");
+  expect((await runProbe("<section>" + wrapped.repeat(3) + "</section>", false, "UI-287")).status).toBe("fail");
+  for (const region of ["section", "article", "fieldset", "form"]) {
+    const independent = ("<" + region + ">" + wrapped + "</" + region + ">").repeat(3);
+    expect(await runProbe(independent, false, "UI-287")).toEqual({status: "pass"});
+  }
+  const panels = ('<div role="tabpanel">' + wrapped + '</div>').repeat(3);
+  expect(await runProbe(panels, false, "UI-287")).toEqual({status: "pass"});
+  const pair = "<section>" + controls([caption, caption]) + "</section>";
+  expect((await runProbe(pair + pair, false, "UI-287")).status).not.toBe("fail");
+});
+
+test("UI-288 distinguishes a repeated setting name from an actual value or a named action", async () => {
+  const row = (status: string, action: string) => `<div><span>${status}</span><button>${action}</button></div>`;
+  expect((await runProbe(row("Track order unchanged.", "Track order"), false, "UI-288")).status).toBe("fail");
+  for (const [status, action] of [["Bass → Drums → Guitar", "Track order"], ["Track order unchanged", "Reorder tracks"], ["Order unchanged", "Order again"], ["<span hidden>Order unchanged</span>", "Order"]]) {
+    expect(await runProbe(row(status!, action!), false, "UI-288")).toEqual({ status: "pass" });
+  }
+  expect(await runProbe('<span>Order unchanged</span><button aria-pressed="false">Order</button><button>Cancel</button>', false, "UI-288")).toEqual({status: "pass"});
+});
+
+test("UI-046 counts a selectable empty value and identifies the field, while excluding a prompt", async () => {
+  const field = (first: string) => `<label>Notifications<select style="width:400px"><option value="">${first}</option><option>Mute</option></select></label>`;
+  const finding = await runProbe(field("Leave unchanged"), false, "UI-046");
+  expect(finding.status).toBe("fail");
+  if (finding.status === "fail") {
+    expect(finding.findings[0]?.message).toContain("400px");
+    expect(finding.findings[0]?.element).toContain("Notifications");
+  }
+  expect(await runProbe(field("Choose…"), false, "UI-046")).toEqual({status: "pass"});
+});

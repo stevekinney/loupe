@@ -43,6 +43,9 @@ A capture can have no defect and still be badly designed. This section is for ca
 - Does each group heading in a list or table start on the same edge as the text of its rows? A heading a few pixels left or right of its rows, such as a day heading in a table stacked into cards on a phone, is the usual case (UI-278).
 - Does any wrapped line of text or code hold only a comma, full stop, bracket or closing quote? A long URL or identifier that fills the row and leaves its trailing punctuation alone on the next line is the usual case (UI-279).
 - Does each block's width suit its content: line length of running text, width of forms and fields?
+- Can you see the few available choices together? For each closed select, check its width against the answers and the arrow against the nearest border and text (UI-044, UI-046, UI-289). If the choices were never captured, say so.
+- Compare the empty and edited controls. Flag repeated placeholders or status captions that compete with names and values (UI-287). Can you distinguish zero from unset and tell how to enter or clear a precise value?
+- For a status next to an action, name the information each adds (UI-288). For an order or route, trace the actual sequence on the screen. Say whether it is a draft, verified state or unknown and what the action changes.
 - Which of the card's marks of an unconsidered screen are present?
 - Against each neighbour capture: do the page frame, heading sizes, section spacing and shared controls match? Name each visible difference.
 - Does the phone width have its own arrangement, or is it the desktop layout squeezed?

@@ -71,3 +71,17 @@ Words in the interface that confuse, blame, or say nothing. Each rule names the 
 - **Fix**: Be calm and specific: what failed, whether they were charged, and what to try next.
 - **Check** (Human judgment): Use `page.route` to make the payment request return a decline, then capture the failure message. Pre-filter by asserting it matches `\bcharged\b`, since a message that never says whether the customer was charged fails.
 - **Reviewer asks**: Does the failure message say plainly what failed, whether the customer was charged, and what to try next, with no jokes, puns or cutesy phrasing?
+
+### UI-287 The same empty-state caption under every control
+
+- **Why it fails**: A row of blank fields with the same caption makes people scan each message for a difference. The setting names and values get lost.
+- **Fix**: Explain the empty state once for the group. Give each control one legible value, keep zero distinct from unset, and let people edit it precisely.
+- **Check** (Rendered measurement): Group visible, empty text and number fields by sibling containers. Look for the same short English caption such as “Unchanged” or “Not set” in at least three containers. Exclude field names, actions, alerts and hidden text.
+- **Passes when**: Fewer than three sibling fields repeat the same empty-state caption.
+
+### UI-288 A status repeats the button without showing the setting
+
+- **Why it fails**: “Track order unchanged” beside “Track order” leaves the sequence and the next action hidden.
+- **Fix**: Show the current value or a clearly labeled draft and name the action. If the value is unknown, say what the user can do next without implying a live reading.
+- **Check** (Rendered measurement): Compare a visible button’s text with its adjacent passive text. Look for the exact button name followed only by “unchanged”, “not set”, “unset” or “not selected”, ignoring case and trailing punctuation.
+- **Passes when**: No adjacent status consists solely of the action label and one of these empty-state phrases.
