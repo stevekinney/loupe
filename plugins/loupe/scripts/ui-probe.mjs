@@ -1136,13 +1136,13 @@ var defects_default = [
   {
     id: "UI-077",
     category: "navigation",
-    title: "A selected tab you can barely pick out",
-    why: "A faint background shift is the only difference between the selected tab and the rest.",
-    fix: "Give the selected tab a strong indicator that doesn't change its size: color plus an underline or bottom border in space every tab already reserves.",
+    title: "A selected tab or segment you can barely pick out",
+    why: "A faint background shift is the only difference between the selected destination or segment and the rest, or its edge is drawn twice where it meets the track.",
+    fix: "Give the selected tab a strong indicator that doesn't change its size: color plus an underline or bottom border in space every tab already reserves. For a segmented control, use one track edge and keep the selected option from drawing a second inset frame at the track's ends.",
     detection: {
       tier: "dom",
-      check: 'For each [role=tablist], assert exactly one tab has aria-selected="true". Compare computed styles of the selected tab against its siblings and measure the contrast of the selected indicator.',
-      threshold: "Exactly one [role=tab][aria-selected=true] per tablist; selected differs from unselected in >= 1 non-color property (font-weight, border-bottom-width, or text-decoration-line); the indicator (border, underline or fill) has contrast >= 3:1 against adjacent background per WCAG 1.4.11.",
+      check: `For each [role=tablist], assert exactly one tab has aria-selected="true". Compare computed styles of the selected tab against its siblings and measure the contrast of the selected indicator. For each visible [role=radiogroup] segmented control, inspect the selected radio at both ends of the group and compare its inset frame with the track's frame.`,
+      threshold: "Exactly one [role=tab][aria-selected=true] per tablist; selected differs from unselected in >= 1 non-color property (font-weight, border-bottom-width, or text-decoration-line); the indicator (border, underline or fill) has contrast >= 3:1 against adjacent background per WCAG 1.4.11. A framed radiogroup has no selected option with an inset frame sitting inside the track's padded edge, which would draw doubled parallel edges.",
       question: null,
       alternatives: []
     }
@@ -4235,8 +4235,8 @@ var defects_default = [
     fix: "Put peer destinations together. Give a separate link a visible cue at rest and mark the current view where people navigate.",
     detection: {
       tier: "dom",
-      check: "Check navigation at rest, including selection insets and overlap. Compare its edges across states at the same width and theme.",
-      threshold: "Mark destinations among actions. Preserve insets and avoid overlap. Keep shared navigation edges within 1px across views.",
+      check: "Check navigation at rest, including selection insets and overlap. Compare its edges across states at the same width and theme. Flag a visible, named nav or role=navigation whose only destinations are radio-style choices; exclude radiogroups in forms, tabs, and navs that contain links.",
+      threshold: "Mark destinations among actions. Preserve insets and avoid overlap. Keep shared navigation edges within 1px across views. A named navigation region uses links or tabs for destinations rather than only radio-style choices.",
       question: null,
       alternatives: []
     }
@@ -11388,6 +11388,18 @@ function checkDestinations(root) {
   for (const bar of bars) {
     if (!visible(bar) || bar.closest('footer, [role="contentinfo"], [role="dialog"], article'))
       continue;
+    if (bar.matches('nav, [role="navigation"]') && !bar.matches('[role="tablist"]')) {
+      const label = bar.getAttribute("aria-label") || (bar.getAttribute("aria-labelledby") ?? "").split(/\s+/).map((id) => document.getElementById(id)?.textContent ?? "").join(" ").trim();
+      const groups = Array.from(bar.querySelectorAll("[role=radiogroup]")).filter((group) => visible(group) && !group.closest("form"));
+      const destinations = Array.from(bar.querySelectorAll(actions)).some((choice) => visible(choice) && choice.matches('a[href], [role="link"], [role="tab"]'));
+      if (label && groups.length > 0 && !destinations) {
+        tested = true;
+        findings.push({
+          element: "nav",
+          message: `Named navigation "${label.slice(0, 60)}" contains only radio-style choices. Use links or tabs for destinations so the current view and navigation semantics are explicit.`
+        });
+      }
+    }
     const choices = Array.from(bar.querySelectorAll(actions)).filter(visible);
     if (choices.length < 2)
       continue;
@@ -18066,7 +18078,10 @@ var probes17 = [
         const tablists = [
           ...root.querySelectorAll("[role=tablist]")
         ].filter((list) => list.getClientRects().length > 0);
-        if (tablists.length === 0)
+        const selectionBars = [
+          ...root.querySelectorAll("[role=radiogroup], [role=tablist], nav, [role=navigation]")
+        ].filter((bar) => bar.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true }) && bar.getClientRects().length > 0);
+        if (tablists.length === 0 && selectionBars.length === 0)
           return null;
         const luminance = (rgb) => {
           const [r, g, b] = rgb.map((v) => {
@@ -18089,6 +18104,12 @@ var probes17 = [
           return [255, 255, 255];
         };
         const firstColor = (value) => value.match(/(?:rgba?|hsla?|color|oklch|oklab|lab|lch|hwb)\([^)]*\)|#[0-9a-f]{3,8}\b/i)?.[0] ?? null;
+        const insetFrame = (shadow) => {
+          if (!/\binset\b/.test(shadow))
+            return false;
+          const values = shadow.replace(/[a-z-]+\([^)]*\)/g, "").match(/-?[\d.]+px/g)?.map(parseFloat) ?? [];
+          return (values[3] ?? 0) > 0;
+        };
         const bar = (tab) => {
           for (const pseudo of ["::after", "::before"]) {
             const style = getComputedStyle(tab, pseudo);
@@ -18157,6 +18178,41 @@ var probes17 = [
             out.push({
               message: `${label}: indicator contrast ${ratio.toFixed(2)}:1 against its background, minimum 3:1`
             });
+        }
+        for (const [index, group] of selectionBars.entries()) {
+          const selector = group.matches("[role=radiogroup]") ? "[role=radio], [aria-pressed], input[type=radio]" : group.matches("[role=tablist]") ? "[role=tab]" : "a[href], [role=link], [role=tab], [role=radio], button";
+          const options = [...group.querySelectorAll(selector)].filter((option) => option.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true }) && option.getClientRects().length > 0);
+          if (options.length < 2)
+            continue;
+          const selected = options.filter((option) => option instanceof HTMLInputElement ? option.checked : option.getAttribute("aria-checked") === "true" || option.getAttribute("aria-pressed") === "true" || option.getAttribute("aria-selected") === "true" || option.hasAttribute("aria-current") && option.getAttribute("aria-current") !== "false");
+          if (selected.length !== 1)
+            continue;
+          const choice = selected[0];
+          if (choice.matches(":focus-visible"))
+            continue;
+          const track = getComputedStyle(group);
+          const hasTrackFrame = track.boxShadow.split(/,(?![^(]*\))/).some((shadow) => insetFrame(shadow) && !/transparent|rgba?\([^)]*,\s*0\)/.test(shadow)) || ["Top", "Right", "Bottom", "Left"].filter((side) => {
+            const record = track;
+            return parseFloat(record[`border${side}Width`] ?? "0") > 0 && record[`border${side}Style`] !== "none" && (toRgba(record[`border${side}Color`] ?? "")?.alpha ?? 0) > 0;
+          }).length >= 3;
+          if (!hasTrackFrame)
+            continue;
+          const choiceStyle = getComputedStyle(choice);
+          const hasInsetChoiceFrame = choiceStyle.boxShadow.split(/,(?![^(]*\))/).some((shadow) => insetFrame(shadow) && !/transparent|rgba?\([^)]*,\s*0\)/.test(shadow));
+          if (!hasInsetChoiceFrame)
+            continue;
+          const groupRect = group.getBoundingClientRect();
+          const choiceRect = choice.getBoundingClientRect();
+          const horizontal = track.flexDirection !== "column";
+          const paddingStart = parseFloat(horizontal ? track.paddingLeft : track.paddingTop) || 0;
+          const paddingEnd = parseFloat(horizontal ? track.paddingRight : track.paddingBottom) || 0;
+          const startGap = horizontal ? choiceRect.left - groupRect.left : choiceRect.top - groupRect.top;
+          const endGap = horizontal ? groupRect.right - choiceRect.right : groupRect.bottom - choiceRect.bottom;
+          if (startGap >= paddingStart && startGap <= paddingStart + 2 && paddingStart > 0 && paddingStart <= 4 || endGap >= paddingEnd && endGap <= paddingEnd + 2 && paddingEnd > 0 && paddingEnd <= 4) {
+            out.push({
+              message: `${group.matches("[role=radiogroup]") ? "radiogroup" : group.matches("[role=tablist]") ? "tablist" : "navigation"} ${index + 1}: selected option has an inset frame inside the framed track, drawing a doubled parallel edge at the group end`
+            });
+          }
         }
         return out;
       }, (css) => {
