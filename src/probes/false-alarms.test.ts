@@ -1423,6 +1423,7 @@ test("UI-292 detects interface middle dots in rendered text, attributes, options
     expect((await runProbe(defect, false, "UI-292")).status).toBe("fail");
   }
   expect((await runProbe('<script>let mark = "·"</script><p hidden>Old · copy</p><input value="user · text"><p>Details for East</p>', false, "UI-292")).status).toBe("pass");
+  expect((await runProbe('<div style="display:contents">East · West</div>', false, "UI-292")).status).toBe("fail");
 });
 
 test("UI-293 expects relevant actions inside an empty collection and keeps active filters recoverable", async () => {
@@ -1432,6 +1433,12 @@ test("UI-293 expects relevant actions inside an empty collection and keeps activ
   expect((await runProbe(filtered, false, "UI-293")).status).toBe("pass");
   expect((await runProbe(filtered.replace("<button>", "<button disabled>"), false, "UI-293")).status).toBe("fail");
   expect((await runProbe("<section><h2>No saved projects yet</h2><button>Create project</button></section>", false, "UI-293")).status).toBe("pass");
+  for (const message of ["Nothing here yet", "Your library is empty"]) {
+    expect((await runProbe(`<section><h2>${message}</h2><button>Create project</button></section>`, false, "UI-293")).status).toBe("pass");
+    expect((await runProbe(`<section><h2>${message}</h2><button disabled>Create project</button></section>`, false, "UI-293")).status).toBe("fail");
+  }
+  expect((await runProbe('<section><h2>No matching sounds</h2><button>Help</button></section>', false, "UI-293")).status).toBe("fail");
+  expect((await runProbe('<section><p>No matching files</p><button aria-label="Reset filters"></button></section>', false, "UI-293")).status).toBe("pass");
   expect((await runProbe("<p>No changes yet.</p>", false, "UI-293")).status).toBe("not-applicable");
 });
 
@@ -1481,6 +1488,23 @@ test("UI-290 compares the same switcher across views without treating normal con
       await page.setContent(tab(true, space) + "<main>Messages</main>");
       expect((await probe.run({ page, scope, mode: "fixture", peers: [peer] })).status).toBe(space === 4 ? "pass" : "fail");
     }
+  } finally { await page.close(); }
+});
+
+test("UI-290 keeps a primary radio navigation stable when secondary controls appear in one view", async () => {
+  const navigation = (secondary: boolean, offset: number) => `<nav aria-label="Workspace" style="display:flex;align-items:center;height:44px">
+    <div role="radiogroup" style="transform:translateY(${offset}px)"><button role="radio" aria-checked="${!secondary}">Overview</button><button role="radio" aria-checked="${secondary}">Controls</button></div>
+    ${secondary ? '<div role="radiogroup" aria-label="Mode"><button role="radio" aria-checked="true">Manual</button><button role="radio" aria-checked="false">Automatic</button></div>' : ''}</nav>`;
+  const page = await browser.newPage();
+  const probe = allProbes.find((candidate) => candidate.id === "UI-290")!;
+  try {
+    const scope = page.locator("body");
+    await page.setContent(navigation(false, 0));
+    const peer = await scope.evaluate(observeControls);
+    await page.setContent(navigation(true, 0));
+    expect((await probe.run({ page, scope, mode: "fixture", peers: [peer] })).status).toBe("pass");
+    await page.setContent(navigation(true, 20));
+    expect((await probe.run({ page, scope, mode: "fixture", peers: [peer] })).status).toBe("fail");
   } finally { await page.close(); }
 });
 

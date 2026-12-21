@@ -27,9 +27,20 @@ export function observeControls(root: Element) {
   const bars = [];
   for (const bar of root.querySelectorAll<HTMLElement>('nav, [role=navigation], [role=tablist]')) {
     if (!visible(bar)) continue;
-    const choices = [...bar.querySelectorAll<HTMLElement>('a[href],[role=tab],[role=radio],button[aria-pressed]')].filter(visible);
+    const candidates = [...bar.querySelectorAll<HTMLElement>('a[href],[role=tab],[role=radio],button[aria-pressed]')].filter(visible);
+    const groups = new Map<Element, HTMLElement[]>();
+    for (const choice of candidates) {
+      const group = choice.closest<HTMLElement>('[role=tablist],[role=radiogroup]');
+      const owner = group && bar.contains(group) ? group : bar;
+      const choices = groups.get(owner) ?? [];
+      choices.push(choice);
+      groups.set(owner, choices);
+    }
+    const primary = [...groups.values()].find((choices) => choices.some((choice) =>
+      choice.matches('[aria-current]:not([aria-current=false]),[aria-selected=true],[aria-checked=true],[aria-pressed=true]')) && choices.length >= 2);
+    if (!primary) continue;
+    const choices = primary;
     const current = choices.findIndex((choice) => choice.matches('[aria-current]:not([aria-current=false]),[aria-selected=true],[aria-checked=true],[aria-pressed=true]'));
-    if (current === -1 || choices.length < 2) continue;
     const labels = choices.map((item) => (item.getAttribute("aria-label") || item.innerText).trim());
     if (new Set(labels).size !== labels.length || labels.includes("")) continue;
     const name = bar.getAttribute("aria-label") || bar.localName;
@@ -54,7 +65,14 @@ export function inspectCopy(root: Element) {
   };
   if (root === document.body) inspect(root, "page title", document.title);
   for (const element of [root, ...root.querySelectorAll("*")]) {
-    if (element.closest("script,style,template,noscript") || !element.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true })) continue;
+    const style = getComputedStyle(element);
+    const rendered = style.display === "contents"
+      ? !!element.parentElement?.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true })
+      : element.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true });
+    if (element.closest("script,style,template,noscript") || !rendered) continue;
+    // Text nodes in editable controls represent their value data, not interface copy. A visible display:contents
+    // wrapper is intentionally not excluded: its text still renders through its parent.
+    if (element instanceof HTMLTextAreaElement) continue;
     for (const node of element.childNodes)
       if (node.nodeType === Node.TEXT_NODE) inspect(element, "copy", node.textContent);
     for (const attribute of ["aria-label", "alt", "placeholder", "title"])
