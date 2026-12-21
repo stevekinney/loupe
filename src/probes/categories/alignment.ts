@@ -282,7 +282,7 @@ export const probes: Probe[] = [
               visible(group) &&
               !group.closest('nav, [role="toolbar"], [role="navigation"], [role="tablist"]') &&
               !group.matches('[class*="choice-grid" i]') &&
-              group.querySelectorAll('[role="radio"], button[aria-pressed]').length >= 2,
+              group.querySelectorAll('[role="radio"], input[type="radio"], button[aria-pressed]').length >= 2,
             );
             const segmented = candidates.filter(
               (group) => !candidates.some((other) => other !== group && group.contains(other)),

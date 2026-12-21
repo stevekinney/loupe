@@ -84,7 +84,7 @@ async function reachState(page: Page, url: string, options: ProbeOptions, discov
       if (failed) return `step "${failed.action}" failed: ${failed.error}`;
       if (steps.length && !(await watch.settled())) return "The expanded panel did not settle.";
       if (discover) {
-        if (steps.length && !(await waitForQuietDom(page))) return "The expanded panel kept changing.";
+        if (!(await waitForQuietDom(page))) return "The page kept changing during disclosure discovery.";
         for (const child of await closedPanels(root)) discover(child);
       }
     }

@@ -1259,3 +1259,14 @@ test("UI-013 keeps related rows of a declared form together across section wrapp
   </form>`;
   expect((await runProbe(fixture, false, "UI-013")).status).toBe("fail");
 });
+
+test("UI-013 measures a native radio segment once at its group edge", async () => {
+  const fixture = (offset: number) => `<!doctype html><title>Device</title><form>
+    <input aria-label="Name">
+    <div data-segmented style="margin-left:${offset}px">
+      <label><input type="radio" name="mode">On</label><label><input type="radio" name="mode">Off</label>
+    </div>
+  </form>`;
+  expect((await runProbe(fixture(16), false, "UI-013")).status).toBe("fail");
+  expect((await runProbe(fixture(0), false, "UI-013")).status).toBe("pass");
+});

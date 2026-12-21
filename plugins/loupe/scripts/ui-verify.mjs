@@ -197,21 +197,22 @@ async function expandPanels(page, root, path) {
         throw new Error("The closed disclosure changed or disappeared before replay.");
       const handle = await trigger.elementHandle({ timeout });
       const sibling = await handle.evaluate((button, heading) => button.parentElement?.matches(heading), heading) ? trigger.locator("xpath=../following-sibling::*[1]") : trigger.locator("xpath=following-sibling::*[1]");
-      const canRevealSibling = panel.kind === "button" && !await sibling.isVisible();
+      const previous = panel.kind === "button" && await sibling.isVisible() ? await sibling.elementHandle({ timeout }) : null;
       await handle.click({ timeout });
       if (panel.kind === "details") {
         root = trigger.locator("xpath=parent::details[@open]");
       } else {
-        const opened = await page.waitForFunction(({ button, heading, canRevealSibling }) => {
+        const opened = await page.waitForFunction(({ button, heading, previous }) => {
           if (button.getAttribute("aria-expanded") !== "true")
             return;
           const id = button.getAttribute("aria-controls");
           if (id)
             return document.getElementById(id) ? "#" + CSS.escape(id) : undefined;
           const header = button.parentElement?.matches(heading) ? button.parentElement : button;
-          if (canRevealSibling && header.nextElementSibling?.checkVisibility({ visibilityProperty: true }))
+          const next = header.nextElementSibling;
+          if (next !== previous && next?.checkVisibility({ visibilityProperty: true }))
             return "sibling";
-        }, { button: handle, heading, canRevealSibling }, { timeout });
+        }, { button: handle, heading, previous }, { timeout });
         const selector = await opened.jsonValue();
         root = selector === "sibling" ? sibling : root.locator("css=" + selector);
       }
@@ -6000,7 +6001,7 @@ var probes2 = [
           });
           const candidates = [
             ...root.querySelectorAll('[role="radiogroup"], [data-segmented], [class*="segment" i]')
-          ].filter((group) => visible(group) && !group.closest('nav, [role="toolbar"], [role="navigation"], [role="tablist"]') && !group.matches('[class*="choice-grid" i]') && group.querySelectorAll('[role="radio"], button[aria-pressed]').length >= 2);
+          ].filter((group) => visible(group) && !group.closest('nav, [role="toolbar"], [role="navigation"], [role="tablist"]') && !group.matches('[class*="choice-grid" i]') && group.querySelectorAll('[role="radio"], input[type="radio"], button[aria-pressed]').length >= 2);
           const segmented = candidates.filter((group) => !candidates.some((other) => other !== group && group.contains(other)));
           const fields = [
             ...nativeFields.filter((field) => !segmented.some((group) => group.contains(field))),
@@ -25840,8 +25841,8 @@ async function reachState(page, url, options, discover) {
       if (steps.length && !await watch.settled())
         return "The expanded panel did not settle.";
       if (discover) {
-        if (steps.length && !await waitForQuietDom(page))
-          return "The expanded panel kept changing.";
+        if (!await waitForQuietDom(page))
+          return "The page kept changing during disclosure discovery.";
         for (const child of await closedPanels(root))
           discover(child);
       }

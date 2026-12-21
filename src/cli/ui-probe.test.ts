@@ -41,3 +41,20 @@ test("a disclosure can reveal a sibling panel without aria-controls", () => {
   expect(result.exitCode).toBe(0);
   expect(JSON.parse(result.stdout.toString())[0].status).toBe("pass");
 }, 10_000);
+
+test("standalone discovery includes disclosures mounted after the initial paint", () => {
+  const html = `<main>Audio</main><script>setTimeout(() => {
+    document.querySelector("main").innerHTML = '<details><summary>Output</summary><form style="display:grid"><input><input style="margin-left:20px"></form></details>';
+  }, 180)</script>`;
+  const result = Bun.spawnSync(["node", script, "--url", "data:text/html," + encodeURIComponent(html), "--rules", "UI-013", "--json"]);
+  expect(result.exitCode).toBe(1);
+  expect(JSON.parse(result.stdout.toString())[0].detail).toContain("Output");
+});
+
+test("an accordion may insert the panel before the next visible heading", () => {
+  const html = `<h2><button aria-expanded="false" onclick="this.setAttribute('aria-expanded','true');this.parentElement.after(document.querySelector('template').content.cloneNode(true))">More</button></h2>
+    <h2>Following topic</h2><template><section><form style="display:grid"><input><input></form></section></template>`;
+  const result = Bun.spawnSync(["node", script, "--url", "data:text/html," + encodeURIComponent(html), "--rules", "UI-013", "--json"]);
+  expect(result.exitCode).toBe(0);
+  expect(JSON.parse(result.stdout.toString())[0].status).toBe("pass");
+}, 10_000);

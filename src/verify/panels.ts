@@ -52,19 +52,22 @@ export async function expandPanels(page: Page, root: Locator, path: Panel[]) {
       const sibling = await handle.evaluate((button, heading) => button.parentElement?.matches(heading), heading)
         ? trigger.locator("xpath=../following-sibling::*[1]")
         : trigger.locator("xpath=following-sibling::*[1]");
-      const canRevealSibling = panel.kind === "button" && !(await sibling.isVisible());
+      const previous = panel.kind === "button" && await sibling.isVisible()
+        ? await sibling.elementHandle({ timeout })
+        : null;
       await handle.click({ timeout });
       if (panel.kind === "details") {
         root = trigger.locator("xpath=parent::details[@open]");
       } else {
-        const opened = await page.waitForFunction(({ button, heading, canRevealSibling }) => {
+        const opened = await page.waitForFunction(({ button, heading, previous }) => {
           if (button.getAttribute("aria-expanded") !== "true") return;
           const id = button.getAttribute("aria-controls");
           if (id) return document.getElementById(id) ? "#" + CSS.escape(id) : undefined;
           const header = button.parentElement?.matches(heading) ? button.parentElement : button;
-          if (canRevealSibling && header.nextElementSibling?.checkVisibility({ visibilityProperty: true }))
+          const next = header.nextElementSibling;
+          if (next !== previous && next?.checkVisibility({ visibilityProperty: true }))
             return "sibling";
-        }, { button: handle, heading, canRevealSibling }, { timeout });
+        }, { button: handle, heading, previous }, { timeout });
         const selector = await opened.jsonValue();
         root = selector === "sibling" ? sibling : root.locator("css=" + selector);
       }
