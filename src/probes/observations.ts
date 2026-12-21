@@ -50,14 +50,23 @@ export function observeControls(root: Element) {
     const name = bar.getAttribute("aria-label") || bar.localName;
     const box = bar.getBoundingClientRect();
     const first = choices[0]!.getBoundingClientRect();
+    // Revealing a selected tab scrolls the strip or a wrapper inside it.
+    // Compare the first item's layout position in the same unscrolled frame.
+    let x = first.x;
+    let y = first.y;
+    for (let parent = choices[0]!.parentElement; parent; parent = parent.parentElement) {
+      x += parent.scrollLeft;
+      y += parent.scrollTop;
+      if (parent === bar) break;
+    }
     // Repeated destinations in a header and footer are distinct navigation instances.
     // Match by landmark and occurrence, independently of their geometry and selected item.
     const landmark = bar.closest('header,footer,main,aside,[role=banner],[role=contentinfo],[role=main],[role=complementary]');
     const identity = JSON.stringify([location.origin, landmark?.getAttribute("role") || landmark?.localName, name, labels]);
     const instance = instances.get(identity) ?? 0;
     instances.set(identity, instance + 1);
-    bars.push({ key: identity + "#" + instance, name, current, insetX: first.x - box.x, insetY: first.y - box.y, height: box.height,
-      x: first.x + scrollX, y: first.y + scrollY, bottom: box.bottom + scrollY });
+    bars.push({ key: identity + "#" + instance, name, current, insetX: x - box.x, insetY: y - box.y, height: box.height,
+      x: x + scrollX, y: y + scrollY, bottom: box.bottom + scrollY });
   }
   return { selects, bars };
 }
@@ -76,10 +85,12 @@ export function inspectCopy(root: Element) {
   if (root === document.body) inspect(root, "page title", document.title);
   for (const element of [root, ...root.querySelectorAll("*")]) {
     const style = getComputedStyle(element);
-    const rendered = style.display === "contents"
-      ? !!element.parentElement?.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true })
-      : element.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true });
-    if (element.closest("script,style,template,noscript") || !rendered) continue;
+    if (style.visibility !== "visible" || element.closest("script,style,template,noscript")) continue;
+    // A display:contents node has no box. Its own computed visibility still applies
+    // to its text, while the nearest box accounts for display and ancestor opacity.
+    let box: Element | null = element;
+    while (box && getComputedStyle(box).display === "contents") box = box.parentElement;
+    if (!box?.checkVisibility({ checkOpacity: true })) continue;
     // Text nodes in editable controls represent their value data, not interface copy. A visible display:contents
     // wrapper is intentionally not excluded: its text still renders through its parent.
     if (!(element instanceof HTMLTextAreaElement) && !(element instanceof HTMLElement && element.isContentEditable)) {

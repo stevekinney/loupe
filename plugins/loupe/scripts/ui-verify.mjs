@@ -65,6 +65,14 @@ function observeControls(root) {
     const name = bar.getAttribute("aria-label") || bar.localName;
     const box = bar.getBoundingClientRect();
     const first = choices[0].getBoundingClientRect();
+    let x = first.x;
+    let y = first.y;
+    for (let parent = choices[0].parentElement;parent; parent = parent.parentElement) {
+      x += parent.scrollLeft;
+      y += parent.scrollTop;
+      if (parent === bar)
+        break;
+    }
     const landmark = bar.closest("header,footer,main,aside,[role=banner],[role=contentinfo],[role=main],[role=complementary]");
     const identity = JSON.stringify([location.origin, landmark?.getAttribute("role") || landmark?.localName, name, labels]);
     const instance = instances.get(identity) ?? 0;
@@ -73,11 +81,11 @@ function observeControls(root) {
       key: identity + "#" + instance,
       name,
       current,
-      insetX: first.x - box.x,
-      insetY: first.y - box.y,
+      insetX: x - box.x,
+      insetY: y - box.y,
       height: box.height,
-      x: first.x + scrollX,
-      y: first.y + scrollY,
+      x: x + scrollX,
+      y: y + scrollY,
       bottom: box.bottom + scrollY
     });
   }
@@ -97,8 +105,12 @@ function inspectCopy(root) {
     inspect(root, "page title", document.title);
   for (const element of [root, ...root.querySelectorAll("*")]) {
     const style = getComputedStyle(element);
-    const rendered = style.display === "contents" ? !!element.parentElement?.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true }) : element.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true });
-    if (element.closest("script,style,template,noscript") || !rendered)
+    if (style.visibility !== "visible" || element.closest("script,style,template,noscript"))
+      continue;
+    let box = element;
+    while (box && getComputedStyle(box).display === "contents")
+      box = box.parentElement;
+    if (!box?.checkVisibility({ checkOpacity: true }))
       continue;
     if (!(element instanceof HTMLTextAreaElement) && !(element instanceof HTMLElement && element.isContentEditable)) {
       for (const node of element.childNodes)
