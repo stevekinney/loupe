@@ -358,16 +358,17 @@ export async function inspectEmptyCollections(scope: Locator) {
         if (!visible(notice) || !(emptyMessage.test(text) || generic.test(text))) continue;
         const regions = 'main,section,article,aside,[role=region],[role=main],[role=list],dialog';
         const panel = notice.closest(regions) ?? root;
-        const search = panel.querySelector('input[type=search],[role=searchbox]');
-        // Text and actions may have separate wrappers. Stay within the same collection
-        // and never use another region's action to satisfy this notice.
+        // The notice, its filters and its actions can have separate wrappers,
+        // but they must all belong to this collection in the inspected scope.
         const local = (control: Node): control is Element =>
-          control instanceof Element && root.contains(control) && (control.closest(regions) ?? root) === panel;
+          control instanceof Element && root.contains(control) && (control.closest(regions) ?? root) === panel &&
+          !control.closest('header,nav,[role=banner],[role=navigation],[inert]') && visible(control);
+        const searches = [...panel.querySelectorAll('input[type=search],[role=searchbox]')].filter(local);
         // A plural collection can be empty even when the whole action area was omitted.
         // A standalone status such as “No changes yet” does not identify a collection.
         const collection = /^no (?!changes?\b|updates?\b|errors?\b|warnings?\b)[\w ’'-]+s (?:yet|found|available|to show|here)\b/i.test(text);
-        if (!emptyMessage.test(text) && !collection && !search && !create.some(local)) continue;
-        const filtered = /^no (matching|results|matches)\b/i.test(text) || (search instanceof HTMLInputElement && !!search.value);
+        if (!emptyMessage.test(text) && !collection && !searches.length && !create.some(local)) continue;
+        const filtered = /^no (matching|results|matches)\b/i.test(text) || searches.some((search) => search instanceof HTMLInputElement && !!search.value);
         // “No projects found” can follow a non-text filter or an empty collection.
         // Accept explicit filter recovery in this case without counting unrelated resets.
         const ambiguousResults = /\bfound\b/i.test(text);
@@ -375,12 +376,11 @@ export async function inspectEmptyCollections(scope: Locator) {
         checked++;
         const element = text.slice(0, 60);
         const actions = relevant.filter((control) =>
-          local(control) && visible(control) &&
-          !control.closest('header,nav,[role=banner],[role=navigation],[inert]') &&
+          local(control) &&
           (!control.closest('[role=toolbar]') || ((filtered || ambiguousResults) && filterRecovery.includes(control))));
         if (!actions.length)
           findings.push({ element, message: "Empty results need a usable local action to start or recover. Header actions alone leave the empty area stranded." });
-        if (!filtered && search && visible(search) && /\byet\b/i.test(notice.innerText))
+        if (!filtered && searches.length && /\byet\b/i.test(notice.innerText))
           findings.push({ element, message: "Search is visible before the first item exists. Offer creation or import in the empty workspace." });
       }
       return { checked, findings };

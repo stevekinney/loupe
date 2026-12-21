@@ -1497,6 +1497,13 @@ test("UI-293 expects relevant actions inside an empty collection and keeps activ
   try {
     const empty = `<main><header><button>Add</button></header><section><input type="search"><p>No saved projects yet. Add one.</p></section></main>`;
     expect((await inspect(empty)).status).toBe("fail");
+    const collection = "<div><h2>No projects yet.</h2><button>Create project</button></div>";
+    for (const region of ["section", "header", "nav", "aside"]) for (const value of ["", "active"]) {
+      const other = `<${region}><input type="search" value="${value}"></${region}>`;
+      expect((await inspect(`<main>${other}${collection}</main>`)).status).toBe("pass");
+      expect((await inspect(`<main>${other}<input type="search">${collection}</main>`)).status).toBe("fail");
+    }
+    expect((await inspect(`<main><input type="search" hidden value="active">${collection}</main>`)).status).toBe("pass");
     const toolbar = '<section><div role="toolbar"><button>Clear filters</button></div><h2>No results found</h2></section>';
     expect((await inspect(toolbar)).status).toBe("pass");
     for (const invalid of [
