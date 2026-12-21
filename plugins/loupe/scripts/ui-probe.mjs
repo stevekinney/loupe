@@ -9034,7 +9034,8 @@ var probes6 = [
         const groups = new Map;
         for (const field of empty) {
           let block = field;
-          while (block.parentElement && block.parentElement !== root && block.parentElement.querySelectorAll(fields).length === 1) {
+          const region = field.closest("section, article, form, fieldset, aside, dialog, [role=region], [role=group], [role=tabpanel], [role=dialog], [role=form]");
+          while (block.parentElement && block.parentElement !== root && block.parentElement !== region && block.parentElement.querySelectorAll(fields).length === 1) {
             block = block.parentElement;
           }
           const group = block.parentElement;

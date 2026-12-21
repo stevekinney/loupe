@@ -390,8 +390,9 @@ export const probes: Probe[] = [
         for (const field of empty) {
           // Climb past layout wrappers to the sibling that owns just this field.
           let block: Element = field;
+          const region = field.closest("section, article, form, fieldset, aside, dialog, [role=region], [role=group], [role=tabpanel], [role=dialog], [role=form]");
           while (block.parentElement && block.parentElement !== root &&
-            block.parentElement.querySelectorAll(fields).length === 1) {
+            block.parentElement !== region && block.parentElement.querySelectorAll(fields).length === 1) {
             block = block.parentElement;
           }
           const group = block.parentElement;
