@@ -272,10 +272,11 @@ export async function runProbes(
   discover?: (panel: Panel) => void,
 ): Promise<ProbeRow[]> {
   options = { ...options, projectRules: options.projectRules ?? readProjectRules() };
-  const shared = await browser.newPage({
+  const openPage = () => browser.newPage({
     viewport: { width: options.width, height: options.height },
     colorScheme: options.colorScheme,
   });
+  let shared = await openPage();
   const rows: ProbeRow[] = [];
   try {
     let missingState = await reachState(shared, url, options, discover);
@@ -284,6 +285,10 @@ export async function runProbes(
     let restore = false;
     for (const probe of probes) {
       if (restore && probe.tier === "dom") {
+        // Navigation alone keeps the previous probe's origin and session
+        // storage. Replay from the same clean context as the original capture.
+        await shared.close();
+        shared = await openPage();
         missingState = await reachState(shared, url, options);
         restore = false;
       }
