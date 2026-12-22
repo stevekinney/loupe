@@ -6594,9 +6594,10 @@ var probes2 = [
           const left = pseudo ? parseFloat(style.left) : 0;
           const right = pseudo ? parseFloat(style.right) : 0;
           const box = element.getBoundingClientRect();
-          if (!(box.width > left + right))
+          const scale = element instanceof HTMLElement && element.offsetWidth ? box.width / element.offsetWidth : 1;
+          if (!(box.width > (left + right) * scale))
             return null;
-          return { left: box.left + left, right: box.right - right };
+          return { left: box.left + left * scale, right: box.right - right * scale };
         };
         const divider = (element) => rule(element, "::after") ?? rule(element);
         for (const current of [root, ...root.querySelectorAll(currentSelector)]) {

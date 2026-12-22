@@ -68,6 +68,11 @@ test("UI-299 distinguishes three edges from consistent full-bleed rules", async 
   expect((await runProbe(collection(14, 14), false, "UI-299")).status).toBe("pass");
   const nested = collection(8, 14) + "<style>li{background:white!important}a{display:block;margin:0 8px;background:blue}</style>";
   expect((await runProbe(nested, false, "UI-299")).status).toBe("pass");
+  for (const scale of [0.5, 2]) {
+    const zoom = `<style>body>div{transform:scale(${scale});transform-origin:top left}</style>`;
+    expect((await runProbe(nested.replaceAll("14px", "20px") + zoom, false, "UI-299")).status).toBe("pass");
+    expect((await runProbe(collection(8, 20) + zoom, false, "UI-299")).status).toBe("fail");
+  }
   expect((await runProbe(nested.replace("0 8px", "0 4px"), false, "UI-299")).status).toBe("fail");
   const badge = collection(8, 14) + "<style>a{background:white;margin-left:8px}</style>";
   expect((await runProbe(badge, false, "UI-299")).status).toBe("fail");
