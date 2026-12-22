@@ -65,6 +65,17 @@ test("UI-299 distinguishes three edges from consistent full-bleed rules", async 
   const collection = (groupInset: number, rowInset: number) => `<div style="width:200px"><div class="heading">Today</div><ul><li><a href="#" aria-current="page">Selected</a></li><li>Other</li></ul></div><style>ul{padding:0;list-style:none}.heading,li{position:relative}.heading:after,li:first-child:after{content:'';position:absolute;bottom:0;border-bottom:1px solid}.heading:after{left:${groupInset}px;right:${groupInset}px}li:first-child:after{left:${rowInset}px;right:${rowInset}px}li:first-child{background:#ddd}</style>`;
   expect((await runProbe(collection(8, 14), false, "UI-299")).status).toBe("fail");
   expect((await runProbe(collection(14, 14), false, "UI-299")).status).toBe("pass");
+  const nested = collection(8, 14) + "<style>li{background:white!important}a{display:block;margin:0 8px;background:blue}</style>";
+  expect((await runProbe(nested, false, "UI-299")).status).toBe("pass");
+  expect((await runProbe(nested.replace("0 8px", "0 4px"), false, "UI-299")).status).toBe("fail");
+  const badge = collection(8, 14) + "<style>a{background:white;margin-left:8px}</style>";
+  expect((await runProbe(badge, false, "UI-299")).status).toBe("fail");
+  const earlier = '<div class="heading" style="margin-inline:6px">Older</div><ul><li>Earlier</li></ul>';
+  expect((await runProbe(collection(14, 14).replace('<div class="heading">', earlier + '<div class="heading">'), false, "UI-299")).status).toBe("pass");
+  for (const hidden of ["border-color:transparent", "border-width:0", "opacity:0"]) {
+    const invisible = collection(8, 14) + `<style>.heading::after{${hidden}}</style>`;
+    expect((await runProbe(invisible, false, "UI-299")).status).toBe("not-applicable");
+  }
   expect((await runProbe(`<ul><li><a aria-current="page">Selected</a></li></ul>`, false, "UI-299")).status).toBe("not-applicable");
   expect((await runProbe(collection(8, 14).replaceAll("border-bottom:1px solid", "height:1px;background:black"), false, "UI-299")).status).toBe("fail");
 });

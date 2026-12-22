@@ -48,36 +48,58 @@ export const probes: Probe[] = [
       const outcome = await scope.evaluate((root) => {
         const findings: { message: string; element: string }[] = [];
         let measured = 0;
-        for (const current of root.querySelectorAll('[aria-current]:not([aria-current="false"])')) {
+        const currentSelector = '[aria-current]:not([aria-current="false"])';
+        const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+        if (!canvas) return { findings, measured };
+        const visibleInk = (color: string) => {
+          canvas.clearRect(0, 0, 1, 1);
+          canvas.fillStyle = color;
+          canvas.fillRect(0, 0, 1, 1);
+          return canvas.getImageData(0, 0, 1, 1).data[3]! > 0;
+        };
+        const visible = (element: Element) => element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+        const rule = (element: Element, pseudo?: string) => {
+          if (!visible(element)) return null;
+          const style = getComputedStyle(element, pseudo);
+          if (pseudo && (style.content === "none" || style.content === "normal" ||
+            style.display === "none" || style.visibility !== "visible" || Number(style.opacity) === 0)) return null;
+          const stroke = parseFloat(style.borderBottomWidth) > 0 &&
+            !["none", "hidden"].includes(style.borderBottomStyle) && visibleInk(style.borderBottomColor);
+          const height = parseFloat(style.height);
+          const stripe = pseudo && height > 0 && height <= 2 && visibleInk(style.backgroundColor);
+          if (!stroke && !stripe) return null;
+          const left = pseudo ? parseFloat(style.left) : 0;
+          const right = pseudo ? parseFloat(style.right) : 0;
+          const box = element.getBoundingClientRect();
+          if (!(box.width > left + right)) return null;
+          return { left: box.left + left, right: box.right - right };
+        };
+        const divider = (element: Element) => rule(element, "::after") ?? rule(element);
+        for (const current of root.querySelectorAll(currentSelector)) {
           const row = current.closest('li,[role="listitem"]');
           const list = row?.parentElement;
-          if (!row || !list || !row.checkVisibility()) continue;
-          const ancestors: Element[] = [];
-          for (let node = current.parentElement; node && node !== list; node = node.parentElement) ancestors.push(node);
-          const paint = [row, ...ancestors.filter((node) => node !== row), current].find((element) => {
-            const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
-            if (!canvas) return false;
-            canvas.fillStyle = getComputedStyle(element).backgroundColor;
-            canvas.fillRect(0, 0, 1, 1);
-            return canvas.getImageData(0, 0, 1, 1).data[3]! > 0;
+          if (!row || !list || !visible(current)) continue;
+          // The heading immediately preceding this list owns its rule. An earlier group
+          // under the same parent must never provide evidence for this selection.
+          const heading = list.previousElementSibling;
+          if (!heading || heading.matches('ul,ol,[role="list"]')) continue;
+          const groupEdge = divider(heading);
+          if (!groupEdge) continue;
+          const rows = [...list.children].filter((item) => item.matches('li,[role="listitem"]') && visible(item));
+          const rowEdge = divider(row) ?? rows.map(divider).find((edge) => edge !== null);
+          if (!rowEdge) continue;
+          // A fill shared with unselected rows is the list backing. A distinct row
+          // fill takes precedence over a tinted label or badge inside it.
+          const rowFill = getComputedStyle(row).backgroundColor;
+          const shared = rows.some((other) => other !== row && !other.matches(currentSelector) &&
+            !other.querySelector(currentSelector) && getComputedStyle(other).backgroundColor === rowFill);
+          const path: Element[] = [];
+          for (let node: Element | null = current; node && node !== list; node = node.parentElement) path.push(node);
+          const paint = path.reverse().find((element) => {
+            const fill = getComputedStyle(element).backgroundColor;
+            return (!shared || fill !== rowFill) && visibleInk(fill);
           });
           if (!paint) continue;
-          const edge = (element: Element, pseudo?: string) => {
-            const box = element.getBoundingClientRect();
-            const style = getComputedStyle(element, pseudo);
-            if (pseudo && (style.content === "none" || style.content === "normal" || (style.borderBottomStyle === "none" && (parseFloat(style.height) <= 0 || style.backgroundColor === "rgba(0, 0, 0, 0)")))) return null;
-            if (!pseudo && style.borderBottomStyle === "none") return null;
-            if (pseudo && parseFloat(style.height) > 2 && style.borderBottomStyle === "none") return null;
-            const left = pseudo ? parseFloat(style.left) : 0;
-            const right = pseudo ? parseFloat(style.right) : 0;
-            if (!Number.isFinite(left) || !Number.isFinite(right)) return null;
-            return { left: box.left + left, right: box.right - right };
-          };
-          const rowEdge = [...list.children].flatMap((item) => [edge(item, "::after"), edge(item)]).find((value) => value !== null);
-          const group = list.parentElement;
-          if (!group) continue;
-          const groupEdge = [...group.children].filter((item) => item !== list && !item.contains(list)).flatMap((item) => [edge(item, "::after"), edge(item)]).find((value) => value !== null);
-          if (!rowEdge || !groupEdge) continue;
           const box = paint.getBoundingClientRect();
           measured++;
           const differs = (a: number, b: number) => Math.abs(a - b) > 2;
