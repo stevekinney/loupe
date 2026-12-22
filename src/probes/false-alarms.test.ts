@@ -3577,3 +3577,26 @@ test("UI-220 compares each repeated field with its own draft even when the value
     await page.close();
   }
 });
+
+test("UI-240 never mistakes the next field for a closed inline editor", async () => {
+  await using page = await browser.newPage();
+  const measure = fixtureProbe(page, "UI-240");
+  for (const close of ["this.remove()", "this.hidden = true"]) {
+    const fields = (change: string) => `<input type="number" value="5" onwheel="event.preventDefault()" onblur="${close}">
+      <input type="number" value="20" onwheel="event.preventDefault(); ${change}">`;
+    expect((await measure(fields(""))).status).toBe("not-verified");
+    expect((await measure(fields("this.value = '19'"))).status).toBe("fail");
+  }
+});
+
+test("UI-240 follows the same field through a reorder and a keyed replacement on blur", async () => {
+  await using page = await browser.newPage();
+  const measure = fixtureProbe(page, "UI-240");
+  for (const [value, status] of [["5", "pass"], ["4", "fail"]]) {
+    const html = `<input id="gain" type="number" value="5" onwheel="event.preventDefault()"
+        onblur="const next = document.createElement('input'); next.type='number'; next.id=this.id;
+        next.value='${value}'; this.remove(); document.body.append(next)">
+      <input id="volume" type="number" value="20" onwheel="event.preventDefault()">`;
+    expect((await measure(html)).status).toBe(status);
+  }
+});
