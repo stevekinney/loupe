@@ -2107,6 +2107,9 @@ test("UI-013 keeps independent slider groups separate from a field’s peer acti
     expect(JSON.stringify(shifted)).not.toContain("Edit gain");
   }
   expect((await runProbe(row('<input type="range" hidden>'), false, "UI-013")).status).toBe("fail");
+  // A slider somewhere in a generic action container does not establish ownership.
+  const peers = row('<input type="range" aria-label="Volume">').replace('aria-label="Gain"', 'aria-label="Actions"');
+  expect((await runProbe(peers, false, "UI-013")).status).toBe("fail");
 });
 
 test("UI-013 measures disabled peer actions against the input rather than its label", async () => {
