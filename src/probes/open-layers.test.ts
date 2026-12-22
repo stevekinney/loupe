@@ -116,6 +116,19 @@ test("UI-079 only activates announced menus and preserves an already-open one", 
   expect(covered.presses).toEqual([]);
 });
 
+for (const [state, style] of Object.entries(closed)) {
+  test(`UI-079 opens a mounted menu that is ${state} before sampling it`, async () => {
+    const menu = (action: string) => `<button aria-haspopup="menu" aria-controls="popup" onclick="${action}">Options</button>
+      <div id="popup" role="menu" style="${style}"><button role="menuitem">Item</button></div>`;
+    const opened = await run("UI-079", menu("document.getElementById('popup').style.cssText='position:fixed;inset:60px'"));
+    expect(opened.presses).toEqual(["Options"]);
+    expect(opened.status).toBe("pass");
+    const stuck = await run("UI-079", menu(""));
+    expect(stuck.presses).toEqual(["Options"]);
+    expect(stuck.status).toBe("not-verified");
+  });
+}
+
 test("UI-079 finds portal-mounted and custom announced menus after activation", async () => {
   const portal = `<button aria-haspopup="menu" aria-controls="portal-menu" onclick="const menu=document.createElement('div');menu.id='portal-menu';menu.style='position:fixed;top:20px;left:20px;width:180px;height:120px;background:white';menu.innerHTML='<button>Item</button>';document.body.append(menu)">Open portal menu</button>`;
   expect((await run("UI-079", portal)).status).toBe("pass");
