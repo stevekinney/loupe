@@ -10,7 +10,7 @@ import { allProbes } from "../probes/all";
 import { rememberScroll } from "../probes/page-state";
 import type { Probe, ProbeResult } from "../probes/types";
 import { waitForExpectedState, waitForQuietDom, watchRequests } from "../verify/page-ready";
-import { closedPanels, expandPanels, type Panel } from "../verify/panels";
+import { expandPanels, openablePanels, type Panel } from "../verify/panels";
 import { type Step, runSteps } from "../verify/steps";
 
 export type ProbeRow = {
@@ -33,6 +33,8 @@ export type ProbeOptions = {
   fixedWidth?: boolean;
   /** Run after each load, so probes measure the state the capture shows. */
   steps?: { action: string; step: Step }[];
+  /** Hears about each closed panel that discovery left closed, and why. */
+  leftClosed?: (note: string) => void;
 };
 
 /** Rotations a fixed-width board refused, counted per page, so a probe that needed one is not passed. */
@@ -87,8 +89,11 @@ async function reachState(page: Page, url: string, options: ProbeOptions, discov
       if (steps.length && !(await watch.settled())) return "The expanded panel did not settle.";
       // A panel can paint its heading before the fields shown in the screenshot have mounted.
       if (!(await waitForQuietDom(page))) return "The page kept changing while checking disclosures.";
-      if (discover)
-        for (const child of await closedPanels(root)) discover(child);
+      if (discover) {
+        const { panels, leftClosed } = await openablePanels(root);
+        for (const child of panels) discover(child);
+        for (const note of leftClosed) options.leftClosed?.(note);
+      }
     }
     return undefined;
   } finally {
@@ -283,22 +288,40 @@ export async function runProbes(
 /** Standalone output keeps one row per rule. An unmeasured panel can never mask a failure or become a pass. */
 export async function runPageProbes(
   browser: Browser, url: string, probes: Probe[], options: ProbeOptions,
+  /** Hears once about each panel that was not opened, and why. */
+  onLeftClosed: (note: string) => void = () => undefined,
 ): Promise<ProbeRow[]> {
   const paths: Panel[][] = [[]];
   const results: ProbeRow[] = [];
+  const closed = new Set<string>();
+  const leftClosed = (note: string) => {
+    if (closed.has(note)) return;
+    closed.add(note);
+    onLeftClosed(note);
+  };
+  /** The same toggles are left out in every state, so each note is worth saying once. */
+  const notes: Set<string>[] = probes.map(() => new Set());
   const severity = { "not-applicable": 0, pass: 1, "not-verified": 2, fail: 3 };
   for (const panels of paths) {
-    const rows = await runProbes(browser, url, probes, { ...options, panels },
+    const rows = await runProbes(browser, url, probes, { ...options, panels, leftClosed },
       (child) => paths.push([...panels, child]));
     const state = panels.map((panel) => panel.label || `panel ${panel.index + 1}`).join(" / ");
     for (const [index, row] of rows.entries()) {
       const prior = results[index];
-      if (state && severity[row.status] >= 2) row.detail = `${state}: ${row.detail}`;
+      if (row.status === "pass" && row.detail) {
+        if (notes[index]!.has(row.detail)) row.detail = "";
+        else notes[index]!.add(row.detail);
+      }
+      if (state && row.detail && severity[row.status] >= 1) row.detail = `${state}: ${row.detail}`;
       if (prior && severity[prior.status] >= 2 && severity[row.status] >= 2) {
         prior.detail += `; ${row.status}: ${row.detail}`;
         if (row.status === "fail") prior.status = "fail";
       } else if (!prior || severity[row.status] > severity[prior.status]) {
+        // What an earlier pass had to leave out is still unmeasured.
+        if (prior?.status === "pass" && prior.detail) row.detail = [row.detail, `pass: ${prior.detail}`].filter(Boolean).join("; ");
         results[index] = row;
+      } else if (row.status === "pass" && row.detail) {
+        prior.detail += `${prior.detail ? "; " : ""}${severity[prior.status] >= 2 ? "pass: " : ""}${row.detail}`;
       }
     }
   }

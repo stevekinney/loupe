@@ -2,7 +2,7 @@ import type { Locator, Page } from "playwright";
 import {
   describeSkipped,
   DESTRUCTIVE,
-  pressDisclosure,
+  pressToggle,
   refusalOf,
 } from "../disclosures";
 import type { Finding, Probe } from "../types";
@@ -1149,7 +1149,7 @@ const probeList: Probe[] = [
         if (skip) continue;
         const handle = await toggle.elementHandle();
         const refusal =
-          handle && (await refusalOf(handle, { skipNavigation: false }));
+          handle && (await refusalOf(handle, { contentOnly: false }));
         // What this rule counts as a disclosure is decided by the selectors above.
         if (refusal && !/^not-/.test(refusal)) {
           skipFor(refusal);
@@ -1157,8 +1157,10 @@ const probeList: Probe[] = [
         }
         exercised++;
         let notDisclosure = false;
+        if (!handle) continue;
+        // From here on only this element counts. The toggle at this position can be another one after a press.
         const read = () =>
-          toggle.evaluate((element) => {
+          handle.evaluate((element) => {
             // aria-controls is a list of ids.
             const id = element.getAttribute("aria-controls")?.trim() || null;
             const targets = (id ?? "")
@@ -1183,6 +1185,7 @@ const probeList: Probe[] = [
               visible: targets.some(Boolean)
                 ? targets.some((target) => !!target && shown(target))
                 : null,
+              connected: element.isConnected,
             };
           });
         const label = (
@@ -1193,16 +1196,18 @@ const probeList: Probe[] = [
           .trim()
           .slice(0, 30);
         for (const method of ["click", "Enter"] as const) {
-          const before = await read();
-          if (method === "click") {
-            if (!handle || !(await pressDisclosure(page, handle))) {
-              skipFor("covered, or with no clear spot to press");
-              notDisclosure = true;
-              break;
-            }
-          } else {
-            await toggle.focus();
-            await page.keyboard.press("Enter");
+          let before = await read();
+          const refused = await pressToggle(page, handle, method, {
+            contentOnly: false,
+            beforePress: async () => {
+              before = await read();
+            },
+          });
+          if (refused) {
+            skipFor(refused);
+            // After a click that was measured, the finding or the pass from it still stands.
+            notDisclosure = method === "click";
+            break;
           }
           // Give a transition time to finish: judge the state once it stops changing, up to a second.
           let after = await read();
@@ -1233,6 +1238,12 @@ const probeList: Probe[] = [
             await advance(page, 200);
             await quiet(page, 200, 60);
             after = await read();
+          }
+          // A "Show more" that takes itself away has nothing left to say whether it is open.
+          if (!after.connected) {
+            skipFor("gone after one press");
+            notDisclosure = true;
+            break;
           }
           const problems = problemsOf(after);
           // A control with aria-controls but no aria-expanded is a disclosure only if it shows and

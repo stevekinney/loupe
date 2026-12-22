@@ -3,7 +3,13 @@ import {
   installPagerCheck,
   type PagerCheck,
   removePagerCheck,
+  type ScrollbarCheck,
 } from "../pager";
+import {
+  installOpenCheck,
+  type OpenCheck,
+  removeOpenCheck,
+} from "../open-layers";
 import type { Finding, Probe, ProbeResult } from "../types";
 
 type Raw = { message: string; element?: string };
@@ -133,21 +139,28 @@ function checkHiddenOffsets(root: Element): { findings: Raw[]; seen: number } {
   const propagated = viewportStyle !== htmlStyle;
   // An open modal stops what is behind it from scrolling, and gives the scroll back when it closes. A page also locks
   // its own scroll under an open menu or drawer, which a script can mark in fewer ways.
+  const isOpen = (window as Window & { __loupeIsOpen?: OpenCheck })
+    .__loupeIsOpen;
   const modals = [
     ...document.querySelectorAll("dialog:modal, [aria-modal=true]"),
-  ].filter(shown);
+  ].filter((layer) => isOpen?.(layer));
   const lockMarked = document.querySelector("[data-scroll-locked]") !== null;
-  const layerOpen = [
-    ...document.querySelectorAll(
-      "[role=dialog], [role=alertdialog], [role=menu], [role=listbox], [popover]:popover-open, [aria-expanded=true]",
-    ),
-  ].some(shown);
+  const layerOpen =
+    [
+      ...document.querySelectorAll(
+        "[role=dialog], [role=alertdialog], [role=menu], [role=listbox], [popover]:popover-open",
+      ),
+    ].some((layer) => isOpen?.(layer)) ||
+    [...document.querySelectorAll("[aria-expanded=true]")].some(shown);
   const isLocked = (region: Element) =>
     lockMarked ||
     modals.some((modal) => !modal.contains(region)) ||
     (region === viewport && layerOpen);
-  const isPager = (window as Window & { __loupePager?: PagerCheck })
-    .__loupePager;
+  const { __loupePager: isPager, __loupeScrollbar: hasOwnScrollbar } =
+    window as Window & {
+      __loupePager?: PagerCheck;
+      __loupeScrollbar?: ScrollbarCheck;
+    };
   /** A region that something on the page moves on purpose: a carousel, a pager, a drag surface, a custom scrollbar. */
   const movedOnPurpose = (region: HTMLElement) => {
     const style = getComputedStyle(region);
@@ -155,17 +168,7 @@ function checkHiddenOffsets(root: Element): { findings: Raw[]; seen: number } {
     if (/grab|move|all-scroll/.test(style.cursor)) return true;
     if (region.closest("[aria-roledescription], [contenteditable]"))
       return true;
-    const around = region === viewport ? document.body : region.parentElement;
-    if (!around) return false;
-    for (const child of [...region.children, ...around.children])
-      if (
-        child.matches("[role=scrollbar]") ||
-        (/scroll-?bar([-_ ]|$)|ps__rail/i.test(
-          child.getAttribute("class") ?? "",
-        ) &&
-          /absolute|fixed|sticky/.test(getComputedStyle(child).position))
-      )
-        return true;
+    if (hasOwnScrollbar?.(region)) return true;
     return isPager?.(region, false) ?? false;
   };
   /** Columns of one width side by side are slides or a board, which a script pages through. */
@@ -1284,9 +1287,13 @@ export const probes: Probe[] = [
     },
     async run({ page, scope }) {
       await page.evaluate(installPagerCheck);
+      await page.evaluate(installOpenCheck);
       const out = await scope
         .evaluate(checkHiddenOffsets)
-        .finally(() => page.evaluate(removePagerCheck));
+        .finally(async () => {
+          await page.evaluate(removePagerCheck);
+          await page.evaluate(removeOpenCheck);
+        });
       return verdict(
         out.findings,
         out.seen,

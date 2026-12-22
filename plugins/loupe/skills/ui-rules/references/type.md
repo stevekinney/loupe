@@ -92,7 +92,7 @@ Text that is harder to read than it needs to be. Each rule names the defect, the
 - **Why it fails**: A button and a badge take most of the row, so the sentence between them is squeezed into a strip that fits a word or two on each line.
 - **Fix**: Give the text the width: stack the row, let the neighbour drop below, or set a min-width on the text so it wraps before it is squeezed.
 - **Check** (Rendered measurement): For each block of running text, group its ordinary words by rendered line using Range client rects, and count the lines that hold exactly one word. For a sentence that shares a full row with a button, or a link drawn as one, and at most two other short items, also compare its width with the row's. Skip text in code, kbd, samp and pre, words that are not all letters or have a lowercase-to-uppercase step, scripts written without spaces between words (Chinese, Japanese, Korean, Thai), and blocks whose lines are set by `<br>` or preformatted white space.
-- **Passes when**: No block of text with 4 or more rendered lines has 75% or more of them holding exactly one ordinary word. No sentence of 8 or more words beside a button, in a row at least 85% full, has under half of the row's width while it wraps onto 4 or more lines averaging 3 words or fewer.
+- **Passes when**: No block of text with 4 or more rendered lines has 75% or more of them holding exactly one ordinary word. No sentence of 8 or more words beside a button, in a row at least 85% full that would widen the sentence if it could, has under half of the row's width while it wraps onto 4 or more lines averaging 3 words or fewer.
 
 ### UI-279 Punctuation stranded on a line of its own
 

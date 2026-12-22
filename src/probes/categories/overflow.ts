@@ -1,5 +1,5 @@
 import type { ElementHandle, Page } from "playwright";
-import { describeSkipped, pressDisclosure, refusalOf } from "../disclosures";
+import { describeSkipped, pressToggle, refusalOf } from "../disclosures";
 import { resizeAndFinish } from "../page-state";
 import type { Finding, Probe, ProbeResult } from "../types";
 
@@ -1685,7 +1685,7 @@ const movingOverflow: Probe = {
         found.push(...(await recordMotion(page, "load")));
         const seen = new Set<string>();
         for (const toggle of (await toggles.elementHandles()) as ElementHandle<Element>[]) {
-          const refusal = await refusalOf(toggle, { skipNavigation: true });
+          const refusal = await refusalOf(toggle, { contentOnly: true });
           if (refusal) {
             if (!/^not-/.test(refusal)) skipFor(refusal);
             continue;
@@ -1703,11 +1703,13 @@ const movingOverflow: Probe = {
           // Once to open and once to close: the way back can be a different movement.
           for (const press of ["open", "close"]) {
             await recordMotion(page, "rest");
-            if (!(await pressDisclosure(page, toggle))) {
+            const refused = await pressToggle(page, toggle, "click", {
+              contentOnly: true,
+            });
+            if (refused) {
               if (press === "close") await page.keyboard.press("Escape");
               await recordMotion(page, "click");
-              if (press === "open")
-                skipFor("covered, or with no clear spot to press");
+              skipFor(press === "open" ? refused : `not closed again (${refused})`);
               break;
             }
             measured++;

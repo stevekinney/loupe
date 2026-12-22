@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { Browser, Page } from "playwright";
 import { collectBoxes } from "./boxes";
 import { waitForExpectedState, waitForQuietDom } from "./page-ready";
-import { closedPanels, expandPanels, type Panel } from "./panels";
+import { expandPanels, openablePanels, type Panel } from "./panels";
 import { cellId, type Cell, type Column, type Slice, type Theme } from "./record";
 import { type Step, runSteps } from "./steps";
 
@@ -140,8 +140,12 @@ export async function captureCell(
     }
     await tab.evaluate(() => document.fonts.ready.then(() => undefined));
     const settled = await waitForQuietDom(tab);
-    if (discover && readiness?.visible !== false && steps.every((step) => step.ok) && await root.count() === 1)
-      for (const child of await closedPanels(root)) discover(child);
+    let leftClosed: string[] = [];
+    if (discover && readiness?.visible !== false && steps.every((step) => step.ok) && await root.count() === 1) {
+      const found = await openablePanels(root);
+      leftClosed = found.leftClosed;
+      for (const child of found.panels) discover(child);
+    }
     // An open modal belongs to the viewport: a full-page image shows its backdrop ending partway down a page it
     // really covers, and a reviewer reports that as a defect. Capture what a person sees instead.
     const modalOpen = await isModalOpen(tab);
@@ -227,6 +231,7 @@ export async function captureCell(
       ...(readiness === undefined ? {} : { readiness }),
       ...(steps.length ? { steps } : {}),
       ...(panels.length ? { panels } : {}),
+      ...(leftClosed.length ? { leftClosed } : {}),
       ...(modalOpen ? { viewportOnly: true } : {}),
       ...(slices.length ? { slices } : {}),
       ...(tops.length > maximumSlices ? { slicesTruncated: true } : {}),

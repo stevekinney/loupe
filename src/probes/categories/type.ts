@@ -281,7 +281,25 @@ async function measureWords(
           (parseFloat(style.columnGap) || 0) * scale * neighbors.length,
         );
         // With room to spare in the row the text is narrow by choice, and stacking would not widen it.
-        return taken >= inner * 0.85 ? box.width / inner : undefined;
+        if (taken < inner * 0.85) return undefined;
+        // A row can be full only because it shrank to fit text of a set width. Give it more room for a moment: text
+        // that the row squeezes takes it.
+        if (row instanceof HTMLElement) {
+          const before = row.getAttribute("style");
+          for (const [property, value] of [
+            ["transition", "none"],
+            ["max-width", "none"],
+            ["flex", "none"],
+            ["box-sizing", "content-box"],
+            ["width", `${inner / scale + 200}px`],
+          ])
+            row.style.setProperty(property!, value!, "important");
+          const grew = item.getBoundingClientRect().width > box.width + 1;
+          if (before === null) row.removeAttribute("style");
+          else row.setAttribute("style", before);
+          if (!grew) return undefined;
+        }
+        return box.width / inner;
       }
       return undefined;
     };

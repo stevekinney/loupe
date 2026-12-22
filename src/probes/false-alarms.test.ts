@@ -2321,7 +2321,7 @@ test("UI-298 passes a carousel, a map and a preview that opens in full", async (
     await measure("UI-298", `<div style="height:80vh;overflow:hidden;position:relative;cursor:grab"><button style="position:absolute;top:500px">Harbor</button></div>`),
   ).toEqual({ status: "pass" });
   expect(
-    await measure("UI-298", `<article><div style="max-height:60vh;overflow:hidden"><p style="height:440px">Terms</p><a href="#fees">Fees</a></div><button>Show more</button></article>`),
+    await measure("UI-298", `<article><div style="max-height:60vh;overflow:hidden"><p style="height:440px">Terms</p><a href="#fees">Fees</a><p style="height:300px">More terms</p></div><button>Show more</button></article>`),
   ).toEqual({ status: "pass" });
 });
 
@@ -2667,3 +2667,152 @@ test("UI-002 checks short navigation labels before stressing the text", async ()
   expect(JSON.stringify(narrow)).toContain("Short navigation label");
   expect((await runProbe(bar(240), false, "UI-002")).status).toBe("pass");
 });
+
+// The second review. A press belongs to the control that was checked, and only while that control is still the same.
+test("UI-177 never presses the control that takes the place of one that removed itself", async () => {
+  const list = `${heard}<div><button type="button" aria-expanded="false" aria-controls="rest" onclick="document.getElementById('rest').hidden = false; this.remove()">Show more</button>
+    <button type="button" aria-expanded="false" aria-controls="danger">Delete account</button></div><p id="rest" hidden>More</p><p id="danger" hidden>Gone</p>`;
+  const { seen } = await visit("UI-177", list, presses);
+  expect(seen).toEqual(["Show more"]);
+});
+
+test("UI-177 and UI-296 give a toggle no second press once it is named like a command", async () => {
+  const turned = `${heard}<button type="button" aria-expanded="false" aria-controls="totals" onclick="this.textContent = 'Confirm'; this.setAttribute('aria-expanded', 'true'); document.getElementById('totals').hidden = false">Totals</button><p id="totals" hidden>12</p>`;
+  for (const id of ["UI-177", "UI-296"]) {
+    const { seen } = await visit(id, turned, presses);
+    expect({ id, seen }).toEqual({ id, seen: ["Totals"] });
+  }
+});
+
+test("UI-177 and UI-296 leave a command alone when it is asked as a question, but open a real question", async () => {
+  const toggle = (name: string) => `<button type="button" aria-expanded="false" aria-controls="answer" onclick="const open = this.getAttribute('aria-expanded') !== 'true'; this.setAttribute('aria-expanded', open); document.getElementById('answer').hidden = !open">${name}</button><p id="answer" hidden>Write to us.</p>`;
+  for (const id of ["UI-177", "UI-296"]) {
+    const command = await visit(id, `${heard}${toggle("Sign out?")}`, presses);
+    expect({ id, seen: command.seen, status: command.results[0]!.status }).toEqual({ id, seen: [], status: "not-verified" });
+    const question = await visit(id, `${heard}${toggle("How do I cancel?")}`, presses);
+    expect({ id, pressed: question.seen.length > 0 }).toEqual({ id, pressed: true });
+  }
+});
+
+test("a drawer that is closed but still in the page does not keep UI-177 and UI-296 from the toggles behind it", async () => {
+  const drawer = `${heard}<div role="dialog" aria-modal="true" aria-label="Menu" inert style="visibility:hidden;position:fixed;inset:0">Menu</div>
+    <button type="button" aria-expanded="false" aria-controls="totals" onclick="const open = this.getAttribute('aria-expanded') !== 'true'; this.setAttribute('aria-expanded', open); document.getElementById('totals').hidden = !open">Totals</button><p id="totals" hidden>12</p>`;
+  for (const id of ["UI-177", "UI-296"]) {
+    const { seen, results } = await visit(id, drawer, presses);
+    // UI-296 opens and closes it at two widths.
+    expect({ id, seen: [...new Set(seen)], result: results[0] }).toEqual({ id, seen: ["Totals"], result: { status: "pass" } });
+  }
+});
+
+const drawer = (state: string, content = "Menu") => `<div role="dialog" aria-modal="true" ${state}>${content}</div>`;
+const drawers = [
+  ["invisible", drawer(`style="visibility:hidden;position:fixed;inset:0"`), "fail"],
+  ["faded", drawer(`inert style="opacity:0;position:fixed;inset:0"`), "fail"],
+  ["off screen", drawer(`style="position:fixed;inset:0;transform:translateX(-100%)"`), "fail"],
+  ["open", drawer(`style="position:fixed;inset:0 auto 0 0;width:300px;background:white"`), "pass"],
+  ["open in an empty wrapper", drawer("", `<div style="position:fixed;inset:0 auto 0 0;width:300px;background:white">Menu</div>`), "pass"],
+] as const;
+const behind = {
+  "UI-297": `<main style="height:900px;overflow:hidden"><h1 style="margin:0;line-height:40px">Orders</h1><p style="height:900px">Rows</p></main><script>document.querySelector("main").scrollTo(0, 20)</script>`,
+  "UI-298": `<style>body { margin: 0 }</style><main style="height:100vh;overflow:hidden"><div style="height:500px">Log</div><button>Send</button></main>`,
+};
+for (const id of ["UI-297", "UI-298"] as const)
+  for (const [state, layer, expected] of drawers)
+    test(`${id} reads the page behind a drawer that is ${state} as ${expected}`, async () => {
+      expect((await measure(id, behind[id] + layer)).status).toBe(expected);
+    });
+
+test("UI-177 passes a toggle that opens under the pointer and closes on a click", async () => {
+  expect(
+    await measure("UI-177", `<button type="button" aria-expanded="false" aria-controls="card">Profile</button><p id="card" hidden>Ada</p><script>
+      const button = document.querySelector("button"), show = (open) => { button.setAttribute("aria-expanded", open); card.hidden = !open };
+      button.onpointerenter = () => show(true); button.onclick = () => show(card.hidden);
+    </script>`),
+  ).toEqual({ status: "pass" });
+});
+
+test("UI-298 passes a panel that a custom scrollbar moves", async () => {
+  const links = Array.from({ length: 12 }, (_, link) => `<a href="#${link}" style="display:block;height:40px">Section ${link}</a>`).join("");
+  const panel = (rail: string) => `<style>body { margin: 0 }</style><nav class="ps" style="position:relative;width:240px;height:100vh;overflow:hidden">${links}${rail}</nav>`;
+  expect((await measure("UI-298", panel(""))).status).toBe("fail");
+  expect(await measure("UI-298", panel(`<div class="ps__rail-y" style="position:absolute;top:0;right:0;width:8px;height:100%"></div>`))).toEqual({ status: "pass" });
+});
+
+test("UI-298 passes a large link that is cropped but still has room to press, and fails one with a sliver left", async () => {
+  const hero = (top: number) => `<style>body { margin: 0 }</style><section style="height:60vh;overflow:hidden"><a href="#sale" style="display:block;margin-top:${top}px;height:400px;background:#ccd">Summer sale</a></section>`;
+  expect(await measure("UI-298", hero(0))).toEqual({ status: "pass" });
+  const sliver = await measure("UI-298", hero(130).replace("400px", "300px").replace("60vh", "50vh"));
+  expect(sliver.status).toBe("pass");
+  const lost = await measure("UI-298", hero(180).replace("400px", "250px").replace("60vh", "50vh"));
+  expect(lost.status).toBe("fail");
+});
+
+test("UI-298 looks past a link to more content, and lets a button that opens the box excuse it", async () => {
+  const box = (after: string, inside = "") => `<style>body { margin: 0 }</style><section><div id="box" style="height:60vh;overflow:hidden">${inside}<p style="height:440px;margin:0">Order</p><button>Send</button></div>${after}</section>`;
+  expect((await measure("UI-298", box(`<a href="/all">View all</a>`))).status).toBe("fail");
+  expect((await measure("UI-298", box("", `<a href="/more">Read more</a>`))).status).toBe("fail");
+  expect(await measure("UI-298", box(`<button aria-expanded="false" aria-controls="box">Mehr anzeigen</button>`))).toEqual({ status: "pass" });
+});
+
+test("UI-297 does not take two actions above a scrolled frame for a pager", async () => {
+  const above = (bar: string) => frame(orders).replace("<main", `${bar}<main`).replace("48px minmax", "48px 48px minmax");
+  expect((await measure("UI-297", above(`<div>Workspace <button>Share</button> <button>Export</button></div>`))).status).toBe("fail");
+  expect((await measure("UI-297", above(`<div>Orders 12 <button>Share</button> <button>Export</button></div>`))).status).toBe("fail");
+  expect((await measure("UI-297", above(`<div><button>Share</button><button>Export</button></div>`))).status).toBe("fail");
+  expect(await measure("UI-297", above(`<div><button>Zurück</button> 2 / 5 <button>Weiter</button></div>`))).toEqual({ status: "pass" });
+});
+
+test("UI-275 passes a row that is only as wide as a sentence of a set width, and still fails a squeezed one", async () => {
+  const row = (style: string) => `<style>body { margin: 0; font: 16px/20px monospace } p { margin: 0 }</style><div style="display:inline-flex;gap:12px;${style}"><p style="width:140px;flex:none">${sentence}</p><button style="width:160px;flex:none">Update card</button></div>`;
+  expect(await measure("UI-275", row(""))).toEqual({ status: "pass" });
+  expect(await measure("UI-275", row("display:flex;width:320px"))).toEqual({ status: "pass" });
+  // Here the row's own width is what squeezes the sentence.
+  expect((await measure("UI-275", row("width:300px").replace("width:140px;flex:none", "flex:1;min-width:0"))).status).toBe("fail");
+});
+
+test("UI-145 waits for a video's own size before it compares, and says when that never came", async () => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  try {
+    // A real half-second clip, 320 by 240, recorded here so its size has to come from the file.
+    const clip = Buffer.from(
+      await page.evaluate(async () => {
+        const canvas = Object.assign(document.createElement("canvas"), { width: 320, height: 240 });
+        const context = canvas.getContext("2d")!;
+        const recorder = new MediaRecorder(canvas.captureStream(20), { mimeType: "video/webm" });
+        const parts: Blob[] = [];
+        recorder.ondataavailable = (event) => parts.push(event.data);
+        const stopped = new Promise((resolve) => (recorder.onstop = resolve));
+        recorder.start();
+        for (let step = 0; step < 10; step++) {
+          context.fillStyle = step % 2 ? "teal" : "gold";
+          context.fillRect(0, 0, 320, 240);
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+        recorder.stop();
+        await stopped;
+        return [...new Uint8Array(await new Blob(parts).arrayBuffer())];
+      }),
+    );
+    const run = async (delays: number[]) => {
+      let call = 0;
+      await page.unrouteAll({ behavior: "ignoreErrors" });
+      await page.route("http://pages.test/**", async (route) => {
+        const { pathname } = new URL(route.request().url());
+        if (pathname === "/poster.svg") return route.fulfill({ contentType: "image/svg+xml", body: `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240"/>` });
+        // Without a poster the video is as large as its file says, or 300 by 150 until the file has said so.
+        if (pathname !== "/tour.webm") return route.fulfill({ contentType: "text/html", body: `<!doctype html><title>Tour</title><article><img src="/poster.svg" alt="Harbor" style="width:320px;height:240px;background:#ccd"><video controls muted preload="metadata" src="/tour.webm"></video></article>` });
+        await Bun.sleep(delays[Math.min(call++, delays.length - 1)]!);
+        return route.fulfill({ contentType: "video/webm", body: clip }).catch(() => undefined);
+      });
+      await page.goto("http://pages.test/");
+      await page.waitForFunction(() => document.querySelector("video")!.readyState > 0);
+      return selectProbes("UI-145")[0]!.run({ page, scope: page.locator("body"), mode: "page" });
+    };
+    // The clip answers late on the reload with failing images.
+    expect(await run([0, 0, 900])).toEqual({ status: "pass" });
+    const never = await run([0, 0, 6000]);
+    expect(never.status).toBe("not-verified");
+  } finally {
+    await page.close();
+  }
+}, 20_000);

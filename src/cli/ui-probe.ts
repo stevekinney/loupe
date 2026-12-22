@@ -73,7 +73,7 @@ async function main(): Promise<number> {
       ...(values.ready === undefined ? {} : { readySelector: values.ready }),
       width: Number(values.width),
       height: Number(values.height),
-    });
+    }, (note) => console.error(`Not checked: ${note}`));
   } finally {
     await browser.close();
   }

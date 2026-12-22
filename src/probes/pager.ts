@@ -3,10 +3,16 @@
  * of arrows, or one of them disabled at an end.
  */
 export type PagerCheck = (region: HTMLElement, sure: boolean) => boolean;
+/** Whether the page draws a scrollbar of its own for a region, which then moves by wheel, touch and drag. */
+export type ScrollbarCheck = (region: Element) => boolean;
+type PageWithChecks = Window & {
+  __loupePager?: PagerCheck;
+  __loupeScrollbar?: ScrollbarCheck;
+};
 
 /**
- * Runs in the page. Leaves a function on the window that UI-297 and UI-298 share. English names are one sign of a pager.
- * The other works in any language: a pair of buttons with a place of their own under or beside the region, with nothing
+ * Runs in the page. Leaves two functions on the window that UI-297 and UI-298 share. English names are one sign of a
+ * pager. The other works in any language: a pair of buttons with a place of their own under or beside the region, with nothing
  * between them but a page count. A dialog's two buttons have that shape too, so UI-298, which looks for controls cut off
  * in dialogs, asks to be sure.
  */
@@ -20,24 +26,33 @@ export function installPagerCheck(): void {
   const shown = (element: Element) =>
     element.checkVisibility({ visibilityProperty: true });
   /** Two buttons side by side or stacked, and at most a count such as "2 / 5" beside them. */
-  const isPair = (group: Element[], rest: string, sure: boolean) => {
+  const isPair = (
+    group: Element[],
+    { place, plain }: { place: string; plain: boolean },
+  ) => {
     if (group.length !== 2) return false;
-    if (!/^[^\d]{0,12}(\d+[^\d]{0,12}){0,2}$/.test(rest)) return false;
     if (
       group.some((button) => button.matches("[aria-expanded], [aria-haspopup]"))
     )
       return false;
     const words = group.map((button) => (button.textContent ?? "").trim());
+    if (words.some((word) => commands.test(word))) return false;
+    // What the place says besides its two buttons: a page count, or a title that makes it a bar of actions.
+    const start = place.indexOf(words[0]!);
+    const end = place.indexOf(words[1]!, start + words[0]!.length);
+    const between = place.slice(start + words[0]!.length, end).trim();
+    const beside = `${place.slice(0, start)} ${place.slice(end + words[1]!.length)}`;
+    const count =
+      (/\d/.test(between) && between.length <= 24) ||
+      /^\D{0,12}\d+\D{1,12}\d+\D{0,12}$/.test(beside.trim());
+    if (!count && /\p{L}|\d/u.test(between + beside)) return false;
     const signs =
-      /\d/.test(rest) ||
+      count ||
       words.every((word) => arrow.test(word)) ||
       group.filter((button) =>
         button.matches(":disabled, [aria-disabled=true]"),
       ).length === 1;
-    if (
-      words.some((word) => commands.test(word)) ||
-      (!signs && (sure || group.some((button) => button.matches("a[href]"))))
-    )
+    if (!signs && (!plain || group.some((button) => button.matches("a[href]"))))
       return false;
     const [first, second] = group.map((button) =>
       button.getBoundingClientRect(),
@@ -81,7 +96,18 @@ export function installPagerCheck(): void {
         (!whole || getComputedStyle(place).position === "fixed"),
     );
     const loose = places.filter((place) => place.matches(buttons));
-    if (!whole && isPair(loose, "", sure)) return true;
+    const edge = region.getBoundingClientRect();
+    /** Without a sign, a pair counts only under or beside the region. Above it, two buttons are its actions. */
+    const isPlain = (element: Element) =>
+      !sure && !whole && element.getBoundingClientRect().bottom > edge.top + 1;
+    const spoken = (elements: Element[]) =>
+      elements.map((element) => (element.textContent ?? "").trim()).join(" ");
+    if (
+      !whole &&
+      loose.length === 2 &&
+      isPair(loose, { place: spoken(loose), plain: isPlain(loose[0]!) })
+    )
+      return true;
     return places.some((place) => {
       // A top bar's actions and a message form's buttons don't page anything.
       if (
@@ -90,16 +116,38 @@ export function installPagerCheck(): void {
       )
         return false;
       const group = [...place.querySelectorAll(buttons)].filter(shown);
-      let rest = place.textContent ?? "";
-      for (const button of group)
-        rest = rest.replace(button.textContent ?? "", "");
-      return isPair(group, rest.trim(), sure);
+      return isPair(group, {
+        place: place.textContent ?? "",
+        plain: isPlain(place),
+      });
     });
   };
-  (window as Window & { __loupePager?: PagerCheck }).__loupePager = isPager;
+  const hasOwnScrollbar: ScrollbarCheck = (region) =>
+    [
+      ...region.children,
+      ...(region === document.scrollingElement
+        ? document.body
+        : (region.parentElement ?? region)
+      ).children,
+    ].some(
+      (child) =>
+        child.matches("[role=scrollbar]") ||
+        (/scroll-?bar([-_ ]|$)|ps__rail/i.test(
+          child.getAttribute("class") ?? "",
+        ) &&
+          /absolute|fixed|sticky/.test(getComputedStyle(child).position)),
+    );
+  const target = window as PageWithChecks;
+  target.__loupePager = isPager;
+  target.__loupeScrollbar = hasOwnScrollbar;
 }
 
-/** Takes the function off the window again. */
+/** Takes both functions off the window again. */
 export function removePagerCheck(): void {
-  delete (window as Window & { __loupePager?: PagerCheck }).__loupePager;
+  const target = window as Window & {
+    __loupePager?: PagerCheck;
+    __loupeScrollbar?: ScrollbarCheck;
+  };
+  delete target.__loupePager;
+  delete target.__loupeScrollbar;
 }

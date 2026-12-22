@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadPlaywright, runProbes } from "./run-probes";
+import { loadPlaywright, runPageProbes, runProbes } from "./run-probes";
 
 const root = mkdtempSync(join(tmpdir(), "loupe-playwright-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -141,6 +141,37 @@ describe("runProbes on a page that fills in after load", () => {
   // A single-page app is empty at the load event and renders from a fetch. Probes that read it then report "not
   // applicable" for content the capture's own screenshot shows, and a later probe sees a different page than an
   // earlier one. The probes read the page once it has settled, as the capture does.
+  const panelOptions = { scope: "main", width: 800, height: 600 };
+  const panelUrl = (html: string) => `data:text/html,${encodeURIComponent(`<main>${html}</main>`)}`;
+
+  test("keeps what a pass left out when only an opened panel has it", async () => {
+    const partly: Probe = {
+      id: "UI-296",
+      tier: "dom",
+      calibration: { representable: true },
+      run: async ({ scope }) =>
+        (await scope.locator("details[open]").count()) > 0
+          ? { status: "pass", note: "2 disclosures were not measured: 2 a link." }
+          : { status: "pass" },
+    };
+    const rows = await runPageProbes(browser, panelUrl("<details><summary>Lines</summary>Two chairs</details>"), [partly], panelOptions);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ status: "pass", detail: "Lines: 2 disclosures were not measured: 2 a link." });
+  });
+
+  test("leaves a panel named like a command closed and says so", async () => {
+    const seen: string[] = [];
+    const quiet: Probe = {
+      id: "UI-296",
+      tier: "dom",
+      calibration: { representable: true },
+      run: async () => ({ status: "pass" }),
+    };
+    const rows = await runPageProbes(browser, panelUrl("<details><summary>Delete account</summary>Gone</details>"), [quiet], panelOptions, (note) => seen.push(note));
+    expect(rows[0]?.status).toBe("pass");
+    expect(seen).toEqual(['"Delete account" stayed closed: named like a command']);
+  });
+
   test("measures the content that a fetch delivers after the load event", async () => {
     const { chromium } = await import("playwright");
     const { runProbes, selectProbes } = await import("./run-probes");

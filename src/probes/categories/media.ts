@@ -300,6 +300,8 @@ export const probes: Probe[] = [
         bare: number;
         video: boolean;
         tag: string;
+        /** False while a video in it still waits for its own size; until then the browser draws it 300 by 150. */
+        sized: boolean;
       };
       // A card is the nearest list item, article, figure, card-like or link ancestor of an image. It is
       // keyed by its child-index path from the scope, so it can be found again after a reload even when
@@ -357,6 +359,7 @@ export const probes: Probe[] = [
             bare: number;
             video: boolean;
             tag: string;
+            sized: boolean;
           }[] = [];
           for (const [key, card] of byKey) {
             const box = card.getBoundingClientRect();
@@ -407,6 +410,16 @@ export const probes: Probe[] = [
               bare,
               video: card.matches("video"),
               tag: card.tagName,
+              // A video told to load nothing never says its size, so there is nothing to wait for.
+              sized: ![
+                ...(card.matches("video")
+                  ? [card as HTMLVideoElement]
+                  : card.querySelectorAll<HTMLVideoElement>("video")),
+              ].some(
+                (video) =>
+                  video.readyState === HTMLMediaElement.HAVE_NOTHING &&
+                  video.networkState === HTMLMediaElement.NETWORK_LOADING,
+              ),
             });
           }
           return cards;
@@ -415,7 +428,22 @@ export const probes: Probe[] = [
         .evaluate((root) =>
           Promise.race([
             Promise.all(
-              [...root.querySelectorAll<HTMLImageElement>("img")].map(
+              [
+                // A video takes its own size once its metadata is in, which can be after everything else.
+                ...[...root.querySelectorAll<HTMLVideoElement>("video")].map(
+                  (video) =>
+                    video.readyState > HTMLMediaElement.HAVE_NOTHING ||
+                    video.error !== null ||
+                    video.preload === "none" ||
+                    video.networkState === HTMLMediaElement.NETWORK_EMPTY
+                      ? Promise.resolve()
+                      : new Promise<void>((resolve) => {
+                          for (const name of ["loadedmetadata", "error"])
+                            video.addEventListener(name, () => resolve(), { once: true });
+                          video.querySelector("source:last-of-type")?.addEventListener("error", () => resolve(), { once: true });
+                        }),
+                ),
+                ...[...root.querySelectorAll<HTMLImageElement>("img")].map(
                 (image) =>
                   image.complete
                     ? Promise.resolve()
@@ -427,10 +455,19 @@ export const probes: Probe[] = [
                           once: true,
                         });
                       }),
-              ),
+                ),
+              ],
             ),
             new Promise<void>((resolve) => setTimeout(resolve, 1500)),
-          ]),
+          ]).then(
+            // The box takes its new size a frame after the event.
+            () =>
+              new Promise<void>((resolve) =>
+                requestAnimationFrame(() =>
+                  requestAnimationFrame(() => resolve()),
+                ),
+              ),
+          ),
         )
         .catch(() => undefined);
       // Let the images on the page settle before measuring.
@@ -524,6 +561,7 @@ export const probes: Probe[] = [
       } finally {
         await page.unroute("**/*", failImages);
       }
+      const unsized = new Set<string>();
       for (const card of before) {
         const failed = after.find((candidate) => candidate.key === card.key);
         if (!failed) {
@@ -532,7 +570,8 @@ export const probes: Probe[] = [
           });
           continue;
         }
-        if (
+        if (!card.sized || !failed.sized) unsized.add(card.key);
+        else if (
           Math.abs(failed.width - card.width) > 1 ||
           Math.abs(failed.height - card.height) > 1
         ) {
@@ -546,6 +585,11 @@ export const probes: Probe[] = [
           });
         }
       }
+      if (findings.length === 0 && unsized.size > 0)
+        return {
+          status: "not-verified",
+          reason: `${unsized.size} of ${live.length} image cards and videos hold a video whose size did not arrive within 1.5 seconds, so their size could not be compared.`,
+        };
       if (findings.length === 0 && unanswered.length > 0)
         return {
           status: "not-verified",

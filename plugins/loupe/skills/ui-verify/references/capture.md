@@ -13,7 +13,7 @@ The initial view of each page at each width and theme is one cell, named `<page>
 
 ## Expanded panels
 
-Loupe keeps the initial view and adds a cell for each visible, closed inline disclosure in the probe region. It recognizes native details, disclosure buttons that reference an inline panel, and accordion or collapsible headers that mount a region or reveal a hidden sibling when opened. Navigation, popups and submit buttons are excluded. Use a test page where reloading and replaying the page steps is safe.
+Loupe keeps the initial view and adds a cell for each visible, closed inline disclosure in the probe region. It recognizes native details, disclosure buttons that reference an inline panel, and accordion or collapsible headers that mount a region or reveal a hidden sibling when opened. Navigation, popups and submit buttons are excluded. A panel whose button is named like a command, such as Delete account or Order summary, stays closed and is listed under Not verified. Open it with a `--step` if it is safe. Use a test page where reloading and replaying the page steps is safe.
 
 Each expansion starts from a fresh page. Siblings get separate captures even when opening one closes another. Nested cells replay their parent first. A cell such as `settings@panel-2-1@375-light` records the trigger labels under steps, carries the page's scope and required checks, and needs its own verdict. A disclosure that cannot be replayed blocks verification.
 

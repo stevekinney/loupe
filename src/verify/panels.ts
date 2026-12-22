@@ -1,21 +1,22 @@
-import type { Locator, Page } from "playwright";
+import type { ElementHandle, Locator, Page } from "playwright";
+import { installOpenCheck, type OpenCheck, removeOpenCheck } from "../probes/open-layers";
+import { notDisclosures, outsideContent, pressToggle, refusalOf } from "../probes/disclosures";
 import type { StepOutcome } from "./steps";
 
 /** Index within the current panel, plus witnesses to avoid clicking a different control on replay. */
 export type Panel = { index: number; label: string; kind: "details" | "button" };
 const triggers = "details > summary:first-of-type, button[aria-expanded]";
-/** Regions whose toggles open menus and trees, not a panel of the page's own content. */
-export const outsideContent = 'nav, [role="navigation"], [role="menu"], [role="listbox"], [role="tree"], [role="tablist"], [role="toolbar"], [popover]';
-/** Buttons that can carry aria-expanded and still open something else, or nothing. */
-export const notDisclosures = ':disabled, [aria-disabled="true"], [aria-haspopup]:not([aria-haspopup="false"]), [popovertarget], [commandfor], [role]:not([role="button"])';
 const timeout = 5_000;
 const heading = 'h1,h2,h3,h4,h5,h6,[role="heading"]';
 
 /** Only inline disclosures. Some components mount the region and set aria-controls on the first expansion. */
 export async function closedPanels(root: Locator): Promise<Panel[]> {
+  const page = root.page();
+  await page.evaluate(installOpenCheck);
   return root.locator(triggers).evaluateAll((elements, { excluded, notDisclosures }) => {
+    const isOpen = (window as Window & { __loupeIsOpen?: OpenCheck }).__loupeIsOpen;
     const modal = document.querySelector("dialog:modal") ??
-      [...document.querySelectorAll('[aria-modal="true"]')].find((el) => el.getClientRects().length);
+      [...document.querySelectorAll('[aria-modal="true"]')].find((layer) => isOpen?.(layer));
     return elements.flatMap<Panel>((element, index) => {
       if ((modal && !modal.contains(element)) || element.closest(excluded) || element.closest('[inert], [aria-hidden="true"]') ||
           !element.checkVisibility({ visibilityProperty: true })) return [];
@@ -35,7 +36,20 @@ export async function closedPanels(root: Locator): Promise<Panel[]> {
       }
       return [{ index, label, kind: "button" }];
     });
-  }, { excluded: outsideContent, notDisclosures });
+  }, { excluded: outsideContent, notDisclosures }).finally(() => page.evaluate(removeOpenCheck));
+}
+
+/** The closed panels that may be opened, and a line for each one that stays closed, saying why. */
+export async function openablePanels(root: Locator): Promise<{ panels: Panel[]; leftClosed: string[] }> {
+  const panels: Panel[] = [];
+  const leftClosed: string[] = [];
+  for (const panel of await closedPanels(root)) {
+    const handle = await root.locator(triggers).nth(panel.index).elementHandle({ timeout }).catch(() => null);
+    const refusal = handle && (await refusalOf(handle as ElementHandle<Element>, { contentOnly: true }));
+    if (refusal) leftClosed.push(`"${panel.label || `panel ${panel.index + 1}`}" stayed closed: ${refusal}`);
+    else panels.push(panel);
+  }
+  return { panels, leftClosed };
 }
 
 /** Replay one route in a fresh page so opening an accordion sibling cannot erase a state we meant to check. */
@@ -58,7 +72,8 @@ export async function expandPanels(page: Page, root: Locator, path: Panel[]) {
       const previous = panel.kind === "button" && await sibling.isVisible()
         ? await sibling.elementHandle({ timeout })
         : null;
-      await handle.click({ timeout });
+      const refusal = await pressToggle(page, handle as ElementHandle<Element>, "click", { contentOnly: true });
+      if (refusal) throw new Error(`The disclosure was not pressed: ${refusal}.`);
       if (panel.kind === "details") {
         root = trigger.locator("xpath=parent::details[@open]");
       } else {

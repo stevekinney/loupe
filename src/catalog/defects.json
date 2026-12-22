@@ -2162,7 +2162,7 @@
     "fix": "Reserve the space with a width and height or an aspect ratio, and show a neutral placeholder when the image or poster fails.",
     "detection": {
       "tier": "behavior",
-      "check": "Record each image card's bounding box, and the box of each video that has a poster and does not play by itself, on a normal load. Load each poster address as an image too, because a server that answers a missing file with a page reports no failure. Reload once as it is, to see that the same boxes come back, then reload with `page.route` aborting or fulfilling every image request with a 404, then compare the boxes and check that no failed `img` is left bare.",
+      "check": "Record each image card's bounding box, and the box of each video that has a poster and does not play by itself, on a normal load. Load each poster address as an image too, because a server that answers a missing file with a page reports no failure. Reload once as it is, to see that the same boxes come back with every video's own size known, then reload with `page.route` aborting or fulfilling every image request with a 404, then compare the boxes and check that no failed `img` is left bare.",
       "threshold": "Every video poster loads as an image. With failed images, each card's and each such video's width and height are within 1 CSS px of the baseline, and every `img` with `complete === true` and `naturalWidth === 0` has a visible fallback (placeholder element or styled background) rather than only the browser's broken-image rendering.",
       "question": null,
       "alternatives": []
@@ -2626,7 +2626,7 @@
     "fix": "Update aria-expanded every time the panel opens or closes, and point aria-controls at the real panel.",
     "detection": {
       "tier": "behavior",
-      "check": "Click and press Enter on each disclosure toggle that is not a link, a submit button or named like a command, never on a control inside it, and after each toggle read `aria-expanded` and look up the element named by `aria-controls` with `document.getElementById`. Assert the attribute value, the target's existence and the target's visibility agree.",
+      "check": "Click and press Enter on each disclosure toggle that is not a link, a submit button or named like a command, never on a control inside it. Hold the element and ask again right before the second press, because the first can replace or rename it. After each toggle read `aria-expanded` and look up the element named by `aria-controls` with `document.getElementById`. Assert the attribute value, the target's existence and the target's visibility agree.",
       "threshold": "After every toggle, `aria-expanded` flips between \"true\" and \"false\", `document.getElementById(aria-controls)` is non-null, and the target is visible exactly when `aria-expanded === \"true\"`.",
       "question": null,
       "alternatives": [
@@ -4059,7 +4059,7 @@
     "detection": {
       "tier": "dom",
       "check": "For each block of running text, group its ordinary words by rendered line using Range client rects, and count the lines that hold exactly one word. For a sentence that shares a full row with a button, or a link drawn as one, and at most two other short items, also compare its width with the row's. Skip text in code, kbd, samp and pre, words that are not all letters or have a lowercase-to-uppercase step, scripts written without spaces between words (Chinese, Japanese, Korean, Thai), and blocks whose lines are set by `<br>` or preformatted white space.",
-      "threshold": "No block of text with 4 or more rendered lines has 75% or more of them holding exactly one ordinary word. No sentence of 8 or more words beside a button, in a row at least 85% full, has under half of the row's width while it wraps onto 4 or more lines averaging 3 words or fewer.",
+      "threshold": "No block of text with 4 or more rendered lines has 75% or more of them holding exactly one ordinary word. No sentence of 8 or more words beside a button, in a row at least 85% full that would widen the sentence if it could, has under half of the row's width while it wraps onto 4 or more lines averaging 3 words or fewer.",
       "question": null,
       "alternatives": []
     }
@@ -4312,7 +4312,7 @@
     "fix": "Turn the drawing inside the icon, not the icon's box: put the transform on the svg's `path` with `transform-box: view-box` and `transform-origin: center`, and the svg clips it. Or leave end padding of at least a quarter of the icon's size.",
     "detection": {
       "tier": "behavior",
-      "check": "Open and close up to 12 different disclosures at the page's width and at 375px, once the change of width has settled. Never press a link, a submit button, anything in navigation, a toggle named like a command (delete, order, save) unless its name is a question, or a control inside the toggle, and say how many were left out. Pause every animation the click starts, step it through its frames with `currentTime`, and compare scrollWidth with clientWidth on the page and on each panel that scrolls. Do the same for one turn of anything already moving, such as a spinner.",
+      "check": "Open and close up to 12 different disclosures at the page's width and at 375px, once the change of width has settled. Never press a link, a submit button, anything in navigation, a toggle named like a command (delete, order, save) unless its name asks how, what or when, or a control inside the toggle. Hold the element, ask again right before each press, and say how many were left out. Pause every animation the click starts, step it through its frames with `currentTime`, and compare scrollWidth with clientWidth on the page and on each panel that scrolls. Do the same for one turn of anything already moving, such as a spinner.",
       "threshold": "Wherever scrollWidth <= clientWidth + 1 before and after a movement, it holds at every frame of the movement too.",
       "question": null,
       "alternatives": []
@@ -4340,8 +4340,8 @@
     "fix": "Let the content shrink to the frame, with one list inside that scrolls. Where it has a minimum height, give the frame `overflow: auto` in windows shorter than that.",
     "detection": {
       "tier": "dom",
-      "check": "Load each page at 640x900 and again at 640x400 (a 1280x800 window at 200% zoom), then at 844x900 and 844x390 (a phone on its side). For every visible, enabled control that can be brought fully into view at the taller size, check that scrolling the page or a box with a computed overflow-y of auto or scroll still brings it fully into view at the shorter one. Skip dialogs (UI-105), menus, the page behind an open modal, carousels, maps, and controls the page removes at that height.",
-      "threshold": "No such control is cut off by more than 1px, at either short size, by the window or by a box whose overflow-y is hidden or clip (WCAG 1.4.4 Resize Text, 200%).",
+      "check": "Load each page at 640x900 and again at 640x400 (a 1280x800 window at 200% zoom), then at 844x900 and 844x390 (a phone on its side). For every visible, enabled control that can be brought fully into view at the taller size, check that scrolling the page or a box with a computed overflow-y of auto or scroll still brings it into view at the shorter one. All of a control up to 48px tall has to fit, and 48px of a taller one, such as a picture that is a link. Skip dialogs (UI-105), menus, the page behind an open modal, carousels, maps, boxes with a scrollbar of their own or a button that expands them, and controls the page removes at that height.",
+      "threshold": "No such control loses more than 1px of that height, at either short size, by the window or by a box whose overflow-y is hidden or clip (WCAG 1.4.4 Resize Text, 200%).",
       "question": null,
       "alternatives": []
     }

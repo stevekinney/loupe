@@ -1,9 +1,15 @@
 import type { Finding, Probe, ProbeResult } from "../types";
 import { rememberScroll, resizeAndFinish } from "../page-state";
 import {
+  installOpenCheck,
+  type OpenCheck,
+  removeOpenCheck,
+} from "../open-layers";
+import {
   installPagerCheck,
   type PagerCheck,
   removePagerCheck,
+  type ScrollbarCheck,
 } from "../pager";
 
 const done = (findings: Finding[]): ProbeResult =>
@@ -78,6 +84,8 @@ function installShortWindow(root: Element): ShortWindow {
       ? document.body
       : document.documentElement;
   };
+  /** The height in pixels that a control has to keep to be found and pressed. */
+  const usable = 48;
   const holdsFixed = (style: CSSStyleDeclaration) =>
     style.transform !== "none" ||
     style.translate !== "none" ||
@@ -89,8 +97,12 @@ function installShortWindow(root: Element): ShortWindow {
     /transform|perspective|filter/.test(style.willChange) ||
     /paint|layout|strict|content/.test(style.contain);
 
-  /** Null when the control is not on show at all: hidden, disabled, or parked off to the side. */
-  const reachOf = (control: Element): Reach | null => {
+  /**
+   * Null when the control is not on show at all: hidden, disabled, or parked off to the side. With `whole` all of it has
+   * to fit. Otherwise a control taller than a button, such as a picture that is a link, needs only a button's height of
+   * itself in view, since it still works when the rest is cropped.
+   */
+  const reachOf = (control: Element, whole: boolean): Reach | null => {
     if (
       !control.isConnected ||
       !(control as HTMLElement).checkVisibility({
@@ -107,7 +119,7 @@ function installShortWindow(root: Element): ShortWindow {
     const middle = (rect.left + rect.right) / 2;
     let low = rect.top;
     let high = rect.top;
-    let needed = rect.height;
+    let needed = whole ? rect.height : Math.min(rect.height, usable);
     let scrollsSideways = false;
     let position = "static";
     let cut: Reach["cut"] = null;
@@ -122,7 +134,7 @@ function installShortWindow(root: Element): ShortWindow {
     ) => {
       // A control taller than the box that scrolls it can still be read and used a part at a time.
       if (canScroll && needed > height && height >= 24) needed = height;
-      const nextLow = Math.max(low, top - 1);
+      const nextLow = Math.max(low, top - (rect.height - needed) - 1);
       const nextHigh = Math.min(high, top + height - needed + 1);
       if (nextLow > nextHigh && !cut)
         cut = { box, label, from: top, to: top + height, why };
@@ -227,10 +239,12 @@ function installShortWindow(root: Element): ShortWindow {
     return { name: nameOf(control), top: rect.top, bottom: rect.bottom, cut };
   };
 
+  const isOpen = (window as Window & { __loupeIsOpen?: OpenCheck })
+    .__loupeIsOpen;
   /** The page behind an open modal or a full-screen drawer waits for it to close, so it owes nobody a scroll. */
   const isCovered = (control: Element, box: Element) => {
     if (document.querySelector("[data-scroll-locked]")) return true;
-    const shown = (element: Element) => element.checkVisibility();
+    const shown = (element: Element) => isOpen?.(element) ?? false;
     if (
       [...document.querySelectorAll("dialog:modal, [aria-modal=true]")].some(
         (modal) => shown(modal) && !modal.contains(control),
@@ -263,9 +277,42 @@ function installShortWindow(root: Element): ShortWindow {
       }
     return covered >= 5;
   };
-  const isPager = (window as Window & { __loupePager?: PagerCheck })
-    .__loupePager;
-  const opener = /^(show|read|see|view|load) (more|all)\b|^expand\b/i;
+  const { __loupePager: isPager, __loupeScrollbar: hasOwnScrollbar } =
+    window as Window & {
+      __loupePager?: PagerCheck;
+      __loupeScrollbar?: ScrollbarCheck;
+    };
+  /**
+   * Whether a closed disclosure opens this box in full, as "Show more" does under a preview. The button says so itself:
+   * it controls the box, or something in it. A button that says nothing counts only right under a box that was cropped
+   * at the ordinary height already. A link to more content opens nothing here, whatever it is called.
+   */
+  const hasOpener = (box: Element) => {
+    const buttons = [
+      ...(box.parentElement ?? box).querySelectorAll("button, [role=button]"),
+    ];
+    const under = box.nextElementSibling;
+    const isUnder = (button: Element) =>
+      under === button ||
+      (under?.children.length === 1 && under.firstElementChild === button);
+    const opens = buttons.some((button) => {
+      if (button.getAttribute("aria-expanded") !== "false") return false;
+      const targets = (button.getAttribute("aria-controls") ?? "")
+        .split(/\s+/)
+        .map((id) => (id ? document.getElementById(id) : null))
+        .filter((target) => target !== null);
+      return targets.length === 0
+        ? isUnder(button)
+        : targets.some(
+            (target) => target === box || target.parentElement === box,
+          );
+    });
+    const outside = buttons.filter((button) => !box.contains(button));
+    return (
+      opens ||
+      (cropped.has(box) && outside.length === 1 && isUnder(outside[0]!))
+    );
+  };
   /** A box that people move without a scrollbar, or that opens in full: a carousel, a map, a preview with Show more. */
   const movedAnotherWay = (box: Element) => {
     if (box === page) return false;
@@ -274,44 +321,48 @@ function installShortWindow(root: Element): ShortWindow {
     if (/grab|move|all-scroll/.test(style.cursor)) return true;
     if (style.touchAction === "none") return true;
     if (box.closest("[aria-roledescription], [role=application]")) return true;
+    if (hasOwnScrollbar?.(box)) return true;
     if (box instanceof HTMLElement && isPager?.(box, true)) return true;
-    return [
-      ...(box.parentElement ?? box).querySelectorAll(
-        "button, a, summary, [role=button]",
-      ),
-    ].some((control) => opener.test(nameOf(control)));
+    return hasOpener(box);
   };
 
   let current = new Map<Element, Reach>();
   let tall = new Map<Element, Reach>();
   let heights = new Map<Element, number>();
+  /** The boxes that already hide some of their content at the ordinary height. */
+  let cropped = new Set<Element>();
   let lost = new Map<Element, Reach>();
   let size = "";
-  const measure = () => {
+  const measure = (whole: boolean) => {
     styles = new Map();
     current = new Map();
     for (const control of root.querySelectorAll(controls)) {
-      const reach = reachOf(control);
+      const reach = reachOf(control, whole);
       if (reach) current.set(control, reach);
     }
   };
   return {
     /** Keeps what is within reach at the ordinary height, and returns how many controls that is. */
     remember() {
-      measure();
+      measure(true);
       tall = new Map([...current].filter(([, reach]) => !reach.cut));
       heights = new Map();
+      cropped = new Set();
       for (const control of tall.keys())
         for (
           let element = control.parentElement;
           element && !heights.has(element);
           element = element.parentElement
         )
+{
           heights.set(element, element.clientHeight);
+          if (element.scrollHeight > element.clientHeight + 1)
+            cropped.add(element);
+        }
       return tall.size;
     },
     compare() {
-      measure();
+      measure(false);
       size = `${innerWidth}x${innerHeight}`;
       lost = new Map();
       for (const [control, reach] of current) {
@@ -330,7 +381,7 @@ function installShortWindow(root: Element): ShortWindow {
     },
     /** Back at the ordinary height, only a control that is within reach again was lost to the short window. */
     confirm() {
-      measure();
+      measure(true);
       const boxes = new Map<Element, Reach[]>();
       for (const [control, reach] of lost) {
         const again = current.get(control);
@@ -379,6 +430,7 @@ const shortWindow: Probe = {
       };
     const restoreScroll = await rememberScroll(page);
     await page.evaluate(installPagerCheck);
+    await page.evaluate(installOpenCheck);
     const recorder = await scope.evaluateHandle(installShortWindow);
     const findings: Finding[] = [];
     let seen = 0;
@@ -405,6 +457,7 @@ const shortWindow: Probe = {
       await restoreScroll();
       await recorder.dispose();
       await page.evaluate(removePagerCheck);
+      await page.evaluate(removeOpenCheck);
     }
     if (seen === 0)
       return {
