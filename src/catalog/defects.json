@@ -39,7 +39,7 @@
     "fix": "Truncate in the middle with an ellipsis so the distinguishing end stays visible, and keep the full name in a tooltip.",
     "detection": {
       "tier": "dom",
-      "check": "Seed a list with filenames that share a long prefix and differ only in their final characters (including the extension). For every element where scrollWidth > clientWidth, measure the Range rect of the differing suffix against the element's rect, and check a full-text fallback exists.",
+      "check": "Seed a list with filenames that share a long prefix and differ only in their final characters (including the extension). For every element where scrollWidth > clientWidth, measure the Range rect of the differing suffix against the element's rect, and check a full-text fallback exists. For a closed native select, measure the selected option and its insets in an unconstrained copy. The field’s scroll width can hide clipping.",
       "threshold": "For every truncated element, the differing suffix's Range rect lies fully inside the element's rect (so the tail is not the clipped part), and the full text is exposed via a title attribute or equivalent accessible name.",
       "question": null,
       "alternatives": []
@@ -862,7 +862,7 @@
     "detection": {
       "tier": "behavior",
       "check": "For each button, record its computed style, call `locator.hover()` and compare, then `page.mouse.down()` and compare again before `page.mouse.up()`. Skip contexts matching `@media (hover: none)`.",
-      "threshold": "For each button, `background-color`, `color`, `box-shadow`, `border-color` or `transform` differs from the rest state in both the hover state and the pressed state.",
+      "threshold": "For each button, `background-color`, `color`, `box-shadow`, `border-color`, `transform` or `filter` differs from the rest state in both the hover state and the pressed state.",
       "question": null,
       "alternatives": [
         "stylelint: selector-pseudo-class-no-unknown"
@@ -1648,7 +1648,7 @@
     "fix": "A real button takes focus, is announced as a button, and works with Enter and Space.",
     "detection": {
       "tier": "dom",
-      "check": "In the rendered page, find every element whose computed `cursor` is `pointer` while its parent's is not, and which is not a native interactive element (a[href], button, input, select, textarea, summary) and has no interactive `role`. Assert each such element is also keyboard-focusable (`tabIndex >= 0`) and has an interactive `role`.",
+      "check": "In the rendered page, find every element whose computed `cursor` is `pointer` while its parent's is not, and which is not a native interactive element (a[href], button, input, select, textarea, summary) and has no interactive `role`. Assert each such element is also keyboard-focusable (`tabIndex >= 0`) and has an interactive `role`. For a grouped file drop target, verify the keyboard path through its enabled native file control or visible browse button.",
       "threshold": "Zero elements with `cursor: pointer` that are neither native interactive controls nor both focusable and given a role of button, link, tab, menuitem, checkbox or switch.",
       "question": null,
       "alternatives": [
@@ -2642,7 +2642,7 @@
     "fix": "Point for at the input's actual id (or wrap the input in the label). Clicking the label then focuses the field.",
     "detection": {
       "tier": "dom",
-      "check": "Evaluate every `label` and every form control on the rendered page: read `label.control` for each label and `labels.length` for each input, select and textarea. Then click each label and assert the matching control receives focus.",
+      "check": "Evaluate every `label` and every form control on the rendered page: read `label.control` for each label and `labels.length` for each input, select and textarea. Then click each label and assert the matching control receives focus. Check associations for visually hidden labels too. Try pointer activation only on visible labels with a usable target. A blocked click leaves that activation unverified.",
       "threshold": "Every `label` that is not a pure group caption has `label.control !== null`, every visible `input` (excluding hidden, submit and button types), `select` and `textarea` has `labels.length >= 1` or an `aria-label`/`aria-labelledby`, and clicking each label focuses its control.",
       "question": null,
       "alternatives": [
@@ -2777,7 +2777,7 @@
     "fix": "Let one source of truth decide the selection, or use native radio buttons, which can't do this.",
     "detection": {
       "tier": "behavior",
-      "check": "Click each option of the single-choice control in turn, in several orders, and after each click count the options reporting selected.",
+      "check": "Click each visible enabled option in several orders. Count every selected option after each click, including any disabled option that stayed selected.",
       "threshold": "After every click, exactly 1 option in the group has `aria-checked=\"true\"` (or `:checked`, or `aria-pressed=\"true\"` for toggle buttons used as a segmented control), and it is the option last clicked.",
       "question": null,
       "alternatives": []
@@ -3216,8 +3216,8 @@
     "fix": "Style a real input with accent-color or appearance, or draw the mark with a border or an SVG that uses currentColor.",
     "detection": {
       "tier": "behavior",
-      "check": "Call page.emulateMedia({ forcedColors: 'active' }), then for each custom checkbox or radio take an element screenshot unchecked, toggle it with a click, and take another screenshot. Assert the two screenshots are not identical.",
-      "threshold": "For every checkbox and radio control, the checked and unchecked screenshots under forced-colors: active differ in at least one pixel (a byte-identical pair fails).",
+      "check": "Call page.emulateMedia({ forcedColors: 'active' }), then for each custom checkbox or radio take an element screenshot unchecked, toggle it with a click, and take another screenshot. Assert the two screenshots are not identical. Compare the interior of each visible checkbox or radio so a changing border or focus ring alone cannot pass.",
+      "threshold": "The checked mark must change at least one interior pixel under forced colors. Identical screenshots always fail.",
       "question": null,
       "alternatives": [
         "Static pre-filter: grep for `appearance\\s*:\\s*none` on input[type=checkbox|radio] and review each for a border, SVG or accent-color based mark"
@@ -3264,8 +3264,8 @@
     "fix": "Support both orientations; reflow the layout instead of blocking it.",
     "detection": {
       "tier": "dom",
-      "check": "Load each screen at 375x812 and again at 812x375, and in the landscape run assert the main landmark is rendered and no rotate message appears. Also grep stylesheets for `orientation\\s*:\\s*(portrait|landscape)` blocks that set display:none or visibility:hidden, and markup text matching /rotate (your )?(device|phone|screen)/i.",
-      "threshold": "At 812x375 the main content's bounding rect has width and height > 0, document.body.innerText has no match for /rotate (your )?(device|phone|screen)/i, and the page text length is within 10% of the portrait run's (the 10% figure is a heuristic for hidden content). Conforms to WCAG 1.3.4 Orientation.",
+      "check": "Load each screen at 375x812 and again at 812x375, and in the landscape run assert the main landmark is rendered and no rotate message appears. Also grep stylesheets for `orientation\\s*:\\s*(portrait|landscape)` blocks that set display:none or visibility:hidden, and markup text matching /rotate (your )?(device|phone|screen)/i. Start with an edited form. Check that unsaved text and number values remain available across both layout changes without recording the values in the report.",
+      "threshold": "At 812x375 the main content's bounding rect has width and height > 0, document.body.innerText has no match for /rotate (your )?(device|phone|screen)/i, and the page text length is within 10% of the portrait run's (the 10% figure is a heuristic for hidden content). Conforms to WCAG 1.3.4 Orientation. Losing an in-progress edit also fails.",
       "question": null,
       "alternatives": [
         "axe-core: css-orientation-lock (run in the landscape viewport; catches CSS transforms that lock orientation)"
@@ -3384,7 +3384,7 @@
     "fix": "Use scrollbar-gutter: stable on the root, or pad the body by the scrollbar's width while it's locked.",
     "detection": {
       "tier": "behavior",
-      "check": "Launch Chromium with ignoreDefaultArgs: ['--hide-scrollbars'] on a page tall enough to scroll, record the main content's getBoundingClientRect().left, open each modal, and record it again. Pre-filter by grepping for `overflow\\s*:\\s*hidden` applied to body or html in modal open code.",
+      "check": "Launch Chromium with ignoreDefaultArgs: ['--hide-scrollbars'] on a page tall enough to scroll, record the main content's getBoundingClientRect().left, open each modal, and record it again. Pre-filter by grepping for `overflow\\s*:\\s*hidden` applied to body or html in modal open code. Wait for active finite time-based transitions only. A paused or scroll-driven animation may never finish.",
       "threshold": "The background content's left edge moves by <= 0.5px between the closed and open states; any horizontal shift fails.",
       "question": null,
       "alternatives": [
@@ -3474,7 +3474,7 @@
     "fix": "Show bytes sent, a percentage or time remaining, and a way to cancel.",
     "detection": {
       "tier": "behavior",
-      "check": "Open a CDP session and call Network.emulateNetworkConditions with a low uploadThroughput (for example 50 KB/s), then use setInputFiles with a generated large buffer and submit. Wait until a visible <progress> or [role=progressbar] appears (or the DOM has been quiet for 1 second, at most 3 seconds) and sample it, then wait until its value rises (at most 2 seconds) and sample again.",
+      "check": "Open a CDP session and call Network.emulateNetworkConditions with a low uploadThroughput (for example 50 KB/s), then use setInputFiles with a generated large buffer and submit. Wait until a visible <progress> or [role=progressbar] appears (or the DOM has been quiet for 1 second, at most 3 seconds) and sample it, then wait until its value rises (at most 2 seconds) and sample again. Verify a request carrying the file before judging upload feedback. A local file reader needs no upload progress. Report an apparent upload with no observed request as unverified.",
       "threshold": "Within 3 seconds of starting, a <progress> or [role=progressbar] element is visible, its value (or aria-valuenow) is strictly higher at the later sample, and a visible cancel control exists; a spinner alone fails.",
       "question": null,
       "alternatives": []
@@ -3558,8 +3558,8 @@
     "fix": "Use type=\\\"text\\\" with inputmode=\\\"numeric\\\" for values that aren't amounts to nudge, or blur the field on wheel.",
     "detection": {
       "tier": "behavior",
-      "check": "In Chromium, for each input[type=number], focus it, move the mouse over it, call page.mouse.wheel(0, 100), and compare its value before and after. As a pre-filter, grep markup for `type=[\"']number[\"']` on fields that are not quantities to nudge.",
-      "threshold": "The input's value is identical before and after the wheel event for every number field that is not an intentional stepper.",
+      "check": "In Chromium focus each editable number input in an isolated test session. Verify that the wheel reaches it, observe input and change events, then blur. Compare with the initial value throughout, including transient edits.",
+      "threshold": "The value stays unchanged through the wheel event and blur. Disabled and read-only controls cannot establish a pass.",
       "question": null,
       "alternatives": []
     }
