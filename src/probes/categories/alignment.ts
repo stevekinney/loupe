@@ -736,7 +736,9 @@ export const probes: Probe[] = [
                 for (const box of range.getClientRects()) {
                   let { left, right, top, bottom } = box;
                   for (let ancestor: Element | null = node.parentElement; ancestor; ancestor = ancestor.parentElement) {
-                    const style = getComputedStyle(ancestor), clip = ancestor.getBoundingClientRect();
+                    const style = getComputedStyle(ancestor);
+                    if (style.display === "contents" || style.display === "inline") continue;
+                    const clip = ancestor.getBoundingClientRect();
                     if (["hidden", "clip", "auto", "scroll"].includes(style.overflowX)) { left = Math.max(left, clip.left + ancestor.clientLeft); right = Math.min(right, clip.left + ancestor.clientLeft + ancestor.clientWidth); }
                     if (["hidden", "clip", "auto", "scroll"].includes(style.overflowY)) { top = Math.max(top, clip.top + ancestor.clientTop); bottom = Math.min(bottom, clip.top + ancestor.clientTop + ancestor.clientHeight); }
                   }

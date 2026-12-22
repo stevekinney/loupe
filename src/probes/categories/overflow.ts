@@ -282,7 +282,8 @@ const probeList: Probe[] = [
                   return;
                 const rect = node.getBoundingClientRect();
                 const paddingLeft = parseFloat(style.paddingLeft), paddingRight = parseFloat(style.paddingRight);
-                const compensated = node instanceof HTMLElement && style.overflowX !== "visible" &&
+                const clips = style.display !== "inline" && style.display !== "contents" && style.overflowX !== "visible";
+                const compensated = node instanceof HTMLElement && clips &&
                   paddingRight > 0 && Math.abs(parseFloat(style.marginRight) + paddingRight) < 0.01 &&
                   Math.abs(parseFloat(style.marginLeft) + paddingLeft) < 0.01 &&
                   style.backgroundColor === "rgba(0, 0, 0, 0)" && style.backgroundImage === "none" &&
@@ -296,7 +297,7 @@ const probeList: Probe[] = [
                 }
                 if (rect.width > 0) max = Math.max(max, Math.min(rect.right, clipRight));
                 // A child that clips or scrolls its own overflow contains it.
-                if (style.overflowX !== "visible") return;
+                if (clips) return;
                 for (const child of node.childNodes) visit(child, clipRight);
               };
               for (const child of element.childNodes) visit(child);

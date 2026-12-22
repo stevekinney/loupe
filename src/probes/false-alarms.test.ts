@@ -174,6 +174,8 @@ test("UI-226 measures every visible child and ignores unconstrained auto contain
 test("UI-015 detects visible text intersecting adjacent list items", async () => {
   const rows = (height: number, extra = "") => `<ul style="padding:0;list-style:none"><li style="height:${height}px"><div>First item</div><div>Schedule details</div></li><li><div>Second item</div><div>More details</div></li></ul>${extra}`;
   expect((await runProbe(rows(25), false, "UI-015")).status).toBe("fail");
+  const inline = rows(25).replace("Schedule details", '<span style="overflow:hidden">Schedule details</span>');
+  expect((await runProbe(inline, false, "UI-015")).status).toBe("fail");
   expect((await runProbe(rows(40), false, "UI-015")).status).toBe("pass");
   expect((await runProbe(rows(25, '<style>li{overflow:hidden}</style>'), false, "UI-015")).status).toBe("pass");
 });

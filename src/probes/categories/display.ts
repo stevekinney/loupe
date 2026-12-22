@@ -556,7 +556,7 @@ export const probes: Probe[] = [
                   // Only the bar itself is under test, so clip at inner boxes first.
                   for (let inner: HTMLElement | null = child; inner && inner !== bar; inner = inner.parentElement) {
                     const css = getComputedStyle(inner);
-                    if (css.display === "contents") continue;
+                    if (css.display === "contents" || css.display === "inline") continue;
                     const frame = inner.getBoundingClientRect();
                     if (css.overflowX !== "visible") {
                       left = Math.max(left, frame.left + inner.clientLeft);
