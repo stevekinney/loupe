@@ -27,6 +27,12 @@ async function measureTextOverImage(
     const hasMediaBehind = (element: HTMLElement, rect: DOMRect) => {
       let image = false;
       let gradient = false;
+      const ownStyle = getComputedStyle(element);
+      if (
+        ownStyle.backgroundClip === "text" ||
+        ownStyle.getPropertyValue("-webkit-background-clip") === "text"
+      )
+        return 0;
       for (
         let ancestor: HTMLElement | null = element;
         ancestor;
@@ -558,6 +564,31 @@ export const probes: Probe[] = [
             button.getAttribute("aria-disabled") === "true"
           )
             continue;
+          const rectangle = button.getBoundingClientRect();
+          const label = (button.textContent ?? "").trim();
+          const semanticState =
+            button.hasAttribute("aria-pressed") ||
+            button.hasAttribute("aria-selected") ||
+            button.hasAttribute("aria-checked") ||
+            button.hasAttribute("aria-current") ||
+            ["tab", "radio", "checkbox", "switch"].includes(
+              button.getAttribute("role") ?? "",
+            );
+          // Toggle/state controls intentionally use a selected color, while a
+          // labeled square button with no text is a color swatch rather than an
+          // action style. Neither should inflate the action palette.
+          if (
+            semanticState ||
+            (!label &&
+              rectangle.width > 1 &&
+              rectangle.height > 1 &&
+              rectangle.width <= 48 &&
+              rectangle.height <= 48 &&
+              Math.abs(rectangle.width - rectangle.height) <= 2 &&
+              (button.hasAttribute("aria-label") ||
+                button.hasAttribute("title")))
+          )
+            continue;
           seen++;
           const background = getComputedStyle(button).backgroundColor;
           const match = /rgba?\(([^)]+)\)/.exec(background);
@@ -646,6 +677,30 @@ export const probes: Probe[] = [
             )
               continue;
             if (!element.checkVisibility()) continue;
+            const rectangle = element.getBoundingClientRect();
+            const text = (element.textContent ?? "").trim();
+            const semanticState =
+              element.hasAttribute("aria-current") ||
+              element.hasAttribute("aria-selected") ||
+              element.hasAttribute("aria-pressed") ||
+              element.hasAttribute("aria-checked");
+            // Tiny empty marks are indicators or swatches, not widget
+            // surfaces. A stateful mark is likewise an intentional semantic
+            // accent, not an unthemed panel.
+            if (
+              !text &&
+              rectangle.width > 1 &&
+              rectangle.height > 1 &&
+              rectangle.width <= 24 &&
+              rectangle.height <= 24 &&
+              (semanticState ||
+                element.hasAttribute("aria-label") ||
+                element.getAttribute("role") === "img" ||
+                element.getAttribute("role") === "presentation" ||
+                (rectangle.width <= 8 && rectangle.height <= 8) ||
+                getComputedStyle(element).borderRadius === "50%")
+            )
+              continue;
             const own = parse(getComputedStyle(element).backgroundColor);
             if (!own || own.alpha < 0.99) continue;
             seen++;
@@ -899,7 +954,7 @@ export const probes: Probe[] = [
         const shown = (element: HTMLElement) => {
           const rect = element.getBoundingClientRect();
           return (
-            element.checkVisibility({ visibilityProperty: true }) &&
+            element.checkVisibility({ visibilityProperty: true, opacityProperty: true }) &&
             rect.width > 1 &&
             rect.height > 1
           );
