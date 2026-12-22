@@ -161,6 +161,24 @@ export const probes: Probe[] = [
               element.hasAttribute("tabindex") &&
               rovingRoles.has(role));
           if (interactiveRoles.has(role) && focusable) continue;
+          // A presentation caption may be the visible activation surface for one
+          // sibling switch. Accept that relationship only when the caption is
+          // explicitly named by exactly one enabled, reachable button[role=switch]
+          // with aria-checked. Nearby text or a shared click handler is not enough.
+          if (element.id && ["presentation", "none"].includes(role)) {
+            const owners = [...root.querySelectorAll<HTMLElement>('button[role="switch"][aria-labelledby]')]
+              .filter((owner) =>
+                owner.getAttribute("aria-labelledby")?.split(/\s+/).includes(element.id) &&
+                owner.parentElement === element.parentElement &&
+                owner.hasAttribute("aria-checked") &&
+                !(owner instanceof HTMLButtonElement && owner.disabled) &&
+                owner.getAttribute("aria-disabled") !== "true" &&
+                owner.tabIndex >= 0 &&
+                owner.checkVisibility({ visibilityProperty: true }) &&
+                !owner.closest('[inert],[hidden],[aria-hidden="true"]'),
+              );
+            if (owners.length === 1) continue;
+          }
           // A styled indicator can wrap the only control and inherit its pointer target.
           if (!role && !element.hasAttribute("tabindex") && !element.innerText.trim()) {
             const controls = element.querySelectorAll("button,input,select,textarea,a[href],[role],[tabindex]");

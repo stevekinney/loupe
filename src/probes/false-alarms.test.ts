@@ -3688,6 +3688,22 @@ test("UI-112 recognizes a single labeled native checkbox shell and still catches
     expect((await runProbe(page, false, "UI-112")).status).toBe("fail");
 });
 
+test("UI-112 accepts one explicitly labelled presentation caption for a reachable switch", async () => {
+  const control = (attributes = "") => `<div><button id="toggle" role="switch" aria-checked="false" aria-labelledby="caption" ${attributes}></button><span id="caption" role="presentation" style="cursor:pointer">Favorite</span></div>`;
+  expect((await runProbe(control(), false, "UI-112")).status).toBe("pass");
+  for (const broken of [
+    control('disabled'),
+    control('aria-disabled="true"'),
+    control('tabindex="-1"'),
+    control().replace('aria-checked="false"', ''),
+    control().replace('aria-labelledby="caption"', 'aria-labelledby="other"'),
+    control().replace('<div><button', '<div inert><button'),
+    control().replace('<span id="caption"', '<span id="other"'),
+    `<div><button role="switch" aria-checked="false" aria-labelledby="caption"></button><button role="switch" aria-checked="false" aria-labelledby="caption"></button><span id="caption" role="presentation" style="cursor:pointer">Favorite</span></div>`,
+  ])
+    expect((await runProbe(broken, false, "UI-112")).status).toBe("fail");
+});
+
 test("UI-032 measures visible captions instead of zero-area clipped assistive text", async () => {
   const content = (color: string) => `<div style="background:linear-gradient(white,white)"><span style="position:absolute;width:1px;height:1px;clip:rect(0,0,0,0);color:white"><span>Hidden</span></span><span style="color:${color}">Visible</span></div>`;
   expect((await runProbe(content("black"), false, "UI-032")).status).toBe("pass");
