@@ -20286,12 +20286,14 @@ var probeList3 = [
           let measured = false;
           let offscreen = false;
           const pending = [];
-          for (let ancestor = pre;ancestor && root.contains(ancestor); ancestor = ancestor.parentElement) {
+          for (let ancestor = pre;ancestor; ancestor = ancestor.parentElement) {
             const style = getComputedStyle(ancestor);
             if (!["auto", "scroll", "hidden", "clip"].includes(style.overflowY) && style.maskImage === "none")
               continue;
             const rect = ancestor.getBoundingClientRect();
-            const top = rect.top + ancestor.clientTop, bottom = top + ancestor.clientHeight;
+            const drawn = ancestor instanceof HTMLElement && ancestor.offsetHeight ? rect.height / ancestor.offsetHeight : 1;
+            const scale = Math.abs(drawn - 1) < 0.01 ? 1 : drawn;
+            const top = rect.top + ancestor.clientTop * scale, bottom = top + ancestor.clientHeight * scale;
             if (line.bottom <= top || line.top >= bottom) {
               offscreen = true;
               break;
@@ -20301,7 +20303,7 @@ var probeList3 = [
             const downward = mask.startsWith("linear-gradient(") && (!direction || direction === "to bottom" || direction === "180deg") && !/\)\s*,\s*(?:[\w-]*gradient|url|image-set)\(/i.test(mask);
             let fade = 0;
             if (downward) {
-              const height = bottom - top;
+              const height = ancestor.clientHeight;
               const stops = mask.slice(mask.indexOf("(") + 1, -1).split(/,\s*(?![^(]*\))/);
               if (direction)
                 stops.shift();
@@ -20315,7 +20317,7 @@ var probeList3 = [
                   unknownMask = true;
                   break;
                 }
-                const y = Math.max(previous?.y ?? -Infinity, top + offset);
+                const y = Math.max(previous?.y ?? -Infinity, top + offset * scale);
                 const translucent = stop.startsWith("rgba(");
                 if (previous && (previous.translucent || translucent) && Math.min(line.bottom, y) > Math.max(line.top, previous.y) + 1) {
                   fade = bottom - previous.y;

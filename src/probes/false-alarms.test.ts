@@ -128,6 +128,11 @@ test("UI-301 measures a disclosure's own masked output viewport", async () => {
   expect((await runProbe(gradient("linear-gradient(black, black, transparent)"), false, "UI-301")).status).toBe("not-verified");
   const scoped = '<details open><summary>Details</summary><div style="height:10px;overflow:hidden"><pre style="margin:0;line-height:18px">output</pre></div></details>';
   expect((await runProbe(scoped, false, "UI-301", "details")).status).toBe("fail");
+  expect((await runProbe(scoped, false, "UI-301", "pre")).status).toBe("fail");
+  const scaled = (height: number, scale: number) => scoped.replace("height:10px", `height:${height}px;transform:scale(${scale});transform-origin:top left`).replace("line-height:18px", "line-height:28px");
+  expect((await runProbe(scaled(40, 2), false, "UI-301")).status).toBe("pass");
+  expect((await runProbe(scaled(10, 0.5), false, "UI-301")).status).toBe("fail");
+  expect((await runProbe(scaled(40, 2).replace("overflow:hidden", "overflow:hidden;mask-image:linear-gradient(black calc(100% - 8px),transparent)"), false, "UI-301")).status).toBe("pass");
   expect((await runProbe(output(45), false, "UI-301", "#code")).status).toBe("fail");
   const clippedTop = `<button aria-expanded="true" aria-controls="frame">Output</button><div id="frame" style="height:60px;overflow:hidden"><pre style="margin:-6px 0 0">output</pre></div>`;
   expect((await runProbe(clippedTop, false, "UI-301")).status).toBe("fail");
