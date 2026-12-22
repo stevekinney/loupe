@@ -642,7 +642,7 @@ const decimalHoursProbe: Probe = {
   },
 };
 
-/** UI-206: a number and its unit stay on one line at 320 CSS px. */
+/** UI-206: a number and its unit stay together at the captured width and at 320 CSS px. */
 const splitUnitProbe: Probe = {
   id: "UI-206",
   tier: "dom",
@@ -651,7 +651,7 @@ const splitUnitProbe: Probe = {
     const measure = (zoom: boolean) =>
       scope.evaluate((root, zoomed) => {
         const unit =
-          "(?:ms|sec(?:onds?)?|s|min(?:utes?)?|hrs?|hours?|days?|weeks?|months?|years?|kb|mb|gb|tb|kg|g|lbs?|oz|km|miles?|cm|mm|ft|users?|files?|items?|%|USD|EUR|GBP|[ap]\\.?m\\.?)";
+          "(?:ms|sec(?:onds?)?|s|min(?:utes?)?|h|hrs?|hours?|d|days?|weeks?|months?|years?|kb|mb|gb|tb|kg|g|lbs?|oz|km|miles?|cm|mm|ft|users?|files?|items?|%|USD|EUR|GBP|[ap]\\.?m\\.?)";
         const pattern = new RegExp(
           `(?<![\\p{L}\\d])(\\d[\\d.,]*(?::\\d{2}){0,2})([ \\t\\n\\r\\u00a0\\u202f]+)(${unit})(?![\\p{L}])`,
           "giu",
@@ -758,6 +758,8 @@ const splitUnitProbe: Probe = {
       return asResult(result.problems);
     }
     const previous = page.viewportSize();
+    // A media query can keep the pair together at 320px while it splits at the captured width.
+    const captured = previous?.width === 320 ? undefined : await measure(false);
     await page.setViewportSize({ width: 320, height: previous?.height ?? 800 });
     try {
       await page.evaluate(
@@ -766,8 +768,8 @@ const splitUnitProbe: Probe = {
             requestAnimationFrame(() => resolve()),
           ),
       );
-      let pairs = 0;
-      const findings: Finding[] = [];
+      let pairs = captured?.pairs ?? 0;
+      const findings: Finding[] = captured?.problems ?? [];
       for (const zoom of [false, true]) {
         const result = await measure(zoom);
         pairs = Math.max(pairs, result.pairs);
