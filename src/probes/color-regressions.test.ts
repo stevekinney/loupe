@@ -111,6 +111,43 @@ test("UI-038 ignores swatches and dots but catches a bright widget surface", asy
   expect((await runProbe(meter, "UI-038")).status).toBe("pass");
 });
 
+test("UI-264 measures a spinbutton frame shared with its steppers, not the enclosing panel", async () => {
+  const control = (edge: string, gap = 0) => `<div style="display:inline-flex;align-items:center;border:1px solid ${edge};background:white;gap:${gap}px">
+    <input role="spinbutton" aria-label="Interval" style="width:30px;height:30px;border:0;background:transparent">
+    <span>minutes</span><button aria-label="Decrease">−</button><button aria-label="Increase">+</button>
+  </div>`;
+  expect((await runProbe(control("#333"), "UI-264")).status).toBe("pass");
+  for (const html of [control("#eee"), control("#333", 40), control("#333").replace("spinbutton", "textbox"),
+    control("#333").replace("<span>minutes</span>", '<input aria-label="Other">')])
+    expect((await runProbe(html, "UI-264")).status).toBe("fail");
+});
+
+test("UI-264 does not lend a toolbar edge to a distant numeric input", async () => {
+  for (const direction of ["ltr", "rtl"]) {
+    const toolbar = (middle: string) => `<div dir="${direction}" style="display:flex;width:360px;border:1px solid #333;background:white;align-items:center">
+      <input type="number" aria-label="Amount" style="width:30px;height:30px;border:0;background:transparent">
+      ${middle}<button>Save</button><button>Cancel</button>
+    </div>`;
+    const quantity = (middle: string) => toolbar(middle).replace("Save", "−").replace("Cancel", "+");
+    for (const middle of ['<span style="flex:1"></span>', '<span style="margin-inline-end:auto">days</span>']) {
+      expect((await runProbe(toolbar(middle), "UI-264")).status).toBe("fail");
+      expect((await runProbe(quantity(middle), "UI-264")).status).toBe("fail");
+    }
+    const unit = '<span style="flex:1">days</span>';
+    expect((await runProbe(toolbar(unit), "UI-264")).status).toBe("fail");
+    expect((await runProbe(quantity(unit), "UI-264")).status).toBe("pass");
+  }
+});
+
+test("UI-264 follows coincident editor layers to their frame without crediting a separate panel", async () => {
+  const editor = (edge: string, padding = 0) => `<div style="width:240px;border:1px solid ${edge};padding:${padding}px">
+    <div><div><div><textarea style="display:block;box-sizing:border-box;width:100%;border:0;background:transparent" aria-label="Text"></textarea></div></div></div>
+  </div>`;
+  expect((await runProbe(editor("#333"), "UI-264")).status).toBe("pass");
+  for (const html of [editor("#eee"), editor("#333", 40)])
+    expect((await runProbe(html, "UI-264")).status).toBe("fail");
+});
+
 test("UI-264 measures an enclosing frame and ignores a truly invisible control", async () => {
   const framed = `<div style="background:#fff;padding:4px;border:2px solid #333;width:220px">
     <input aria-label="Search" style="width:200px;border:0;outline:0;background:transparent">

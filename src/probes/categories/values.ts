@@ -653,7 +653,7 @@ const splitUnitProbe: Probe = {
         const unit =
           "(?:ms|sec(?:onds?)?|s|min(?:utes?)?|h|hrs?|hours?|d|days?|weeks?|months?|years?|kb|mb|gb|tb|kg|g|lbs?|oz|km|miles?|cm|mm|ft|users?|files?|items?|%|USD|EUR|GBP|[ap]\\.?m\\.?)";
         const pattern = new RegExp(
-          `(?<![\\p{L}\\d])(\\d[\\d.,]*(?::\\d{2}){0,2})([ \\t\\n\\r\\u00a0\\u202f]+)(${unit})(?![\\p{L}])`,
+          `(?<![\\p{L}\\d])(\\d+(?:[.,]\\d+)*(?::\\d{2}){0,2})([ \\t\\n\\r\\u00a0\\u202f]+)(${unit})(?![\\p{L}])`,
           "giu",
         );
         const previousSize = document.documentElement.style.fontSize;
@@ -701,6 +701,14 @@ const splitUnitProbe: Probe = {
           let pairs = 0;
           for (const match of flat.matchAll(pattern)) {
             const number = match[1] ?? "";
+            // An acronym followed by a version and a singular \u201Cfile\u201D names a format.
+            // Keep counting plural files, a single file and every other unit in the sentence.
+            if (
+              match[3]?.toLowerCase() === "file" &&
+              number !== "1" &&
+              /\b[Aa]n?\s+\p{L}*\p{Lu}{2,}\s+$/u.test(flat.slice(0, match.index))
+            )
+              continue;
             const gap = match[2] ?? "";
             const numberEnd = match.index + number.length - 1;
             const gapStart = match.index + number.length;
