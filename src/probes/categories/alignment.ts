@@ -829,7 +829,7 @@ export const probes: Probe[] = [
               const previous = parent.getAttribute("style");
               try {
                 if (Number.isFinite(height)) {
-                  parent.style.setProperty("height", `${height + 20}px`, "important");
+                  parent.style.setProperty("min-height", `${height + 20}px`, "important");
                   const growth = parent.getBoundingClientRect().height - beforeHeight;
                   if (growth > 1) for (let index = 1; index < items.length; index++) {
                     const top = parseFloat(getComputedStyle(items[index]!).marginTop) - margins[index]!.top;
