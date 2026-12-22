@@ -8107,9 +8107,10 @@ var probes4 = [
       const out = await scope.evaluate((root) => {
         const findings = [];
         let seen = 0;
+        let unknownPaint = false;
         const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
         if (!canvas)
-          return { findings, seen };
+          return { findings, seen, unknownPaint: true };
         const color = (value) => {
           canvas.clearRect(0, 0, 1, 1);
           canvas.fillStyle = "transparent";
@@ -8124,6 +8125,10 @@ var probes4 = [
             canvas.putImageData(new ImageData(new Uint8ClampedArray(edge), 1, 1), 0, 0);
           for (let surface = node;surface; surface = surface.parentElement) {
             const style = getComputedStyle(surface);
+            if (style.backgroundImage !== "none" && canvas.getImageData(0, 0, 1, 1).data[3] !== 255) {
+              canvas.restore();
+              return null;
+            }
             canvas.globalCompositeOperation = "destination-over";
             canvas.fillStyle = style.backgroundColor;
             canvas.fillRect(0, 0, 1, 1);
@@ -8180,11 +8185,11 @@ var probes4 = [
           if (!pre.checkVisibility({ visibilityProperty: true }) || !pre.textContent?.trim())
             continue;
           let panel = pre;
-          while (panel.parentElement && panel.parentElement !== document.body && color(getComputedStyle(panel).backgroundColor)[3] === 0 && !hasEdge(panel) && owns(panel.parentElement, panel, pre))
+          while (panel.parentElement && panel.parentElement !== document.body && getComputedStyle(panel).backgroundImage === "none" && color(getComputedStyle(panel).backgroundColor)[3] === 0 && !hasEdge(panel) && owns(panel.parentElement, panel, pre))
             panel = panel.parentElement;
           if (!panel.parentElement)
             continue;
-          if (color(getComputedStyle(panel).backgroundColor)[3] === 0 && !hasEdge(panel))
+          if (getComputedStyle(panel).backgroundImage === "none" && color(getComputedStyle(panel).backgroundColor)[3] === 0 && !hasEdge(panel))
             continue;
           const initial = getComputedStyle(panel).backgroundColor;
           for (let ancestor = panel.parentElement;ancestor && ancestor !== document.body; ancestor = ancestor.parentElement) {
@@ -8211,22 +8216,34 @@ var probes4 = [
             continue;
           const outside = backdrop(panel.parentElement);
           const inside = backdrop(pre);
+          if (!inside || !outside) {
+            unknownPaint = true;
+            continue;
+          }
           const style = getComputedStyle(panel);
           const border = ["Top", "Right", "Bottom", "Left"].map((side) => {
             const values = style;
             if (values[`border${side}Style`] === "none" || parseFloat(values[`border${side}Width`] ?? "0") < 1)
               return 1;
-            return contrast(backdrop(panel, color(values[`border${side}Color`] ?? "transparent")), outside);
+            const edge = backdrop(panel, color(values[`border${side}Color`] ?? "transparent"));
+            return edge ? contrast(edge, outside) : null;
           });
-          seen++;
           const shadowColor = shadowEdge(panel);
-          const shadowRatio = shadowColor ? contrast(backdrop(panel, shadowColor), outside) : 1;
-          const fillRatio = contrast(inside, outside), edgeRatio = Math.max(Math.min(...border), shadowRatio);
+          const shadow = shadowColor ? backdrop(panel, shadowColor) : outside;
+          if (!shadow || border.some((edge) => edge === null)) {
+            unknownPaint = true;
+            continue;
+          }
+          seen++;
+          const shadowRatio = contrast(shadow, outside);
+          const fillRatio = contrast(inside, outside), edgeRatio = Math.max(Math.min(...border.filter((edge) => edge !== null)), shadowRatio);
           if (fillRatio < 1.2 && edgeRatio < 1.5)
             findings.push({ element: panel.tagName.toLowerCase(), message: `inset code panel fill is ${fillRatio.toFixed(2)}:1 against its surroundings and its weakest border is ${edgeRatio.toFixed(2)}:1` });
         }
-        return { findings, seen };
+        return { findings, seen, unknownPaint };
       });
+      if (out.unknownPaint && !out.findings.length)
+        return { status: "not-verified", reason: "Could not measure the panel colors from solid paint alone." };
       return verdict3(out.findings, out.seen, "inset code panel");
     }
   },
@@ -20321,11 +20338,17 @@ var probeList3 = [
                 }
                 const y = Math.max(previous?.y ?? -Infinity, top + offset * scale);
                 const translucent = stop.startsWith("rgba(");
+                if (!previous && translucent && Math.min(line.bottom, y) > Math.max(line.top, top) + 1) {
+                  fade = bottom - top;
+                  break;
+                }
                 if (previous && (previous.translucent || translucent) && Math.min(line.bottom, y) > Math.max(line.top, previous.y) + 1) {
                   fade = bottom - previous.y;
                   break;
                 }
                 previous = { y, translucent };
+                if (index === stops.length - 1 && translucent && line.bottom > y + 1)
+                  fade = bottom - y;
               }
             }
             if (disclosure.contains(ancestor) && ancestor.scrollTop > 0) {

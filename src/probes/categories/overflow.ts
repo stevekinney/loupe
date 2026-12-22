@@ -204,12 +204,18 @@ const probeList: Probe[] = [
                 if (!match || !Number.isFinite(offset)) { unknownMask = true; break; }
                 const y = Math.max(previous?.y ?? -Infinity, top + offset * scale);
                 const translucent = stop.startsWith("rgba(");
+                // CSS extends the first and last colors to the mask edges.
+                if (!previous && translucent && Math.min(line.bottom, y) > Math.max(line.top, top) + 1) {
+                  fade = bottom - top;
+                  break;
+                }
                 if (previous && (previous.translucent || translucent) &&
                     Math.min(line.bottom, y) > Math.max(line.top, previous.y) + 1) {
                   fade = bottom - previous.y;
                   break;
                 }
                 previous = { y, translucent };
+                if (index === stops.length - 1 && translucent && line.bottom > y + 1) fade = bottom - y;
               }
             }
             if (disclosure.contains(ancestor) && ancestor.scrollTop > 0) { offscreen = true; break; }

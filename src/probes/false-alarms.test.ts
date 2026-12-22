@@ -85,6 +85,12 @@ test("UI-300 reads modern colors and accepts a clear fill or border", async () =
   const panel = (fill: string, border: string) => `<section style="background:oklch(18% .02 250);padding:10px"><pre style="width:80%;background:${fill};border:1px solid ${border}">output</pre></section>`;
   expect((await runProbe(panel("oklch(18.1% .02 250)", "oklch(18.2% .02 250)"), false, "UI-300")).status).toBe("fail");
   expect((await runProbe(panel("white", "white"), false, "UI-300")).status).toBe("pass");
+  for (const target of ["pre", "section"]) {
+    const image = panel("black", "transparent") + `<style>${target}{background-image:linear-gradient(white,white)!important}</style>`;
+    expect((await runProbe(image, false, "UI-300")).status).toBe("not-verified");
+  }
+  const covered = panel("white", "white") + "<style>body{background-image:linear-gradient(white,white)}</style>";
+  expect((await runProbe(covered, false, "UI-300")).status).toBe("pass");
   expect((await runProbe(panel("oklch(18.1% .02 250)", "transparent"), false, "UI-300", "pre")).status).toBe("fail");
   expect((await runProbe(panel("oklch(18.1% .02 250)", "white"), false, "UI-300")).status).toBe("pass");
   const wrapped = (edge: string) => `<section style="background:#0d131d"><div style="padding:10px"><div class="panel" style="position:relative;background:#0f1521"><div style="background:#0f1521"><pre style="margin:0;background:#0f1521">output</pre></div></div></div></section><style>.panel:after{content:'';position:absolute;inset:0;box-shadow:inset 0 0 0 1px ${edge}}</style>`;
@@ -131,6 +137,8 @@ test("UI-301 measures a disclosure's own masked output viewport", async () => {
     expect((await runProbe(gradient(`linear-gradient(black ${start}, transparent)`), false, "UI-301")).status).toBe("fail");
   }
   expect((await runProbe(gradient("linear-gradient(black 96%, transparent)"), false, "UI-301")).status).toBe("pass");
+  expect((await runProbe(gradient("linear-gradient(black 0px, transparent 20px)"), false, "UI-301")).status).toBe("fail");
+  expect((await runProbe(gradient("linear-gradient(transparent 58px, black 60px)"), false, "UI-301")).status).toBe("fail");
   expect((await runProbe(gradient("linear-gradient(black, black, transparent)"), false, "UI-301")).status).toBe("not-verified");
   const scoped = '<details open><summary>Details</summary><div style="height:10px;overflow:hidden"><pre style="margin:0;line-height:18px">output</pre></div></details>';
   expect((await runProbe(scoped, false, "UI-301", "details")).status).toBe("fail");
