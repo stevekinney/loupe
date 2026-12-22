@@ -315,6 +315,22 @@ test("UI-013 aligns checkbox and radio indicators with the first label line", as
   expect((await measure(custom("margin-top:12px"))).status).toBe("fail");
 });
 
+test("UI-013 uses the painted square under a transparent full-label hit area", async () => {
+  await using page = await browser.newPage();
+  const measure = fixtureProbe(page, "UI-013");
+  const choice = (style: string, decorative = "") => `
+    <label style="position:relative;display:flex;align-items:start;gap:8px;width:180px;font:16px/16px sans-serif">
+      <input type="checkbox" style="position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0">
+      <span ${decorative} style="width:16px;height:16px;box-sizing:border-box;border:1px solid;${style}"></span>
+      <span>First line<br>Second line</span>
+    </label>`;
+  for (const decorative of ["", 'aria-hidden="true"']) {
+    expect((await measure(choice("", decorative))).status).toBe("pass");
+    expect((await measure(choice("margin-top:8px", decorative))).status).toBe("fail");
+  }
+  expect((await measure(choice("opacity:0"))).status).toBe("not-applicable");
+});
+
 test("UI-013 handles root-scoped and multi-fragment labels without treating detail as the first line", async () => {
   await using page = await browser.newPage();
   const measure = fixtureProbe(page, "UI-013");
