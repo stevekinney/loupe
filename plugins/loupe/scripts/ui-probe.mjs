@@ -6110,9 +6110,11 @@ var probes2 = [
           const indicatorFor = (control, labels) => {
             if (rendered(control))
               return control.getBoundingClientRect();
-            if (!control.parentElement || !labels.some((label) => label.contains(control)))
+            const parent = control.parentElement;
+            if (!parent || !labels.some((label) => label.contains(control)))
               return null;
-            const candidates = [...control.parentElement.children].filter((element) => element !== control && painted(element)).map((element) => ({ element, rect: element.getBoundingClientRect(), style: getComputedStyle(element) })).filter(({ element, rect, style }) => !element.textContent?.trim() && rect.width <= 48 && rect.height <= 48 && (parseFloat(style.borderWidth) > 0 || style.backgroundColor !== "rgba(0, 0, 0, 0)"));
+            const interactive = 'button,input,select,textarea,a[href],summary,[contenteditable],[tabindex],[role]:not([role="none"],[role="presentation"],[role="img"])';
+            const candidates = [parent, ...parent.children].filter((element) => element !== control && !labels.includes(element) && !element.textContent?.trim()).filter((element) => !element.matches(interactive) && ![...element.querySelectorAll(interactive)].some((child) => child !== control)).filter(painted).map((element) => ({ rect: element.getBoundingClientRect(), style: getComputedStyle(element) })).filter(({ rect, style }) => rect.width <= 48 && rect.height <= 48 && (parseFloat(style.borderWidth) > 0 || style.backgroundColor !== "rgba(0, 0, 0, 0)"));
             if (candidates.length > 1)
               ambiguous = true;
             return candidates.length === 1 ? candidates[0].rect : null;
