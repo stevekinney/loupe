@@ -3216,7 +3216,7 @@
     "fix": "Style a real input with accent-color or appearance, or draw the mark with a border or an SVG that uses currentColor.",
     "detection": {
       "tier": "behavior",
-      "check": "Call page.emulateMedia({ forcedColors: 'active' }), then for each custom checkbox or radio take an element screenshot unchecked, toggle it with a click, and take another screenshot. Assert the two screenshots are not identical. Compare the interior of each visible checkbox or radio so a changing border or focus ring alone cannot pass.",
+      "check": "Use page.emulateMedia({ forcedColors: 'active' }). Screenshot each custom checkbox and radio before and after clicking it. Compare the interior, excluding the border and focus ring.",
       "threshold": "The checked mark must change at least one interior pixel under forced colors. Identical screenshots always fail.",
       "question": null,
       "alternatives": [
@@ -3264,7 +3264,7 @@
     "fix": "Support both orientations; reflow the layout instead of blocking it.",
     "detection": {
       "tier": "dom",
-      "check": "Load each screen at 375x812 and again at 812x375, and in the landscape run assert the main landmark is rendered and no rotate message appears. Also grep stylesheets for `orientation\\s*:\\s*(portrait|landscape)` blocks that set display:none or visibility:hidden, and markup text matching /rotate (your )?(device|phone|screen)/i. Start with an edited form. Check that unsaved text and number values remain available across both layout changes without recording the values in the report.",
+      "check": "Edit a field at 375x812. Rotate to 812x375 and back. Check the main landmark. Inspect CSS for `orientation\\s*:\\s*(portrait|landscape)` blocks that set display:none or visibility:hidden, and markup text matching /rotate (your )?(device|phone|screen)/i. Verify unsaved text and numbers survive both changes. Never report field values.",
       "threshold": "At 812x375 the main content's bounding rect has width and height > 0, document.body.innerText has no match for /rotate (your )?(device|phone|screen)/i, and the page text length is within 10% of the portrait run's (the 10% figure is a heuristic for hidden content). Conforms to WCAG 1.3.4 Orientation. Losing an in-progress edit also fails.",
       "question": null,
       "alternatives": [

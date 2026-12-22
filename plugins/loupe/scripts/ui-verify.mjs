@@ -716,13 +716,15 @@ async function expandPanels(page, root, path) {
   for (const panel of path) {
     const action = `expand ${panel.label || `panel ${panel.index + 1}`}`;
     try {
-      if (!await waitForQuietDom(page))
-        throw new Error("The disclosure list did not settle.");
       const trigger = root.locator(triggers).nth(panel.index);
       await trigger.waitFor({ state: "visible", timeout });
-      const match = (await closedPanels(root)).find((item) => item.index === panel.index);
-      if (match?.label !== panel.label || match.kind !== panel.kind)
-        throw new Error("The closed disclosure changed or disappeared before replay.");
+      const matches = async () => (await closedPanels(root)).some((item) => item.index === panel.index && item.label === panel.label && item.kind === panel.kind);
+      if (!await matches()) {
+        if (!await waitForQuietDom(page))
+          throw new Error("The disclosure list did not settle.");
+        if (!await matches())
+          throw new Error("The closed disclosure changed or disappeared before replay.");
+      }
       const handle = await trigger.elementHandle({ timeout });
       const sibling = await handle.evaluate((button, heading) => button.parentElement?.matches(heading), heading) ? trigger.locator("xpath=../following-sibling::*[1]") : trigger.locator("xpath=following-sibling::*[1]");
       const previous = panel.kind === "button" && await sibling.isVisible() ? await sibling.elementHandle({ timeout }) : null;
@@ -4711,7 +4713,7 @@ var defects_default = [
     fix: "Style a real input with accent-color or appearance, or draw the mark with a border or an SVG that uses currentColor.",
     detection: {
       tier: "behavior",
-      check: "Call page.emulateMedia({ forcedColors: 'active' }), then for each custom checkbox or radio take an element screenshot unchecked, toggle it with a click, and take another screenshot. Assert the two screenshots are not identical. Compare the interior of each visible checkbox or radio so a changing border or focus ring alone cannot pass.",
+      check: "Use page.emulateMedia({ forcedColors: 'active' }). Screenshot each custom checkbox and radio before and after clicking it. Compare the interior, excluding the border and focus ring.",
       threshold: "The checked mark must change at least one interior pixel under forced colors. Identical screenshots always fail.",
       question: null,
       alternatives: [
@@ -4759,7 +4761,7 @@ var defects_default = [
     fix: "Support both orientations; reflow the layout instead of blocking it.",
     detection: {
       tier: "dom",
-      check: "Load each screen at 375x812 and again at 812x375, and in the landscape run assert the main landmark is rendered and no rotate message appears. Also grep stylesheets for `orientation\\s*:\\s*(portrait|landscape)` blocks that set display:none or visibility:hidden, and markup text matching /rotate (your )?(device|phone|screen)/i. Start with an edited form. Check that unsaved text and number values remain available across both layout changes without recording the values in the report.",
+      check: "Edit a field at 375x812. Rotate to 812x375 and back. Check the main landmark. Inspect CSS for `orientation\\s*:\\s*(portrait|landscape)` blocks that set display:none or visibility:hidden, and markup text matching /rotate (your )?(device|phone|screen)/i. Verify unsaved text and numbers survive both changes. Never report field values.",
       threshold: "At 812x375 the main content's bounding rect has width and height > 0, document.body.innerText has no match for /rotate (your )?(device|phone|screen)/i, and the page text length is within 10% of the portrait run's (the 10% figure is a heuristic for hidden content). Conforms to WCAG 1.3.4 Orientation. Losing an in-progress edit also fails.",
       question: null,
       alternatives: [
@@ -6014,6 +6016,12 @@ var probes = [
           const focusable = element.tabIndex >= 0 || element.tabIndex === -1 && element.hasAttribute("tabindex") && rovingRoles.has(role);
           if (interactiveRoles.has(role) && focusable)
             continue;
+          if (!role && !element.hasAttribute("tabindex") && !element.innerText.trim()) {
+            const controls = element.querySelectorAll("button,input,select,textarea,a[href],[role],[tabindex]");
+            const input = controls[0];
+            if (controls.length === 1 && input instanceof HTMLInputElement && input.matches('input[type="checkbox"]:enabled,input[type="radio"]:enabled') && input.tabIndex >= 0 && input.checkVisibility({ visibilityProperty: true }) && !input.closest('[inert],[aria-disabled="true"],[aria-hidden="true"]') && (input.getAttribute("aria-label")?.trim() || [...input.labels ?? []].some((label) => label.innerText.trim())))
+              continue;
+          }
           if (role === "group" && element.querySelector('input[type="file"]:enabled')) {
             const picker = [...element.querySelectorAll('button, input[type="file"], [role="button"]')].some((control) => control.tabIndex >= 0 && control.checkVisibility({ visibilityProperty: true }) && !control.closest(':disabled, [inert], [aria-disabled="true"], [aria-hidden="true"]') && (control.matches('input[type="file"]') || /\b(browse|choose|select|open|pick|add|import|upload)\b/i.test(control.getAttribute("aria-label") || control.innerText)));
             if (picker)
@@ -6723,6 +6731,10 @@ var probes2 = [
           if (lines.length === 0)
             continue;
           const line = after ? lines[0] : lines[lines.length - 1];
+          if (texts.length > 1 && texts[0].parentElement !== owner) {
+            range.setStart(texts[0], 0);
+            range.setEnd(texts.at(-1), texts.at(-1).length);
+          }
           const whole = range.getBoundingClientRect();
           const iconRect = icon.getBoundingClientRect();
           if (iconRect.bottom <= whole.top || iconRect.top >= whole.bottom)
@@ -9396,7 +9408,10 @@ async function measureTextOverImage(page, scope) {
       let image = false;
       let gradient = false;
       for (let ancestor = element;ancestor; ancestor = ancestor.parentElement) {
-        const value = getComputedStyle(ancestor).backgroundImage;
+        const style = getComputedStyle(ancestor);
+        if (["absolute", "fixed"].includes(style.position) && style.clip === "rect(0px, 0px, 0px, 0px)" || /^inset\((?:50|100)%\)$/.test(style.clipPath))
+          return 0;
+        const value = style.backgroundImage;
         if (value === "none")
           continue;
         if (value.includes("url("))
@@ -9417,7 +9432,7 @@ async function measureTextOverImage(page, scope) {
     for (const element of root.querySelectorAll("*")) {
       if (element.closest("script, style, svg"))
         continue;
-      if (!element.checkVisibility())
+      if (!element.checkVisibility({ visibilityProperty: true, opacityProperty: true }))
         continue;
       const hasText = [...element.childNodes].some((child) => child.nodeType === Node.TEXT_NODE && (child.textContent ?? "").trim() !== "");
       if (!hasText)

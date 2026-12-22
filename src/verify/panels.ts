@@ -59,14 +59,16 @@ export async function expandPanels(page: Page, root: Locator, path: Panel[]) {
   for (const panel of path) {
     const action = `expand ${panel.label || `panel ${panel.index + 1}`}`;
     try {
-      // Discovery waits for a settled page. Replay must wait for the same thing:
-      // an earlier trigger can occupy this index while a lazy panel mounts.
-      if (!(await waitForQuietDom(page))) throw new Error("The disclosure list did not settle.");
       const trigger = root.locator(triggers).nth(panel.index);
       await trigger.waitFor({ state: "visible", timeout });
-      const match = (await closedPanels(root)).find((item) => item.index === panel.index);
-      if (match?.label !== panel.label || match.kind !== panel.kind)
-        throw new Error("The closed disclosure changed or disappeared before replay.");
+      const matches = async () => (await closedPanels(root)).some((item) =>
+        item.index === panel.index && item.label === panel.label && item.kind === panel.kind);
+      // A lazy panel can temporarily occupy the same index. Only wait for
+      // quiet on a mismatch, then verify the same identity before pressing.
+      if (!(await matches())) {
+        if (!(await waitForQuietDom(page))) throw new Error("The disclosure list did not settle.");
+        if (!(await matches())) throw new Error("The closed disclosure changed or disappeared before replay.");
+      }
       const handle = await trigger.elementHandle({ timeout });
       // aria-controls is optional. Only accept a neighboring panel if this click actually revealed it.
       const sibling = await handle.evaluate((button, heading) => button.parentElement?.matches(heading), heading)

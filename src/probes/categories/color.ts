@@ -32,7 +32,11 @@ async function measureTextOverImage(
         ancestor;
         ancestor = ancestor.parentElement
       ) {
-        const value = getComputedStyle(ancestor).backgroundImage;
+        const style = getComputedStyle(ancestor);
+        // Clipped labels remain in layout but paint no text over the image.
+        if ((["absolute", "fixed"].includes(style.position) && style.clip === "rect(0px, 0px, 0px, 0px)") ||
+            /^inset\((?:50|100)%\)$/.test(style.clipPath)) return 0;
+        const value = style.backgroundImage;
         if (value === "none") continue;
         if (value.includes("url(")) image = true;
         else gradient = true;
@@ -56,7 +60,7 @@ async function measureTextOverImage(
     const found: { element: HTMLElement; priority: number }[] = [];
     for (const element of root.querySelectorAll<HTMLElement>("*")) {
       if (element.closest("script, style, svg")) continue;
-      if (!element.checkVisibility()) continue;
+      if (!element.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
       const hasText = [...element.childNodes].some(
         (child) =>
           child.nodeType === Node.TEXT_NODE &&

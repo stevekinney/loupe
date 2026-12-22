@@ -161,6 +161,17 @@ export const probes: Probe[] = [
               element.hasAttribute("tabindex") &&
               rovingRoles.has(role));
           if (interactiveRoles.has(role) && focusable) continue;
+          // A styled indicator can wrap the only control and inherit its pointer target.
+          if (!role && !element.hasAttribute("tabindex") && !element.innerText.trim()) {
+            const controls = element.querySelectorAll("button,input,select,textarea,a[href],[role],[tabindex]");
+            const input = controls[0];
+            if (controls.length === 1 && input instanceof HTMLInputElement &&
+                input.matches('input[type="checkbox"]:enabled,input[type="radio"]:enabled') &&
+                input.tabIndex >= 0 && input.checkVisibility({ visibilityProperty: true }) &&
+                !input.closest('[inert],[aria-disabled="true"],[aria-hidden="true"]') &&
+                (input.getAttribute("aria-label")?.trim() || [...(input.labels ?? [])].some(label => label.innerText.trim())))
+              continue;
+          }
           // A drop target can delegate browsing to its own keyboard-accessible file picker.
           if (role === "group" && element.querySelector('input[type="file"]:enabled')) {
             const picker = [...element.querySelectorAll<HTMLElement>('button, input[type="file"], [role="button"]')].some((control) =>
