@@ -190,3 +190,30 @@ test("UI-250 detects a feed that recycles its visible rows", async () => {
   );
   expect((await runProbe("UI-250", html)).status).toBe("fail");
 });
+
+test("UI-232 hovers a named sibling trigger and still catches an obscured tooltip", async () => {
+  const tooltip = (obstruction: string) =>
+    `<span><button aria-label="Details" onmouseenter="this.nextElementSibling.hidden=false">?</button><span role="tooltip" hidden style="position:absolute;background:white;inset:60px auto auto 30px;padding:15px">Details</span></span>${obstruction}`;
+  expect((await runProbe("UI-232", tooltip(""))).status).toBe("pass");
+  expect(
+    (
+      await runProbe(
+        "UI-232",
+        tooltip(
+          '<div style="position:absolute;inset:60px 0 0;background:red"></div>',
+        ),
+      )
+    ).status,
+  ).toBe("fail");
+});
+
+test("a disabled burst or radio does not count as an interaction", async () => {
+  for (const [id, fixture] of [
+    ["UI-110", "<button disabled>Save</button>"],
+    ["UI-217", '<button role="radio" aria-disabled="true">Low</button>'],
+  ] as const) {
+    const outcome = await runProbe(id, fixture);
+    expect(outcome.status).toBe("not-verified");
+    expect(JSON.stringify(outcome)).toContain("disabled");
+  }
+});

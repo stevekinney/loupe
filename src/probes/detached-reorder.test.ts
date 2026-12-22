@@ -12,7 +12,7 @@ afterAll(async () => {
   await browser.close();
 });
 
-async function runReorder(moves: boolean, announces: boolean) {
+async function runReorder(moves: boolean, announces: boolean, works = true) {
   const page = await browser.newPage();
   try {
     const probe = allProbes.find((candidate) => candidate.id === "UI-236");
@@ -20,11 +20,11 @@ async function runReorder(moves: boolean, announces: boolean) {
     const rows = ["Movement", "Character", "Diffusion", "Texture"];
     await page.setContent(`<!doctype html>
       <section aria-label="Signal chain">
-        <div class="module-switch" role="group" aria-label="Edit module">
+        <div id="tiles" role="group" aria-label="Edit module">
           ${rows
             .map(
               (name, index) =>
-                `${index ? '<svg aria-hidden="true"><path /></svg>' : ""}<div data-chroma-module="${name}"><button aria-label="${index === 1 ? "02 " : "0" + (index + 1) + " "}${name}" aria-pressed="${index === 1}">${name}</button></div>`,
+                `${index ? '<svg aria-hidden="true"><path /></svg>' : ""}<div draggable="true" data-item="${name}"><button aria-label="${index === 1 ? "02 " : "0" + (index + 1) + " "}${name}" aria-pressed="${index === 1}">${name}</button></div>`,
             )
             .join("")}
         </div>
@@ -34,10 +34,10 @@ async function runReorder(moves: boolean, announces: boolean) {
       <script>
         const action = document.querySelector('button[aria-label="Move Character later"]');
         action?.addEventListener('click', () => {
-          const selected = document.querySelector('[data-chroma-module="Character"]');
+          const selected = document.querySelector('[data-item="Character"]');
           const next = selected?.nextElementSibling?.nextElementSibling;
           if (!selected || !next) return;
-          selected.parentElement.insertBefore(next, selected);
+          ${works ? "selected.parentElement.insertBefore(next, selected);" : ""}
           ${announces ? "document.querySelector('#announcement').textContent = 'Character moved to position 3.';" : ""}
         });
       </script>`);
@@ -54,5 +54,6 @@ async function runReorder(moves: boolean, announces: boolean) {
 test("UI-236 follows a detached Move command to the selected tile", async () => {
   expect((await runReorder(true, true)).status).toBe("pass");
   expect((await runReorder(false, true)).status).toBe("fail");
+  expect((await runReorder(true, true, false)).status).toBe("fail");
   expect((await runReorder(true, false)).status).toBe("fail");
 });

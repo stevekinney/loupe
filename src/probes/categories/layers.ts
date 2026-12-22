@@ -1083,7 +1083,14 @@ export const probes: Probe[] = [
                 ),
               ]
             : [];
-          const trigger = triggers[0];
+          // Some tooltips repeat an icon button's accessible name and only
+          // attach an ARIA relationship when opened. Check the actual tooltip
+          // after hovering the unique matching sibling, never an arbitrary icon.
+          const siblings = [...(tooltip.parentElement?.children ?? [])].filter(
+            (item) => item.matches('button, a[href], [role="button"], [tabindex]') &&
+              item.getAttribute("aria-label")?.trim() === tooltip.textContent?.trim(),
+          );
+          const trigger = triggers[0] ?? (siblings.length === 1 ? siblings[0] : null);
           if (trigger) trigger.setAttribute("data-loupe-tip", String(index));
           tooltip.setAttribute("data-loupe-tipbox", String(index));
           index++;

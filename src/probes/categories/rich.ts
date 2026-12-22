@@ -480,70 +480,14 @@ export const probes: Probe[] = [
         "The fixed specimen has move buttons but no script behind them, so activating one never reorders the list and the live region never speaks.",
     },
     async run({ page, scope }) {
-      const genericMoveDown = scope
+      const moveDown = scope
         .getByRole("button", {
           name: /\bmove\b.*\b(down|later|lower|forward)\b|^\s*(down|↓|⬇|▼)\s*$/i,
           disabled: false,
         })
         .filter({ visible: true })
         .first();
-      const selectedItem = scope
-        .locator('[aria-pressed="true"]')
-        .filter({ visible: true })
-        .first();
-      const selectedName =
-        (await selectedItem.count()) > 0
-          ? await selectedItem.evaluate((element) => {
-              const named =
-                element.getAttribute("aria-label") ??
-                element.textContent ??
-                "";
-              return named
-                .replace(/^\s*\d+[.)]?\s*/, "")
-                .replace(/\b(?:selected|active|current)\b/gi, "")
-                .replace(/\s+/g, " ")
-                .trim();
-            })
-          : "";
-      let associatedMove: Locator | null = null;
-      const selectedId =
-        (await selectedItem.count()) > 0
-          ? await selectedItem.getAttribute("id")
-          : null;
-      if (selectedId) {
-        const controls = scope
-          .locator("button[aria-controls]")
-          .filter({ visible: true });
-        for (let index = 0; index < (await controls.count()); index++) {
-          const candidate = controls.nth(index);
-          if ((await candidate.getAttribute("aria-controls")) !== selectedId)
-            continue;
-          const name =
-            (await candidate.getAttribute("aria-label")) ??
-            (await candidate.innerText());
-          if (
-            /\b(move|later|down|forward|lower)\b/i.test(name) &&
-            (!selectedName || name.toLowerCase().includes(selectedName.toLowerCase()))
-          ) {
-            associatedMove = candidate;
-            break;
-          }
-        }
-      }
-      const detachedMove = selectedName
-        ? scope
-            .getByRole("button", {
-              name: new RegExp(
-                `^\\s*Move\\s+${selectedName.replace(/[.*+?^${}()|[\\]\\]/g, "\\$&")}\\s+(?:later|down|forward|lower)\\s*$`,
-                "i",
-              ),
-              disabled: false,
-            })
-            .filter({ visible: true })
-            .first()
-        : genericMoveDown;
-      const hasButton = associatedMove !== null || (await detachedMove.count()) > 0;
-      const moveDown = associatedMove ?? (hasButton ? detachedMove : genericMoveDown);
+      const hasButton = (await moveDown.count()) > 0;
       // Drag-only reordering shows up as the same handle or draggable marker repeated across three or more sibling
       // rows. A single slider or resize handle is not a list.
       const reorderable = await scope.evaluate((root) => {
@@ -600,10 +544,6 @@ export const probes: Probe[] = [
       const handle = keyboardHandle
         ? scope.locator("[data-loupe-handle]").first()
         : moveDown;
-      const rowAnchor =
-        !keyboardHandle && (await selectedItem.count()) > 0
-          ? selectedItem
-          : handle;
       if (!hasButton && !keyboardHandle) {
         return {
           status: "fail",
@@ -615,91 +555,51 @@ export const probes: Probe[] = [
           ],
         };
       }
-      // Marks the list that holds the row with the move-down control and returns that row's index.
-      const tag = () =>
-        rowAnchor.evaluate((button) => {
-          for (const old of document.querySelectorAll("[data-loupe-list]"))
-            old.removeAttribute("data-loupe-list");
-          for (const old of document.querySelectorAll("[data-loupe-row]"))
-            old.removeAttribute("data-loupe-row");
-          const strip = (row: Element) => {
-            const clone = row.cloneNode(true) as Element;
-            const item = clone.querySelector<HTMLElement>(
-              '[aria-pressed="true"], [data-chroma-module] > button',
-            );
-            const itemLabel =
-              item?.getAttribute("aria-label") ?? item?.textContent ?? "";
-            for (const control of clone.querySelectorAll(
-              "button, svg, [aria-hidden='true'], [role='button']",
-            ))
-              control.remove();
-            return (itemLabel || clone.textContent || "")
-              .replace(/[⠿⋮≡☰↑↓]/g, "")
-              .replace(/\s+/g, " ")
-              .trim();
-          };
-          let row: Element | null = button.closest(
-            '[data-chroma-module], [aria-pressed="true"]',
-          );
-          if (!row) row = button.closest(
-            'li, [role="listitem"], [role="row"], [role="option"], tr',
-          );
-          if (!row) {
-            for (
-              let ancestor = button.parentElement;
-              ancestor?.parentElement;
-              ancestor = ancestor.parentElement
-            ) {
-              const siblings = [...ancestor.parentElement.children].filter(
-                (sibling) => sibling.tagName === ancestor.tagName,
-              );
-              if (siblings.length >= 2 && strip(ancestor) !== "") {
-                row = ancestor;
-                break;
-              }
-            }
-          }
-          if (!row?.parentElement) return null;
-          const parent = row.parentElement;
-          const siblings = [...parent.children].filter((candidate) => {
-            if (candidate.tagName !== row?.tagName) return false;
-            return (
-              candidate.hasAttribute("draggable") ||
-              candidate.hasAttribute("data-chroma-module") ||
-              candidate.querySelector(
-                'button, [role="button"], [data-loupe-handle], [aria-roledescription="sortable"]',
-              ) !== null
-            );
+      // Read identity and order together. Ignore separators and move controls.
+      // A detached command can name the pressed item or identify its group.
+      const snapshot = () =>
+        handle.evaluateAll(([control]) => {
+          if (!(control instanceof HTMLElement)) return null;
+          const controlled = control.getAttribute("aria-controls");
+          const group = controlled ? document.getElementById(controlled) : null;
+          const action = control.getAttribute("aria-label") || control.innerText;
+          const matching = [...(group ?? document).querySelectorAll<HTMLElement>(
+            '[aria-pressed="true"], [aria-selected="true"]',
+          )].filter((item) => {
+            if (!item.checkVisibility({ visibilityProperty: true })) return false;
+            if (group) return true;
+            const name = (item.getAttribute("aria-label") || item.innerText)
+              .replace(/^\s*(?:\d+|[A-Z])[.)]?\s+/, "").trim();
+            return name && action.toLowerCase().includes(name.toLowerCase());
           });
-          if (siblings.length < 2 || !siblings.includes(row)) return null;
-          parent.setAttribute("data-loupe-list", "");
-          siblings.forEach((candidate) =>
-            candidate.setAttribute("data-loupe-row", ""),
-          );
-          return siblings.indexOf(row);
+          const selected = matching.length === 1 ? matching[0] : undefined;
+          const rowSelector = 'li, [role="listitem"], [role="row"], [role="option"], tr';
+          const anchor = group || !control.closest(rowSelector) ? selected ?? control : control;
+          const label = (row: Element) => {
+            const clone = row.cloneNode(true) as Element;
+            const toggle = clone.matches("[aria-pressed], [aria-selected]") ?
+              clone : clone.querySelector("[aria-pressed], [aria-selected]");
+            if (toggle) return (toggle.getAttribute("aria-label") || toggle.textContent || "").trim();
+            for (const child of clone.querySelectorAll(
+              "button, svg, [aria-hidden='true'], [role='button']",
+            )) child.remove();
+            return (clone.textContent ?? "").replace(/[⠿⋮≡☰↑↓]/g,"").replace(/\s+/g," ").trim();
+          };
+          for (let row: Element | null = anchor.closest(rowSelector) ?? anchor;
+            row?.parentElement; row = row.parentElement) {
+            const rows: Element[] = [...row.parentElement.children].filter((item) =>
+              (row!.matches(rowSelector) ? item.matches(rowSelector) : item.tagName === row!.tagName) &&
+              item.getAttribute("aria-hidden") !== "true" &&
+              item.checkVisibility({ visibilityProperty: true }),
+            );
+            if (rows.length < 2 || !rows.includes(row)) continue;
+            const names = rows.map(label);
+            const index = rows.indexOf(row);
+            if (!names[index] || names.some((name) => !name)) continue;
+            return { index, names, reachable: control.tabIndex >= 0 };
+          }
+          return null;
         });
-      const rowsText = () =>
-        scope.locator("[data-loupe-list]").evaluate(
-          (list) =>
-            [...list.querySelectorAll<HTMLElement>(":scope > [data-loupe-row]")].map((row) => {
-              const clone = row.cloneNode(true) as Element;
-              const item = clone.querySelector<HTMLElement>(
-                '[aria-pressed="true"], [data-chroma-module] > button',
-              );
-              const itemLabel =
-                item?.getAttribute("aria-label") ?? item?.textContent ?? "";
-              for (const control of clone.querySelectorAll(
-                "button, svg, [aria-hidden='true'], [role='button']",
-              ))
-                control.remove();
-              return (itemLabel || clone.textContent || "")
-                .replace(/[⠿⋮≡☰↑↓]/g, "")
-                .replace(/\s+/g, " ")
-                .trim();
-            }),
-          undefined,
-          { timeout: 2000 },
-        );
       const liveText = () =>
         page.evaluate(() =>
           [
@@ -711,18 +611,15 @@ export const probes: Probe[] = [
             .filter(Boolean),
         );
       try {
-        const index = await tag();
-        if (index === null) {
+        const initial = await snapshot();
+        if (!initial || new Set(initial.names).size !== initial.names.length ||
+            initial.index + 1 >= initial.names.length) {
           return {
             status: "not-verified",
-            reason:
-              "Could not identify the list row that holds the first move-down control.",
+            reason: "Could not identify distinct rows and a following position for the move control.",
           };
         }
-        const reachable = await moveDown.evaluate(
-          (button) => (button as HTMLElement).tabIndex >= 0,
-        );
-        const before = await rowsText();
+        const { index, names: before, reachable } = initial;
         const liveBefore = await liveText();
         // Everything a live region says while the keys are pressed: a handle may announce each step, and the last
         // message alone (such as "Dropped") need not name the position.
@@ -753,7 +650,7 @@ export const probes: Probe[] = [
             observer,
           };
         });
-        await moveDown.focus();
+        await handle.focus();
         if (keyboardHandle) {
           for (const key of ["Space", "ArrowDown", "Space"]) {
             await page.keyboard.press(key);
@@ -761,16 +658,11 @@ export const probes: Probe[] = [
           }
         } else await page.keyboard.press("Enter");
         await settle(page, 300);
-        // Re-tag after activation because a reactive list may recreate every tile and discard probe markers.
-        await tag();
-        const after = await rowsText().catch(() => null);
-        if (after === null) {
-          return {
-            status: "not-verified",
-            reason:
-              "The list was re-rendered into a new container, so its order could not be read back after activation.",
-          };
-        }
+        const after = (await snapshot())?.names;
+        if (!after) return {
+          status: "not-verified",
+          reason: "The list could not be identified after the keyboard action.",
+        };
         const liveAfter = await liveText();
         const heard = await page.evaluate(() => {
           const holder = (window as unknown as Record<string, unknown>)
@@ -813,15 +705,13 @@ export const probes: Probe[] = [
         }
         return result(findings);
       } finally {
-        await scope
+        await page
           .evaluate(() => {
-            for (const element of document.querySelectorAll(
-              "[data-loupe-list], [data-loupe-row], [data-loupe-handle]",
-            )) {
-              element.removeAttribute("data-loupe-list");
-              element.removeAttribute("data-loupe-row");
+            const state = window as unknown as { __loupeHeard?: { observer: MutationObserver } };
+            state.__loupeHeard?.observer.disconnect();
+            delete state.__loupeHeard;
+            for (const element of document.querySelectorAll("[data-loupe-handle]"))
               element.removeAttribute("data-loupe-handle");
-            }
           })
           .catch(() => {});
       }

@@ -224,3 +224,10 @@ describe("a dialog that was open before the window shrank", () => {
     }
   });
 });
+
+test("UI-171 observes focus after a detached dialog closes", async () => {
+  const page = (restore: boolean) => `<main><button id="opener" onclick="const modal=document.getElementById('panel');modal.hidden=false;modal.querySelector('button').focus()">Display settings</button></main>
+    <section role="dialog" id="panel" hidden><button onclick="this.parentElement.hidden=true;${restore ? "document.getElementById('opener').focus()" : ""}">Close</button></section>`;
+  expect((await run("UI-171", page(true))).status).toBe("pass");
+  expect((await run("UI-171", page(false))).status).toBe("fail");
+});
