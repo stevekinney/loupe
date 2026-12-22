@@ -1,7 +1,7 @@
 import { runSteps } from "../verify/steps";
 import { observeControls } from "./observations";
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { type Browser, chromium } from "playwright";
+import { type Browser, type Page, chromium } from "playwright";
 import { defaultProbes, runProbes, selectProbes } from "../cli/run-probes";
 import { allProbes } from "./all";
 
@@ -41,23 +41,25 @@ afterAll(async () => {
   await browser.close();
 });
 
-async function runProbe(html: string, submitFirst: boolean, id = "UI-050", scopeSelector = "body") {
+function fixtureProbe(page: Page, id: string) {
   const probe = allProbes.find((candidate) => candidate.id === id);
   if (!probe) throw new Error(`${id} probe missing`);
-  const page = await browser.newPage();
-  try {
+  return async (html: string, scopeSelector = "body", submitFirst = false) => {
     await page.setContent(html);
     if (submitFirst) await page.click("button");
     // Fixture mode: these pages are set as content, and UI-061 reloads the page in page mode.
-    return await probe.run({
+    return probe.run({
       page,
       scope: page.locator(scopeSelector),
       mode: "fixture",
       stepped: submitFirst,
     });
-  } finally {
-    await page.close();
-  }
+  };
+}
+
+async function runProbe(html: string, submitFirst: boolean, id = "UI-050", scopeSelector = "body") {
+  await using page = await browser.newPage();
+  return await fixtureProbe(page, id)(html, scopeSelector, submitFirst);
 }
 
 const insetList = (rows: string) => `<!doctype html><ul style="margin:0;padding:0;list-style:none">${rows}</ul>`;
@@ -88,103 +90,107 @@ test("UI-299 distinguishes three edges from consistent full-bleed rules", async 
 });
 
 test("UI-300 reads modern colors and accepts a clear fill or border", async () => {
+  await using page = await browser.newPage();
+  const measure = fixtureProbe(page, "UI-300");
   const panel = (fill: string, border: string) => `<section style="background:oklch(18% .02 250);padding:10px"><pre style="width:80%;background:${fill};border:1px solid ${border}">output</pre></section>`;
-  expect((await runProbe(panel("oklch(18.1% .02 250)", "oklch(18.2% .02 250)"), false, "UI-300")).status).toBe("fail");
-  expect((await runProbe(panel("white", "white"), false, "UI-300")).status).toBe("pass");
+  expect((await measure(panel("oklch(18.1% .02 250)", "oklch(18.2% .02 250)"))).status).toBe("fail");
+  expect((await measure(panel("white", "white"))).status).toBe("pass");
   for (const target of ["pre", "section"]) {
     const hidden = panel("white", "white") + `<style>${target}{opacity:0}</style>`;
-    expect((await runProbe(hidden, false, "UI-300")).status).toBe("not-applicable");
+    expect((await measure(hidden)).status).toBe("not-applicable");
   }
   for (const target of ["pre", "section"]) {
     const image = panel("black", "transparent") + `<style>${target}{background-image:linear-gradient(white,white)!important}</style>`;
-    expect((await runProbe(image, false, "UI-300")).status).toBe("not-verified");
+    expect((await measure(image)).status).toBe("not-verified");
   }
   const covered = panel("white", "white") + "<style>body{background-image:linear-gradient(white,white)}</style>";
-  expect((await runProbe(covered, false, "UI-300")).status).toBe("pass");
-  expect((await runProbe(panel("oklch(18.1% .02 250)", "transparent"), false, "UI-300", "pre")).status).toBe("fail");
-  expect((await runProbe(panel("oklch(18.1% .02 250)", "white"), false, "UI-300")).status).toBe("pass");
+  expect((await measure(covered)).status).toBe("pass");
+  expect((await measure(panel("oklch(18.1% .02 250)", "transparent"), "pre")).status).toBe("fail");
+  expect((await measure(panel("oklch(18.1% .02 250)", "white"))).status).toBe("pass");
   const wrapped = (edge: string) => `<section style="background:#0d131d"><div style="padding:10px"><div class="panel" style="position:relative;background:#0f1521"><div style="background:#0f1521"><pre style="margin:0;background:#0f1521">output</pre></div></div></div></section><style>.panel:after{content:'';position:absolute;inset:0;box-shadow:inset 0 0 0 1px ${edge}}</style>`;
-  expect((await runProbe(wrapped("#111823"), false, "UI-300")).status).toBe("fail");
-  expect((await runProbe(wrapped("white"), false, "UI-300")).status).toBe("pass");
+  expect((await measure(wrapped("#111823"))).status).toBe("fail");
+  expect((await measure(wrapped("white"))).status).toBe("pass");
   const painted = (shadow: string) => panel("oklch(18% .02 250)", "transparent") + `<style>pre{box-shadow:${shadow}}</style>`;
-  expect((await runProbe(painted("inset 0 0 0 1px white"), false, "UI-300")).status).toBe("pass");
-  expect((await runProbe(painted("0 3px 4px black, inset 0 0 0 1px white"), false, "UI-300")).status).toBe("pass");
-  expect((await runProbe(painted("inset 0 0 0 1px rgba(255,255,255,.01), inset 0 0 0 1px white"), false, "UI-300")).status).toBe("pass");
-  expect((await runProbe(painted("inset 0 0 0 1px black, inset 0 0 0 1px white"), false, "UI-300")).status).toBe("fail");
-  expect((await runProbe(painted("inset 0 0 0 1px black, inset 0 0 0 2px white"), false, "UI-300")).status).toBe("pass");
-  expect((await runProbe(painted("inset 0 0 0 2px black, inset 0 0 0 1px white"), false, "UI-300")).status).toBe("fail");
+  expect((await measure(painted("inset 0 0 0 1px white"))).status).toBe("pass");
+  expect((await measure(painted("0 3px 4px black, inset 0 0 0 1px white"))).status).toBe("pass");
+  expect((await measure(painted("inset 0 0 0 1px rgba(255,255,255,.01), inset 0 0 0 1px white"))).status).toBe("pass");
+  expect((await measure(painted("inset 0 0 0 1px black, inset 0 0 0 1px white"))).status).toBe("fail");
+  expect((await measure(painted("inset 0 0 0 1px black, inset 0 0 0 2px white"))).status).toBe("pass");
+  expect((await measure(painted("inset 0 0 0 2px black, inset 0 0 0 1px white"))).status).toBe("fail");
   const sample = (display: string, fill: string) => `<section style="background:#0d131d"><p>Earlier</p><pre><code style="display:${display};background:${fill}">output</code></pre></section>`;
-  expect((await runProbe(sample("block", "#0f1521"), false, "UI-300")).status).toBe("fail");
-  expect((await runProbe(sample("block", "white"), false, "UI-300")).status).toBe("pass");
-  expect((await runProbe(sample("inline", "#0f1521"), false, "UI-300")).status).toBe("not-applicable");
-  expect((await runProbe(painted("inset 0 1px 0 white"), false, "UI-300")).status).toBe("fail");
-  expect((await runProbe(wrapped("white").replace(":after", ":before"), false, "UI-300")).status).toBe("pass");
+  expect((await measure(sample("block", "#0f1521"))).status).toBe("fail");
+  expect((await measure(sample("block", "white"))).status).toBe("pass");
+  expect((await measure(sample("inline", "#0f1521"))).status).toBe("not-applicable");
+  expect((await measure(painted("inset 0 1px 0 white"))).status).toBe("fail");
+  expect((await measure(wrapped("white").replace(":after", ":before"))).status).toBe("pass");
   for (const scope of ["pre", ".panel"]) {
-    expect((await runProbe(wrapped("#111823"), false, "UI-300", scope)).status).toBe("fail");
-    expect((await runProbe(wrapped("white"), false, "UI-300", scope)).status).toBe("pass");
+    expect((await measure(wrapped("#111823"), scope)).status).toBe("fail");
+    expect((await measure(wrapped("white"), scope)).status).toBe("pass");
   }
   for (const hidden of ["display:none", "visibility:hidden", "opacity:0", "opacity:.01"]) {
     const invisible = wrapped("white") + "<style>.panel:after{" + hidden + "}</style>";
-    expect((await runProbe(invisible, false, "UI-300")).status).toBe("fail");
+    expect((await measure(invisible)).status).toBe("fail");
   }
   for (const faded of ["<pre style='background:white;opacity:.01'>output</pre>", "<div style='opacity:.01'><pre style='background:white'>output</pre></div>", "<pre style='background:black;border:1px solid white;opacity:.01'>output</pre>"]) {
     const markup = '<section style="background:black"><p>Conversation</p>' + faded + "</section>";
-    expect((await runProbe(markup, false, "UI-300")).status).toBe("fail");
+    expect((await measure(markup)).status).toBe("fail");
   }
   const equal = (edge: string) => `<section style="background:#222;padding:10px"><div><pre style="background:#222;border:1px solid ${edge}">output</pre></div></section>`;
-  expect((await runProbe(equal("#242424"), false, "UI-300")).status).toBe("fail");
-  expect((await runProbe(equal("white"), false, "UI-300")).status).toBe("pass");
-  expect((await runProbe("<pre>plain output</pre>", false, "UI-300")).status).toBe("not-applicable");
+  expect((await measure(equal("#242424"))).status).toBe("fail");
+  expect((await measure(equal("white"))).status).toBe("pass");
+  expect((await measure("<pre>plain output</pre>")).status).toBe("not-applicable");
   const transparentFrame = (edge: string, extra = "") => `<section style="background:#0d131d;padding:10px"><div style="border:1px solid ${edge};${extra}"><pre style="margin:0;background:#0f1521">output</pre></div></section>`;
-  expect((await runProbe(transparentFrame("white"), false, "UI-300")).status).toBe("pass");
-  expect((await runProbe(transparentFrame("#111823"), false, "UI-300")).status).toBe("fail");
-  expect((await runProbe(transparentFrame("white", "height:300px"), false, "UI-300")).status).toBe("fail");
+  expect((await measure(transparentFrame("white"))).status).toBe("pass");
+  expect((await measure(transparentFrame("#111823"))).status).toBe("fail");
+  expect((await measure(transparentFrame("white", "height:300px"))).status).toBe("fail");
   const sharedSurface = `<section style="background:white;padding:10px"><article style="background:#0f1521;padding:10px"><p>Earlier message</p><pre style="margin:0;background:#0f1521">output</pre><p>Later message</p></article></section>`;
-  expect((await runProbe(sharedSurface, false, "UI-300")).status).toBe("fail");
+  expect((await measure(sharedSurface)).status).toBe("fail");
 });
 
 test("UI-301 measures a disclosure's own masked output viewport", async () => {
+  await using page = await browser.newPage();
+  const measure = fixtureProbe(page, "UI-301");
   const output = (padding: number) => `<button aria-expanded="true" aria-controls="code">Output</button><pre id="code" style="box-sizing:border-box;height:60px;padding-top:${padding}px;overflow:auto;mask-image:linear-gradient(black calc(100% - 24px),transparent)">output</pre>`;
-  expect((await runProbe(output(45), false, "UI-301")).status).toBe("fail");
-  expect((await runProbe(output(0), false, "UI-301")).status).toBe("pass");
+  expect((await measure(output(45))).status).toBe("fail");
+  expect((await measure(output(0))).status).toBe("pass");
   const nested = `<button aria-expanded="true" aria-controls="outer">Output</button><div id="outer" style="height:60px;overflow:auto;mask-image:linear-gradient(black calc(100% - 24px),transparent)"><div style="height:45px"></div><pre style="margin:0;height:30px;overflow:auto;mask-image:linear-gradient(black calc(100% - 4px),transparent)">output</pre></div>`;
-  expect((await runProbe(nested, false, "UI-301")).status).toBe("fail");
+  expect((await measure(nested)).status).toBe("fail");
   const gradient = (mask: string) => `<button aria-expanded="true" aria-controls="frame">Output</button><div id="frame" style="height:60px;overflow:hidden;mask-image:${mask}"><div style="height:40px"></div><pre style="margin:0">output</pre></div>`;
   for (const mask of ["linear-gradient(to right, black calc(100% - 24px), transparent)", "linear-gradient(45deg, black calc(100% - 24px), transparent)", "linear-gradient(to top, black calc(100% - 24px), transparent)", "radial-gradient(black calc(100% - 24px), transparent)"])
-    expect((await runProbe(gradient(mask), false, "UI-301")).status).toBe("pass");
-  expect((await runProbe(gradient("linear-gradient(to bottom, black 0px, transparent 0px, black 16px, black calc(100% - 24px), transparent)"), false, "UI-301")).status).toBe("fail");
-  expect((await runProbe(gradient("linear-gradient(180deg, black calc(100% - 24px), transparent 100%)"), false, "UI-301")).status).toBe("fail");
-  expect((await runProbe(gradient("linear-gradient(black calc(100% - 24px), transparent 65%, black 66%)"), false, "UI-301")).status).toBe("pass");
-  expect((await runProbe(gradient("linear-gradient(black calc(100% - 24px), transparent 90%, black 100%)"), false, "UI-301")).status).toBe("fail");
+    expect((await measure(gradient(mask))).status).toBe("pass");
+  expect((await measure(gradient("linear-gradient(to bottom, black 0px, transparent 0px, black 16px, black calc(100% - 24px), transparent)"))).status).toBe("fail");
+  expect((await measure(gradient("linear-gradient(180deg, black calc(100% - 24px), transparent 100%)"))).status).toBe("fail");
+  expect((await measure(gradient("linear-gradient(black calc(100% - 24px), transparent 65%, black 66%)"))).status).toBe("pass");
+  expect((await measure(gradient("linear-gradient(black calc(100% - 24px), transparent 90%, black 100%)"))).status).toBe("fail");
   for (const start of ["60%", "36px", "calc(60% - 2px)"]) {
-    expect((await runProbe(gradient(`linear-gradient(black ${start}, transparent)`), false, "UI-301")).status).toBe("fail");
+    expect((await measure(gradient(`linear-gradient(black ${start}, transparent)`))).status).toBe("fail");
   }
-  expect((await runProbe(gradient("linear-gradient(black 96%, transparent)"), false, "UI-301")).status).toBe("pass");
+  expect((await measure(gradient("linear-gradient(black 96%, transparent)"))).status).toBe("pass");
   for (const geometry of ["mask-size:100% 200%;mask-repeat:no-repeat", "mask-position:0 8px", "mask-origin:content-box", "mask-mode:luminance"]) {
     const custom = gradient("linear-gradient(black 60%, transparent)").replace("overflow:hidden", "overflow:hidden;" + geometry);
-    expect((await runProbe(custom, false, "UI-301")).status).toBe("not-verified");
+    expect((await measure(custom)).status).toBe("not-verified");
   }
   for (const direction of ["to top", "0deg", "360deg", "1turn"]) {
-    expect((await runProbe(gradient(`linear-gradient(${direction}, transparent 0px, black 24px)`), false, "UI-301")).status).toBe("fail");
-    expect((await runProbe(gradient(`linear-gradient(${direction}, transparent 0px, black 2px)`), false, "UI-301")).status).toBe("pass");
+    expect((await measure(gradient(`linear-gradient(${direction}, transparent 0px, black 24px)`))).status).toBe("fail");
+    expect((await measure(gradient(`linear-gradient(${direction}, transparent 0px, black 2px)`))).status).toBe("pass");
   }
-  expect((await runProbe(gradient("linear-gradient(black 0px, transparent 20px)"), false, "UI-301")).status).toBe("fail");
-  expect((await runProbe(gradient("linear-gradient(transparent 58px, black 60px)"), false, "UI-301")).status).toBe("fail");
-  expect((await runProbe(gradient("linear-gradient(black, black, transparent)"), false, "UI-301")).status).toBe("not-verified");
+  expect((await measure(gradient("linear-gradient(black 0px, transparent 20px)"))).status).toBe("fail");
+  expect((await measure(gradient("linear-gradient(transparent 58px, black 60px)"))).status).toBe("fail");
+  expect((await measure(gradient("linear-gradient(black, black, transparent)"))).status).toBe("not-verified");
   const scoped = '<details open><summary>Details</summary><div style="height:10px;overflow:hidden"><pre style="margin:0;line-height:18px">output</pre></div></details>';
-  expect((await runProbe(scoped, false, "UI-301", "details")).status).toBe("fail");
-  expect((await runProbe(scoped, false, "UI-301", "pre")).status).toBe("fail");
+  expect((await measure(scoped, "details")).status).toBe("fail");
+  expect((await measure(scoped, "pre")).status).toBe("fail");
   const scaled = (height: number, scale: number) => scoped.replace("height:10px", `height:${height}px;transform:scale(${scale});transform-origin:top left`).replace("line-height:18px", "line-height:28px");
-  expect((await runProbe(scaled(40, 2), false, "UI-301")).status).toBe("pass");
-  expect((await runProbe(scaled(10, 0.5), false, "UI-301")).status).toBe("fail");
-  expect((await runProbe(scaled(40, 2).replace("overflow:hidden", "overflow:hidden;mask-image:linear-gradient(black calc(100% - 8px),transparent)"), false, "UI-301")).status).toBe("pass");
-  expect((await runProbe(output(45), false, "UI-301", "#code")).status).toBe("fail");
+  expect((await measure(scaled(40, 2))).status).toBe("pass");
+  expect((await measure(scaled(10, 0.5))).status).toBe("fail");
+  expect((await measure(scaled(40, 2).replace("overflow:hidden", "overflow:hidden;mask-image:linear-gradient(black calc(100% - 8px),transparent)"))).status).toBe("pass");
+  expect((await measure(output(45), "#code")).status).toBe("fail");
   const clippedTop = `<button aria-expanded="true" aria-controls="frame">Output</button><div id="frame" style="height:60px;overflow:hidden"><pre style="margin:-6px 0 0">output</pre></div>`;
-  expect((await runProbe(clippedTop, false, "UI-301")).status).toBe("fail");
+  expect((await measure(clippedTop)).status).toBe("fail");
   const below = gradient("none").replace("height:40px", "height:65px");
-  expect((await runProbe(below, false, "UI-301")).status).toBe("fail");
-  expect((await runProbe(below.replace("overflow:hidden", "overflow:clip"), false, "UI-301")).status).toBe("fail");
-  expect((await runProbe(below.replace("overflow:hidden", "overflow:auto"), false, "UI-301")).status).toBe("not-applicable");
+  expect((await measure(below)).status).toBe("fail");
+  expect((await measure(below.replace("overflow:hidden", "overflow:clip"))).status).toBe("fail");
+  expect((await measure(below.replace("overflow:hidden", "overflow:auto"))).status).toBe("not-applicable");
 });
 
 test("UI-301 finds a first line under a mask without moving the scroll position", async () => {
