@@ -172,6 +172,32 @@ export const probes: Probe[] = [
                 (input.getAttribute("aria-label")?.trim() || [...(input.labels ?? [])].some(label => label.innerText.trim())))
               continue;
           }
+          // A pointer wrapper may delegate its activation to one visible,
+          // keyboard-operable descendant. Require exactly one enabled target
+          // with native or interactive semantics before treating the wrapper
+          // as a proxy rather than a div pretending to be a button.
+          if (!role && !element.hasAttribute("tabindex")) {
+            const hasDirectText = [...element.childNodes].some(
+              (node) => node.nodeType === Node.TEXT_NODE && !!node.textContent?.trim(),
+            );
+            const allTargets = element.querySelectorAll(
+              'a[href],button,input,select,textarea,[role],[tabindex]',
+            );
+            const targets = [...element.querySelectorAll<HTMLElement>(
+              'a[href],button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[role][tabindex]:not([tabindex^="-"])',
+            )].filter(
+              (target) =>
+                target.checkVisibility({ visibilityProperty: true }) &&
+                target.tabIndex >= 0 &&
+                !target.closest('[inert],[aria-disabled="true"],[aria-hidden="true"]'),
+            );
+            const hasDisabledNative = [...allTargets].some(
+              (target) =>
+                target.matches(':disabled,[tabindex^="-"]') ||
+                target.closest('[inert],[aria-disabled="true"],[aria-hidden="true"]') !== null,
+            );
+            if (targets.length === 1 && allTargets.length === 1 && !hasDisabledNative && !hasDirectText) continue;
+          }
           // A drop target can delegate browsing to its own keyboard-accessible file picker.
           if (role === "group" && element.querySelector('input[type="file"]:enabled')) {
             const picker = [...element.querySelectorAll<HTMLElement>('button, input[type="file"], [role="button"]')].some((control) =>

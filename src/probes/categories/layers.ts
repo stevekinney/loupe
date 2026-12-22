@@ -1227,6 +1227,31 @@ export const probes: Probe[] = [
             element.scrollWidth > element.clientWidth + 1
           );
         };
+        const isIndependentFixed = (element: HTMLElement) => {
+          let fixed: HTMLElement | null = null;
+          for (let node: HTMLElement | null = element; node; node = node.parentElement) {
+            if (getComputedStyle(node).position === "fixed") {
+              fixed = node;
+              break;
+            }
+          }
+          if (!fixed) return false;
+          // A transform/filter/perspective/contain ancestor turns fixed into a
+          // descendant of that containing block, so it is not independent of
+          // the page and must remain measurable.
+          for (let node = fixed.parentElement; node; node = node.parentElement) {
+            const style = getComputedStyle(node);
+            if (
+              style.transform !== "none" ||
+              style.filter !== "none" ||
+              style.perspective !== "none" ||
+              /paint|layout|strict|content/.test(style.contain) ||
+              /transform|filter|perspective/.test(style.willChange)
+            )
+              return false;
+          }
+          return true;
+        };
         const viewport = (document.scrollingElement ??
           document.documentElement) as HTMLElement;
         // The body's overflow stands in for the viewport's when the root leaves its own at visible.
@@ -1254,6 +1279,7 @@ export const probes: Probe[] = [
           for (const axis of ["y", "x"] as const) {
             const scrolls = axis === "y" ? scrollsY : scrollsX;
             if (!scrolls(element)) continue;
+            if (isIndependentFixed(element)) continue;
             // A wide table or code block scrolling sideways is the allowed horizontal case.
             if (
               axis === "x" &&
