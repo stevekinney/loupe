@@ -6080,12 +6080,12 @@ var probes2 = [
             const nearest = control.closest("label");
             return nearest instanceof HTMLLabelElement && rendered(nearest) ? [nearest] : [];
           };
-          const firstTextLine = (labels, control) => {
+          const firstTextLine = (labels) => {
             const fragments = [];
             for (const label of labels) {
               const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
               for (let node = walker.nextNode();node; node = walker.nextNode()) {
-                if (!node.textContent?.trim() || control.contains(node))
+                if (!node.textContent?.trim())
                   continue;
                 const parent = node.parentElement;
                 if (!parent || suppressed(parent) || fullyClipped(parent) || !parent.checkVisibility({ visibilityProperty: true, opacityProperty: true }))
@@ -6108,10 +6108,11 @@ var probes2 = [
             }
           };
           const indicatorFor = (control, labels) => {
-            if (rendered(control))
+            const ownsCaption = labels.some((label) => control.contains(label));
+            if (!ownsCaption && rendered(control))
               return control.getBoundingClientRect();
-            const parent = control.parentElement;
-            if (!parent || !labels.some((label) => label.contains(control)))
+            const parent = ownsCaption ? control : control.parentElement;
+            if (!parent || !ownsCaption && !labels.some((label) => label.contains(control)))
               return null;
             const interactive = 'button,input,select,textarea,a[href],summary,[contenteditable],[tabindex],[role]:not([role="none"],[role="presentation"],[role="img"])';
             const candidates = [parent, ...parent.children].filter((element) => element !== control && !labels.includes(element) && !element.textContent?.trim()).filter((element) => !element.matches(interactive) && ![...element.querySelectorAll(interactive)].some((child) => child !== control)).filter(painted).map((element) => ({ rect: element.getBoundingClientRect(), style: getComputedStyle(element) })).filter(({ rect, style }) => rect.width <= 48 && rect.height <= 48 && (parseFloat(style.borderWidth) > 0 || style.backgroundColor !== "rgba(0, 0, 0, 0)"));
@@ -6126,7 +6127,7 @@ var probes2 = [
             const labels = labelsFor(control);
             if (!labels.length)
               continue;
-            const lineCenter = firstTextLine(labels, control);
+            const lineCenter = firstTextLine(labels);
             const indicator = indicatorFor(control, labels);
             if (lineCenter === undefined || !indicator)
               continue;
