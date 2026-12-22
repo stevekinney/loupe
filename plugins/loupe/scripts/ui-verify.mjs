@@ -15759,7 +15759,9 @@ var probeList = [
         await page.keyboard.press("Enter");
         await settle3(page, 150);
         const plan = await trigger.evaluate((element) => {
-          const controls = element.getAttribute("aria-controls");
+          const input = document.activeElement;
+          const searchable = input instanceof HTMLInputElement && input.matches('[role="combobox"],[role="searchbox"],input[type="search"]');
+          const controls = searchable && input.getAttribute("aria-controls") || element.getAttribute("aria-controls");
           const list = controls ? document.getElementById(controls) : null;
           const options = [
             ...(list ?? document).querySelectorAll('[role="option"]')
@@ -15771,30 +15773,46 @@ var probeList = [
           const activeId = element.getAttribute("aria-activedescendant");
           const activeOption = activeId ? document.getElementById(activeId) : document.activeElement;
           const activeName = activeOption ? nameOf(activeOption) : "";
+          if (searchable) {
+            const names = options.map(nameOf);
+            for (const expected of names) {
+              for (let length = 1;length <= expected.length; length++) {
+                const query = expected.slice(0, length);
+                if (names.some((name) => !name.includes(query)))
+                  return { query, expected, searchable: true };
+              }
+            }
+            return null;
+          }
           const initials = options.map((option) => nameOf(option).charAt(0));
           const target = options.find((option) => {
             const letter = nameOf(option).charAt(0);
             return /[a-z0-9]/.test(letter) && nameOf(option) !== activeName && initials.filter((initial) => initial === letter).length === 1 && activeName.charAt(0) !== letter;
           });
-          return target ? { letter: nameOf(target).charAt(0), expected: nameOf(target) } : null;
+          return target ? { query: nameOf(target).charAt(0), expected: nameOf(target), searchable: false } : null;
         });
         if (plan) {
-          const searchable = await page.evaluate(() => document.activeElement instanceof HTMLInputElement && document.activeElement.matches('[role="combobox"],[role="searchbox"],input[type="search"]'));
-          await page.keyboard.press(plan.letter);
+          await page.keyboard.type(plan.query);
           await settle3(page, 150);
           const typed = await readState(trigger);
-          const filtered = searchable && await page.evaluate((letter) => {
-            const input = document.activeElement;
-            if (!(input instanceof HTMLInputElement) || !input.value.toLowerCase().includes(letter))
-              return false;
-            const list = document.getElementById(input.getAttribute("aria-controls") ?? "");
-            const options = [...list?.querySelectorAll('[role="option"]') ?? []].filter((option) => option.checkVisibility());
-            return options.length > 0 && options.every((option) => (option.textContent ?? "").toLowerCase().includes(letter));
-          }, plan.letter);
-          if (searchable ? !filtered : !typed.activeText.toLowerCase().startsWith(plan.letter))
+          if (plan.searchable) {
+            const filtered = await page.evaluate(({ query, expected }) => {
+              const input = document.activeElement;
+              if (!(input instanceof HTMLInputElement) || !input.value.toLowerCase().includes(query))
+                return false;
+              const list = document.getElementById(input.getAttribute("aria-controls") ?? "");
+              const names = [...list?.querySelectorAll('[role="option"]') ?? []].filter((option) => option.checkVisibility({ visibilityProperty: true })).map((option) => (option.textContent ?? "").trim().toLowerCase());
+              return names.includes(expected) && names.every((name) => name.includes(query));
+            }, plan);
+            if (!filtered)
+              findings.push({
+                message: `"${label}": typing "${plan.query}" must keep "${plan.expected}" and filter out unrelated options`
+              });
+          } else if (!typed.activeText.toLowerCase().startsWith(plan.query)) {
             findings.push({
-              message: `"${label}": typing "${plan.letter}" leaves the active option as "${typed.activeText.slice(0, 30)}"; it must move to "${plan.expected.slice(0, 30)}"`
+              message: `"${label}": typing "${plan.query}" leaves the active option as "${typed.activeText.slice(0, 30)}"; it must move to "${plan.expected.slice(0, 30)}"`
             });
+          }
         }
         await page.keyboard.press("Escape");
       }
