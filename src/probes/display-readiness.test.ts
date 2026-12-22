@@ -32,3 +32,12 @@ test("UI-214 ignores empty overflow while detecting clipped text and controls", 
   expect((await measure("UI-214", bar('<div style="padding-top:38px">Lost text</div>'))).status).toBe("fail");
   expect((await measure("UI-214", bar('<button style="margin-top:38px">Go</button>'))).status).toBe("fail");
 });
+
+test("UI-214 checks clipping on each axis without treating scrollable content as clipped", async () => {
+  const wide = (overflow: string) => `<header style="width:300px;height:40px;overflow-x:${overflow};overflow-y:visible;white-space:nowrap"><span style="display:inline-block;width:500px;text-align:right">Beyond the edge</span></header>`;
+  expect((await measure("UI-214", wide("hidden"))).status).toBe("fail");
+  expect((await measure("UI-214", wide("auto"))).status).toBe("pass");
+  const tall = (overflow: string) => `<header style="height:40px;overflow-y:${overflow}"><div style="height:80px;padding-top:50px">Beyond the edge</div></header>`;
+  expect((await measure("UI-214", tall("hidden"))).status).toBe("fail");
+  expect((await measure("UI-214", tall("auto"))).status).toBe("pass");
+});
