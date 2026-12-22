@@ -6037,12 +6037,11 @@ var probes2 = [
             }
             return false;
           };
-          const rendered = (element) => {
-            if (suppressed(element))
-              return false;
+          const painted = (element) => {
             const rect = element.getBoundingClientRect();
-            return rect.width > 1 && rect.height > 1 && element.checkVisibility({ visibilityProperty: true });
+            return rect.width > 1 && rect.height > 1 && element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
           };
+          const rendered = (element) => !suppressed(element) && painted(element);
           const labelsFor = (control) => {
             if (control instanceof HTMLInputElement) {
               const labels = [...control.labels ?? []].filter(rendered);
@@ -6067,7 +6066,7 @@ var probes2 = [
                 if (!node.textContent?.trim() || control.contains(node))
                   continue;
                 const parent = node.parentElement;
-                if (!parent || suppressed(parent) || !parent.checkVisibility({ visibilityProperty: true }))
+                if (!parent || suppressed(parent) || !parent.checkVisibility({ visibilityProperty: true, opacityProperty: true }))
                   continue;
                 const range = document.createRange();
                 range.selectNodeContents(node);
@@ -6083,7 +6082,7 @@ var probes2 = [
           const indicatorFor = (control, labels) => {
             if (rendered(control))
               return control.getBoundingClientRect();
-            const candidates = labels.flatMap((label) => [label, ...label.querySelectorAll("*")]).filter((element) => element !== control && rendered(element)).map((element) => ({ element, rect: element.getBoundingClientRect(), style: getComputedStyle(element) })).filter(({ element, rect, style }) => !element.textContent?.trim() && rect.width <= 48 && rect.height <= 48 && (parseFloat(style.borderWidth) > 0 || style.backgroundColor !== "rgba(0, 0, 0, 0)"));
+            const candidates = labels.flatMap((label) => [label, ...label.querySelectorAll("*")]).filter((element) => element !== control && painted(element)).map((element) => ({ element, rect: element.getBoundingClientRect(), style: getComputedStyle(element) })).filter(({ element, rect, style }) => !element.textContent?.trim() && rect.width <= 48 && rect.height <= 48 && (parseFloat(style.borderWidth) > 0 || style.backgroundColor !== "rgba(0, 0, 0, 0)"));
             return candidates.sort((a, b) => a.rect.width * a.rect.height - b.rect.width * b.rect.height)[0]?.rect ?? null;
           };
           const choices = [root, ...root.querySelectorAll(choiceSelector)].filter((element) => element.matches(choiceSelector));
