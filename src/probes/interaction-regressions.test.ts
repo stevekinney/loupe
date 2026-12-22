@@ -81,6 +81,10 @@ for (const shared of [false, true]) for (const broken of [false, true]) {
   });
 }
 for (const broken of [false, true]) {
+  test(`UI-175 replaces a retained search before testing ${broken ? "broken" : "working"} filtering`, async () => {
+    const html = searchablePicker(broken).replace("s.focus()", "s.value='Banana';s.focus()");
+    expect((await runProbe(html, "UI-175")).status).toBe(broken ? "fail" : "pass");
+  });
   test(`UI-175 uses trigger-owned list when filtering is ${broken ? "broken" : "working"}`, async () => {
     const html = searchablePicker(broken).replace('id="search" role="combobox" aria-controls="list"', 'id="search" role="combobox"').replaceAll("Banana", "Berry");
     expect((await runProbe(html, "UI-175")).status).toBe(broken ? "fail" : "pass");

@@ -15779,9 +15779,14 @@ var probeList = [
         await trigger.focus();
         await page.keyboard.press("Enter");
         await settle3(page, 150);
+        const search = page.locator('input:is([role="combobox"],[role="searchbox"],[type="search"]):focus:enabled:not([readonly])');
+        if (await search.count() && await search.inputValue()) {
+          await search.clear();
+          await settle3(page, 150);
+        }
         const plan = await trigger.evaluate((element) => {
           const input = document.activeElement;
-          const searchable = input instanceof HTMLInputElement && input.matches('[role="combobox"],[role="searchbox"],input[type="search"]');
+          const searchable = input instanceof HTMLInputElement && input.matches(':is([role="combobox"],[role="searchbox"],[type="search"]):enabled:not([readonly])');
           const controls = searchable && input.getAttribute("aria-controls") || element.getAttribute("aria-controls");
           const list = controls ? document.getElementById(controls) : null;
           const options = [
@@ -15819,10 +15824,10 @@ var probeList = [
           if (plan.searchable) {
             const filtered = await page.evaluate(({ query, expected, listId }) => {
               const input = document.activeElement;
-              if (!(input instanceof HTMLInputElement) || !input.value.toLowerCase().includes(query))
+              if (!(input instanceof HTMLInputElement) || input.value.toLowerCase() !== query)
                 return false;
               const list = listId ? document.getElementById(listId) : null;
-              const names = [...list?.querySelectorAll('[role="option"]') ?? []].filter((option) => option.checkVisibility({ visibilityProperty: true })).map((option) => (option.textContent ?? "").trim().toLowerCase());
+              const names = [...(list ?? document).querySelectorAll('[role="option"]')].filter((option) => option.checkVisibility({ visibilityProperty: true })).map((option) => (option.textContent ?? "").trim().toLowerCase());
               return names.includes(expected) && names.every((name) => name.includes(query));
             }, plan);
             if (!filtered)

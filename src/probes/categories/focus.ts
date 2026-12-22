@@ -1027,10 +1027,17 @@ const probeList: Probe[] = [
         await trigger.focus();
         await page.keyboard.press("Enter");
         await settle(page, 150);
+        // A picker can reopen with the selected label or a previous query.
+        // Clear it before enumerating options so we test against the full list.
+        const search = page.locator('input:is([role="combobox"],[role="searchbox"],[type="search"]):focus:enabled:not([readonly])');
+        if (await search.count() && await search.inputValue()) {
+          await search.clear();
+          await settle(page, 150);
+        }
         const plan = await trigger.evaluate((element) => {
           const input = document.activeElement;
           const searchable = input instanceof HTMLInputElement &&
-            input.matches('[role="combobox"],[role="searchbox"],input[type="search"]');
+            input.matches(':is([role="combobox"],[role="searchbox"],[type="search"]):enabled:not([readonly])');
           const controls = (searchable && input.getAttribute("aria-controls")) || element.getAttribute("aria-controls");
           const list = controls ? document.getElementById(controls) : null;
           const options = [
@@ -1083,9 +1090,9 @@ const probeList: Probe[] = [
           if (plan.searchable) {
             const filtered = await page.evaluate(({ query, expected, listId }) => {
               const input = document.activeElement;
-              if (!(input instanceof HTMLInputElement) || !input.value.toLowerCase().includes(query)) return false;
+              if (!(input instanceof HTMLInputElement) || input.value.toLowerCase() !== query) return false;
               const list = listId ? document.getElementById(listId) : null;
-              const names = [...(list?.querySelectorAll('[role="option"]') ?? [])]
+              const names = [...(list ?? document).querySelectorAll('[role="option"]')]
                 .filter(option => option.checkVisibility({ visibilityProperty: true }))
                 .map(option => (option.textContent ?? "").trim().toLowerCase());
               return names.includes(expected) && names.every(name => name.includes(query));
