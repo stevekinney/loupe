@@ -497,6 +497,24 @@ export const probes: Probe[] = [
               !(bar.offsetWidth <= 1 && bar.offsetHeight <= 1 && getComputedStyle(bar).overflow === "hidden") &&
               (bar.textContent ?? "").trim().length > 0,
           );
+          const declaredHeight = (element: HTMLElement) => {
+            let declared = element.style.height;
+            const visit = (rules: CSSRuleList) => {
+              for (const rule of Array.from(rules)) {
+                if (rule instanceof CSSStyleRule) {
+                  try {
+                    if (element.matches(rule.selectorText) && rule.style.height) declared = rule.style.height;
+                  } catch { /* An invalid selector cannot match. */ }
+                } else if (rule instanceof CSSMediaRule ? matchMedia(rule.conditionText).matches : "cssRules" in rule) {
+                  visit((rule as CSSGroupingRule).cssRules);
+                }
+              }
+            };
+            for (const sheet of Array.from(document.styleSheets)) {
+              try { visit(sheet.cssRules); } catch { /* Cross-origin rules are unavailable. */ }
+            }
+            return element.style.height || declared;
+          };
           const findings: { message: string; element: string }[] = [];
           for (const bar of bars) {
             const name = `${bar.tagName.toLowerCase()}${bar.id ? `#${bar.id}` : ""}`;
@@ -505,6 +523,7 @@ export const probes: Probe[] = [
             // Scrolling on one axis does not make content clipped on the other axis reachable.
             const scrollsX = /auto|scroll/.test(style.overflowX);
             const scrollsY = /auto|scroll/.test(style.overflowY);
+            const fixedScrollY = scrollsY && /^[\d.]+px$/.test(declaredHeight(bar));
             // Empty padding can overflow without hiding anything. Measure in-flow text and controls instead.
             const clipsY = /hidden|clip/.test(style.overflowY);
             for (const child of [bar, ...bar.querySelectorAll<HTMLElement>("*")]) {
@@ -530,9 +549,9 @@ export const probes: Probe[] = [
               }
               if (child.matches('button, input, select, textarea, img, svg, canvas, video, [role="button"]'))
                 boxes.push(child.getBoundingClientRect());
-              if (boxes.some(box => (!scrollsY && (box.bottom > rect.bottom + 1 ||
+              if (boxes.some(box => ((!scrollsY || fixedScrollY) && (box.bottom > rect.bottom + 1 ||
                 (clipsY && box.top < rect.top - 1))) ||
-                (!scrollsX && /hidden|clip/.test(style.overflowX) && (box.left < rect.left - 1 || box.right > rect.right + 1)))) {
+                (!scrollsX && (box.left < rect.left - 1 || box.right > rect.right + 1)))) {
                 findings.push({
                   message: "Text or a control extends beyond the bar at 640px wide",
                   element: `${name} > ${child.tagName.toLowerCase()}`,
