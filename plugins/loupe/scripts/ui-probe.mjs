@@ -8784,6 +8784,31 @@ var probes4 = [
             box = wrapper;
             ratios = [...ratios, ...edges(box, backdrop(box.parentElement))];
           }
+          if (field.matches('input[type="number"][id]') && getComputedStyle(field).pointerEvents === "none") {
+            const slider = root.querySelector(`[role="slider"][aria-controls~="${CSS.escape(field.id)}"]`);
+            if (slider && shown(slider) && !off(slider)) {
+              const cx = fieldRect.left + fieldRect.width / 2;
+              const cy = fieldRect.top + fieldRect.height / 2;
+              for (const dial of [slider, ...slider.querySelectorAll("*")]) {
+                if (!shown(dial))
+                  continue;
+                const rect = dial.getBoundingClientRect();
+                if (Math.abs(rect.left + rect.width / 2 - cx) > 1 || Math.abs(rect.top + rect.height / 2 - cy) > 1 || rect.width < fieldRect.height || rect.height < fieldRect.height || rect.width > fieldRect.width * 2 || rect.height > fieldRect.width * 2)
+                  continue;
+                ratios.push(...edges(dial, backdrop(dial.parentElement)));
+              }
+            }
+          }
+          const group = field.parentElement;
+          if (field.matches('button[role="radio"][aria-checked="false"]') && group?.matches('[role="radiogroup"]')) {
+            const options = [...group.children].filter((item) => item.getClientRects().length);
+            const selected = options.filter((item) => item.matches('[aria-checked="true"]'));
+            const bounds = group.getBoundingClientRect();
+            const rectangles = options.map((item) => item.getBoundingClientRect()).sort((a, b) => a.left - b.left);
+            const tight = options.length > 1 && options.every((item) => item.matches('button[role="radio"]') && item.textContent?.trim()) && rectangles.every((r, index) => Math.abs(r.top - bounds.top) <= 2 && Math.abs(r.bottom - bounds.bottom) <= 2 && Math.abs(r.left - (rectangles[index - 1]?.right ?? bounds.left)) <= 2) && Math.abs(bounds.right - rectangles.at(-1).right) <= 2;
+            if (tight && selected.length === 1 && Math.max(0, ...edges(selected[0], backdrop(group))) >= 3)
+              ratios.push(...edges(group, backdrop(group.parentElement)));
+          }
           const best = Math.max(0, ...ratios);
           if (best < 3)
             findings.push({
@@ -13856,8 +13881,11 @@ async function openWithEnter(page, opener) {
   await settle3(page, 250);
   await tagRevealed(page, FOCUSABLE);
   const region = page.locator("[data-loupe-region]");
-  const announced = await opener.evaluateAll(([button]) => button?.getAttribute("aria-haspopup") === "dialog");
-  const revealed = await region.evaluateAll((regions, announced) => {
+  const trigger = await opener.evaluateAll(([button]) => ({
+    dialog: button?.getAttribute("aria-haspopup") === "dialog",
+    disclosure: button?.hasAttribute("aria-expanded") && !button.hasAttribute("aria-haspopup")
+  }));
+  const revealed = await region.evaluateAll((regions, trigger) => {
     const selector = 'dialog, [role="dialog"], [role="alertdialog"], [aria-modal="true"]';
     let found = false;
     for (const item of regions) {
@@ -13865,13 +13893,14 @@ async function openWithEnter(page, opener) {
       for (let node = item;node && node !== document.body; node = node.parentElement)
         if (getComputedStyle(node).position === "fixed")
           overlay = true;
-      if (item.closest(selector) || item.querySelector(selector) || announced || overlay && item.querySelector("h1,h2,h3,h4,[role=heading]"))
+      const dismissible = [...item.querySelectorAll('button, [role="button"]')].some((control) => /^(?:close|cancel|dismiss|done|×|✕)\b|^[×✕]$/i.test((control.getAttribute("aria-label") || control.textContent || "").trim()) && control.checkVisibility({ visibilityProperty: true }));
+      if (item.closest(selector) || item.querySelector(selector) || trigger.dialog || (overlay || dismissible && !trigger.disclosure) && item.querySelector("h1,h2,h3,h4,h5,h6,[role=heading]"))
         found = true;
       else
         item.removeAttribute("data-loupe-region");
     }
     return found;
-  }, announced);
+  }, trigger);
   return { revealed, region };
 }
 var withClock = (probe) => ({
