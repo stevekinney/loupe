@@ -629,54 +629,65 @@ export const probes: Probe[] = [
               const rect = element.getBoundingClientRect();
               return rect.width > 1 && rect.height > 1 && element.checkVisibility({ visibilityProperty: true });
             };
-            const labelFor = (control: Element): Element | null => {
+            const labelsFor = (control: Element): Element[] => {
               if (control instanceof HTMLInputElement) {
-                const label = [...(control.labels ?? [])].find(rendered);
-                if (label) return label;
+                const labels = [...(control.labels ?? [])].filter(rendered);
+                if (labels.length) return labels;
               }
               const labelledBy = control.getAttribute("aria-labelledby");
               if (labelledBy) {
-                const label = labelledBy.split(/\s+/).map((id) => document.getElementById(id)).find((element) => !!element && rendered(element));
-                if (label) return label;
+                const labels = labelledBy.split(/\s+/)
+                  .map((id) => document.getElementById(id))
+                  .filter((element): element is HTMLElement => !!element && rendered(element));
+                if (labels.length) return labels;
               }
               const nearest = control.closest("label");
-              return nearest instanceof HTMLLabelElement && rendered(nearest) ? nearest : null;
+              return nearest instanceof HTMLLabelElement && rendered(nearest) ? [nearest] : [];
             };
-            const firstTextLine = (label: Element, control: Element) => {
+            const firstTextLines = (labels: Element[], control: Element) => {
               const lines: DOMRect[] = [];
-              const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
-              for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-                if (!node.textContent?.trim() || control.contains(node)) continue;
-                const parent = node.parentElement;
-                if (!parent || suppressed(parent) || !parent.checkVisibility({ visibilityProperty: true })) continue;
-                const range = document.createRange();
-                range.selectNodeContents(node);
-                lines.push(...[...range.getClientRects()].filter((rect) => rect.width > 0 && rect.height > 0));
+              for (const label of labels) {
+                const fragments: DOMRect[] = [];
+                const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
+                for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+                  if (!node.textContent?.trim() || control.contains(node)) continue;
+                  const parent = node.parentElement;
+                  if (!parent || suppressed(parent) || !parent.checkVisibility({ visibilityProperty: true })) continue;
+                  const range = document.createRange();
+                  range.selectNodeContents(node);
+                  fragments.push(...[...range.getClientRects()].filter((rect) => rect.width > 0 && rect.height > 0));
+                }
+                const first = fragments.sort((a, b) => a.top - b.top || a.left - b.left)[0];
+                if (first) lines.push(first);
               }
-              return lines.sort((a, b) => a.top - b.top || a.left - b.left)[0] ?? null;
+              const firstTop = Math.min(...lines.map((line) => line.top));
+              return lines.filter((line) => Math.abs(line.top - firstTop) <= 2);
             };
-            const indicatorFor = (control: Element, label: Element) => {
+            const indicatorFor = (control: Element, labels: Element[]) => {
               if (rendered(control)) return control.getBoundingClientRect();
               // A custom control may keep its semantic element visually hidden while
               // drawing the indicator in a small child. Do not use the whole label as
               // a proxy: it would turn a missing indicator into a false pass.
-              const candidates = [label, ...label.querySelectorAll<HTMLElement>("*")]
+              const candidates = labels.flatMap((label) => [label, ...label.querySelectorAll<HTMLElement>("*")])
                 .filter((element) => element !== control && rendered(element))
                 .map((element) => ({ element, rect: element.getBoundingClientRect(), style: getComputedStyle(element) }))
                 .filter(({ element, rect, style }) => !element.textContent?.trim() && rect.width <= 48 && rect.height <= 48 && (parseFloat(style.borderWidth) > 0 || style.backgroundColor !== "rgba(0, 0, 0, 0)"));
               return candidates.sort((a, b) => a.rect.width * a.rect.height - b.rect.width * b.rect.height)[0]?.rect ?? null;
             };
-            for (const control of root.querySelectorAll<Element>(choiceSelector)) {
+            const choices = [root, ...root.querySelectorAll<Element>(choiceSelector)]
+              .filter((element) => element.matches(choiceSelector));
+            for (const control of choices) {
               if (suppressed(control)) continue;
-              const label = labelFor(control);
-              if (!label) continue;
-              const line = firstTextLine(label, control);
-              const indicator = indicatorFor(control, label);
-              if (!line || !indicator) continue;
+              const labels = labelsFor(control);
+              if (!labels.length) continue;
+              const lines = firstTextLines(labels, control);
+              const indicator = indicatorFor(control, labels);
+              if (!lines.length || !indicator) continue;
               checked++;
               const indicatorCenter = (indicator.top + indicator.bottom) / 2;
-              const lineCenter = (line.top + line.bottom) / 2;
-              const difference = Math.abs(indicatorCenter - lineCenter);
+              const differences = lines.map((line) => Math.abs(indicatorCenter - (line.top + line.bottom) / 2));
+              const difference = Math.max(...differences);
+              const lineCenter = lines[0]!.top + lines[0]!.height / 2;
               if (difference > 2) {
                 out.push({
                   element: name(control),

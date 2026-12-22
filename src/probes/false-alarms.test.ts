@@ -315,6 +315,17 @@ test("UI-013 aligns checkbox and radio indicators with the first label line", as
   expect((await measure(custom("margin-top:12px"))).status).toBe("fail");
 });
 
+test("UI-013 handles root-scoped and multi-fragment labels without treating detail as the first line", async () => {
+  await using page = await browser.newPage();
+  const measure = fixtureProbe(page, "UI-013");
+  const aligned = `<span id="title">Choose effect</span> <span id="hint">(optional)</span><div id="choice" role="checkbox" aria-labelledby="title hint" style="display:inline-block;vertical-align:middle;width:16px;height:16px;border:1px solid"></div>`;
+  expect((await measure(aligned, "#choice")).status).toBe("pass");
+  const wrapped = `<span id="title" style="display:inline-block;width:80px">Choose a very long effect name</span> <span id="hint">(optional detail)</span><div id="choice" role="checkbox" aria-labelledby="title hint" style="width:16px;height:16px;border:1px solid;margin-top:12px"></div>`;
+  expect((await measure(wrapped, "#choice")).status).toBe("fail");
+  const separateDetail = `<div style="display:flex;align-items:flex-start;gap:8px"><div id="choice" role="checkbox" aria-labelledby="title hint" style="width:16px;height:16px;border:1px solid"></div><div><span id="title">Choose effect</span><br><span id="hint">Detailed explanation</span></div></div>`;
+  expect((await measure(separateDetail, "#choice")).status).toBe("pass");
+});
+
 test("UI-013 checks enabled controls in busy content but ignores inert content", async () => {
   await using page = await browser.newPage();
   const measure = fixtureProbe(page, "UI-013");
