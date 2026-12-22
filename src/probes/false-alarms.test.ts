@@ -101,12 +101,43 @@ test("UI-226 tests the actual scroller when the viewport cannot scroll", async (
       await page.setContent(`<style>html,body{overflow:${overflow};height:100%;margin:0}main{height:100%;overflow:auto}article{height:2000px;width:200px}</style><main><article>Fixed width</article></main>`);
       expect((await run()).status).toBe("pass");
       await page.setContent(`<style>html,body{overflow:${overflow};height:100%;margin:0}main{height:100%;overflow:auto}</style><main><article>Short content</article></main>`);
-      expect((await run()).status).toBe("not-verified");
+      expect((await run()).status).toBe("fail");
       await page.setContent(`<style>html,body{overflow:${overflow};height:100%;margin:0}main{height:100%;overflow:auto}</style><main>${"Text ".repeat(10000)}</main>`);
-      expect((await run()).status).toBe("not-verified");
+      expect((await run()).status).toBe("fail");
     }
     await page.setContent('<style>main{height:2000px}</style><main>Scrolling page</main>');
     expect((await run()).status).toBe("fail");
+  } finally { await classic.close(); }
+});
+
+test("UI-001 distinguishes compensated empty padding from visible overflow", async () => {
+  const panel = (contents: string, extra = "") => `<nav style="width:200px"><ol style="box-sizing:content-box;overflow:hidden;list-style:none;padding:2px 2px 2px 6px;margin:-2px -2px -2px -6px;width:100%">${contents}</ol></nav>${extra}`;
+  expect((await runProbe(panel('<li>Home</li>'), false, "UI-001")).status).toBe("pass");
+  expect((await runProbe(panel('<li><button style="width:210px">Action</button></li>'), false, "UI-001")).status).toBe("fail");
+  expect((await runProbe(panel('<li>Home</li>', '<style>ol{background:red}</style>'), false, "UI-001")).status).toBe("fail");
+  await using page = await browser.newPage();
+  await page.setContent(panel('<li>Home</li>') + '<div style="width:600px">Page overflow</div>');
+  const probe = allProbes.find((item) => item.id === "UI-001")!;
+  const result = await probe.run({ page, scope: page.locator("body"), mode: "page", stepped: false });
+  expect(result.status).toBe("fail");
+  if (result.status === "fail") expect(result.findings.some((finding) => finding.element === "html")).toBe(true);
+});
+
+test("UI-226 measures every visible child and ignores unconstrained auto containers", async () => {
+  const classic = await chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"], args: ["--disable-features=OverlayScrollbar,FluentOverlayScrollbar"] });
+  try {
+    const page = await classic.newPage();
+    const probe = allProbes.find((item) => item.id === "UI-226")!;
+    const run = () => probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false });
+    const html = (stable: boolean) => `<style>html,body{overflow:hidden;height:100%;margin:0}main{height:100%;overflow:auto;scrollbar-gutter:${stable ? "stable" : "auto"}}.fixed{width:200px;height:20px}.fluid{height:2000px}</style><main><div class="fixed">Fixed</div><div class="fluid">Fluid</div></main>`;
+    await page.setContent(html(false));
+    expect((await run()).status).toBe("fail");
+    await page.setContent(html(false).replace('<div class="fluid">Fluid</div>', '<div style="display:contents"><div class="fluid">Fluid</div></div>'));
+    expect((await run()).status).toBe("fail");
+    await page.setContent(html(true));
+    expect((await run()).status).toBe("pass");
+    await page.setContent('<style>html,body{overflow:hidden;height:100%;margin:0}main{overflow:auto}</style><main><div>Unconstrained</div></main>');
+    expect((await run()).status).toBe("not-applicable");
   } finally { await classic.close(); }
 });
 

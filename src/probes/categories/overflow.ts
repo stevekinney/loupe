@@ -260,13 +260,13 @@ const probeList: Probe[] = [
             /** The right edge of the content that flows inside `element`, ignoring out-of-flow children such as badges and menus. */
             const contentRight = (element: HTMLElement) => {
               let max = -Infinity;
-              const visit = (node: Node) => {
+              const visit = (node: Node, clipRight = Infinity) => {
                 if (node.nodeType === Node.TEXT_NODE) {
                   if (!node.textContent?.trim()) return;
                   const range = document.createRange();
                   range.selectNodeContents(node);
                   for (const line of range.getClientRects())
-                    if (line.width > 0) max = Math.max(max, line.right);
+                    if (line.width > 0) max = Math.max(max, Math.min(line.right, clipRight));
                   return;
                 }
                 if (!(
@@ -281,10 +281,23 @@ const probeList: Probe[] = [
                 )
                   return;
                 const rect = node.getBoundingClientRect();
-                if (rect.width > 0) max = Math.max(max, rect.right);
+                const paddingLeft = parseFloat(style.paddingLeft), paddingRight = parseFloat(style.paddingRight);
+                const compensated = node instanceof HTMLElement && style.overflowX !== "visible" &&
+                  paddingRight > 0 && Math.abs(parseFloat(style.marginRight) + paddingRight) < 0.01 &&
+                  Math.abs(parseFloat(style.marginLeft) + paddingLeft) < 0.01 &&
+                  style.backgroundColor === "rgba(0, 0, 0, 0)" && style.backgroundImage === "none" &&
+                  style.borderRightStyle === "none" && style.boxShadow === "none";
+                if (compensated) {
+                  // Only the transparent, compensated padding is empty. Measure
+                  // the visible descendants within the clipping edge instead.
+                  const limit = Math.min(clipRight, rect.left + node.clientLeft + node.clientWidth);
+                  for (const child of node.childNodes) visit(child, limit);
+                  return;
+                }
+                if (rect.width > 0) max = Math.max(max, Math.min(rect.right, clipRight));
                 // A child that clips or scrolls its own overflow contains it.
                 if (style.overflowX !== "visible") return;
-                for (const child of node.childNodes) visit(child);
+                for (const child of node.childNodes) visit(child, clipRight);
               };
               for (const child of element.childNodes) visit(child);
               return max;
