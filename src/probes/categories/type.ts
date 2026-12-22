@@ -597,7 +597,7 @@ export const probes: Probe[] = [
       reason:
         "The budget is per page (at most 6 distinct size and weight pairs). The defect stage is a single card that holds only 5 pairs, under the budget, so a stage-sized scope cannot exceed it.",
     },
-    async run({ scope }) {
+    async run({ scope, typeHierarchyLimit }) {
       const out = await scope.evaluate((root) => {
         const shown = (element: Element) =>
           getComputedStyle(element).visibility !== "hidden" &&
@@ -624,19 +624,22 @@ export const probes: Probe[] = [
           status: "not-applicable",
           reason: "No visible text in scope.",
         };
-      const offenders = out.filter((region) => region.pairs.length > 6);
+      const limit = typeHierarchyLimit ?? 6;
+      const offenders = out.filter((region) => region.pairs.length > limit);
+      const measured = out.map((region) => `${region.name}: ${region.pairs.length} distinct font-size/weight pairs`).join("; ");
+      const source = typeHierarchyLimit === undefined ? "" : " (ui.rules.md)";
       return offenders.length > 0
         ? {
             status: "fail",
             findings: [
               {
-                message: offenders
-                  .map((region) => `${region.name}: ${region.pairs.length} distinct font-size/weight pairs > 6 (${region.pairs.join(", ")})`)
+                message: (typeHierarchyLimit === undefined ? "" : `${measured}; limit ${limit}${source}; `) + offenders
+                  .map((region) => `${region.name}: ${region.pairs.length} distinct font-size/weight pairs > ${limit}${source} (${region.pairs.join(", ")})`)
                   .join("; "),
               },
             ],
           }
-        : { status: "pass" };
+        : typeHierarchyLimit === undefined ? { status: "pass" } : { status: "pass", note: `${measured}; limit ${limit}${source}` };
     },
   },
   {
