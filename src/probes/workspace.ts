@@ -44,6 +44,27 @@ export function checkDestinations(root: Element): ProbeResult {
       bar.closest('footer, [role="contentinfo"], [role="dialog"], article')
     )
       continue;
+    if (bar.matches('nav, [role="navigation"]') && !bar.matches('[role="tablist"]')) {
+      const label = bar.getAttribute("aria-label") ||
+        (bar.getAttribute("aria-labelledby") ?? "")
+          .split(/\s+/)
+          .map((id) => document.getElementById(id)?.textContent ?? "")
+          .join(" ")
+          .trim();
+      const groups = Array.from(bar.querySelectorAll<HTMLElement>("[role=radiogroup]")).filter(
+        (group) => visible(group) && !group.closest("form"),
+      );
+      const destinations = Array.from(bar.querySelectorAll(actions)).some((choice) =>
+        visible(choice) && choice.matches('a[href], [role="link"], [role="tab"]'),
+      );
+      if (label && groups.length > 0 && !destinations) {
+        tested = true;
+        findings.push({
+          element: "nav",
+          message: `Named navigation "${label.slice(0, 60)}" contains only radio-style choices. Use links or tabs for destinations so the current view and navigation semantics are explicit.`,
+        });
+      }
+    }
     const choices = Array.from(bar.querySelectorAll(actions)).filter(visible);
     if (choices.length < 2) continue;
     tested = true;
