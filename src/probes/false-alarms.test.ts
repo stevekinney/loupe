@@ -414,7 +414,7 @@ test("UI-004 distinguishes overhanging scroll padding from a clipped line", asyn
   const frame = (offset: number, sibling = "") =>
     `<div style="height:60px;overflow:clip">
       <div style="height:40px;overflow:auto">First<br>Second<br>Third</div>
-      <nav><div style="height:20px;overflow-x:auto;padding-block:5px;margin-block:-5px">
+      <nav style="display:flex;flex-direction:column"><div style="height:20px;overflow-x:auto;padding-block:5px;margin-block:-5px">
         <div style="font:16px/20px sans-serif;transform:translateY(${offset}px)">Home</div>
       </div></nav>${sibling}
     </div>`;
