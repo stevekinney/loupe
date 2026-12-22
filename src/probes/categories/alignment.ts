@@ -207,6 +207,17 @@ export const probes: Probe[] = [
             texts = textNodesOf(neighbour);
             after = neighbour === next;
           }
+          // A clipped accessible name still has a full-sized text Range.
+          // It cannot supply a visible baseline for an icon-only action.
+          texts = texts.filter(text => {
+            for (let node = text.parentElement; node && node !== owner; node = node.parentElement) {
+              const style = getComputedStyle(node);
+              const rect = node.getBoundingClientRect();
+              if (rect.width <= 1 && rect.height <= 1 &&
+                (style.overflow === "hidden" || style.clipPath === "inset(50%)")) return false;
+            }
+            return true;
+          });
           if (texts.length === 0) continue;
           const target = (after ? texts[0] : texts[texts.length - 1])!;
           const range = document.createRange();
@@ -319,6 +330,19 @@ export const probes: Probe[] = [
             };
             const column = boxes.every((box, i) => !i || box.top >= boxes[i - 1]!.bottom - 1);
             const row = boxes.every((box, i) => !i || box.left >= boxes[i - 1]!.right - 1);
+            // A named sublist can have a section gap before it. Require a
+            // repeated pattern, identical link padding and aligned side insets.
+            if (column && parent.closest('nav,[role="navigation"]')) {
+              const sections = items.map(item =>
+                item.children.length === 1 &&
+                item.firstElementChild?.matches('ul[aria-label],ol[aria-label],[role="list"][aria-label]') &&
+                !Array.from(item.childNodes).some(n => n.nodeType === Node.TEXT_NODE && n.textContent?.trim()));
+              const gap = values[sections.indexOf(true)]?.[0];
+              const base = values[sections.indexOf(false)];
+              if (sections.filter(Boolean).length >= 2 && base && gap && parseFloat(gap) > parseFloat(base[0]!) &&
+                values.every((tuple, i) => tuple.every((value, side) =>
+                  value === (sections[i] && side === 0 ? gap : base[side])))) continue;
+            }
             if (!(column && balanced(0, 2)) && !(row && balanced(3, 1))) {
               findings.push({
                 message: `${items.length} sibling items have ${tuples.size} distinct padding tuples (${[...tuples.keys()].join(" | ")}), expected exactly 1`,

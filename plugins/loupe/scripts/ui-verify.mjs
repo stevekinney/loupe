@@ -1724,7 +1724,7 @@ var defects_default = [
     fix: "One padding value for every item in the list.",
     detection: {
       tier: "dom",
-      check: "Compare computed padding on sibling items. Two matching outer caps may finish a row or column when every internal seam and cross-axis inset agrees. In a two-row navigation bar compare the visible starts of the rows, including icons.",
+      check: "Compare computed padding on sibling items. Two matching outer caps may finish a row or column when every internal seam and cross-axis inset agrees. Repeated named navigation sublists can share a section gap if their side insets match the links. In a two-row navigation bar compare the visible starts of the rows, including icons.",
       threshold: "One padding tuple after accounting for symmetric outer caps. Report a single shifted interior or outer edge. Allow at most 2px between visible navigation row starts.",
       question: null,
       alternatives: []
@@ -4816,7 +4816,7 @@ var defects_default = [
     detection: {
       tier: "dom",
       check: "Edit a field at 375x812. Rotate to 812x375 and back. Check the main landmark. Inspect CSS for `orientation\\s*:\\s*(portrait|landscape)` blocks that set display:none or visibility:hidden, and markup text matching /rotate (your )?(device|phone|screen)/i. Verify unsaved text and numbers survive both changes. Never report field values.",
-      threshold: "At 812x375 the main content's bounding rect has width and height > 0, document.body.innerText has no match for /rotate (your )?(device|phone|screen)/i, and the page text length is within 10% of the portrait run's (the 10% figure is a heuristic for hidden content). Conforms to WCAG 1.3.4 Orientation. Losing an in-progress edit also fails.",
+      threshold: "At 812x375 the main content's bounding rect has width and height > 0, document.body.innerText has no match for /rotate (your )?(device|phone|screen)/i, and the page text length is within 10% of the portrait run's or grows while preserving the entire portrait text. The length comparison is a heuristic for hidden content. Losing an in-progress edit also fails.",
       question: null,
       alternatives: [
         "axe-core: css-orientation-lock (run in the landscape viewport; catches CSS transforms that lock orientation)"
@@ -6776,6 +6776,15 @@ var probes2 = [
             texts = textNodesOf(neighbour);
             after = neighbour === next;
           }
+          texts = texts.filter((text) => {
+            for (let node = text.parentElement;node && node !== owner; node = node.parentElement) {
+              const style = getComputedStyle(node);
+              const rect = node.getBoundingClientRect();
+              if (rect.width <= 1 && rect.height <= 1 && (style.overflow === "hidden" || style.clipPath === "inset(50%)"))
+                return false;
+            }
+            return true;
+          });
           if (texts.length === 0)
             continue;
           const target = after ? texts[0] : texts[texts.length - 1];
@@ -6864,6 +6873,13 @@ var probes2 = [
             };
             const column = boxes.every((box, i) => !i || box.top >= boxes[i - 1].bottom - 1);
             const row = boxes.every((box, i) => !i || box.left >= boxes[i - 1].right - 1);
+            if (column && parent.closest('nav,[role="navigation"]')) {
+              const sections = items.map((item) => item.children.length === 1 && item.firstElementChild?.matches('ul[aria-label],ol[aria-label],[role="list"][aria-label]') && !Array.from(item.childNodes).some((n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim()));
+              const gap = values[sections.indexOf(true)]?.[0];
+              const base = values[sections.indexOf(false)];
+              if (sections.filter(Boolean).length >= 2 && base && gap && parseFloat(gap) > parseFloat(base[0]) && values.every((tuple, i) => tuple.every((value, side) => value === (sections[i] && side === 0 ? gap : base[side]))))
+                continue;
+            }
             if (!(column && balanced(0, 2)) && !(row && balanced(3, 1))) {
               findings.push({
                 message: `${items.length} sibling items have ${tuples.size} distinct padding tuples (${[...tuples.keys()].join(" | ")}), expected exactly 1`,
@@ -13548,7 +13564,9 @@ var probes8 = [
           });
         if (portrait.length > 0) {
           const drop = Math.abs(landscape.length - portrait.length) / portrait.length;
-          if (drop > 0.1)
+          const normalized = (text) => text.replace(/\s+/g, " ").trim();
+          const addition = landscape.length > portrait.length && normalized(landscape.text).includes(normalized(portrait.text));
+          if (drop > 0.1 && !addition)
             findings.push({
               message: `landscape text length ${landscape.length} differs from portrait ${portrait.length} by ${(drop * 100).toFixed(0)}% (limit 10%)`,
               element: "body"

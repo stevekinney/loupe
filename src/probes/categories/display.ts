@@ -1177,7 +1177,13 @@ export const probes: Probe[] = [
         if (portrait.length > 0) {
           const drop =
             Math.abs(landscape.length - portrait.length) / portrait.length;
-          if (drop > 0.1)
+          // A wider layout can add navigation around the same content.
+          // Require the portrait text to survive, including repetitions and
+          // order, before accepting an increase beyond the normal tolerance.
+          const normalized = (text: string) => text.replace(/\s+/g, " ").trim();
+          const addition = landscape.length > portrait.length &&
+            normalized(landscape.text).includes(normalized(portrait.text));
+          if (drop > 0.1 && !addition)
             findings.push({
               message: `landscape text length ${landscape.length} differs from portrait ${portrait.length} by ${(drop * 100).toFixed(0)}% (limit 10%)`,
               element: "body",

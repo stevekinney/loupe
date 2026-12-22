@@ -410,6 +410,15 @@ test("UI-301 finds a first line under a mask without moving the scroll position"
   } finally { await page.close(); }
 });
 
+test("UI-012 compares the insets of navigation groups separately from their links", async () => {
+  const group = (top: number, side = 0) => `<li style="padding:${top}px ${side}px 0"><ul aria-label="Section"><li>Open</li></ul></li>`;
+  const list = (last: string) => `<nav><ul><li>Home</li>${group(12)}${last}</ul></nav>`;
+  expect((await runProbe(list(group(12)), false, "UI-012")).status).toBe("pass");
+  expect((await runProbe(list(group(16)), false, "UI-012")).status).toBe("fail");
+  expect((await runProbe(list(group(12, 8)), false, "UI-012")).status).toBe("fail");
+  expect((await runProbe(list('<li style="padding-top:12px">Shifted</li>'), false, "UI-012")).status).toBe("fail");
+});
+
 test("UI-012 allows balanced outer caps but catches an interior inset mismatch", async () => {
   const balanced = insetList(
     `<li style="padding:8px 8px 2px">One</li><li style="padding:2px 8px 8px">Two</li>`,
@@ -487,6 +496,13 @@ test("UI-061 does not mistake a static singular list item for an empty state", a
   expect(
     await runProbe("<ul><li>No router.</li><li>Settings</li></ul>", false, "UI-061"),
   ).toEqual({ status: "not-applicable", reason: "No empty list or collection in scope." });
+});
+
+test("UI-220 recognizes additive reflow without hiding a missing portrait instruction", async () => {
+  const view = (preserve: boolean) => `<style>@media (max-width:500px){nav{display:none}} @media (min-width:501px){.keep{display:${preserve ? "block" : "none"}}}</style>
+    <nav>Overview Projects Support Organization Billing</nav><main><p>Project</p><p class="keep">Approve the estimate</p></main>`;
+  expect((await runProbe(view(true), false, "UI-220")).status).toBe("pass");
+  expect((await runProbe(view(false), false, "UI-220")).status).toBe("fail");
 });
 
 test("UI-220 allows reachable content inside a full-window fixed stage", async () => {
@@ -3354,6 +3370,12 @@ test("UI-014 measures visible labels without clipped screen reader punctuation",
   expect((await runProbe(control(5), false, "UI-014")).status).toBe("fail");
   const unboxed = control(5).replaceAll(/(All|19)/g, '<span style="display:contents">$1</span>');
   expect((await runProbe(unboxed, false, "UI-014")).status).toBe("fail");
+});
+
+test("UI-011 compares painted captions and leaves clipped accessible names out of alignment", async () => {
+  const button = (css: string) => `<button style="display:flex;align-items:center"><svg width="16" height="16"></svg><span style="position:relative;top:5px;${css}">Search</span></button>`;
+  expect((await runProbe(button("position:absolute;overflow:hidden;width:1px;height:1px;clip-path:inset(50%)"), false, "UI-011")).status).toBe("not-applicable");
+  expect((await runProbe(button(""), false, "UI-011")).status).toBe("fail");
 });
 
 test("UI-011 does not pair an icon-only action with a neighboring action's text", async () => {
