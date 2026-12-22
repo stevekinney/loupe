@@ -88,8 +88,9 @@ test("UI-038 measures marks inside a focusable panel and a labelled chart withou
   const chart = '<span role="img" aria-label="Started 6ms in, took 1ms" style="display:block;width:110px;height:8px;background:#222"><span style="display:block;width:38%;height:100%;background:white"></span></span>';
   const read = async (markup: string) => (await runProbe(panel(markup), false, "UI-038")).status;
   expect(await read("Needs you" + dot)).toBe("pass");
-  expect(await read(`<button>${dot}</button>`)).toBe("fail");
-  expect(await read(`<button>Step 1${chart}</button>`)).toBe("pass");
+  expect(await read(`<button style="background:#222">${dot}</button>`)).toBe("fail");
+  expect(await read(`<button style="background:#222">Step 1${chart}</button>`)).toBe("pass");
+  expect(await read(`<button style="background:white">Step 1${chart}</button>`)).toBe("fail");
   expect(await read(chart.replace('role="img"', 'role="button"'))).toBe("fail");
   expect(await read(chart.replace('height:8px', 'height:80px'))).toBe("fail");
   expect(await read(chart.replace('<span style=', '<span tabindex="0" style='))).toBe("fail");
