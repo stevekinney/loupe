@@ -291,3 +291,24 @@ for (const existingDialog of ["", '<dialog open><button>Cancel</button></dialog>
     expect(JSON.stringify(result)).toContain("Focus moved");
   });
 }
+
+test("UI-110 never retargets a burst from Save to Save a copy", async () => {
+  const page = await browser.newPage();
+  try {
+    await page.setContent(`<button onclick="this.disabled=true">Save</button>
+      <button onclick="this.textContent='Unwanted copy'">Save a copy</button>`);
+    const result = await allProbes.find((probe) => probe.id === "UI-110")!.run({
+      page, scope: page.locator("body"), mode: "fixture",
+    });
+    expect(await page.getByText("Unwanted copy").count()).toBe(0);
+    expect(result.status).toBe("not-verified");
+  } finally {
+    await page.close();
+  }
+});
+
+test("UI-110 retains a pile-up finding even if the burst ends early", async () => {
+  const result = await runProbe("UI-110", `<button onclick="this.disabled=true;document.querySelector('section').hidden=false">Save</button>
+    <section hidden>${Array.from({length:4}, (_,i) => `<div role="alert" style="position:fixed;right:0;top:${i*32}px">Problem ${i}</div>`).join("")}</section>`);
+  expect(result.status).toBe("fail");
+});
