@@ -2722,11 +2722,28 @@ for (const id of ["UI-297", "UI-298"] as const)
       expect((await measure(id, behind[id] + layer)).status).toBe(expected);
     });
 
-test("UI-177 passes a toggle that opens under the pointer and closes on a click", async () => {
+test("UI-177 fails a toggle that the keyboard can't reach, and never presses what takes the focus from one", async () => {
+  const flip = `onclick="const open = this.getAttribute('aria-expanded') !== 'true'; this.setAttribute('aria-expanded', open); document.getElementById('totals').hidden = !open"`;
+  const toggle = (tag: string, rest: string) => `${heard}<${tag} aria-expanded="false" aria-controls="totals" ${flip} ${rest}>Totals</${tag}><p id="totals" hidden>12</p>`;
+  expect(await measure("UI-177", toggle("div", 'role="button"'))).toMatchObject({
+    status: "fail",
+    findings: [{ message: expect.stringContaining("can't take the keyboard focus") }],
+  });
+  const moved = await visit("UI-177", `${toggle("button", `type="button" onfocus="document.getElementById('save').focus()"`)}<button type="button" id="save">Save</button>`, presses);
+  expect({ seen: moved.seen, result: moved.results[0] }).toEqual({
+    seen: ["Totals"],
+    result: { status: "pass", note: "1 disclosure was not measured: 1 passing the focus on to another control." },
+  });
+});
+
+test.each([
+  ["closes on a click", "show(card.hidden)"],
+  ["stays open on a click", "show(event.detail > 0 || card.hidden)"],
+])("UI-177 passes a toggle that opens under the pointer and %s", async (_, click) => {
   expect(
     await measure("UI-177", `<button type="button" aria-expanded="false" aria-controls="card">Profile</button><p id="card" hidden>Ada</p><script>
       const button = document.querySelector("button"), show = (open) => { button.setAttribute("aria-expanded", open); card.hidden = !open };
-      button.onpointerenter = () => show(true); button.onclick = () => show(card.hidden);
+      button.onpointerenter = () => show(true); button.onclick = (event) => ${click};
     </script>`),
   ).toEqual({ status: "pass" });
 });

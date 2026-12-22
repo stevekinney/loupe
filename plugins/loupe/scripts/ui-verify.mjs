@@ -524,8 +524,16 @@ function installGuard(element, config) {
     },
     center: () => element.scrollIntoView({ block: "center", behavior: "instant" }),
     focus() {
+      let taken = false;
+      const take = () => {
+        taken = true;
+      };
+      element.addEventListener("focus", take, true);
       element.focus();
-      return hasFocus();
+      element.removeEventListener("focus", take, true);
+      if (hasFocus())
+        return;
+      return taken ? "passing the focus on to another control" : "unable to take the keyboard focus";
     },
     listen() {
       for (const name of events)
@@ -574,14 +582,15 @@ async function pressToggle(page, toggle, method, options) {
     if (unsafe)
       return unsafe;
     if (method === "Enter") {
-      if (!await guard.evaluate((held) => held.focus()))
-        return covered;
+      const unfocused = await guard.evaluate((held) => held.focus());
+      if (unfocused)
+        return unfocused;
       await page.evaluate(nextFrames);
       const changed = await refusal();
       if (changed)
         return changed;
       if (!await guard.evaluate((held) => held.hasFocus()))
-        return covered;
+        return "passing the focus on to another control";
       await options.beforePress?.();
       await guard.evaluate((held) => held.listen());
       await page.keyboard.press("Enter");
@@ -14809,10 +14818,10 @@ var probeList = [
           skipFor(refusal);
           continue;
         }
-        exercised++;
-        let notDisclosure = false;
         if (!handle)
           continue;
+        exercised++;
+        let notDisclosure = false;
         const read = () => handle.evaluate((element) => {
           const id = element.getAttribute("aria-controls")?.trim() || null;
           const targets = (id ?? "").split(/\s+/).filter(Boolean).map((one) => document.getElementById(one));
@@ -14832,12 +14841,19 @@ var probeList = [
         const label = (await toggle.getAttribute("aria-label") ?? await toggle.textContent() ?? "").trim().slice(0, 30);
         for (const method of ["click", "Enter"]) {
           let before = await read();
+          const resting = before.expanded;
           const refused = await pressToggle(page, handle, method, {
             contentOnly: false,
             beforePress: async () => {
               before = await read();
             }
           });
+          if (refused === "unable to take the keyboard focus") {
+            findings.push({
+              message: `"${label}" can't take the keyboard focus, so Enter never reaches it`
+            });
+            break;
+          }
           if (refused) {
             skipFor(refused);
             notDisclosure = method === "click";
@@ -14848,7 +14864,7 @@ var probeList = [
             const problems = [];
             if (state.expanded !== "true" && state.expanded !== "false")
               problems.push(`aria-expanded is ${state.expanded}`);
-            else if (state.expanded === before.expanded)
+            else if (state.expanded === before.expanded && before.expanded === resting)
               problems.push(`aria-expanded stayed "${state.expanded}" after ${method}`);
             if (state.controls && !state.targetFound)
               problems.push(`aria-controls="${state.controls}" matches no element`);

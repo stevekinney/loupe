@@ -36,6 +36,8 @@ export type Refusal =
   | "a submit button"
   | "in navigation, a menu or a toolbar"
   | "covered, or with no clear spot to press"
+  | "unable to take the keyboard focus"
+  | "passing the focus on to another control"
   | "gone or replaced by the time it was pressed";
 
 export type PressOptions = {
@@ -51,7 +53,8 @@ type Guard = {
   pick(): { x: number; y: number } | null;
   isClear(x: number, y: number): boolean;
   center(): void;
-  focus(): boolean;
+  /** Undefined when the toggle has the focus afterwards. */
+  focus(): Refusal | undefined;
   hasFocus(): boolean;
   listen(): void;
   /** Stops listening. Returns why the press did not reach the toggle, or undefined when it did. */
@@ -213,8 +216,17 @@ function installGuard(
     center: () =>
       element.scrollIntoView({ block: "center", behavior: "instant" }),
     focus() {
+      let taken = false;
+      const take = () => {
+        taken = true;
+      };
+      element.addEventListener("focus", take, true);
       (element as HTMLElement).focus();
-      return hasFocus();
+      element.removeEventListener("focus", take, true);
+      if (hasFocus()) return undefined;
+      return taken
+        ? "passing the focus on to another control"
+        : "unable to take the keyboard focus";
     },
     listen() {
       for (const name of events) addEventListener(name, check, true);
@@ -280,11 +292,13 @@ export async function pressToggle(
     const unsafe = await refusal();
     if (unsafe) return unsafe;
     if (method === "Enter") {
-      if (!(await guard.evaluate((held) => held.focus()))) return covered;
+      const unfocused = await guard.evaluate((held) => held.focus());
+      if (unfocused) return unfocused;
       await page.evaluate(nextFrames);
       const changed = await refusal();
       if (changed) return changed;
-      if (!(await guard.evaluate((held) => held.hasFocus()))) return covered;
+      if (!(await guard.evaluate((held) => held.hasFocus())))
+        return "passing the focus on to another control";
       await options.beforePress?.();
       await guard.evaluate((held) => held.listen());
       await page.keyboard.press("Enter");

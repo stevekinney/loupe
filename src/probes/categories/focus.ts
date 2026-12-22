@@ -1155,9 +1155,9 @@ const probeList: Probe[] = [
           skipFor(refusal);
           continue;
         }
+        if (!handle) continue;
         exercised++;
         let notDisclosure = false;
-        if (!handle) continue;
         // From here on only this element counts. The toggle at this position can be another one after a press.
         const read = () =>
           handle.evaluate((element) => {
@@ -1197,12 +1197,19 @@ const probeList: Probe[] = [
           .slice(0, 30);
         for (const method of ["click", "Enter"] as const) {
           let before = await read();
+          const resting = before.expanded;
           const refused = await pressToggle(page, handle, method, {
             contentOnly: false,
             beforePress: async () => {
               before = await read();
             },
           });
+          if (refused === "unable to take the keyboard focus") {
+            findings.push({
+              message: `"${label}" can't take the keyboard focus, so Enter never reaches it`,
+            });
+            break;
+          }
           if (refused) {
             skipFor(refused);
             // After a click that was measured, the finding or the pass from it still stands.
@@ -1215,7 +1222,12 @@ const probeList: Probe[] = [
             const problems: string[] = [];
             if (state.expanded !== "true" && state.expanded !== "false")
               problems.push(`aria-expanded is ${state.expanded}`);
-            else if (state.expanded === before.expanded)
+            // Arriving there may have opened it, as a menu that follows the pointer does. A click may then close it or
+            // keep it open, so only a press that found it as it was has to change it.
+            else if (
+              state.expanded === before.expanded &&
+              before.expanded === resting
+            )
               problems.push(
                 `aria-expanded stayed "${state.expanded}" after ${method}`,
               );
