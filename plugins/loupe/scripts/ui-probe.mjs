@@ -8596,7 +8596,7 @@ var probes4 = [
             const surround = opaqueSurface(element.parentElement);
             if (surround !== null && surround < 0.18) {
               const box = element.getBoundingClientRect();
-              if (element.matches('span[aria-hidden="true"]:empty') && !element.closest('button, a[href], input, select, textarea, [role="button"], [tabindex]') && box.width > 0 && box.width === box.height && box.width <= parseFloat(style.fontSize) && [style.borderTopLeftRadius, style.borderTopRightRadius, style.borderBottomLeftRadius, style.borderBottomRightRadius].every((radius) => radius.endsWith("%") ? parseFloat(radius) >= 50 : parseFloat(radius) >= box.width / 2)) {
+              if (element.matches('span[aria-hidden="true"]:empty') && !element.matches('[role="button"], [tabindex]') && (element.parentElement?.matches('[role="img"][aria-label]') || !element.closest('button, a[href], input, select, textarea, [role="button"], [tabindex]')) && box.width > 0 && box.width === box.height && box.width <= parseFloat(style.fontSize) && [style.borderTopLeftRadius, style.borderTopRightRadius, style.borderBottomLeftRadius, style.borderBottomRightRadius].every((radius) => radius.endsWith("%") ? parseFloat(radius) >= 50 : parseFloat(radius) >= box.width / 2)) {
                 indicators++;
                 continue;
               }
@@ -11878,7 +11878,25 @@ var probes8 = [
                   continue;
                 const range = document.createRange();
                 range.selectNodeContents(node);
-                boxes.push(...range.getClientRects());
+                for (const text of range.getClientRects()) {
+                  let { left, right, top, bottom } = text;
+                  for (let inner = child;inner && inner !== bar; inner = inner.parentElement) {
+                    const css = getComputedStyle(inner);
+                    if (css.display === "contents")
+                      continue;
+                    const frame = inner.getBoundingClientRect();
+                    if (css.overflowX !== "visible") {
+                      left = Math.max(left, frame.left + inner.clientLeft);
+                      right = Math.min(right, frame.left + inner.clientLeft + inner.clientWidth);
+                    }
+                    if (css.overflowY !== "visible") {
+                      top = Math.max(top, frame.top + inner.clientTop);
+                      bottom = Math.min(bottom, frame.top + inner.clientTop + inner.clientHeight);
+                    }
+                  }
+                  if (right > left && bottom > top)
+                    boxes.push(new DOMRect(left, top, right - left, bottom - top));
+                }
               }
               if (child.matches('button, input, select, textarea, img, svg, canvas, video, [role="button"]'))
                 boxes.push(child.getBoundingClientRect());
@@ -27068,7 +27086,10 @@ var probes24 = [
             continue;
           const style = getComputedStyle(element);
           const chrome = element.closest("header, nav, footer, [role=banner], [role=navigation], [role=contentinfo]");
-          const nested = chrome?.closest("main, article, section, aside, dialog, [role=main], [role=region], [role=dialog]");
+          const sidebar = chrome?.closest("aside");
+          const main = sidebar?.parentElement?.querySelector("main, [role=main]");
+          const shellNavigation = main && !sidebar?.contains(main) && chrome?.matches("nav, [role=navigation]");
+          const nested = chrome?.closest("main, article, section, dialog, [role=main], [role=region], [role=dialog]") || sidebar && !shellNavigation;
           const pairs = chrome && !nested ? shell : content;
           pairs.add(`${style.fontSize} / ${style.fontWeight}`);
         }
