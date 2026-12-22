@@ -683,12 +683,32 @@ export const probes: Probe[] = [
                 }
                 return false;
               })();
+              // A small bar painted within a labelled chart is data, even if the
+              // whole chart belongs to a selectable row. Its track and any
+              // focusable descendants still get their own surface checks.
+              const chart = element.parentElement;
+              if (
+                chart?.matches('span[role="img"][aria-label]') &&
+                chart.getAttribute("aria-label")?.trim() &&
+                element.matches('span:empty:not([tabindex], [role], [contenteditable], [onclick])')
+              ) {
+                const track = chart.getBoundingClientRect();
+                if (
+                  track.height > 0 && track.height <= parseFloat(style.fontSize) &&
+                  track.width > track.height && box.width > 0 &&
+                  box.left >= track.left && box.right <= track.right &&
+                  box.top === track.top && box.bottom === track.bottom
+                ) {
+                  indicators++;
+                  continue;
+                }
+              }
               if (
                 element.matches('span[aria-hidden="true"]:empty') &&
                 linkText &&
                 !element.matches('[role="button"], [tabindex]') &&
                 (element.parentElement?.matches('[role="img"][aria-label]') ||
-                  !element.closest('button, input, select, textarea, [role="button"], [tabindex]')) &&
+                  !element.closest('button, input, select, textarea, [role="button"], [tabindex]:not([role="tabpanel"])')) &&
                 box.width > 0 && box.width === box.height && box.width <= parseFloat(style.fontSize) &&
                 [style.borderTopLeftRadius, style.borderTopRightRadius, style.borderBottomLeftRadius, style.borderBottomRightRadius]
                   .every(radius => radius.endsWith("%") ? parseFloat(radius) >= 50 : parseFloat(radius) >= box.width / 2)
@@ -705,7 +725,7 @@ export const probes: Probe[] = [
           return { findings, seen, indicators };
         });
         if (!out.findings.length && out.indicators)
-          return { status: "pass", note: "Measured bright decorative status dots on dark surfaces (" + out.indicators + ")." };
+          return { status: "pass", note: "Measured bright status dots or chart marks on dark surfaces (" + out.indicators + ")." };
         return verdict(
           out.findings,
           out.seen,

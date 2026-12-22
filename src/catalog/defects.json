@@ -564,7 +564,7 @@
     "fix": "Build every component from theme tokens.",
     "detection": {
       "tier": "dom",
-      "check": "Call `page.emulateMedia({ colorScheme: 'dark' })`, load each page, then walk all visible elements except `img`, `video`, `canvas` and `svg`. Flag any element with an opaque computed `background-color` of high luminance on a page whose body background is dark.",
+      "check": "Call `page.emulateMedia({ colorScheme: 'dark' })`, load each page, then walk all visible elements except `img`, `video`, `canvas` and `svg`. Measure opaque backgrounds against their surrounding dark surface. Count small decorative status dots and data bars contained in thin, labelled chart tracks separately from widget backgrounds.",
       "threshold": "Zero visible elements with an opaque background of relative luminance >= 0.5 while the body background has relative luminance < 0.18 (this cutoff is a judgment cutoff for near-white surfaces; widgets inside iframes need their own page run).",
       "question": null,
       "alternatives": [

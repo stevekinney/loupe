@@ -572,7 +572,7 @@ var defects_default = [
     fix: "Build every component from theme tokens.",
     detection: {
       tier: "dom",
-      check: "Call `page.emulateMedia({ colorScheme: 'dark' })`, load each page, then walk all visible elements except `img`, `video`, `canvas` and `svg`. Flag any element with an opaque computed `background-color` of high luminance on a page whose body background is dark.",
+      check: "Call `page.emulateMedia({ colorScheme: 'dark' })`, load each page, then walk all visible elements except `img`, `video`, `canvas` and `svg`. Measure opaque backgrounds against their surrounding dark surface. Count small decorative status dots and data bars contained in thin, labelled chart tracks separately from widget backgrounds.",
       threshold: "Zero visible elements with an opaque background of relative luminance >= 0.5 while the body background has relative luminance < 0.18 (this cutoff is a judgment cutoff for near-white surfaces; widgets inside iframes need their own page run).",
       question: null,
       alternatives: [
@@ -8613,7 +8613,15 @@ var probes4 = [
                 }
                 return false;
               })();
-              if (element.matches('span[aria-hidden="true"]:empty') && linkText && !element.matches('[role="button"], [tabindex]') && (element.parentElement?.matches('[role="img"][aria-label]') || !element.closest('button, input, select, textarea, [role="button"], [tabindex]')) && box.width > 0 && box.width === box.height && box.width <= parseFloat(style.fontSize) && [style.borderTopLeftRadius, style.borderTopRightRadius, style.borderBottomLeftRadius, style.borderBottomRightRadius].every((radius) => radius.endsWith("%") ? parseFloat(radius) >= 50 : parseFloat(radius) >= box.width / 2)) {
+              const chart = element.parentElement;
+              if (chart?.matches('span[role="img"][aria-label]') && chart.getAttribute("aria-label")?.trim() && element.matches("span:empty:not([tabindex], [role], [contenteditable], [onclick])")) {
+                const track = chart.getBoundingClientRect();
+                if (track.height > 0 && track.height <= parseFloat(style.fontSize) && track.width > track.height && box.width > 0 && box.left >= track.left && box.right <= track.right && box.top === track.top && box.bottom === track.bottom) {
+                  indicators++;
+                  continue;
+                }
+              }
+              if (element.matches('span[aria-hidden="true"]:empty') && linkText && !element.matches('[role="button"], [tabindex]') && (element.parentElement?.matches('[role="img"][aria-label]') || !element.closest('button, input, select, textarea, [role="button"], [tabindex]:not([role="tabpanel"])')) && box.width > 0 && box.width === box.height && box.width <= parseFloat(style.fontSize) && [style.borderTopLeftRadius, style.borderTopRightRadius, style.borderBottomLeftRadius, style.borderBottomRightRadius].every((radius) => radius.endsWith("%") ? parseFloat(radius) >= 50 : parseFloat(radius) >= box.width / 2)) {
                 indicators++;
                 continue;
               }
@@ -8626,7 +8634,7 @@ var probes4 = [
           return { findings, seen, indicators };
         });
         if (!out.findings.length && out.indicators)
-          return { status: "pass", note: "Measured bright decorative status dots on dark surfaces (" + out.indicators + ")." };
+          return { status: "pass", note: "Measured bright status dots or chart marks on dark surfaces (" + out.indicators + ")." };
         return verdict3(out.findings, out.seen, "element with an opaque background");
       } finally {
         if (mode === "page")

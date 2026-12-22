@@ -82,6 +82,20 @@ test("UI-038 identifies an accessibility-hidden status dot inside a link", async
   expect((await runProbe(`<main style="background:black"><a href="#" aria-label="Ready">${dot}</a></main>`, false, "UI-038")).status).toBe("fail");
 });
 
+test("UI-038 measures marks inside a focusable panel and a labelled chart without clearing widgets", async () => {
+  const panel = (child: string) => `<main style="background:#111"><div role="tabpanel" tabindex="0">${child}</div></main>`;
+  const dot = '<span aria-hidden="true" style="display:inline-block;width:8px;height:8px;border-radius:50%;background:white"></span>';
+  const chart = '<span role="img" aria-label="Started 6ms in, took 1ms" style="display:block;width:110px;height:8px;background:#222"><span style="display:block;width:38%;height:100%;background:white"></span></span>';
+  const read = async (markup: string) => (await runProbe(panel(markup), false, "UI-038")).status;
+  expect(await read("Needs you" + dot)).toBe("pass");
+  expect(await read(`<button>${dot}</button>`)).toBe("fail");
+  expect(await read(`<button>Step 1${chart}</button>`)).toBe("pass");
+  expect(await read(chart.replace('role="img"', 'role="button"'))).toBe("fail");
+  expect(await read(chart.replace('height:8px', 'height:80px'))).toBe("fail");
+  expect(await read(chart.replace('<span style=', '<span tabindex="0" style='))).toBe("fail");
+  expect(await read(chart + '<div style="background:white">Calendar</div>')).toBe("fail");
+});
+
 test("UI-024 counts rendered text but excludes clipped and invisible ancestors", async () => {
   const base = Array.from({ length: 6 }, (_, index) => `<span style="font-size:${12 + index}px">Visible</span>`).join("");
   const hidden = '<span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);font-size:30px">Hidden</span>';

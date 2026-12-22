@@ -59,7 +59,7 @@ Color that hides information or carries it alone. Each rule names the defect, th
 
 - **Why it fails**: An embedded date picker kept its hard-coded white background and glares out of the dark page.
 - **Fix**: Build every component from theme tokens.
-- **Check** (Rendered measurement): Call `page.emulateMedia({ colorScheme: 'dark' })`, load each page, then walk all visible elements except `img`, `video`, `canvas` and `svg`. Flag any element with an opaque computed `background-color` of high luminance on a page whose body background is dark.
+- **Check** (Rendered measurement): Call `page.emulateMedia({ colorScheme: 'dark' })`, load each page, then walk all visible elements except `img`, `video`, `canvas` and `svg`. Measure opaque backgrounds against their surrounding dark surface. Count small decorative status dots and data bars contained in thin, labelled chart tracks separately from widget backgrounds.
 - **Passes when**: Zero visible elements with an opaque background of relative luminance >= 0.5 while the body background has relative luminance < 0.18 (this cutoff is a judgment cutoff for near-white surfaces; widgets inside iframes need their own page run).
 - **Also**: stylelint: color-no-hex (forces use of theme tokens instead of literals)
 
