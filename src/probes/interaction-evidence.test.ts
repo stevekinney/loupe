@@ -216,7 +216,8 @@ test("UI-232 hovers a named sibling trigger and still catches an obscured toolti
 });
 
 test("UI-232 catches a thin obstruction at a rounded tooltip edge", async () => {
-  const html = '<div role="tooltip" style="position:absolute;top:50px;left:20px;width:160px;height:44px;border-radius:16px;background:white">Tip</div><div style="position:absolute;top:50px;left:86px;width:28px;height:5px;background:red"></div>';
+  const html =
+    '<div role="tooltip" style="position:absolute;top:50px;left:20px;width:160px;height:44px;border-radius:16px;background:white">Tip</div><div style="position:absolute;top:50px;left:86px;width:28px;height:5px;background:red"></div>';
   expect((await runProbe("UI-232", html)).status).toBe("fail");
 });
 
@@ -229,4 +230,30 @@ test("a disabled burst or radio does not count as an interaction", async () => {
     expect(outcome.status).toBe("not-verified");
     expect(JSON.stringify(outcome)).toContain("disabled");
   }
+});
+
+test("UI-264 measures a centered readout's linked dial, preserving the edge threshold", async () => {
+  const dial = (stroke: string, offset = 0, linked = true) =>
+    `<main style="background:white"><div role="slider" aria-controls="${linked ? "level" : "other"}" style="position:absolute;top:20px;left:20px;width:60px;height:60px;border-radius:50%;box-sizing:border-box;border:1px solid ${stroke}"></div><input type="number" id="level" style="position:absolute;left:${30 + offset}px;top:40px;width:40px;height:20px;padding:0;border:0;background:transparent;pointer-events:none"></main>`;
+  expect((await runProbe("UI-264", dial("black"))).status).toBe("pass");
+  for (const example of [
+    dial("#ccc"),
+    dial("black", 40),
+    dial("black", 0, false),
+  ])
+    expect((await runProbe("UI-264", example)).status).toBe("fail");
+});
+
+test("UI-264 distinguishes an outlined segmented group from an unrelated frame", async () => {
+  const group = (edge: string, selected: string, gap: number) =>
+    `<div style="background:white"><div role="radiogroup" style="display:inline-flex;gap:${gap}px;border:1px solid ${edge}"><button aria-checked="true" role="radio" style="border:0;background:${selected}">One</button><button aria-checked="false" role="radio" style="border:0;background:transparent">Two</button></div></div>`;
+  expect((await runProbe("UI-264", group("black", "black", 0))).status).toBe(
+    "pass",
+  );
+  for (const example of [
+    group("#ddd", "black", 0),
+    group("black", "#ccc", 0),
+    group("black", "black", 30),
+  ])
+    expect((await runProbe("UI-264", example)).status).toBe("fail");
 });

@@ -987,6 +987,44 @@ export const probes: Probe[] = [
             box = wrapper;
             ratios = [...ratios, ...edges(box, backdrop(box.parentElement))];
           }
+          // An editable numeric readout can sit directly over the slider that
+          // controls it. Require the explicit link, the shared center and an
+          // actual painted boundary around the digits, not a nearby widget.
+          if (field.matches('input[type="number"][id]') && getComputedStyle(field).pointerEvents === "none") {
+            const slider = root.querySelector<HTMLElement>(`[role="slider"][aria-controls~="${CSS.escape(field.id)}"]`);
+            if (slider && shown(slider) && !off(slider)) {
+              const cx = fieldRect.left + fieldRect.width / 2;
+              const cy = fieldRect.top + fieldRect.height / 2;
+              for (const dial of [slider, ...slider.querySelectorAll<HTMLElement>("*")]) {
+                if (!shown(dial)) continue;
+                const rect = dial.getBoundingClientRect();
+                if (Math.abs(rect.left + rect.width / 2 - cx) > 1 ||
+                    Math.abs(rect.top + rect.height / 2 - cy) > 1 ||
+                    rect.width < fieldRect.height || rect.height < fieldRect.height ||
+                    rect.width > fieldRect.width * 2 || rect.height > fieldRect.width * 2) continue;
+                ratios.push(...edges(dial, backdrop(dial.parentElement)));
+              }
+            }
+          }
+          // A tightly packed, labelled radio strip has a shared outside edge.
+          // Verify both its perimeter and the selected segment independently.
+          const group = field.parentElement;
+          if (field.matches('button[role="radio"][aria-checked="false"]') &&
+              group?.matches('[role="radiogroup"]')) {
+            const options = [...group.children].filter((item) => item.getClientRects().length);
+            const selected = options.filter((item) => item.matches('[aria-checked="true"]'));
+            const bounds = group.getBoundingClientRect();
+            const rectangles = options.map((item) => item.getBoundingClientRect()).sort((a,b) => a.left - b.left);
+            const tight = options.length > 1 && options.every((item) =>
+              item.matches('button[role="radio"]') && item.textContent?.trim()) &&
+              rectangles.every((r, index) =>
+                Math.abs(r.top - bounds.top) <= 2 && Math.abs(r.bottom - bounds.bottom) <= 2 &&
+                Math.abs(r.left - (rectangles[index - 1]?.right ?? bounds.left)) <= 2) &&
+              Math.abs(bounds.right - rectangles.at(-1)!.right) <= 2;
+            if (tight && selected.length === 1 &&
+                Math.max(0, ...edges(selected[0]!, backdrop(group))) >= 3)
+              ratios.push(...edges(group, backdrop(group.parentElement)));
+          }
           const best = Math.max(0, ...ratios);
           if (best < 3)
             findings.push({

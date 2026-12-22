@@ -315,7 +315,12 @@ async function openWithEnter(
       let overlay = false;
       for (let node: Element | null = item; node && node !== document.body; node = node.parentElement)
         if (getComputedStyle(node).position === "fixed") overlay = true;
-      if (item.closest(selector) || item.querySelector(selector) || announced ||
+      const dismissible = [...item.querySelectorAll('button, [role="button"]')].some((control) =>
+        /^(?:close|cancel|dismiss|done|×|✕)\b|^[×✕]$/i.test(
+          (control.getAttribute("aria-label") || control.textContent || "").trim(),
+        ) && control.checkVisibility({ visibilityProperty: true }),
+      );
+      if (item.closest(selector) || item.querySelector(selector) || announced || dismissible ||
           (overlay && item.querySelector("h1,h2,h3,h4,[role=heading]"))) found = true;
       else item.removeAttribute("data-loupe-region");
     }
