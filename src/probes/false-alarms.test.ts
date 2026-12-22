@@ -3018,8 +3018,9 @@ test("UI-080 distinguishes an in-page contents list from a pager", async () => {
 });
 
 test("UI-219 intersects glyphs with their scrolling viewport before measuring overlap", async () => {
-  const rows = (overflow: string) => `<div style="font:16px/16px sans-serif">
-    <div style="height:16px;overflow:${overflow}">Transcript</div><div>Composer</div>
+  const rows = (overflow: string) => `<div style="font:16px monospace;position:relative">
+    <div style="width:10ch;overflow:${overflow}"><span>Transcript</span></div>
+    <div style="position:absolute;top:0;left:10.5ch">Composer</div>
   </div>`;
   expect((await runProbe(rows("auto"), false, "UI-219")).status).toBe("pass");
   expect((await runProbe(rows("visible"), false, "UI-219")).status).toBe("fail");
