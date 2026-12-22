@@ -29,6 +29,15 @@ async function runProbe(html: string, id: string) {
   }
 }
 
+test("UI-218 measures focus on a field frame and inside nested documents", async () => {
+  const field = '<style>input{outline:none}label{display:inline-flex}label:focus-within{outline:2px solid Highlight}</style><label><input></label>';
+  expect((await runProbe(field, "UI-218")).status).toBe("pass");
+  expect((await runProbe(field.replace("2px solid", "1px solid"), "UI-218")).status).toBe("fail");
+  const nested = `<iframe srcdoc="<button style='outline:2px solid Highlight'>First</button><button style='outline:none'>Next</button>"></iframe>`;
+  expect((await runProbe(nested, "UI-218")).status).toBe("fail");
+  expect((await runProbe(nested.replace("outline:none", "outline:auto"), "UI-218")).status).toBe("pass");
+});
+
 test("UI-224 measures each opened menu independently and respects its scrollport", async () => {
   const fixture = (covered: boolean) => `<button aria-haspopup="listbox" aria-expanded="false" onclick="const open=this.getAttribute('aria-expanded')!=='true';this.setAttribute('aria-expanded',String(open));document.getElementById('list').hidden=!open">Open</button><div id="list" role="listbox" hidden style="position:absolute;top:40px;height:30px;width:100px;overflow:auto"><div role="option" style="height:30px">First</div><div role="option" style="height:30px">Second</div></div><button aria-haspopup="menu" aria-expanded="false" onclick="const open=this.getAttribute('aria-expanded')!=='true';this.setAttribute('aria-expanded',String(open));document.getElementById('menu').hidden=!open">More</button><div id="menu" role="menu" hidden style="position:absolute;top:40px;background:white"><div role="menuitem">Action</div></div>${covered ? '<div style="position:absolute;top:40px;left:0;width:120px;height:30px;background:red;z-index:2"></div>' : ''}`;
   expect((await runProbe(fixture(false), "UI-224")).status).not.toBe("fail");

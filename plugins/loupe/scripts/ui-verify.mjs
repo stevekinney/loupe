@@ -9405,11 +9405,11 @@ var staleListProbe = {
     reason: "The specimen is a still picture of a list plus a toast with no edit control or request to drive, so the edit-then-read sequence cannot run."
   },
   async run({ page, scope }) {
-    const editor = scope.getByRole("button", { name: /^\W*(rename|edit)\b/i }).first();
+    const editor = scope.locator("li, tr, [role=listitem], [role=row], [role=treeitem]").getByRole("button", { name: /^\W*(rename|edit)\b/i }).first();
     if (await editor.count() === 0) {
       return {
         status: "not-applicable",
-        reason: "No Rename or Edit control in scope."
+        reason: "No Rename or Edit control in a list row."
       };
     }
     const bodyLines = () => page.evaluate(() => document.body.innerText.split(`
@@ -13408,10 +13408,32 @@ var probes8 = [
         for (let press = 0;press < 80; press += 1) {
           await page.keyboard.press("Tab");
           const info = await scope.evaluate((root) => {
-            const active = document.activeElement;
-            if (!active || !root.contains(active) || active === root)
+            const outer = document.activeElement;
+            if (!outer || !root.contains(outer) || outer === root)
               return null;
-            const style = getComputedStyle(active);
+            let active = outer;
+            while (active.localName === "iframe") {
+              const child = active.contentDocument;
+              if (!child)
+                return { inaccessible: true };
+              if (!child.activeElement || child.activeElement === child.body)
+                break;
+              active = child.activeElement;
+            }
+            let style = getComputedStyle(active);
+            if (style.outlineStyle === "none" && active.matches("input,textarea,select")) {
+              const rect = active.getBoundingClientRect();
+              for (let frame = active.parentElement;frame; frame = frame.parentElement) {
+                const box = frame.getBoundingClientRect();
+                if (box.height > rect.height * 2 || box.width > rect.width * 2 || frame.querySelectorAll("input,textarea,select").length !== 1)
+                  break;
+                const wrapper = getComputedStyle(frame);
+                if (wrapper.outlineStyle === "none" || !frame.matches(":focus-within"))
+                  continue;
+                style = wrapper;
+                break;
+              }
+            }
             const path = `${active.tagName.toLowerCase()}${active.id ? `#${active.id}` : ""}:${Array.from(active.parentElement?.children ?? []).indexOf(active)}:${(active.textContent ?? "").trim().slice(0, 20)}`;
             const visited = window.__loupeFocusSeen ??= new WeakSet;
             const repeat = visited.has(active);
@@ -13432,6 +13454,11 @@ var probes8 = [
               break;
             continue;
           }
+          if ("inaccessible" in info)
+            return findings.length ? done2(findings) : {
+              status: "not-verified",
+              reason: "The focused cross-origin frame does not expose its keyboard target."
+            };
           if (info.repeat)
             break;
           focused += 1;
@@ -15629,9 +15656,9 @@ var probeList = [
       const readState = (trigger) => trigger.evaluate((element) => ({
         expanded: element.getAttribute("aria-expanded"),
         value: element.value || (element.textContent ?? "").trim(),
-        active: element.getAttribute("aria-activedescendant") || (document.activeElement && document.activeElement !== element ? (document.activeElement.textContent ?? "").trim() : ""),
+        active: element.getAttribute("aria-activedescendant") || document.activeElement?.getAttribute("aria-activedescendant") || (document.activeElement && document.activeElement !== element ? (document.activeElement.textContent ?? "").trim() : ""),
         activeText: (() => {
-          const id = element.getAttribute("aria-activedescendant");
+          const id = element.getAttribute("aria-activedescendant") || document.activeElement?.getAttribute("aria-activedescendant");
           const described = id ? document.getElementById(id) : null;
           const source = described ?? (document.activeElement && document.activeElement !== element ? document.activeElement : null);
           return (source?.textContent ?? "").trim();
@@ -15709,10 +15736,19 @@ var probeList = [
           return target ? { letter: nameOf(target).charAt(0), expected: nameOf(target) } : null;
         });
         if (plan) {
+          const searchable = await page.evaluate(() => document.activeElement instanceof HTMLInputElement && document.activeElement.matches('[role="combobox"],[role="searchbox"],input[type="search"]'));
           await page.keyboard.press(plan.letter);
           await settle3(page, 150);
           const typed = await readState(trigger);
-          if (!typed.activeText.toLowerCase().startsWith(plan.letter))
+          const filtered = searchable && await page.evaluate((letter) => {
+            const input = document.activeElement;
+            if (!(input instanceof HTMLInputElement) || !input.value.toLowerCase().includes(letter))
+              return false;
+            const list = document.getElementById(input.getAttribute("aria-controls") ?? "");
+            const options = [...list?.querySelectorAll('[role="option"]') ?? []].filter((option) => option.checkVisibility());
+            return options.length > 0 && options.every((option) => (option.textContent ?? "").toLowerCase().includes(letter));
+          }, plan.letter);
+          if (searchable ? !filtered : !typed.activeText.toLowerCase().startsWith(plan.letter))
             findings.push({
               message: `"${label}": typing "${plan.letter}" leaves the active option as "${typed.activeText.slice(0, 30)}"; it must move to "${plan.expected.slice(0, 30)}"`
             });
@@ -18179,73 +18215,73 @@ var probes14 = [
         const isOpen = window.__loupeIsOpen;
         const findings = [];
         const settle = () => new Promise((resolve) => setTimeout(resolve, 150));
-        const opened = [];
-        for (const trigger of root.querySelectorAll("[aria-haspopup]:not([aria-haspopup=false]):not([aria-haspopup=dialog])")) {
-          if (trigger.getAttribute("aria-expanded") === "true")
-            continue;
-          trigger.click();
-          opened.push(trigger);
-        }
-        if (opened.length > 0)
-          await settle();
+        const triggers = [...root.querySelectorAll("[aria-haspopup]:not([aria-haspopup=false]):not([aria-haspopup=dialog])")];
         const visible = (element) => element.checkVisibility?.({
           checkVisibilityCSS: true
         }) ?? true;
-        const menus = new Set;
-        for (const menu of root.querySelectorAll("[role=menu], [role=listbox], [popover]")) {
-          if (isOpen?.(menu))
-            menus.add(menu);
-        }
-        for (const element of root.querySelectorAll("*")) {
-          const position = getComputedStyle(element).position;
-          if (position !== "absolute" && position !== "fixed")
-            continue;
-          if (!visible(element))
-            continue;
-          const children = [...element.children].filter((child) => (child.textContent ?? "").trim() !== "");
-          if (children.length >= 2 && children.every((child) => child.tagName === children[0]?.tagName) && children.every((child) => (child.textContent ?? "").trim().length < 40)) {
-            menus.add(element);
-          }
-        }
         let seen = 0;
-        for (const menu of menus) {
-          const items = [
-            ...menu.querySelectorAll("[role=menuitem], [role=menuitemcheckbox], [role=menuitemradio], [role=option]")
-          ];
-          const targets = items.length > 0 ? items : [...menu.children];
-          for (const item of targets) {
-            const rect = item.getBoundingClientRect();
-            if (rect.width === 0 || rect.height === 0)
+        const inspect = () => {
+          const menus = new Set;
+          for (const menu of root.querySelectorAll("[role=menu], [role=listbox], [popover]")) {
+            if (isOpen?.(menu))
+              menus.add(menu);
+          }
+          for (const element of root.querySelectorAll("*")) {
+            const position = getComputedStyle(element).position;
+            if (position !== "absolute" && position !== "fixed")
               continue;
-            const x = rect.left + rect.width / 2;
-            const y = rect.top + rect.height / 2;
-            if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight)
+            if (!visible(element))
               continue;
-            let clipped = false;
-            for (let ancestor = item.parentElement;ancestor && ancestor !== document.body; ancestor = ancestor.parentElement) {
-              const ancestorStyle = getComputedStyle(ancestor);
-              if (ancestorStyle.overflowX === "visible" && ancestorStyle.overflowY === "visible")
+            const children = [...element.children].filter((child) => (child.textContent ?? "").trim() !== "");
+            if (children.length >= 2 && children.every((child) => child.tagName === children[0]?.tagName) && children.every((child) => (child.textContent ?? "").trim().length < 40)) {
+              menus.add(element);
+            }
+          }
+          for (const menu of menus) {
+            const items = [
+              ...menu.querySelectorAll("[role=menuitem], [role=menuitemcheckbox], [role=menuitemradio], [role=option]")
+            ];
+            const targets = items.length > 0 ? items : [...menu.children];
+            for (const item of targets) {
+              const rect = item.getBoundingClientRect();
+              if (rect.width === 0 || rect.height === 0)
                 continue;
-              const box = ancestor.getBoundingClientRect();
-              if (x < box.left || x > box.right || y < box.top || y > box.bottom) {
-                clipped = true;
-                break;
+              const x = rect.left + rect.width / 2;
+              const y = rect.top + rect.height / 2;
+              if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight)
+                continue;
+              let clipped = false;
+              for (let ancestor = item.parentElement;ancestor && ancestor !== document.body; ancestor = ancestor.parentElement) {
+                const ancestorStyle = getComputedStyle(ancestor);
+                if (ancestorStyle.overflowX === "visible" && ancestorStyle.overflowY === "visible")
+                  continue;
+                const box = ancestor.getBoundingClientRect();
+                if (ancestorStyle.overflowX !== "visible" && (x < box.left + ancestor.clientLeft || x >= box.left + ancestor.clientLeft + ancestor.clientWidth) || ancestorStyle.overflowY !== "visible" && (y < box.top + ancestor.clientTop || y >= box.top + ancestor.clientTop + ancestor.clientHeight)) {
+                  clipped = true;
+                  break;
+                }
+              }
+              if (clipped)
+                continue;
+              seen++;
+              const hit = document.elementFromPoint(x, y);
+              if (!hit || !menu.contains(hit)) {
+                const name = hit ? `${hit.tagName.toLowerCase()}${hit.id ? `#${hit.id}` : ""}` : "nothing";
+                findings.push({
+                  message: `menu item "${(item.textContent ?? "").trim().slice(0, 30)}" center (${Math.round(x)}, ${Math.round(y)}) hit-tests to ${name}, not the menu`,
+                  element: item.tagName.toLowerCase()
+                });
               }
             }
-            if (clipped)
-              continue;
-            seen++;
-            const hit = document.elementFromPoint(x, y);
-            if (!hit || !menu.contains(hit)) {
-              const name = hit ? `${hit.tagName.toLowerCase()}${hit.id ? `#${hit.id}` : ""}` : "nothing";
-              findings.push({
-                message: `menu item "${(item.textContent ?? "").trim().slice(0, 30)}" center (${Math.round(x)}, ${Math.round(y)}) hit-tests to ${name}, not the menu`,
-                element: item.tagName.toLowerCase()
-              });
-            }
           }
-        }
-        for (const trigger of opened) {
+        };
+        inspect();
+        for (const trigger of triggers) {
+          if (trigger.getAttribute("aria-expanded") === "true" || !trigger.checkVisibility())
+            continue;
+          trigger.click();
+          await settle();
+          inspect();
           if (trigger.getAttribute("aria-expanded") === "true")
             trigger.click();
         }

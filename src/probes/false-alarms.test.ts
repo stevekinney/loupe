@@ -3658,3 +3658,13 @@ test("UI-240 follows the same field through a reorder and a keyed replacement on
     expect((await measure(html)).status).toBe(status);
   }
 });
+
+test("UI-198 ignores standalone Theme Builder edits but checks an actual editable list row", async () => {
+  const standalone = `<button onclick="this.insertAdjacentHTML('afterend','<input value=Theme>'); this.remove()">Edit theme</button><div role="status">Saved</div>`;
+  expect((await runProbe(standalone, false, "UI-198")).status).toBe("not-applicable");
+
+  const list = `<ul><li id="theme"><span>Old theme</span><button onclick="const row=this.closest('li'); const input=document.createElement('input'); input.value='Old theme'; this.replaceWith(input); input.focus(); input.addEventListener('keydown',event=>{if(event.key==='Enter'){row.querySelector('span').textContent=input.value; input.remove(); row.insertAdjacentHTML('beforeend','<div role=status>Saved</div>')}})">Edit theme</button></li></ul>`;
+  expect((await runProbe(standalone + list, false, "UI-198")).status).toBe("pass");
+  const stale = list.replace("textContent=input.value", "textContent='Old theme'");
+  expect((await runProbe(stale, false, "UI-198")).status).toBe("fail");
+});

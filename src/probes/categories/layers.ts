@@ -353,7 +353,6 @@ export const probes: Probe[] = [
           const settle = () =>
             new Promise<void>((resolve) => setTimeout(resolve, 150));
           // Open the menus the page offers behind a trigger.
-          const opened: HTMLElement[] = [];
           const triggers = [...root.querySelectorAll<HTMLElement>(
             "[aria-haspopup]:not([aria-haspopup=false]):not([aria-haspopup=dialog])",
           )];
@@ -363,96 +362,91 @@ export const probes: Probe[] = [
             }) ?? true;
           let seen = 0;
           const inspect = () => {
-          const menus = new Set<HTMLElement>();
-          for (const menu of root.querySelectorAll<HTMLElement>(
-            "[role=menu], [role=listbox], [popover]",
-          )) {
-            if (isOpen?.(menu)) menus.add(menu);
-          }
-          // A menu with no ARIA: a floating, positioned list of two or more sibling items.
-          for (const element of root.querySelectorAll<HTMLElement>("*")) {
-            const position = getComputedStyle(element).position;
-            if (position !== "absolute" && position !== "fixed") continue;
-            if (!visible(element)) continue;
-            const children = [...element.children].filter(
-              (child) => (child.textContent ?? "").trim() !== "",
-            );
-            if (
-              children.length >= 2 &&
-              children.every(
-                (child) => child.tagName === children[0]?.tagName,
-              ) &&
-              children.every(
-                (child) => (child.textContent ?? "").trim().length < 40,
-              )
-            ) {
-              menus.add(element);
+            const menus = new Set<HTMLElement>();
+            for (const menu of root.querySelectorAll<HTMLElement>(
+              "[role=menu], [role=listbox], [popover]",
+            )) {
+              if (isOpen?.(menu)) menus.add(menu);
             }
-          }
-          for (const menu of menus) {
-            const items = [
-              ...menu.querySelectorAll<HTMLElement>(
-                "[role=menuitem], [role=menuitemcheckbox], [role=menuitemradio], [role=option]",
-              ),
-            ];
-            const targets =
-              items.length > 0 ? items : ([...menu.children] as HTMLElement[]);
-            for (const item of targets) {
-              const rect = item.getBoundingClientRect();
-              if (rect.width === 0 || rect.height === 0) continue;
-              const x = rect.left + rect.width / 2;
-              const y = rect.top + rect.height / 2;
-              if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight)
-                continue;
-              // An item cut off by a clipping ancestor is clipped, not layered under something.
-              let clipped = false;
-              for (
-                let ancestor = item.parentElement;
-                ancestor && ancestor !== document.body;
-                ancestor = ancestor.parentElement
-              ) {
-                const ancestorStyle = getComputedStyle(ancestor);
-                if (
-                  ancestorStyle.overflowX === "visible" &&
-                  ancestorStyle.overflowY === "visible"
+            // A menu with no ARIA: a floating, positioned list of two or more sibling items.
+            for (const element of root.querySelectorAll<HTMLElement>("*")) {
+              const position = getComputedStyle(element).position;
+              if (position !== "absolute" && position !== "fixed") continue;
+              if (!visible(element)) continue;
+              const children = [...element.children].filter(
+                (child) => (child.textContent ?? "").trim() !== "",
+              );
+              if (
+                children.length >= 2 &&
+                children.every(
+                  (child) => child.tagName === children[0]?.tagName,
+                ) &&
+                children.every(
+                  (child) => (child.textContent ?? "").trim().length < 40,
                 )
+              ) {
+                menus.add(element);
+              }
+            }
+            for (const menu of menus) {
+              const items = [
+                ...menu.querySelectorAll<HTMLElement>(
+                  "[role=menuitem], [role=menuitemcheckbox], [role=menuitemradio], [role=option]",
+                ),
+              ];
+              const targets =
+                items.length > 0 ? items : ([...menu.children] as HTMLElement[]);
+              for (const item of targets) {
+                const rect = item.getBoundingClientRect();
+                if (rect.width === 0 || rect.height === 0) continue;
+                const x = rect.left + rect.width / 2;
+                const y = rect.top + rect.height / 2;
+                if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight)
                   continue;
-                const box = ancestor.getBoundingClientRect();
-                if (
-                  (ancestorStyle.overflowX !== "visible" && (x < box.left + ancestor.clientLeft || x >= box.left + ancestor.clientLeft + ancestor.clientWidth)) ||
-                  (ancestorStyle.overflowY !== "visible" && (y < box.top + ancestor.clientTop || y >= box.top + ancestor.clientTop + ancestor.clientHeight))
+                // An item cut off by a clipping ancestor is clipped, not layered under something.
+                let clipped = false;
+                for (
+                  let ancestor = item.parentElement;
+                  ancestor && ancestor !== document.body;
+                  ancestor = ancestor.parentElement
                 ) {
-                  clipped = true;
-                  break;
+                  const ancestorStyle = getComputedStyle(ancestor);
+                  if (
+                    ancestorStyle.overflowX === "visible" &&
+                    ancestorStyle.overflowY === "visible"
+                  )
+                    continue;
+                  const box = ancestor.getBoundingClientRect();
+                  if (
+                    (ancestorStyle.overflowX !== "visible" && (x < box.left + ancestor.clientLeft || x >= box.left + ancestor.clientLeft + ancestor.clientWidth)) ||
+                    (ancestorStyle.overflowY !== "visible" && (y < box.top + ancestor.clientTop || y >= box.top + ancestor.clientTop + ancestor.clientHeight))
+                  ) {
+                    clipped = true;
+                    break;
+                  }
+                }
+                if (clipped) continue;
+                seen++;
+                const hit = document.elementFromPoint(x, y);
+                if (!hit || !menu.contains(hit)) {
+                  const name = hit
+                    ? `${hit.tagName.toLowerCase()}${hit.id ? `#${hit.id}` : ""}`
+                    : "nothing";
+                  findings.push({
+                    message: `menu item "${(item.textContent ?? "").trim().slice(0, 30)}" center (${Math.round(x)}, ${Math.round(y)}) hit-tests to ${name}, not the menu`,
+                    element: item.tagName.toLowerCase(),
+                  });
                 }
               }
-              if (clipped) continue;
-              seen++;
-              const hit = document.elementFromPoint(x, y);
-              if (!hit || !menu.contains(hit)) {
-                const name = hit
-                  ? `${hit.tagName.toLowerCase()}${hit.id ? `#${hit.id}` : ""}`
-                  : "nothing";
-                findings.push({
-                  message: `menu item "${(item.textContent ?? "").trim().slice(0, 30)}" center (${Math.round(x)}, ${Math.round(y)}) hit-tests to ${name}, not the menu`,
-                  element: item.tagName.toLowerCase(),
-                });
-              }
             }
-          }
           };
           inspect();
           for (const trigger of triggers) {
             if (trigger.getAttribute("aria-expanded") === "true" || !trigger.checkVisibility()) continue;
             trigger.click();
-            opened.push(trigger);
             await settle();
             inspect();
             if (trigger.getAttribute("aria-expanded") === "true") trigger.click();
-          }
-          for (const trigger of opened) {
-            if (trigger.getAttribute("aria-expanded") === "true")
-              trigger.click();
           }
           return { findings, seen };
         }),

@@ -802,10 +802,33 @@ export const probes: Probe[] = [
         for (let press = 0; press < 80; press += 1) {
           await page.keyboard.press("Tab");
           const info = await scope.evaluate((root) => {
-            const active = document.activeElement as HTMLElement | null;
-            if (!active || !root.contains(active) || active === root)
+            const outer = document.activeElement;
+            if (!outer || !root.contains(outer) || outer === root)
               return null;
-            const style = getComputedStyle(active);
+            let active: Element = outer;
+            // A focused document presents its frame as the outer active element.
+            // Measure the keyboard stop inside it and keep that stop's identity.
+            while (active.localName === "iframe") {
+              const child: Document | null = (active as HTMLIFrameElement).contentDocument;
+              if (!child) return { inaccessible: true } as const;
+              if (!child.activeElement || child.activeElement === child.body) break;
+              active = child.activeElement;
+            }
+            let style = getComputedStyle(active);
+            // A compound control can draw its forced-colors outline on the field
+            // frame. An unrelated form or page outline cannot stand in for it.
+            if (style.outlineStyle === "none" && active.matches("input,textarea,select")) {
+              const rect = active.getBoundingClientRect();
+              for (let frame = active.parentElement; frame; frame = frame.parentElement) {
+                const box = frame.getBoundingClientRect();
+                if (box.height > rect.height * 2 || box.width > rect.width * 2 ||
+                    frame.querySelectorAll("input,textarea,select").length !== 1) break;
+                const wrapper = getComputedStyle(frame);
+                if (wrapper.outlineStyle === "none" || !frame.matches(":focus-within")) continue;
+                style = wrapper;
+                break;
+              }
+            }
             const path = `${active.tagName.toLowerCase()}${active.id ? `#${active.id}` : ""}:${Array.from(active.parentElement?.children ?? []).indexOf(active)}:${(active.textContent ?? "").trim().slice(0, 20)}`;
             // Elements are tracked by identity, so two look-alike fields never read as one stop.
             const visited = ((
@@ -831,6 +854,10 @@ export const probes: Probe[] = [
             if (outside && press > 3) break;
             continue;
           }
+          if ("inaccessible" in info)
+            return findings.length ? done(findings) : {
+              status: "not-verified", reason: "The focused cross-origin frame does not expose its keyboard target.",
+            };
           if (info.repeat) break;
           focused += 1;
           // outline-style: auto is the browser's own focus ring, drawn with system colors and its own thickness.
