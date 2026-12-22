@@ -312,3 +312,10 @@ test("UI-110 retains a pile-up finding even if the burst ends early", async () =
     <section hidden>${Array.from({length:4}, (_,i) => `<div role="alert" style="position:fixed;right:0;top:${i*32}px">Problem ${i}</div>`).join("")}</section>`);
   expect(result.status).toBe("fail");
 });
+
+test("UI-158 recognizes counts and missing counts with typographic apostrophes", async () => {
+  const counted = "<p role='alert'>Couldn’t open 2 files. Blue.wav and Red.wav have invalid headers.</p>";
+  expect((await runProbe("UI-158", counted)).status).toBe("pass");
+  expect((await runProbe("UI-158", "<p>Several files couldn’t be imported.</p>")).status).toBe("fail");
+  expect((await runProbe("UI-158", "<p>2 files ready to import.</p>")).status).toBe("not-verified");
+});
