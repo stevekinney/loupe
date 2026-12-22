@@ -645,6 +645,7 @@ export const probes: Probe[] = [
           };
           const findings: { message: string; element: string }[] = [];
           let seen = 0;
+          let indicators = 0;
           // A background-color transition would be caught half way after the scheme switch; jump to its end.
           for (const animation of document.getAnimations()) {
             try {
@@ -661,26 +662,35 @@ export const probes: Probe[] = [
               continue;
             if (!element.checkVisibility()) continue;
             const style = getComputedStyle(element);
-            const box = element.getBoundingClientRect();
-            const radius = style.borderTopLeftRadius;
-            const round = radius.endsWith("%") ? parseFloat(radius) >= 50 : parseFloat(radius) >= Math.min(box.width, box.height) / 2;
-            const marker = element.matches('span[aria-hidden="true"]') && !element.childNodes.length && round && box.width > 0 && box.height > 0 &&
-              !element.closest('button, a[href], input, select, textarea, [role="button"], [tabindex]');
             const own = parse(style.backgroundColor);
             if (!own || own.alpha < 0.99) continue;
             seen++;
-            if (marker) continue;
             if (own.luminance < 0.5) continue;
             const surround = opaqueSurface(element.parentElement);
             if (surround !== null && surround < 0.18) {
+              // Keep measuring bright dots, but distinguish decorative
+              // status marks from the surfaces that hold interactive content.
+              const box = element.getBoundingClientRect();
+              if (
+                element.matches('span[aria-hidden="true"]:empty') &&
+                !element.closest('button, a[href], input, select, textarea, [role="button"], [tabindex]') &&
+                box.width > 0 && box.width === box.height && box.width <= parseFloat(style.fontSize) &&
+                [style.borderTopLeftRadius, style.borderTopRightRadius, style.borderBottomLeftRadius, style.borderBottomRightRadius]
+                  .every(radius => radius.endsWith("%") ? parseFloat(radius) >= 50 : parseFloat(radius) >= box.width / 2)
+              ) {
+                indicators++;
+                continue;
+              }
               findings.push({
                 message: `opaque background luminance ${own.luminance.toFixed(2)} >= 0.5 sits on a dark surface of luminance ${surround.toFixed(3)} < 0.18`,
                 element: `${element.tagName.toLowerCase()}${element.className && typeof element.className === "string" ? `.${element.className.split(" ").filter(Boolean).join(".")}` : ""}`,
               });
             }
           }
-          return { findings, seen };
+          return { findings, seen, indicators };
         });
+        if (!out.findings.length && out.indicators)
+          return { status: "pass", note: "Measured bright decorative status dots on dark surfaces (" + out.indicators + ")." };
         return verdict(
           out.findings,
           out.seen,
