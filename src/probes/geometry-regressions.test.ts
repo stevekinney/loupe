@@ -375,3 +375,17 @@ test("UI-013 measures the declared trailing edge of settings rows without excusi
   }
   expect((await measure("display:block")).status).toBe("fail");
 });
+
+test("UI-013 does not transfer a whole stack's alignment to its fields", async () => {
+  await using page = await browser.newPage();
+  const probe = allProbes.find((candidate) => candidate.id === "UI-013")!;
+  for (const layout of ["display:grid;grid-template-columns:1fr auto", "display:flex;justify-content:space-between"]) {
+    for (const offset of [0, 8]) {
+      await page.setContent(`<form role="group" style="${layout}"><span>Options</span>
+        <div style="justify-self:end"><input style="display:block;width:100px">
+        <input style="display:block;width:60px;margin-left:${offset}px"></div></form>`);
+      const result = await probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false });
+      expect(result.status).toBe(offset ? "fail" : "pass");
+    }
+  }
+});

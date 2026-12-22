@@ -6110,6 +6110,8 @@ var probes2 = [
             });
             const endAligned = members.every((field) => {
               for (let item = field;item && item !== container; item = item.parentElement) {
+                if (members.some((other) => other !== field && item?.contains(other)))
+                  break;
                 const parent = item.parentElement;
                 if (!parent)
                   break;

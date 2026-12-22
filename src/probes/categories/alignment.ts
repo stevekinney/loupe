@@ -686,6 +686,7 @@ export const probes: Probe[] = [
               // are not evidence that a ragged stack is intentional.
               const endAligned = members.every((field) => {
                 for (let item: HTMLElement | null = field; item && item !== container; item = item.parentElement) {
+                  if (members.some((other) => other !== field && item?.contains(other))) break;
                   const parent: HTMLElement | null = item.parentElement;
                   if (!parent) break;
                   const layout = getComputedStyle(parent);
