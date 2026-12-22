@@ -651,11 +651,11 @@ export const probes: Probe[] = [
               }
               return false;
             };
-            const rendered = (element: Element) => {
-              if (suppressed(element)) return false;
+            const painted = (element: Element) => {
               const rect = element.getBoundingClientRect();
-              return rect.width > 1 && rect.height > 1 && element.checkVisibility({ visibilityProperty: true });
+              return rect.width > 1 && rect.height > 1 && element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
             };
+            const rendered = (element: Element) => !suppressed(element) && painted(element);
             const labelsFor = (control: Element): Element[] => {
               if (control instanceof HTMLInputElement) {
                 const labels = [...(control.labels ?? [])].filter(rendered);
@@ -679,7 +679,7 @@ export const probes: Probe[] = [
                 for (let node = walker.nextNode(); node; node = walker.nextNode()) {
                   if (!node.textContent?.trim() || control.contains(node)) continue;
                   const parent = node.parentElement;
-                  if (!parent || suppressed(parent) || !parent.checkVisibility({ visibilityProperty: true })) continue;
+                  if (!parent || suppressed(parent) || !parent.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
                   const range = document.createRange();
                   range.selectNodeContents(node);
                   fragments.push(...[...range.getClientRects()].filter((rect) => rect.width > 0 && rect.height > 0));
@@ -696,7 +696,9 @@ export const probes: Probe[] = [
               // drawing the indicator in a small child. Do not use the whole label as
               // a proxy: it would turn a missing indicator into a false pass.
               const candidates = labels.flatMap((label) => [label, ...label.querySelectorAll<HTMLElement>("*")])
-                .filter((element) => element !== control && rendered(element))
+                // Painted decoration often hides from the accessibility tree. The
+                // labelled control above still supplies the accessible semantics.
+                .filter((element) => element !== control && painted(element))
                 .map((element) => ({ element, rect: element.getBoundingClientRect(), style: getComputedStyle(element) }))
                 .filter(({ element, rect, style }) => !element.textContent?.trim() && rect.width <= 48 && rect.height <= 48 && (parseFloat(style.borderWidth) > 0 || style.backgroundColor !== "rgba(0, 0, 0, 0)"));
               return candidates.sort((a, b) => a.rect.width * a.rect.height - b.rect.width * b.rect.height)[0]?.rect ?? null;
