@@ -122,6 +122,23 @@ test("UI-264 measures a spinbutton frame shared with its steppers, not the enclo
     expect((await runProbe(html, "UI-264")).status).toBe("fail");
 });
 
+test("UI-264 does not lend a toolbar edge to a distant numeric input", async () => {
+  for (const direction of ["ltr", "rtl"]) {
+    const toolbar = (middle: string) => `<div dir="${direction}" style="display:flex;width:360px;border:1px solid #333;background:white;align-items:center">
+      <input type="number" aria-label="Amount" style="width:30px;height:30px;border:0;background:transparent">
+      ${middle}<button>Save</button><button>Cancel</button>
+    </div>`;
+    const quantity = (middle: string) => toolbar(middle).replace("Save", "−").replace("Cancel", "+");
+    for (const middle of ['<span style="flex:1"></span>', '<span style="margin-inline-end:auto">days</span>']) {
+      expect((await runProbe(toolbar(middle), "UI-264")).status).toBe("fail");
+      expect((await runProbe(quantity(middle), "UI-264")).status).toBe("fail");
+    }
+    const unit = '<span style="flex:1">days</span>';
+    expect((await runProbe(toolbar(unit), "UI-264")).status).toBe("fail");
+    expect((await runProbe(quantity(unit), "UI-264")).status).toBe("pass");
+  }
+});
+
 test("UI-264 follows coincident editor layers to their frame without crediting a separate panel", async () => {
   const editor = (edge: string, padding = 0) => `<div style="width:240px;border:1px solid ${edge};padding:${padding}px">
     <div><div><div><textarea style="display:block;box-sizing:border-box;width:100%;border:0;background:transparent" aria-label="Text"></textarea></div></div></div>

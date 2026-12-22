@@ -1287,18 +1287,33 @@ export const probes: Probe[] = [
             if (!field.matches('input[type="number"], [role="spinbutton"]') ||
                 Math.abs(rect.top - fieldRect.top) > 2 || Math.abs(rect.bottom - fieldRect.bottom) > 2)
               return false;
-            const buttons = [...wrapper.querySelectorAll<HTMLElement>('button, [role="button"]')]
-              .filter(shown).map(button => button.getBoundingClientRect()).sort((a, b) => a.left - b.left);
-            if (buttons.length !== 2) return false;
+            const actions = [...wrapper.querySelectorAll<HTMLElement>('button, [role="button"]')].filter(shown);
+            if (actions.length !== 2) return false;
+            const names = actions.map(button =>
+              (button.getAttribute("aria-label") || button.innerText || button.getAttribute("title") || "").trim());
+            const steps = (minus: string, plus: string) =>
+              /^(?:[-−]$|decrease\b|decrement\b)/i.test(minus) && /^(?:\+$|increase\b|increment\b)/i.test(plus);
+            if (!steps(names[0]!, names[1]!) && !steps(names[1]!, names[0]!)) return false;
+            const buttons = actions.map(button => button.getBoundingClientRect()).sort((a, b) => a.left - b.left);
             const first = buttons[0]!;
             const last = buttons[1]!;
             if (Math.abs(first.right - last.left) > 2 ||
                 buttons.some(b => b.top < rect.top || b.bottom > rect.bottom)) return false;
-            // A unit suffix may fill the space between the input and its two steppers.
-            return (Math.abs(fieldRect.left - rect.left) <= 2 && fieldRect.right <= first.left &&
-                Math.abs(last.right - rect.right) <= 2) ||
-              (Math.abs(fieldRect.right - rect.right) <= 2 && last.right <= fieldRect.left &&
-                Math.abs(first.left - rect.left) <= 2);
+            const inputFirst = fieldRect.right <= first.left;
+            const left = inputFirst ? fieldRect.left : first.left;
+            const right = inputFirst ? last.right : fieldRect.right;
+            if (Math.abs(left - rect.left) > 2 || Math.abs(right - rect.right) > 2) return false;
+            const start = inputFirst ? fieldRect.right : last.right;
+            const end = inputFirst ? first.left : fieldRect.left;
+            if (end - start <= 2) return end >= start;
+            // A rendered unit can occupy the entire gap. Empty toolbar space cannot.
+            return [...wrapper.querySelectorAll<HTMLElement>("*")].some(unit => {
+              if (!shown(unit) || !unit.innerText?.trim() || unit.contains(field) ||
+                  actions.some(action => unit.contains(action) || action.contains(unit))) return false;
+              const bounds = unit.getBoundingClientRect();
+              return Math.abs(bounds.left - start) <= 2 && Math.abs(bounds.right - end) <= 2 &&
+                bounds.top >= rect.top && bounds.bottom <= rect.bottom;
+            });
           };
           // Plain text editors can stack a transparent textarea over syntax highlighting.
           // Traversing coincident layers does not leave the editor's footprint.
