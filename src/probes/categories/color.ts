@@ -671,8 +671,21 @@ export const probes: Probe[] = [
               // Keep measuring bright dots, but distinguish decorative
               // status marks from the surfaces that hold interactive content.
               const box = element.getBoundingClientRect();
+              const link = element.closest('a[href]');
+              const linkText = !link || (() => {
+                const walker = document.createTreeWalker(link, NodeFilter.SHOW_TEXT);
+                for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+                  if (!node.textContent?.trim() || !node.parentElement?.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+                  const range = document.createRange();
+                  range.selectNodeContents(node);
+                  const rect = range.getBoundingClientRect();
+                  if (rect.width > 1 && rect.height > 1) return true;
+                }
+                return false;
+              })();
               if (
                 element.matches('span[aria-hidden="true"]:empty') &&
+                linkText &&
                 !element.matches('[role="button"], [tabindex]') &&
                 (element.parentElement?.matches('[role="img"][aria-label]') ||
                   !element.closest('button, input, select, textarea, [role="button"], [tabindex]')) &&

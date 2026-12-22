@@ -261,6 +261,13 @@ const probeList: Probe[] = [
             const contentRight = (element: HTMLElement) => {
               let max = -Infinity;
               const parentRight = element.getBoundingClientRect().left + element.clientLeft + element.clientWidth;
+              let scrollportRight = window.innerWidth;
+              for (let ancestor: Element | null = element.parentElement; ancestor; ancestor = ancestor.parentElement) {
+                if (["hidden", "clip", "auto", "scroll"].includes(getComputedStyle(ancestor).overflowX)) {
+                  const box = ancestor.getBoundingClientRect();
+                  scrollportRight = Math.min(scrollportRight, box.left + ancestor.clientLeft + ancestor.clientWidth);
+                }
+              }
               const visit = (node: Node, clipRight = Infinity, bleed = 0) => {
                 if (node.nodeType === Node.TEXT_NODE) {
                   if (!node.textContent?.trim()) return;
@@ -285,18 +292,19 @@ const probeList: Probe[] = [
                 const paddingLeft = parseFloat(style.paddingLeft), paddingRight = parseFloat(style.paddingRight);
                 const marginLeft = parseFloat(style.marginLeft), marginRight = parseFloat(style.marginRight);
                 const transparent = style.backgroundColor === "rgba(0, 0, 0, 0)" && style.backgroundImage === "none" && style.borderLeftStyle === "none" && style.borderRightStyle === "none" && style.boxShadow === "none";
-                const edgeBleed = transparent && marginLeft < 0 && Math.abs(marginLeft - marginRight) < 0.01 && rect.right <= parentRight - marginRight + 1 && rect.left >= element.getBoundingClientRect().left + marginLeft - 1;
+                const clips = style.display !== "inline" && style.display !== "contents" && style.overflowX !== "visible";
+                const branch = node.childNodes.length > 0 && !node.matches('img,svg,video,canvas,picture,input,select,textarea');
+                const edgeBleed = branch && transparent && !clips && marginLeft < 0 && Math.abs(marginLeft - marginRight) < 0.01 && rect.right <= Math.min(scrollportRight, parentRight - marginRight) + 1 && rect.left >= element.getBoundingClientRect().left + marginLeft - 1;
                 if (edgeBleed) {
                   for (const child of node.childNodes) visit(child, clipRight, -marginRight);
                   return;
                 }
-                const insetBleed = bleed > 0 && rect.right <= parentRight + bleed + 1 &&
-                  (transparent && !node.matches('a,button,input,select,textarea,[role="button"]') || (paddingLeft >= bleed && paddingRight >= bleed));
+                const insetBleed = bleed > 0 && transparent && branch && !clips && rect.right <= Math.min(scrollportRight, parentRight + bleed) + 1 &&
+                  (!node.matches('a,button,[role="button"]') || (paddingLeft >= bleed && paddingRight >= bleed));
                 if (insetBleed) {
                   for (const child of node.childNodes) visit(child, clipRight, bleed);
                   return;
                 }
-                const clips = style.display !== "inline" && style.display !== "contents" && style.overflowX !== "visible";
                 const compensated = node instanceof HTMLElement && clips &&
                   paddingRight > 0 && Math.abs(parseFloat(style.marginRight) + paddingRight) < 0.01 &&
                   Math.abs(parseFloat(style.marginLeft) + paddingLeft) < 0.01 &&

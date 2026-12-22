@@ -69,11 +69,14 @@ test("UI-001 measures text inside balanced edge-to-edge rows", async () => {
   expect((await runProbe(list("Short label"), false, "UI-001")).status).toBe("pass");
   expect((await runProbe(list("Unbreakable".repeat(30)), false, "UI-001")).status).toBe("fail");
   expect((await runProbe(list("Short label", "-16px -24px"), false, "UI-001")).status).toBe("fail");
+  expect((await runProbe(list('<img alt="Image" style="margin-left:260px;width:30px;height:10px">'), false, "UI-001")).status).toBe("fail");
+  expect((await runProbe(`<div style="width:280px;overflow:hidden">${list("Short label")}</div>`, false, "UI-001")).status).toBe("fail");
 });
 
 test("UI-038 identifies an accessibility-hidden status dot inside a link", async () => {
   const dot = '<span aria-hidden="true" style="display:inline-block;width:8px;height:8px;border-radius:50%;background:white"></span>';
   expect((await runProbe(`<main style="background:black"><a href="#">${dot} Ready</a></main>`, false, "UI-038")).status).toBe("pass");
+  expect((await runProbe(`<main style="background:black"><a href="#" aria-label="Ready">${dot}</a></main>`, false, "UI-038")).status).toBe("fail");
 });
 
 test("UI-024 counts rendered text but excludes clipped and invisible ancestors", async () => {
