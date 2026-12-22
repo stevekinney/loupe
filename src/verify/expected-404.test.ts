@@ -42,8 +42,9 @@ afterAll(async () => {
   rmSync(folder, { recursive: true, force: true });
 });
 
-async function review(name: string, expect404 = true) {
-  const page = { name, url: new URL(name, server.url).href, expect404 };
+async function review(name: string, expect404 = true, origin = server.url.href) {
+  let observed = false;
+  const page = { name, url: new URL(name, origin).href, expect404, observe: () => { observed = true; } };
   const cell = await captureCell(browser, folder, page, 375, "light");
   const record = {
     tool: "Loupe", createdAt: "", commit: null, checkout: folder, base: null,
@@ -52,16 +53,38 @@ async function review(name: string, expect404 = true) {
   };
   const ledger = { verdicts: { [cell.id]: { result: "ok" as const, note: "Visible", at: "" } }, references: [] };
   const result = assessReadiness(record, ledger);
-  return { cell, result, report: renderReport(record, result, ledger) };
+  return { cell, result, observed, report: renderReport(record, result, ledger) };
 }
 
 test("an expected 404 verifies the actual missing page and records its status", async () => {
-  const { cell, result, report } = await review("missing");
+  const { cell, result, report, observed } = await review("missing");
   expect(cell.status).toBe(404);
   expect(result.blockers).toEqual([]);
   expect(result.ready).toBe(true);
+  expect(observed).toBe(true);
   expect(report).toContain("expected HTTP 404");
   expect((await review("missing", false)).result.ready).toBe(false);
+});
+
+test("a 404 without a reason phrase still contributes its controls to comparisons", async () => {
+  // Chromium reports an empty pair of parentheses for the production response.
+  const body = await (await fetch(new URL("missing", server.url))).text();
+  const listener = Bun.listen({
+    hostname: "127.0.0.1", port: 0,
+    socket: {
+      data(socket) {
+        socket.end("HTTP/1.1 404 \r\nContent-Type: text/html\r\nConnection: close\r\n\r\n" + body);
+      },
+    },
+  });
+  try {
+    const { cell, observed, result } = await review("no-reason", true, "http://127.0.0.1:" + listener.port);
+    expect(cell.expected404?.diagnostic).toEndWith("404 ()");
+    expect(result.blockers).toEqual([]);
+    expect(observed).toBe(true);
+  } finally {
+    listener.stop(true);
+  }
 });
 
 for (const [path, reason] of [
@@ -70,7 +93,8 @@ for (const [path, reason] of [
   ["asset", "console:"], ["same", "console:"], ["console", "console:"], ["throw", "broken handler"],
 ] as const) {
   test(`an expected 404 still rejects ${path}`, async () => {
-    const { result } = await review(path);
+    const { result, observed } = await review(path);
+    expect(observed).toBe(false);
     expect(result.ready).toBe(false);
     expect(result.blockers.join(" ")).toContain(reason);
   });
