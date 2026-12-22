@@ -273,3 +273,14 @@ test("UI-264 measures radio rings inside rows without crediting arbitrary decora
     group("#111", "black", "border-radius:0"),
   ]) expect((await runProbe("UI-264", example)).status).toBe("fail");
 });
+
+test("UI-114 stops at a focused confirmation without claiming a save", async () => {
+  const confirmation = `<button onclick="document.querySelector('dialog').showModal()">Apply choice</button>
+    <div role="status"></div><dialog><button autofocus>Cancel</button><button onclick="throw Error('unexpected confirmation')">Apply choice</button></dialog>`;
+  const pending = await runProbe("UI-114", confirmation);
+  expect(pending.status).toBe("not-verified");
+  expect(JSON.stringify(pending)).toContain("confirmation");
+  const silent = '<button onclick="document.querySelector(\'input\').focus()">Save</button><input /><div role="status"></div>';
+  expect((await runProbe("UI-114", silent)).status).toBe("fail");
+  expect((await runProbe("UI-114", silent + '<dialog open><button>Cancel</button></dialog>')).status).toBe("fail");
+});
