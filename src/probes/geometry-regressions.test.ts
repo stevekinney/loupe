@@ -342,3 +342,20 @@ test("UI-014 measures the centered flex line box while catching a displaced labe
   expect((await run(0)).status).toBe("pass");
   expect((await run(4)).status).toBe("fail");
 });
+
+test("UI-013 compares adjacent grid controls beneath their labels, excluding stacks and independent panels", async () => {
+  await using page = await browser.newPage();
+  const probe = allProbes.find((candidate) => candidate.id === "UI-013")!;
+  const measure = async (caption: string, columns = 2, wrapper = "div") => {
+    await page.setContent(`<style>button,select{display:block;height:32px;width:100%}label{display:block;line-height:21px}</style>
+      <form style="display:grid;grid-template-columns:repeat(${columns},1fr)">
+        <${wrapper}>${caption}<button role="combobox" aria-label="Model">Choose</button><p>Model help</p></${wrapper}>
+        <${wrapper}><label for="effort">Default effort</label><select id="effort"><option>None</option></select></${wrapper}>
+      </form>`);
+    return probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false });
+  };
+  expect((await measure("")).status).toBe("fail");
+  expect((await measure("<label>Model</label>")).status).toBe("pass");
+  expect((await measure("", 1)).status).not.toBe("fail");
+  expect((await measure("", 2, "section")).status).not.toBe("fail");
+});
