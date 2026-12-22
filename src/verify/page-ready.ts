@@ -1,4 +1,4 @@
-import type { Page } from "playwright";
+import type { Page, Response } from "playwright";
 
 export type RequestWatch = {
   /**
@@ -31,7 +31,13 @@ export function watchRequests(page: Page): RequestWatch {
   const started = (request: { resourceType(): string }) => {
     if (!openEnded.has(request.resourceType())) inflight.add(request);
   };
+  // A fetch-based event stream has resource type "fetch", but its response never finishes.
+  const response = (value: Response) => {
+    if (/^text\/event-stream(?:\s*;|\s*$)/i.test(value.headers()["content-type"] ?? ""))
+      done(value.request());
+  };
   page.on("request", started);
+  page.on("response", response);
   page.on("requestfinished", done);
   page.on("requestfailed", done);
   const idle = () =>
@@ -65,6 +71,7 @@ export function watchRequests(page: Page): RequestWatch {
     },
     stop: () => {
       page.off("request", started);
+      page.off("response", response);
       page.off("requestfinished", done);
       page.off("requestfailed", done);
     },
