@@ -3364,5 +3364,5 @@ test("UI-280 spots obstructed sibling actions across groups even when both are i
     <button>Find devices</button></section>`;
   expect((await runProbe(actions(""), false, "UI-280")).status).toBe("fail");
   for (const layout of ["width:120px", "width:99px", "overflow:hidden;width:80px"])
-    expect((await runProbe(actions(layout), false, "UI-280")).status).not.toBe("fail");
+    expect((await runProbe(actions(layout), false, "UI-280")).status).toBe("pass");
 });

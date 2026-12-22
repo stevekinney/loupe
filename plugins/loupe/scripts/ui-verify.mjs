@@ -10952,7 +10952,10 @@ var probes5 = [
             const right = Math.min(innerWidth, first.rect.right, second.rect.right);
             const top = Math.max(0, second.rect.top);
             const bottom = Math.min(innerHeight, first.rect.bottom, second.rect.bottom);
-            if (right - left <= 2 || bottom - top <= 2 || first.element.contains(second.element) || second.element.contains(first.element))
+            if (bottom - top <= 2 || first.element.contains(second.element) || second.element.contains(first.element))
+              continue;
+            measured++;
+            if (right - left <= 2)
               continue;
             const stack = document.elementsFromPoint((left + right) / 2, (top + bottom) / 2);
             if (!stack.includes(first.element) || !stack.includes(second.element))
@@ -10961,7 +10964,6 @@ var probes5 = [
               element: name(first.element),
               message: `Actions "${label(first.element)}" and "${label(second.element)}" overlap by ${(right - left).toFixed(1)} × ${(bottom - top).toFixed(1)}px`
             });
-            measured++;
           }
         }
         for (const [container, members] of groups) {

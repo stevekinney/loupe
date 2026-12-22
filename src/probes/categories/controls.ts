@@ -981,15 +981,15 @@ export const probes: Probe[] = [
             const top = Math.max(0, second.rect.top);
             const bottom = Math.min(innerHeight, first.rect.bottom, second.rect.bottom);
             // Joined buttons can share a border. Require both hit targets inside it.
-            if (right - left <= 2 || bottom - top <= 2 ||
-                first.element.contains(second.element) || second.element.contains(first.element)) continue;
+            if (bottom - top <= 2 || first.element.contains(second.element) || second.element.contains(first.element)) continue;
+            measured++;
+            if (right - left <= 2) continue;
             const stack = document.elementsFromPoint((left + right) / 2, (top + bottom) / 2);
             if (!stack.includes(first.element) || !stack.includes(second.element)) continue;
             findings.push({
               element: name(first.element),
               message: `Actions "${label(first.element)}" and "${label(second.element)}" overlap by ${(right - left).toFixed(1)} × ${(bottom - top).toFixed(1)}px`,
             });
-            measured++;
           }
         }
         for (const [container, members] of groups) {
