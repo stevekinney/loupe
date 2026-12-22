@@ -3432,3 +3432,54 @@ test("UI-220 detects a controlled draft lost after replay navigates to a new doc
     await page.close();
   }
 });
+
+test("UI-220 keeps a draft when its label shortens but its field identifier is stable", async () => {
+  const page = await browser.newPage();
+  try {
+    const probe = allProbes.find(item => item.id === "UI-220")!;
+    for (const identifier of ['id="title"', 'name="title"']) {
+      await page.setContent(`<main><p>Edit the name of the selected Program. Your original file stays unchanged until you save a copy.</p><label>Program title<input ${identifier}></label></main>
+        <script>
+          window.onresize = () => {
+            const label = document.querySelector("label");
+            label.firstChild.textContent = innerWidth === 812 ? "Title" : "Program title";
+            label.replaceWith(label.cloneNode(true));
+          };
+        </script>`);
+      await page.fill("input", "unsaved edit");
+      const result = await probe.run({ page, scope: page.locator("main"), mode: "fixture", stepped: true });
+      expect(result.status).toBe("pass");
+    }
+  } finally {
+    await page.close();
+  }
+});
+
+test("UI-234 ignores a small same-type selection POST and exercises the actual upload", async () => {
+  const page = await browser.newPage();
+  try {
+    const probe = allProbes.find(item => item.id === "UI-234")!;
+    await page.route("https://files.test/**", route => route.fulfill({
+      contentType: "text/html",
+      body: `<form onsubmit="upload();return false">
+        <input type="file" accept=".json" onchange="fetch('/event',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})">
+        <button>Upload</button>
+        <div hidden><progress value="1" max="100"></progress><button type="button">Cancel</button></div>
+        </form><script>
+        function upload() {
+          document.querySelector("div").hidden = false;
+          fetch("/file",{method:"POST",body:document.querySelector("input").files[0]});
+          setInterval(() => document.querySelector("progress").value++, 80);
+        }
+        </script>`,
+    }));
+    await page.goto("https://files.test/");
+    const requests: string[] = [];
+    page.on("request", request => requests.push(new URL(request.url()).pathname));
+    const result = await probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false });
+    expect(requests).toEqual(["/event", "/file"]);
+    expect(result.status).toBe("pass");
+  } finally {
+    await page.close();
+  }
+});
