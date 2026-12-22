@@ -19284,25 +19284,24 @@ var probeList2 = [
           reason: `${present} toast(s) visible, within the limit of 3, but the page has no repeatable control (add, save, copy, sync, retry) to fire ten events with.`
         };
       }
+      const action = await trigger.elementHandle();
+      const name = (button) => (button.getAttribute("aria-label") || button.textContent || "").trim();
+      const original = await action.evaluate(name);
       let fired = 0;
-      for (let event = 0;event < 10; event++) {
-        try {
-          await trigger.click({ timeout: 1000, noWaitAfter: true });
+      try {
+        for (let event = 0;event < 10; event++) {
+          if (!await action.isEnabled() || await action.evaluate(name) !== original)
+            break;
+          await action.click({ timeout: 1000, noWaitAfter: true });
           fired += 1;
-        } catch {
-          break;
+          await page.waitForTimeout(40);
         }
-        await page.waitForTimeout(40);
+      } catch {} finally {
+        await action.dispose();
       }
       await settle6(page, 150);
       const count = await scope.evaluate(tagToasts);
       await scope.evaluate(untag).catch(() => {});
-      if (fired < 2) {
-        return {
-          status: "not-verified",
-          reason: `The control could be clicked only ${fired} time(s), so a burst of ten events was not produced.`
-        };
-      }
       if (count > 3) {
         return {
           status: "fail",
@@ -19311,6 +19310,12 @@ var probeList2 = [
               message: `${count} toasts visible at once after ${fired} quick events (limit 3, or related events collapsed into one toast)`
             }
           ]
+        };
+      }
+      if (fired < 10) {
+        return {
+          status: "not-verified",
+          reason: `The control could be clicked only ${fired} time(s), so a burst of ten events was not produced.`
         };
       }
       if (count === 0 && present === 0) {
