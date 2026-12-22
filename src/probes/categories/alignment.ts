@@ -441,6 +441,7 @@ export const probes: Probe[] = [
     calibration: { representable: true },
     async run({ page, scope, mode }) {
       let applicable = false;
+      let ambiguousIndicator = false;
       const findings = await acrossViewports(
         page,
         mode,
@@ -548,6 +549,7 @@ export const probes: Probe[] = [
             }
             const out: { message: string; element: string }[] = [];
             let checked = 0;
+            let ambiguous = false;
             const actionSelector = ':is(button,[role=button],input:is([type=button],[type=submit],[type=reset],[type=image]))';
             const caption = (action: HTMLElement) => {
               const label = action.getAttribute("aria-label") || action.title;
@@ -720,16 +722,17 @@ export const probes: Probe[] = [
             };
             const indicatorFor = (control: Element, labels: Element[]) => {
               if (rendered(control)) return control.getBoundingClientRect();
-              // A custom control may keep its semantic element visually hidden while
-              // drawing the indicator in a small child. Do not use the whole label as
-              // a proxy: it would turn a missing indicator into a false pass.
-              const candidates = labels.flatMap((label) => [label, ...label.querySelectorAll<HTMLElement>("*")])
+              // A transparent input and its painted indicator can be siblings
+              // inside a label. Dots inside caption or hint text do not belong to it.
+              if (!control.parentElement || !labels.some(label => label.contains(control))) return null;
+              const candidates = [...control.parentElement.children]
                 // Painted decoration often hides from the accessibility tree. The
                 // labelled control above still supplies the accessible semantics.
                 .filter((element) => element !== control && painted(element))
                 .map((element) => ({ element, rect: element.getBoundingClientRect(), style: getComputedStyle(element) }))
                 .filter(({ element, rect, style }) => !element.textContent?.trim() && rect.width <= 48 && rect.height <= 48 && (parseFloat(style.borderWidth) > 0 || style.backgroundColor !== "rgba(0, 0, 0, 0)"));
-              return candidates.sort((a, b) => a.rect.width * a.rect.height - b.rect.width * b.rect.height)[0]?.rect ?? null;
+              if (candidates.length > 1) ambiguous = true;
+              return candidates.length === 1 ? candidates[0]!.rect : null;
             };
             const choices = [root, ...root.querySelectorAll<Element>(choiceSelector)]
               .filter((element) => element.matches(choiceSelector));
@@ -750,19 +753,25 @@ export const probes: Probe[] = [
                 });
               }
             }
-            return { checked, findings: out };
+            return { checked, ambiguous, findings: out };
           }, mode === "page");
           if (outcome.checked > 0) applicable = true;
+          if (outcome.ambiguous) ambiguousIndicator = true;
           return outcome.findings.map((finding) => ({
             ...finding,
             message: `${finding.message} at ${label}`,
           }));
         },
       );
+      if (!findings.length && ambiguousIndicator)
+        return {
+          status: "not-verified",
+          reason: "Multiple painted siblings could be the checkbox or radio indicator.",
+        };
       if (!applicable)
         return {
           status: "not-applicable",
-          reason: "No form with two or more stacked fields in scope.",
+          reason: "No comparable field rows, actions or visible choice labels in scope.",
         };
       return verdict(findings);
     },

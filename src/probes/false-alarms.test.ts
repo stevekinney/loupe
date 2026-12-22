@@ -345,6 +345,22 @@ test("UI-013 uses the painted square under a transparent full-label hit area", a
   expect((await measure(choice("opacity:0"))).status).toBe("not-applicable");
 });
 
+test("UI-013 distinguishes an input sibling from a second-line hint decoration", async () => {
+  await using page = await browser.newPage();
+  const measure = fixtureProbe(page, "UI-013");
+  const dot = '<i style="display:inline-block;width:4px;height:4px;background:green"></i>';
+  const choice = (offset: number, extra = "") => `
+    <label style="position:relative;display:flex;align-items:start;gap:8px;width:180px;font:16px/16px sans-serif">
+      <input type="checkbox" style="position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0">
+      <span aria-hidden="true" style="width:16px;height:16px;box-sizing:border-box;border:1px solid;margin-top:${offset}px"></span>
+      ${extra}<span>First line<br>Second line${dot}</span>
+    </label>`;
+  expect((await measure(choice(0))).status).toBe("pass");
+  expect((await measure(choice(8))).status).toBe("fail");
+  expect((await measure(choice(0, dot))).status).toBe("not-verified");
+  expect((await measure(choice(0, dot) + choice(8))).status).toBe("fail");
+});
+
 test("UI-013 measures the visible caption past clipped assistive text", async () => {
   await using page = await browser.newPage();
   const measure = fixtureProbe(page, "UI-013");
