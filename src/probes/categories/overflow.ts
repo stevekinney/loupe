@@ -145,6 +145,10 @@ const probeList: Probe[] = [
         let seen = 0;
         for (const pre of root.querySelectorAll("pre")) {
           if (!pre.checkVisibility({ visibilityProperty: true })) continue;
+          const inDisclosure = pre.closest("details[open]") || [...root.querySelectorAll('[aria-expanded="true"][aria-controls]')].some((control) =>
+            (control.getAttribute("aria-controls") ?? "").split(/\s+/).some((id) => id && document.getElementById(id)?.contains(pre)),
+          );
+          if (!inDisclosure || pre.scrollTop > 0) continue;
           const walker = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT);
           let line: DOMRect | undefined;
           for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -165,6 +169,7 @@ const probeList: Probe[] = [
             const mask = style.maskImage;
             const end = mask.match(/calc\(100% - ([\d.]+)px\)\s*,\s*(?:transparent|rgba\([^)]*,\s*0\))/i);
             const fade = end ? Number(end[1]) : 0;
+            if (!fade && ancestor.scrollTop > 0) break;
             if (!fade && line.bottom <= bottom + 1) continue;
             seen++;
             if (line.bottom > bottom + 1 || (fade > 0 && line.bottom > bottom - fade + 1)) {

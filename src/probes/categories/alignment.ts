@@ -52,11 +52,9 @@ export const probes: Probe[] = [
           const row = current.closest('li,[role="listitem"]');
           const list = row?.parentElement;
           if (!row || !list || !row.checkVisibility()) continue;
-          const paint = [current, ...(() => {
-            const ancestors: Element[] = [];
-            for (let node = current.parentElement; node && list.contains(node); node = node.parentElement) ancestors.push(node);
-            return ancestors;
-          })()].find((element) => {
+          const ancestors: Element[] = [];
+          for (let node = current.parentElement; node && node !== list; node = node.parentElement) ancestors.push(node);
+          const paint = [row, ...ancestors.filter((node) => node !== row), current].find((element) => {
             const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
             if (!canvas) return false;
             canvas.fillStyle = getComputedStyle(element).backgroundColor;
@@ -69,6 +67,7 @@ export const probes: Probe[] = [
             const style = getComputedStyle(element, pseudo);
             if (pseudo && (style.content === "none" || style.content === "normal" || (style.borderBottomStyle === "none" && (parseFloat(style.height) <= 0 || style.backgroundColor === "rgba(0, 0, 0, 0)")))) return null;
             if (!pseudo && style.borderBottomStyle === "none") return null;
+            if (pseudo && parseFloat(style.height) > 2 && style.borderBottomStyle === "none") return null;
             const left = pseudo ? parseFloat(style.left) : 0;
             const right = pseudo ? parseFloat(style.right) : 0;
             if (!Number.isFinite(left) || !Number.isFinite(right)) return null;

@@ -307,13 +307,29 @@ export const probes: Probe[] = [
           const x = luminance(a), y = luminance(b);
           return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
         };
+        const shadowEdge = (element: Element): string | null => {
+          const pseudo = getComputedStyle(element, "::after");
+          if (pseudo.content === "none" || pseudo.content === "normal" || !pseudo.boxShadow.includes("inset")) return null;
+          if ([pseudo.left, pseudo.right, pseudo.top, pseudo.bottom].some((edge) => !Number.isFinite(parseFloat(edge)) || Math.abs(parseFloat(edge)) > 2)) return null;
+          const match = pseudo.boxShadow.match(/(?:rgba?|color|oklch|oklab|lab|lch|hsl|hwb)\([^)]*\)/i);
+          if (!match) return null;
+          const lengths = pseudo.boxShadow.replace(match[0], "").match(/-?[\d.]+px/g)?.map(parseFloat) ?? [];
+          if (lengths.length < 4 || lengths[0] !== 0 || lengths[1] !== 0 || lengths[2] !== 0 || (lengths[3] ?? 0) < 1) return null;
+          return match[0];
+        };
+        const hasEdge = (element: Element) => {
+          const style = getComputedStyle(element);
+          const values = style as unknown as Record<string, string>;
+          return ["Top", "Right", "Bottom", "Left"].some((side) => values[`border${side}Style`] !== "none" && parseFloat(values[`border${side}Width`] ?? "0") >= 1 && (color(values[`border${side}Color`] ?? "transparent")[3] ?? 0) > 0) || shadowEdge(element) !== null;
+        };
         for (const pre of root.querySelectorAll("pre")) {
           if (!pre.checkVisibility({ visibilityProperty: true }) || !pre.textContent?.trim()) continue;
           let panel: Element = pre;
-          while (panel.parentElement && root.contains(panel.parentElement) && color(getComputedStyle(panel).backgroundColor)[3] === 0) panel = panel.parentElement;
+          while (panel.parentElement && root.contains(panel.parentElement) && color(getComputedStyle(panel).backgroundColor)[3] === 0 && !hasEdge(panel)) panel = panel.parentElement;
           if (!panel.parentElement || panel === root) continue;
           const initial = getComputedStyle(panel).backgroundColor;
           for (let ancestor: Element | null = panel.parentElement; ancestor && ancestor !== root; ancestor = ancestor.parentElement) {
+            if (hasEdge(panel)) break;
             const fill = color(getComputedStyle(ancestor).backgroundColor);
             if ((fill[3] ?? 0) === 0) continue;
             if (getComputedStyle(ancestor).backgroundColor !== initial) break;
@@ -331,9 +347,8 @@ export const probes: Probe[] = [
             return contrast(blend(color(values[`border${side}Color`] ?? "transparent"), inside), outside);
           });
           seen++;
-          const shadow = getComputedStyle(panel, "::after").boxShadow;
-          const shadowColor = shadow.match(/(?:rgba?|color|oklch|oklab|lab|lch|hsl|hwb)\([^)]*\)/i)?.[0];
-          const shadowRatio = shadowColor && shadow !== "none" ? contrast(blend(color(shadowColor), inside), outside) : 1;
+          const shadowColor = shadowEdge(panel);
+          const shadowRatio = shadowColor ? contrast(blend(color(shadowColor), inside), outside) : 1;
           const fillRatio = contrast(inside, outside), edgeRatio = Math.max(Math.min(...border), shadowRatio);
           if (fillRatio < 1.2 && edgeRatio < 1.5) findings.push({ element: panel.tagName.toLowerCase(), message: `inset code panel fill is ${fillRatio.toFixed(2)}:1 against its surroundings and its weakest border is ${edgeRatio.toFixed(2)}:1` });
         }

@@ -77,12 +77,16 @@ test("UI-300 reads modern colors and accepts a clear fill or border", async () =
   const wrapped = (edge: string) => `<section style="background:#0d131d"><div style="padding:10px"><div class="panel" style="position:relative;background:#0f1521"><div style="background:#0f1521"><pre style="margin:0;background:#0f1521">output</pre></div></div></div></section><style>.panel:after{content:'';position:absolute;inset:0;box-shadow:inset 0 0 0 1px ${edge}}</style>`;
   expect((await runProbe(wrapped("#111823"), false, "UI-300")).status).toBe("fail");
   expect((await runProbe(wrapped("white"), false, "UI-300")).status).toBe("pass");
+  const equal = (edge: string) => `<section style="background:#222;padding:10px"><div><pre style="background:#222;border:1px solid ${edge}">output</pre></div></section>`;
+  expect((await runProbe(equal("#242424"), false, "UI-300")).status).toBe("fail");
+  expect((await runProbe(equal("white"), false, "UI-300")).status).toBe("pass");
+  expect((await runProbe("<pre>plain output</pre>", false, "UI-300")).status).toBe("not-applicable");
 });
 
 test("UI-301 finds a first line under a mask without moving the scroll position", async () => {
   const page = await browser.newPage();
   try {
-    await page.setContent(`<div id="scroll" style="height:60px;overflow:auto;mask-image:linear-gradient(black calc(100% - 24px),transparent)"><div style="height:45px"></div><div style="overflow:auto"><pre style="margin:0">output</pre></div><div style="height:80px"></div></div>`);
+    await page.setContent(`<button aria-expanded="true" aria-controls="output">Output</button><div id="scroll" style="height:60px;overflow:auto;mask-image:linear-gradient(black calc(100% - 24px),transparent)"><div style="height:45px"></div><div id="output" style="overflow:auto"><pre style="margin:0">output</pre></div><div style="height:80px"></div></div>`);
     const probe = allProbes.find((candidate) => candidate.id === "UI-301")!;
     const run = () => probe.run({ page, scope: page.locator("body"), mode: "fixture" });
     expect((await run()).status).toBe("fail");

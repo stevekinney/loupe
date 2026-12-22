@@ -4382,7 +4382,7 @@
     "fix": "Bring the first line fully into the unfaded area when the output opens.",
     "detection": {
       "tier": "dom",
-      "check": "Measure the first visible output line against its clipping scroll region and bottom mask fade without scrolling it.",
+      "check": "In an open disclosure, measure the first output line against its clipping scroll region and bottom mask fade without scrolling it. Leave an output scrolled within its own viewport alone.",
       "threshold": "The first line remains inside the unfaded visible region, allowing one pixel for rounding.",
       "question": null,
       "alternatives": []

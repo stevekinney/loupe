@@ -103,5 +103,5 @@ Content that escapes, gets cut off, or pushes its neighbors around. Each rule na
 
 - **Why it fails**: The first line is only partly visible or fades into the scrolling region's edge.
 - **Fix**: Bring the first line fully into the unfaded area when the output opens.
-- **Check** (Rendered measurement): Measure the first visible output line against its clipping scroll region and bottom mask fade without scrolling it.
+- **Check** (Rendered measurement): In an open disclosure, measure the first output line against its clipping scroll region and bottom mask fade without scrolling it. Leave an output scrolled within its own viewport alone.
 - **Passes when**: The first line remains inside the unfaded visible region, allowing one pixel for rounding.

@@ -3256,7 +3256,7 @@
   },
   {
     "id": "UI-301",
-    "defect": { "style": "", "html": "<div style=\"height:60px;overflow:auto;mask-image:linear-gradient(black calc(100% - 24px),transparent)\"><div style=\"height:45px\"></div><pre style=\"margin:0\">output</pre><div style=\"height:40px\"></div></div>" },
-    "fixed": { "style": "", "html": "<div style=\"height:60px;overflow:auto;mask-image:linear-gradient(black calc(100% - 24px),transparent)\"><pre style=\"margin:0\">output</pre><div style=\"height:80px\"></div></div>" }
+    "defect": { "style": "", "html": "<div style=\"height:60px;overflow:auto;mask-image:linear-gradient(black calc(100% - 24px),transparent)\"><div style=\"height:45px\"></div><div id=\"specimen-output-bad\"><pre style=\"margin:0\">output</pre></div><div style=\"height:40px\"></div></div><button aria-expanded=\"true\" aria-controls=\"specimen-output-bad\">Output</button>" },
+    "fixed": { "style": "", "html": "<div style=\"height:60px;overflow:auto;mask-image:linear-gradient(black calc(100% - 24px),transparent)\"><div id=\"specimen-output-good\"><pre style=\"margin:0\">output</pre></div><div style=\"height:80px\"></div></div><button aria-expanded=\"true\" aria-controls=\"specimen-output-good\">Output</button>" }
   }
 ]

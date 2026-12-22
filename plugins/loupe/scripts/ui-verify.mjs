@@ -5874,7 +5874,7 @@ var defects_default = [
     fix: "Bring the first line fully into the unfaded area when the output opens.",
     detection: {
       tier: "dom",
-      check: "Measure the first visible output line against its clipping scroll region and bottom mask fade without scrolling it.",
+      check: "In an open disclosure, measure the first output line against its clipping scroll region and bottom mask fade without scrolling it. Leave an output scrolled within its own viewport alone.",
       threshold: "The first line remains inside the unfaded visible region, allowing one pixel for rounding.",
       question: null,
       alternatives: []
@@ -6565,12 +6565,10 @@ var probes2 = [
           const list = row?.parentElement;
           if (!row || !list || !row.checkVisibility())
             continue;
-          const paint = [current, ...(() => {
-            const ancestors = [];
-            for (let node = current.parentElement;node && list.contains(node); node = node.parentElement)
-              ancestors.push(node);
-            return ancestors;
-          })()].find((element) => {
+          const ancestors = [];
+          for (let node = current.parentElement;node && node !== list; node = node.parentElement)
+            ancestors.push(node);
+          const paint = [row, ...ancestors.filter((node) => node !== row), current].find((element) => {
             const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
             if (!canvas)
               return false;
@@ -6586,6 +6584,8 @@ var probes2 = [
             if (pseudo && (style.content === "none" || style.content === "normal" || style.borderBottomStyle === "none" && (parseFloat(style.height) <= 0 || style.backgroundColor === "rgba(0, 0, 0, 0)")))
               return null;
             if (!pseudo && style.borderBottomStyle === "none")
+              return null;
+            if (pseudo && parseFloat(style.height) > 2 && style.borderBottomStyle === "none")
               return null;
             const left = pseudo ? parseFloat(style.left) : 0;
             const right = pseudo ? parseFloat(style.right) : 0;
@@ -9543,16 +9543,37 @@ var probes4 = [
           const x = luminance(a), y = luminance(b);
           return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
         };
+        const shadowEdge = (element) => {
+          const pseudo = getComputedStyle(element, "::after");
+          if (pseudo.content === "none" || pseudo.content === "normal" || !pseudo.boxShadow.includes("inset"))
+            return null;
+          if ([pseudo.left, pseudo.right, pseudo.top, pseudo.bottom].some((edge) => !Number.isFinite(parseFloat(edge)) || Math.abs(parseFloat(edge)) > 2))
+            return null;
+          const match = pseudo.boxShadow.match(/(?:rgba?|color|oklch|oklab|lab|lch|hsl|hwb)\([^)]*\)/i);
+          if (!match)
+            return null;
+          const lengths = pseudo.boxShadow.replace(match[0], "").match(/-?[\d.]+px/g)?.map(parseFloat) ?? [];
+          if (lengths.length < 4 || lengths[0] !== 0 || lengths[1] !== 0 || lengths[2] !== 0 || (lengths[3] ?? 0) < 1)
+            return null;
+          return match[0];
+        };
+        const hasEdge = (element) => {
+          const style = getComputedStyle(element);
+          const values = style;
+          return ["Top", "Right", "Bottom", "Left"].some((side) => values[`border${side}Style`] !== "none" && parseFloat(values[`border${side}Width`] ?? "0") >= 1 && (color(values[`border${side}Color`] ?? "transparent")[3] ?? 0) > 0) || shadowEdge(element) !== null;
+        };
         for (const pre of root.querySelectorAll("pre")) {
           if (!pre.checkVisibility({ visibilityProperty: true }) || !pre.textContent?.trim())
             continue;
           let panel = pre;
-          while (panel.parentElement && root.contains(panel.parentElement) && color(getComputedStyle(panel).backgroundColor)[3] === 0)
+          while (panel.parentElement && root.contains(panel.parentElement) && color(getComputedStyle(panel).backgroundColor)[3] === 0 && !hasEdge(panel))
             panel = panel.parentElement;
           if (!panel.parentElement || panel === root)
             continue;
           const initial = getComputedStyle(panel).backgroundColor;
           for (let ancestor = panel.parentElement;ancestor && ancestor !== root; ancestor = ancestor.parentElement) {
+            if (hasEdge(panel))
+              break;
             const fill = color(getComputedStyle(ancestor).backgroundColor);
             if ((fill[3] ?? 0) === 0)
               continue;
@@ -9575,9 +9596,8 @@ var probes4 = [
             return contrast(blend(color(values[`border${side}Color`] ?? "transparent"), inside), outside);
           });
           seen++;
-          const shadow = getComputedStyle(panel, "::after").boxShadow;
-          const shadowColor = shadow.match(/(?:rgba?|color|oklch|oklab|lab|lch|hsl|hwb)\([^)]*\)/i)?.[0];
-          const shadowRatio = shadowColor && shadow !== "none" ? contrast(blend(color(shadowColor), inside), outside) : 1;
+          const shadowColor = shadowEdge(panel);
+          const shadowRatio = shadowColor ? contrast(blend(color(shadowColor), inside), outside) : 1;
           const fillRatio = contrast(inside, outside), edgeRatio = Math.max(Math.min(...border), shadowRatio);
           if (fillRatio < 1.2 && edgeRatio < 1.5)
             findings.push({ element: panel.tagName.toLowerCase(), message: `inset code panel fill is ${fillRatio.toFixed(2)}:1 against its surroundings and its weakest border is ${edgeRatio.toFixed(2)}:1` });
@@ -21074,6 +21094,9 @@ var probeList3 = [
         for (const pre of root.querySelectorAll("pre")) {
           if (!pre.checkVisibility({ visibilityProperty: true }))
             continue;
+          const inDisclosure = pre.closest("details[open]") || [...root.querySelectorAll('[aria-expanded="true"][aria-controls]')].some((control) => (control.getAttribute("aria-controls") ?? "").split(/\s+/).some((id) => id && document.getElementById(id)?.contains(pre)));
+          if (!inDisclosure || pre.scrollTop > 0)
+            continue;
           const walker = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT);
           let line;
           for (let node = walker.nextNode();node; node = walker.nextNode()) {
@@ -21098,6 +21121,8 @@ var probeList3 = [
             const mask = style.maskImage;
             const end = mask.match(/calc\(100% - ([\d.]+)px\)\s*,\s*(?:transparent|rgba\([^)]*,\s*0\))/i);
             const fade = end ? Number(end[1]) : 0;
+            if (!fade && ancestor.scrollTop > 0)
+              break;
             if (!fade && line.bottom <= bottom + 1)
               continue;
             seen++;
