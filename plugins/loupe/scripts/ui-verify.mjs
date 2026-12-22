@@ -955,6 +955,17 @@ function servedFromElsewhere(record, listener) {
     return "blocker";
   return "unverified";
 }
+function expected404Problems(url, status, evidence) {
+  const problems = [];
+  if (status !== 404)
+    problems.push(`expected HTTP 404, received ${status ?? "no response"}`);
+  if (evidence.redirected)
+    problems.push("the missing address redirected");
+  const address = new URL(url).href.split("#")[0];
+  if (address !== evidence.responseUrl || address !== evidence.capturedUrl.split("#")[0])
+    problems.push("the response or capture changed the missing address");
+  return [...problems, ...evidence.problems];
+}
 function assessReadiness(record, ledger) {
   const blockers = [];
   if (!record.cells.length)
@@ -968,15 +979,7 @@ function assessReadiness(record, ledger) {
       if (!step.ok)
         blockers.push(`${cell.id}: step "${step.action}" failed, so the capture is not the named state: ${step.error ?? "no detail"}`);
     if (cell.expected404) {
-      const evidence = cell.expected404;
-      if (cell.status !== 404)
-        blockers.push(`${cell.id}: expected HTTP 404, received ${cell.status ?? "no response"}.`);
-      if (evidence.redirected)
-        blockers.push(`${cell.id}: the missing address redirected.`);
-      const address = new URL(cell.url).href.split("#")[0];
-      if (address !== evidence.responseUrl || address !== evidence.capturedUrl.split("#")[0])
-        blockers.push(`${cell.id}: the response or capture changed the missing address.`);
-      for (const problem of evidence.problems)
+      for (const problem of expected404Problems(cell.url, cell.status, cell.expected404))
         blockers.push(`${cell.id}: ${problem}.`);
     } else if (cell.status !== null && (cell.status < 200 || cell.status >= 400))
       blockers.push(`${cell.id}: the page answered HTTP ${cell.status}.`);
@@ -1272,7 +1275,7 @@ async function captureCell(browser, folder, page, width, theme, panels = [], dis
   tab.on("console", (message) => {
     if (message.type() !== "error")
       return;
-    if (page.expect404 && documentError === undefined && message.args().length === 0 && message.location().url === new URL(page.url).href.split("#")[0] && /^Failed to load resource: the server responded with a status of 404(?: \(Not Found\))?$/.test(message.text()))
+    if (page.expect404 && documentError === undefined && message.args().length === 0 && message.location().url === new URL(page.url).href.split("#")[0] && /^Failed to load resource: the server responded with a status of 404(?: \((?:Not Found)?\))?$/.test(message.text()))
       documentError = pageErrors.length;
     pageErrors.push(`console: ${message.text().split(`
 `)[0]}`);
@@ -1359,7 +1362,8 @@ async function captureCell(browser, folder, page, width, theme, panels = [], dis
       problems: await missingPageProblems(tab),
       ...response?.status() === 404 && documentError !== undefined ? { diagnostic: pageErrors.splice(documentError, 1)[0] } : {}
     } : undefined;
-    if (page.observe && !blank && settled && !modalOpen && !pageErrors.length && (!response || response.ok()) && readiness?.visible !== false && steps.every((step) => step.ok) && await root.count() === 1)
+    const documentReady = expected404 ? expected404Problems(page.url, response?.status() ?? null, expected404).length === 0 : !response || response.ok();
+    if (page.observe && !blank && settled && !modalOpen && !pageErrors.length && documentReady && readiness?.visible !== false && steps.every((step) => step.ok) && await root.count() === 1)
       page.observe(id, await root.evaluate(observeControls));
     const column = await tab.evaluate(measureColumn);
     const { boxes, truncated } = await tab.evaluate(collectBoxes, 5000);
