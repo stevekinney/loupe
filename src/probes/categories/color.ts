@@ -1017,10 +1017,13 @@ export const probes: Probe[] = [
               const row = option.getBoundingClientRect();
               return [...option.querySelectorAll<HTMLElement>(':scope > [aria-hidden="true"], :scope > [aria-hidden="true"] > *')].find((part) => {
                 const rect = part.getBoundingClientRect();
+                const marker = part.closest('[aria-hidden="true"]')!.getBoundingClientRect();
                 const radius = getComputedStyle(part).borderRadius;
                 return part.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
                   !part.textContent?.trim() && rect.width >= 10 && rect.width <= row.height &&
                   Math.abs(rect.width - rect.height) <= 1 && rect.left >= row.left && rect.right <= row.right &&
+                  rect.left >= marker.left && rect.right <= marker.right &&
+                  Math.min(rect.left - row.left, row.right - rect.right) <= rect.width &&
                   Math.abs(rect.top + rect.height / 2 - row.top - row.height / 2) <= 2 &&
                   (radius === "50%" || (radius.endsWith("px") && parseFloat(radius) >= rect.width / 2));
               });
