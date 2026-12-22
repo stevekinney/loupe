@@ -21032,10 +21032,11 @@ var probeList3 = [
               const transparent = style.backgroundColor === "rgba(0, 0, 0, 0)" && style.backgroundImage === "none" && style.borderLeftStyle === "none" && style.borderRightStyle === "none" && style.boxShadow === "none";
               const clips = style.display !== "inline" && style.display !== "contents" && style.overflowX !== "visible";
               const branch = node.childNodes.length > 0 && !node.matches("img,svg,video,canvas,picture,input,select,textarea");
-              const edgeBleed = branch && transparent && !clips && marginLeft < 0 && Math.abs(marginLeft - marginRight) < 0.01 && rect.right <= Math.min(scrollportRight, parentRight - marginRight) + 1 && rect.left >= element.getBoundingClientRect().left + marginLeft - 1;
+              const edgeBleed = branch && transparent && marginLeft < 0 && Math.abs(marginLeft - marginRight) < 0.01 && rect.right <= Math.min(scrollportRight, parentRight - marginRight) + 1 && rect.left >= element.getBoundingClientRect().left + marginLeft - 1 && (!clips || node.scrollWidth <= node.clientWidth + 1);
               if (edgeBleed) {
+                const limit = clips ? Math.min(clipRight, rect.left + node.clientLeft + node.clientWidth) : clipRight;
                 for (const child of node.childNodes)
-                  visit(child, clipRight, -marginRight);
+                  visit(child, limit, -marginRight);
                 return;
               }
               const insetBleed = bleed > 0 && transparent && branch && !clips && rect.right <= Math.min(scrollportRight, parentRight + bleed) + 1 && (!node.matches('a,button,[role="button"]') || paddingLeft >= bleed && paddingRight >= bleed);

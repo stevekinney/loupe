@@ -69,7 +69,10 @@ test("UI-001 measures text inside balanced edge-to-edge rows", async () => {
   expect((await runProbe(list("Short label"), false, "UI-001")).status).toBe("pass");
   expect((await runProbe(list("Unbreakable".repeat(30)), false, "UI-001")).status).toBe("fail");
   expect((await runProbe(list("Short label", "-16px -24px"), false, "UI-001")).status).toBe("fail");
-  expect((await runProbe(list('<img alt="Image" style="margin-left:260px;width:30px;height:10px">'), false, "UI-001")).status).toBe("fail");
+  expect((await runProbe(list('Label<img alt="Image" style="display:block;margin-left:260px;width:30px;height:10px">'), false, "UI-001")).status).toBe("fail");
+  const clipped = (text: string) => list(text).replace("margin-inline:", "overflow:hidden;margin-inline:");
+  expect((await runProbe(clipped("Short label"), false, "UI-001")).status).toBe("pass");
+  expect((await runProbe(clipped("Unbreakable".repeat(30)), false, "UI-001")).status).toBe("fail");
   expect((await runProbe(`<div style="width:280px;overflow:hidden">${list("Short label")}</div>`, false, "UI-001")).status).toBe("fail");
 });
 
