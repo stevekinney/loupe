@@ -342,3 +342,50 @@ test("UI-014 measures the centered flex line box while catching a displaced labe
   expect((await run(0)).status).toBe("pass");
   expect((await run(4)).status).toBe("fail");
 });
+
+test("UI-013 compares adjacent grid controls beneath their labels, excluding stacks and independent panels", async () => {
+  await using page = await browser.newPage();
+  const probe = allProbes.find((candidate) => candidate.id === "UI-013")!;
+  const measure = async (caption: string, columns = 2, wrapper = "div") => {
+    await page.setContent(`<style>button,select{display:block;height:32px;width:100%}label{display:block;line-height:21px}</style>
+      <form style="display:grid;grid-template-columns:repeat(${columns},1fr)">
+        <${wrapper}>${caption}<button role="combobox" aria-label="Model">Choose</button><p>Model help</p></${wrapper}>
+        <${wrapper}><label for="effort">Default effort</label><select id="effort"><option>None</option></select></${wrapper}>
+      </form>`);
+    return probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false });
+  };
+  expect((await measure("")).status).toBe("fail");
+  expect((await measure("<label>Model</label>")).status).toBe("pass");
+  expect((await measure("", 1)).status).not.toBe("fail");
+  expect((await measure("", 2, "section")).status).not.toBe("fail");
+});
+
+test("UI-013 measures the declared trailing edge of settings rows without excusing shifted controls", async () => {
+  await using page = await browser.newPage();
+  const probe = allProbes.find((candidate) => candidate.id === "UI-013")!;
+  const measure = async (layout: string, offset = 0) => {
+    await page.setContent(`<style>form{width:320px}div{${layout}}input{justify-self:end}</style>
+      <form><div><span>Interval</span><input style="width:100px"></div>
+        <div><span>Tasks</span><input style="width:60px;transform:translateX(-${offset}px)"></div></form>`);
+    return probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false });
+  };
+  for (const layout of ["display:grid;grid-template-columns:1fr auto", "display:flex;justify-content:space-between"]) {
+    expect((await measure(layout)).status).toBe("pass");
+    expect((await measure(layout, 8)).status).toBe("fail");
+  }
+  expect((await measure("display:block")).status).toBe("fail");
+});
+
+test("UI-013 does not transfer a whole stack's alignment to its fields", async () => {
+  await using page = await browser.newPage();
+  const probe = allProbes.find((candidate) => candidate.id === "UI-013")!;
+  for (const layout of ["display:grid;grid-template-columns:1fr auto", "display:flex;justify-content:space-between"]) {
+    for (const offset of [0, 8]) {
+      await page.setContent(`<form role="group" style="${layout}"><span>Options</span>
+        <div style="justify-self:end"><input style="display:block;width:100px">
+        <input style="display:block;width:60px;margin-left:${offset}px"></div></form>`);
+      const result = await probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false });
+      expect(result.status).toBe(offset ? "fail" : "pass");
+    }
+  }
+});

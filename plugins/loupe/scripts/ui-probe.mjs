@@ -5975,6 +5975,46 @@ var probes2 = [
           const out = [];
           let checked = 0;
           let ambiguous = false;
+          const rows = new Map;
+          for (const field of root.querySelectorAll("button[role=combobox],input:not([type]),input:is([type=text],[type=email],[type=number],[type=search],[type=url],[type=tel],[type=password]),select:not([multiple])")) {
+            if (!visible(field))
+              continue;
+            let cell = field;
+            while (cell && cell !== root && !cell.matches(boundaries + "," + forms)) {
+              const grid = cell.parentElement;
+              if (!grid)
+                break;
+              if (getComputedStyle(grid).display === "grid") {
+                const cells = rows.get(grid) ?? new Map;
+                cells.set(cell, [...cells.get(cell) ?? [], field]);
+                rows.set(grid, cells);
+                break;
+              }
+              cell = grid;
+            }
+          }
+          for (const cells of rows.values()) {
+            const peers = [...cells].filter(([, controls]) => controls.length === 1);
+            for (const [index, [cell, [field]]] of peers.entries()) {
+              if (!field)
+                continue;
+              const a = field.getBoundingClientRect();
+              for (const [other, [peer]] of peers.slice(index + 1)) {
+                if (!peer || Math.abs(cell.getBoundingClientRect().top - other.getBoundingClientRect().top) > 1)
+                  continue;
+                const b = peer.getBoundingClientRect();
+                if (Math.abs(a.height - b.height) > 1 || a.right > b.left && b.right > a.left)
+                  continue;
+                checked++;
+                const offset = Math.abs(a.top - b.top);
+                if (offset > 1)
+                  out.push({
+                    element: name(peer),
+                    message: `Adjacent fields in one grid row start ${offset.toFixed(1)}px apart vertically. Align the controls beneath their labels.`
+                  });
+              }
+            }
+          }
           const actionSelector = ":is(button,[role=button],input:is([type=button],[type=submit],[type=reset],[type=image]))";
           const caption = (action) => {
             const label = action.getAttribute("aria-label") || action.title;
@@ -6062,16 +6102,35 @@ var probes2 = [
             if (members.length < 2)
               continue;
             checked++;
-            const lefts = members.map((field) => {
+            const boxes = members.map((field) => {
               const frame = field.parentElement;
               if (field instanceof HTMLInputElement && frame && frame !== container && parseFloat(getComputedStyle(field).borderLeftWidth) === 0 && parseFloat(getComputedStyle(frame).borderLeftWidth) > 0 && frame.querySelectorAll("input,textarea,select").length === 1 && frame.querySelector("svg,img,[role=img]") && getComputedStyle(frame).display.includes("flex") && getComputedStyle(frame).flexDirection.startsWith("row"))
-                return frame.getBoundingClientRect().left;
-              return field.getBoundingClientRect().left;
+                return frame.getBoundingClientRect();
+              return field.getBoundingClientRect();
             });
-            const spread = Math.max(...lefts) - Math.min(...lefts);
+            const endAligned = members.every((field) => {
+              for (let item = field;item && item !== container; item = item.parentElement) {
+                if (members.some((other) => other !== field && item?.contains(other)))
+                  break;
+                const parent = item.parentElement;
+                if (!parent)
+                  break;
+                const layout = getComputedStyle(parent);
+                if (layout.direction !== "ltr")
+                  continue;
+                if (layout.display.endsWith("grid") && getComputedStyle(item).justifySelf === "end")
+                  return true;
+                if (layout.display.endsWith("flex") && layout.flexDirection === "row" && layout.justifyContent === "space-between" && parent.lastElementChild === item && item.previousElementSibling)
+                  return true;
+              }
+              return false;
+            });
+            const edge = endAligned ? "right" : "left";
+            const positions = boxes.map((box) => box[edge]);
+            const spread = Math.max(...positions) - Math.min(...positions);
             if (spread > 1) {
               out.push({
-                message: `field left edges span ${spread.toFixed(1)}px (${lefts.map((left) => Math.round(left)).join(", ")}), limit 1px`,
+                message: `field ${edge} edges span ${spread.toFixed(1)}px (${positions.map(Math.round).join(", ")}), limit 1px`,
                 element: name(container)
               });
             }
