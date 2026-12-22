@@ -18934,7 +18934,7 @@ var probes14 = [
           const style = getComputedStyle(element);
           return /auto|scroll|overlay/.test(style.overflowX) && element.scrollWidth > element.clientWidth + 1;
         };
-        const isIndependentFixed = (element) => {
+        const fixedBoundary = (element) => {
           let fixed = null;
           for (let node = element;node; node = node.parentElement) {
             if (getComputedStyle(node).position === "fixed") {
@@ -18943,13 +18943,13 @@ var probes14 = [
             }
           }
           if (!fixed)
-            return false;
+            return null;
           for (let node = fixed.parentElement;node; node = node.parentElement) {
             const style = getComputedStyle(node);
             if (style.transform !== "none" || style.filter !== "none" || style.perspective !== "none" || /paint|layout|strict|content/.test(style.contain) || /transform|filter|perspective/.test(style.willChange))
-              return false;
+              return null;
           }
-          return true;
+          return fixed;
         };
         const viewport = document.scrollingElement ?? document.documentElement;
         const rootStyle = getComputedStyle(document.documentElement);
@@ -18969,15 +18969,14 @@ var probes14 = [
             const scrolls = axis === "y" ? scrollsY : scrollsX;
             if (!scrolls(element))
               continue;
-            if (isIndependentFixed(element))
-              continue;
+            const boundary = fixedBoundary(element);
             if (axis === "x" && element.matches("table, pre, code, [role=table], [role=grid]"))
               continue;
             if (axis === "x" && element.querySelector(":scope > table, :scope > pre, :scope > code") && element.children.length === 1)
               continue;
             seen++;
             let outer = null;
-            for (let ancestor = element.parentElement;ancestor; ancestor = ancestor.parentElement) {
+            for (let ancestor = boundary === element ? null : element.parentElement;ancestor; ancestor = ancestor === boundary ? null : ancestor.parentElement) {
               if (ancestor === document.body || ancestor === document.documentElement)
                 break;
               if (!pageMode && !root.contains(ancestor) && ancestor !== root)
@@ -18988,7 +18987,7 @@ var probes14 = [
               }
             }
             const viewportScrolls = axis === "y" ? viewportY : viewportX;
-            if (outer || viewportScrolls) {
+            if (outer || !boundary && viewportScrolls) {
               findings.push({
                 message: `scrolls ${axis === "y" ? "vertically" : "horizontally"} inside ${outer ? `<${outer.tagName.toLowerCase()}>` : "the page"}, which also scrolls on the same axis`,
                 element: `${element.tagName.toLowerCase()}${element.id ? `#${element.id}` : ""}`
@@ -22801,8 +22800,9 @@ var probeList3 = [
               }
             } else if (cut) {
               const box = element.getBoundingClientRect();
-              const top = box.top + element.clientTop;
-              const bottom = top + element.clientHeight;
+              const scale = element.offsetHeight ? box.height / element.offsetHeight : 1;
+              const top = box.top + element.clientTop * scale;
+              const bottom = top + element.clientHeight * scale;
               const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
               const hiddenLabel = (parent) => {
                 for (let part = parent;part && part !== element; part = part.parentElement) {
@@ -22823,7 +22823,7 @@ var probeList3 = [
                   continue;
                 const range = document.createRange();
                 range.selectNodeContents(node);
-                if ([...range.getClientRects()].some((line) => line.width > 0 && (line.top < top - 1 || line.bottom > bottom + 1))) {
+                if ([...range.getClientRects()].some((line) => line.width > 0 && (line.top < top - scale || line.bottom > bottom + scale))) {
                   clippedLine = true;
                   break;
                 }

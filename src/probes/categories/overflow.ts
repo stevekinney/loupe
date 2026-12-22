@@ -1042,8 +1042,11 @@ const probeList: Probe[] = [
               }
             } else if (cut) {
               const box = element.getBoundingClientRect();
-              const top = box.top + element.clientTop;
-              const bottom = top + element.clientHeight;
+              // Ranges use viewport coordinates. Client metrics are unscaled
+              // even when a transform on an ancestor scales the entire region.
+              const scale = element.offsetHeight ? box.height / element.offsetHeight : 1;
+              const top = box.top + element.clientTop * scale;
+              const bottom = top + element.clientHeight * scale;
               const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
               // A Range still has line boxes for text that an inner accessibility
               // label clips completely. That text cannot be cut by this outer box.
@@ -1065,7 +1068,7 @@ const probeList: Probe[] = [
                     hiddenLabel(node.parentElement)) continue;
                 const range = document.createRange();
                 range.selectNodeContents(node);
-                if ([...range.getClientRects()].some((line) => line.width > 0 && (line.top < top - 1 || line.bottom > bottom + 1))) {
+                if ([...range.getClientRects()].some((line) => line.width > 0 && (line.top < top - scale || line.bottom > bottom + scale))) {
                   clippedLine = true;
                   break;
                 }

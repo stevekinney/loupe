@@ -1259,7 +1259,7 @@ export const probes: Probe[] = [
             element.scrollWidth > element.clientWidth + 1
           );
         };
-        const isIndependentFixed = (element: HTMLElement) => {
+        const fixedBoundary = (element: HTMLElement) => {
           let fixed: HTMLElement | null = null;
           for (let node: HTMLElement | null = element; node; node = node.parentElement) {
             if (getComputedStyle(node).position === "fixed") {
@@ -1267,7 +1267,7 @@ export const probes: Probe[] = [
               break;
             }
           }
-          if (!fixed) return false;
+          if (!fixed) return null;
           // A transform/filter/perspective/contain ancestor turns fixed into a
           // descendant of that containing block, so it is not independent of
           // the page and must remain measurable.
@@ -1280,9 +1280,9 @@ export const probes: Probe[] = [
               /paint|layout|strict|content/.test(style.contain) ||
               /transform|filter|perspective/.test(style.willChange)
             )
-              return false;
+              return null;
           }
-          return true;
+          return fixed;
         };
         const viewport = (document.scrollingElement ??
           document.documentElement) as HTMLElement;
@@ -1311,7 +1311,7 @@ export const probes: Probe[] = [
           for (const axis of ["y", "x"] as const) {
             const scrolls = axis === "y" ? scrollsY : scrollsX;
             if (!scrolls(element)) continue;
-            if (isIndependentFixed(element)) continue;
+            const boundary = fixedBoundary(element);
             // A wide table or code block scrolling sideways is the allowed horizontal case.
             if (
               axis === "x" &&
@@ -1329,9 +1329,9 @@ export const probes: Probe[] = [
             seen++;
             let outer: HTMLElement | null = null;
             for (
-              let ancestor = element.parentElement;
+              let ancestor = boundary === element ? null : element.parentElement;
               ancestor;
-              ancestor = ancestor.parentElement
+              ancestor = ancestor === boundary ? null : ancestor.parentElement
             ) {
               if (
                 ancestor === document.body ||
@@ -1346,7 +1346,7 @@ export const probes: Probe[] = [
               }
             }
             const viewportScrolls = axis === "y" ? viewportY : viewportX;
-            if (outer || viewportScrolls) {
+            if (outer || (!boundary && viewportScrolls)) {
               findings.push({
                 message: `scrolls ${axis === "y" ? "vertically" : "horizontally"} inside ${outer ? `<${outer.tagName.toLowerCase()}>` : "the page"}, which also scrolls on the same axis`,
                 element: `${element.tagName.toLowerCase()}${element.id ? `#${element.id}` : ""}`,

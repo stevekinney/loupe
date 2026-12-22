@@ -86,7 +86,11 @@ test("UI-112 accepts a pointer proxy with one real keyboard target", async () =>
 
 test("UI-233 ignores an independent fixed scroller but catches a contained one", async () => {
   const fixed = `<div style="position:fixed;inset:0"><div style="height:100px;overflow:auto"><div style="height:300px">Panel</div></div></div>`;
-  expect((await runProbe(fixed, "UI-233")).status).not.toBe("fail");
+  expect((await runProbe(fixed, "UI-233")).status).toBe("pass");
+  const pane = fixed.replace("inset:0", "inset:0;height:60px;overflow:auto");
+  expect((await runProbe(pane, "UI-233")).status).toBe("fail");
+  const modal = `<div style="height:60px;overflow:auto">${fixed}<div style="height:150px"></div></div>`;
+  expect((await runProbe(modal, "UI-233")).status).toBe("pass");
   const contained = `<div style="height:200px;overflow:auto"><div style="transform:translateZ(0)"><div style="position:fixed;inset:0"><div style="height:100px;overflow:auto"><div style="height:300px">Panel</div></div></div></div><div style="height:300px"></div></div>`;
   expect((await runProbe(contained, "UI-233")).status).toBe("fail");
 });

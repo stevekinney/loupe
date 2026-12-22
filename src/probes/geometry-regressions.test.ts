@@ -44,6 +44,14 @@ test("UI-004 distinguishes empty overflow from a clipped text line", async () =>
     return probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false });
   };
   expect((await run('<div style="height:40px;overflow:hidden"><div style="height:80px;margin-bottom:-40px">Visible</div></div>')).status).toBe("pass");
+  for (const scale of [0.25, 2]) {
+    const zoom = (height: number) => `<div style="transform:scale(${scale})">
+      <div style="height:${height}px;overflow:hidden;font:1rem/1.2 sans-serif;border:2px solid">
+        Text<div style="height:60px"></div>
+      </div></div>`;
+    expect((await run(zoom(16))).status).toBe("fail");
+    expect((await run(zoom(48))).status).toBe("pass");
+  }
   const animated = (clip: string, label = "") => `<div style="position:relative;width:32px;height:32px;overflow:clip">
     <div style="width:32px;height:32px;transform:rotate(45deg)"></div>
     <span style="position:absolute;top:40px;width:1px;height:1px;overflow:hidden;${clip}"><span>Working</span></span>${label}
