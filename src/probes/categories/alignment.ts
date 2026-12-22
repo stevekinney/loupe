@@ -722,15 +722,21 @@ export const probes: Probe[] = [
             };
             const indicatorFor = (control: Element, labels: Element[]) => {
               if (rendered(control)) return control.getBoundingClientRect();
-              // A transparent input and its painted indicator can be siblings
-              // inside a label. Dots inside caption or hint text do not belong to it.
-              if (!control.parentElement || !labels.some(label => label.contains(control))) return null;
-              const candidates = [...control.parentElement.children]
-                // Painted decoration often hides from the accessibility tree. The
-                // labelled control above still supplies the accessible semantics.
-                .filter((element) => element !== control && painted(element))
-                .map((element) => ({ element, rect: element.getBoundingClientRect(), style: getComputedStyle(element) }))
-                .filter(({ element, rect, style }) => !element.textContent?.trim() && rect.width <= 48 && rect.height <= 48 && (parseFloat(style.borderWidth) > 0 || style.backgroundColor !== "rgba(0, 0, 0, 0)"));
+              // A transparent input can sit inside the painted box or beside it.
+              // Only consider a text-free decoration in that same label, never a
+              // separate action, nested control, caption badge or the label itself.
+              const parent = control.parentElement;
+              if (!parent || !labels.some(label => label.contains(control))) return null;
+              const interactive = 'button,input,select,textarea,a[href],summary,[contenteditable],[tabindex],[role]:not([role="none"],[role="presentation"],[role="img"])';
+              const candidates = [parent, ...parent.children]
+                .filter(element => element !== control && !labels.includes(element) && !element.textContent?.trim())
+                .filter(element => !element.matches(interactive) &&
+                  ![...element.querySelectorAll(interactive)].some(child => child !== control))
+                // Painted decoration often hides from the accessibility tree.
+                .filter(painted)
+                .map(element => ({ rect: element.getBoundingClientRect(), style: getComputedStyle(element) }))
+                .filter(({ rect, style }) => rect.width <= 48 && rect.height <= 48 &&
+                  (parseFloat(style.borderWidth) > 0 || style.backgroundColor !== "rgba(0, 0, 0, 0)"));
               if (candidates.length > 1) ambiguous = true;
               return candidates.length === 1 ? candidates[0]!.rect : null;
             };

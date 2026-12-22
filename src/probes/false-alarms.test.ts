@@ -361,6 +361,23 @@ test("UI-013 distinguishes an input sibling from a second-line hint decoration",
   expect((await measure(choice(0, dot) + choice(8))).status).toBe("fail");
 });
 
+test("UI-013 measures a painted input wrapper and ignores other controls in the label", async () => {
+  await using page = await browser.newPage();
+  const measure = fixtureProbe(page, "UI-013");
+  const input = '<input type="checkbox" style="position:absolute;inset:0;opacity:0">';
+  const label = (markup: string) => `<label style="position:relative;display:flex;align-items:start;gap:8px;width:180px;font:16px/16px sans-serif">
+    ${markup}<span>First line<br>Second line</span></label>`;
+  const box = (offset: number, content: string) => `<span style="position:relative;display:inline-block;width:16px;height:16px;box-sizing:border-box;border:1px solid;margin-top:${offset}px">${content}</span>`;
+  expect((await measure(label(box(0, input)))).status).toBe("pass");
+  expect((await measure(label(box(8, input)))).status).toBe("fail");
+  for (const action of ['<button aria-label="Remove"></button>', '<span role="button" aria-label="Remove"></span>']) {
+    const paintedAction = action.replace('aria-label', 'style="width:16px;height:16px;border:1px solid;margin-top:8px" aria-label');
+    expect((await measure(label(input + paintedAction))).status).toBe("not-applicable");
+    expect((await measure(label(input + box(8, action)))).status).toBe("not-applicable");
+    expect((await measure(label(input + box(0, "") + paintedAction))).status).toBe("pass");
+  }
+});
+
 test("UI-013 measures the visible caption past clipped assistive text", async () => {
   await using page = await browser.newPage();
   const measure = fixtureProbe(page, "UI-013");
