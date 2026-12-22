@@ -172,7 +172,9 @@ export async function captureCell(
       animations: "disabled",
       caret: "hide",
     });
-    const capture = join("captures", `${id}.png`);
+    // Keep diagnostic images, but never give a failed replay the expected state's filename.
+    const evidence = steps.every((step) => step.ok) && readiness?.visible !== false ? id : `${id}.unverified`;
+    const capture = join("captures", `${evidence}.png`);
     writeFileSync(join(folder, capture), image);
     const pageHeight = await tab.evaluate(() => document.documentElement.scrollHeight);
     const tops = modalOpen ? [] : sliceTops(pageHeight);
@@ -184,7 +186,7 @@ export async function captureCell(
         animations: "disabled",
         caret: "hide",
       });
-      const path = join("captures", `${id}.slice-${String(index + 1).padStart(2, "0")}.png`);
+      const path = join("captures", `${evidence}.slice-${String(index + 1).padStart(2, "0")}.png`);
       writeFileSync(join(folder, path), slice);
       slices.push({ capture: path, top, sha256: createHash("sha256").update(slice).digest("hex") });
     }

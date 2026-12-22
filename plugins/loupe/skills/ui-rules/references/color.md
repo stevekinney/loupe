@@ -75,7 +75,7 @@ Color that hides information or carries it alone. Each rule names the defect, th
 
 - **Why it fails**: The disabled button keeps full color while the working one is gray, so people click the wrong one.
 - **Fix**: Fade disabled controls and say why they're disabled.
-- **Check** (Rendered measurement): For every `[disabled]` or `[aria-disabled=true]` control, compare its computed `opacity`, `color` and `background-color` with an enabled control of the same class. Assert the enabled controls render at full strength.
+- **Check** (Rendered measurement): For every `[disabled]` or `[aria-disabled=true]` control, compare its computed `opacity`, `color` and `background-color` with its own enabled state. Remove both its disabled flags and inherited aria-disabled flags for the comparison, then restore them. Check enabled controls at full strength.
 - **Passes when**: Each disabled control differs from its enabled counterpart in at least one of opacity (< 1), color or background-color, and every enabled control has computed opacity of 1.
 - **Also**: stylelint: declaration-property-value-allowed-list (limit `opacity` on enabled-state selectors)
 

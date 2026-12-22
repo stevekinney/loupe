@@ -57,7 +57,7 @@ Actions that are hard to find, hit, or trust. Each rule names the defect, the fi
 - **Why it fails**: The buttons don't respond to the pointer, so they feel dead. Hover and press each one.
 - **Fix**: Shift the color on hover and nudge the button on press.
 - **Check** (Scripted interaction): For each button, record its computed style, call `locator.hover()` and compare, then `page.mouse.down()` and compare again before `page.mouse.up()`. Skip contexts matching `@media (hover: none)`.
-- **Passes when**: For each button, `background-color`, `color`, `box-shadow`, `border-color` or `transform` differs from the rest state in both the hover state and the pressed state.
+- **Passes when**: For each button, `background-color`, `color`, `box-shadow`, `border-color`, `transform` or `filter` differs from the rest state in both the hover state and the pressed state.
 - **Also**: stylelint: selector-pseudo-class-no-unknown
 
 ### UI-059 No loading state invites double charges
@@ -78,5 +78,5 @@ Actions that are hard to find, hit, or trust. Each rule names the defect, the fi
 
 - **Why it fails**: The card's buttons sit on a different left edge and a different right edge in each row, so the eye has no line to follow and has to hunt for the next action.
 - **Fix**: Put a container's actions in one group on one alignment line: a single row at the end of the container, or a stack that shares one left edge. Keep icon-only controls such as a menu button out of the count.
-- **Check** (Rendered measurement): Compare the edges of labeled actions across rows within one container. Inspect side-by-side columns separately. Separate a disclosure heading from its panel actions and check the expanded panel itself.
-- **Passes when**: A container with actions in two or more rows has every row start at one left edge (within 2px) or end at one right edge (within 2px).
+- **Check** (Rendered measurement): Check visible actions for overlapping hit areas, including nested groups. Compare row edges within each container. Inspect side-by-side columns separately. Separate a disclosure heading from its panel actions and check the expanded panel itself.
+- **Passes when**: Beyond a shared border, actions must not cover each other. A container with actions in two or more rows has every row start at one left edge (within 2px) or end at one right edge (within 2px).

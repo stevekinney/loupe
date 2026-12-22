@@ -1,4 +1,5 @@
-import type { Locator, Page } from "playwright";
+import type { Locator, Page, Request } from "playwright";
+import { trackNumberFields } from "../observations";
 import type { Finding, Probe, ProbeResult } from "../types";
 
 const result = (findings: Finding[]): ProbeResult =>
@@ -84,6 +85,27 @@ function acceptedFile(accept: string | null): {
   return { name: "loupe-upload.bin", mimeType: "application/octet-stream" };
 }
 
+// Every slice of the synthetic file has the same bytes, even without a
+// Content-Range header. A small event sent with the same MIME does not.
+const uploadByte = 1;
+function carriesFile(request: Request, size: number, mimeType: string) {
+  if (!/^(POST|PUT|PATCH)$/.test(request.method())) return false;
+  const headers = request.headers();
+  const type = (headers["content-type"] ?? "").split(";")[0]!.trim().toLowerCase();
+  const body = request.postDataBuffer();
+  if (type === "multipart/form-data" && body?.includes('filename="')) return true;
+  if (headers["content-range"]?.endsWith(`/${size}`)) return true;
+  // A small JSON event about a selected file is not the selected JSON file.
+  // Only fall back to MIME when the request size is unavailable.
+  const length = body?.length ?? Number(headers["content-length"]);
+  if (Number.isFinite(length)) {
+    if (length >= size / 2) return true;
+    return !!body?.length && body.every(byte => byte === uploadByte);
+  }
+  return type === mimeType || type === "multipart/form-data" ||
+    type === "application/octet-stream" || /^(image|video|audio)\//.test(type);
+}
+
 const describeElement = (element: Locator) =>
   element.evaluate((node) => {
     const label = node.getAttribute("aria-label") ?? node.getAttribute("name");
@@ -104,7 +126,14 @@ export const probes: Probe[] = [
       if ((await input.count()) === 0) {
         return notApplicable("No file input in scope.");
       }
+      const file = acceptedFile(await input.getAttribute("accept"));
+      const size = 2 * 1024 * 1024;
+      let uploading = false;
+      const onRequest = (request: Request) => {
+        if (carriesFile(request, size, file.mimeType)) uploading = true;
+      };
       const session = await page.context().newCDPSession(page);
+      page.on("request", onRequest);
       try {
         await session.send("Network.enable");
         await session.send("Network.emulateNetworkConditions", {
@@ -114,10 +143,10 @@ export const probes: Probe[] = [
           uploadThroughput: 50 * 1024,
         });
         await input.setInputFiles({
-          ...acceptedFile(await input.getAttribute("accept")),
+          ...file,
           // Large enough to take far longer than the whole check at 50 KB/s (40 seconds), small enough that handing it
           // to the browser costs little of the budget.
-          buffer: Buffer.alloc(2 * 1024 * 1024, 1),
+          buffer: Buffer.alloc(size, uploadByte),
         });
         const form = input.locator("xpath=ancestor::form[1]");
         let submit: Locator | null = null;
@@ -130,14 +159,14 @@ export const probes: Probe[] = [
             .first();
           if ((await candidate.count()) > 0) submit = candidate;
         }
-        if (!submit) {
+        if (!submit && !uploading) {
           // An upload control outside a form, or in one without a submit button: the nearest visible button that
           // says it uploads or sends.
           for (let depth = 1; depth <= 3 && !submit; depth++) {
             const candidate = input
               .locator(`xpath=ancestor::*[${depth}]`)
               .getByRole("button", {
-                name: /upload|send|submit|start|save|attach|import|post/i,
+                name: /upload|attach|send (?:the )?files?/i,
               })
               .filter({ visible: true })
               .filter({
@@ -148,7 +177,7 @@ export const probes: Probe[] = [
             if ((await candidate.count()) > 0) submit = candidate;
           }
         }
-        if (submit)
+        if (submit && !uploading)
           await submit
             .click({ noWaitAfter: true, timeout: 2000 })
             .catch(() => {});
@@ -269,6 +298,13 @@ export const probes: Probe[] = [
             )
             .catch(() => {});
         }
+        if (!uploading) {
+          if (submit || first) return {
+            status: "not-verified",
+            reason: "The control suggested an upload but no request carrying the file was observed.",
+          };
+          return notApplicable("File selection produced no network upload or upload action.");
+        }
         const second = await sample();
         const findings: Finding[] = [];
         if (!first) {
@@ -297,6 +333,7 @@ export const probes: Probe[] = [
         }
         return result(findings);
       } finally {
+        page.off("request", onRequest);
         await session
           .send("Network.emulateNetworkConditions", {
             offline: false,
@@ -365,25 +402,10 @@ export const probes: Probe[] = [
         };
       }
       const uploaded = acceptedFile(await input.getAttribute("accept"));
+      const size = limit + 1;
       const writes: string[] = [];
-      const onRequest = (request: {
-        method(): string;
-        url(): string;
-        headers(): Record<string, string>;
-        postDataBuffer(): Buffer | null;
-      }) => {
-        if (!/^(POST|PUT|PATCH)$/.test(request.method())) return;
-        // Analytics beacons are also POSTs. An upload carries a body about the size of the file, or says by its
-        // content type that it holds file data (a raw File body reports no size until the request finishes).
-        const size = request.postDataBuffer()?.length ?? 0;
-        const type = request.headers()["content-type"] ?? "";
-        if (
-          size >= limit / 2 ||
-          /multipart\/form-data|application\/octet-stream|^(image|video|audio)\//i.test(
-            type,
-          ) ||
-          (type !== "" && type === uploaded.mimeType)
-        )
+      const onRequest = (request: Request) => {
+        if (carriesFile(request, size, uploaded.mimeType))
           writes.push(`${request.method()} ${request.url()}`);
       };
       page.on("request", onRequest);
@@ -405,7 +427,7 @@ export const probes: Probe[] = [
         const before = await readLines();
         await input.setInputFiles({
           ...uploaded,
-          buffer: Buffer.alloc(limit + 1, 1),
+          buffer: Buffer.alloc(size, uploadByte),
         });
         await settle(page, 1000);
         const after = await readLines();
@@ -1041,32 +1063,74 @@ export const probes: Probe[] = [
     },
     async run({ page, scope }) {
       const inputs = scope
-        .locator('input[type="number"]')
+        .locator('input[type="number"]:enabled:not([readonly]):not([inert] *)')
         .filter({ visible: true });
-      const total = await inputs.count();
-      if (total === 0) {
-        return notApplicable("No number input in scope.");
-      }
+      const originals = await inputs.elementHandles();
+      if (!originals.length) return notApplicable("No editable number input in scope.");
       const findings: Finding[] = [];
-      for (let index = 0; index < total; index++) {
-        const input = inputs.nth(index);
-        await input.scrollIntoViewIfNeeded();
-        await input.focus();
-        const box = await input.boundingBox();
-        if (!box) continue;
-        const before = await input.inputValue();
-        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-        await page.mouse.wheel(0, 100);
-        await settle(page, 120);
-        const after = await input.inputValue();
-        if (before !== after) {
-          findings.push({
-            message: `value changed from "${before}" to "${after}" after one wheel event over the focused field (limit: unchanged)`,
-            element: await describeElement(input),
+      let missed = 0;
+      const find = await scope.evaluateHandle(trackNumberFields, originals);
+      try {
+        for (let index = 0; index < originals.length; index++) {
+          const target = { find, index };
+          const position = await inputs.evaluateAll((fields, { find, index }) => {
+            const current = find(fields, index);
+            return current ? fields.indexOf(current) : -1;
+          }, target);
+          if (position === -1) {
+            missed++;
+            continue;
+          }
+          const input = inputs.nth(position);
+          await input.scrollIntoViewIfNeeded();
+          await input.focus();
+          const box = await input.boundingBox();
+          if (!box || !(await inputs.evaluateAll((fields, { find, index }) =>
+            document.activeElement === find(fields, index), target))) {
+            missed++;
+            continue;
+          }
+          const observe = await input.evaluateHandle((field: HTMLInputElement) => {
+            const initial = field.value;
+            let reached = false;
+            let changed = false;
+            const wheel = () => { reached = true; };
+            const check = () => { if (field.value !== initial) changed = true; };
+            field.addEventListener("wheel", wheel, { capture: true, passive: true });
+            field.addEventListener("input", check, true);
+            field.addEventListener("change", check, true);
+            return () => {
+              check();
+              field.removeEventListener("wheel", wheel, true);
+              field.removeEventListener("input", check, true);
+              field.removeEventListener("change", check, true);
+              return { initial, reached, changed };
+            };
           });
+          const element = await describeElement(input);
+          await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+          await page.mouse.wheel(0, 100);
+          await settle(page, 120);
+          // Resolve again after each event. Blur can remove or reorder fields.
+          const beforeBlur = await inputs.evaluateAll((fields, { find, index }) => {
+            const current = find(fields, index);
+            const value = current?.value;
+            current?.blur();
+            return value;
+          }, target);
+          const afterBlur = await inputs.evaluateAll((fields, { find, index }) =>
+            find(fields, index)?.value, target);
+          const { initial, changed, reached } = await observe.evaluate(finish => finish());
+          await observe.dispose();
+          if (changed || [beforeBlur, afterBlur].some(value => value !== undefined && value !== initial))
+            findings.push({ message: "The value changed during a wheel event or blur on a focused number field.", element });
+          if (!reached || beforeBlur === undefined || afterBlur === undefined) missed++;
         }
-        await input.blur();
+      } finally {
+        await find.dispose();
+        await Promise.all(originals.map(node => node.dispose()));
       }
+      if (missed && !findings.length) return { status: "not-verified", reason: `Could not track ${missed} number field(s) through focus, wheel and blur.` };
       return result(findings);
     },
   },

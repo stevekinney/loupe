@@ -6,7 +6,7 @@ Uploads, pickers, and specialty fields that make simple input slow or impossible
 
 - **Why it fails**: A 400 MB video upload shows a spinner and nothing else, so after a minute nobody knows whether it's working or stuck.
 - **Fix**: Show bytes sent, a percentage or time remaining, and a way to cancel.
-- **Check** (Scripted interaction): Open a CDP session and call Network.emulateNetworkConditions with a low uploadThroughput (for example 50 KB/s), then use setInputFiles with a generated large buffer and submit. Wait until a visible <progress> or [role=progressbar] appears (or the DOM has been quiet for 1 second, at most 3 seconds) and sample it, then wait until its value rises (at most 2 seconds) and sample again.
+- **Check** (Scripted interaction): Open a CDP session and call Network.emulateNetworkConditions with a low uploadThroughput (for example 50 KB/s), then use setInputFiles with a generated large buffer and submit. Wait until a visible <progress> or [role=progressbar] appears (or the DOM has been quiet for 1 second, at most 3 seconds) and sample it, then wait until its value rises (at most 2 seconds) and sample again. Verify a request carrying the file before judging upload feedback. A local file reader needs no upload progress. Report an apparent upload with no observed request as unverified.
 - **Passes when**: Within 3 seconds of starting, a <progress> or [role=progressbar] element is visible, its value (or aria-valuenow) is strictly higher at the later sample, and a visible cancel control exists; a spinner alone fails.
 
 ### UI-235 A size limit revealed after the upload
@@ -48,8 +48,8 @@ Uploads, pickers, and specialty fields that make simple input slow or impossible
 
 - **Why it fails**: With a number input focused, the scroll wheel changes its value instead of scrolling, so a quantity of 2 quietly becomes 7.
 - **Fix**: Use type=\"text\" with inputmode=\"numeric\" for values that aren't amounts to nudge, or blur the field on wheel.
-- **Check** (Scripted interaction): In Chromium, for each input[type=number], focus it, move the mouse over it, call page.mouse.wheel(0, 100), and compare its value before and after. As a pre-filter, grep markup for `type=["']number["']` on fields that are not quantities to nudge.
-- **Passes when**: The input's value is identical before and after the wheel event for every number field that is not an intentional stepper.
+- **Check** (Scripted interaction): In Chromium focus each editable number input in an isolated test session. Verify that the wheel reaches it, observe input and change events, then blur. Compare with the initial value throughout, including transient edits.
+- **Passes when**: The value stays unchanged through the wheel event and blur. Disabled and read-only controls cannot establish a pass.
 
 ### UI-241 A character limit you discover by hitting it
 

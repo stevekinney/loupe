@@ -250,6 +250,16 @@ async function runProbe(
   }
 }
 
+// An open panel can be rebuilt at a breakpoint. Compare the visible state,
+// not element identity. Never copy text entered in a form into the report.
+async function openDisclosures(page: Page, options: ProbeOptions) {
+  return page.locator(options.scope).first().locator(
+    'details[open] > summary:first-of-type, button[aria-expanded="true"]',
+  ).evaluateAll(elements => elements
+    .filter(element => element.checkVisibility({ visibilityProperty: true }))
+    .map(element => (element.getAttribute("aria-label") || element.textContent || "").trim().replace(/\s+/g, " ")));
+}
+
 /** Runs each probe against `url` and returns one row per probe, in order. */
 export async function runProbes(
   browser: Browser,
@@ -264,14 +274,37 @@ export async function runProbes(
   });
   const rows: ProbeRow[] = [];
   try {
-    const missingState = await reachState(shared, url, options, discover);
+    let missingState = await reachState(shared, url, options, discover);
+    const watchState = options.panels?.length || options.steps?.length || options.readySelector;
+    const expected = watchState && !missingState ? await openDisclosures(shared, options) : [];
+    let restore = false;
     for (const probe of probes) {
+      if (restore && probe.tier === "dom") {
+        missingState = await reachState(shared, url, options);
+        restore = false;
+      }
       if (options.colorScheme && probe.tier !== "behavior") {
         await shared.emulateMedia({ colorScheme: options.colorScheme });
       }
-      const result = missingState === undefined
+      let result = missingState === undefined
         ? await runProbe(browser, shared, probe, url, options)
         : ({ status: "not-verified", reason: missingState } satisfies ProbeResult);
+      if (!missingState && watchState && probe.tier === "dom") {
+        const visible = expected.length ? await openDisclosures(shared, options) : [];
+        const lost = expected.find(label => {
+          const match = visible.indexOf(label);
+          if (match === -1) return true;
+          visible.splice(match, 1);
+          return false;
+        });
+        const absent = options.readySelector && !(await shared.locator(options.readySelector).first().isVisible());
+        if (lost !== undefined || absent) {
+          restore = true;
+          const reason = `The requested state disappeared during measurement (${lost ?? options.readySelector}).`;
+          if (result.status === "fail") result.findings.push({ message: reason });
+          else result = { status: "not-verified", reason };
+        }
+      }
       rows.push({
         id: probe.id,
         title: titleOf(probe.id),

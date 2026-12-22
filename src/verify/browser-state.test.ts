@@ -105,3 +105,25 @@ test("full-page captures paint deferred content but keep hidden content out of t
     rmSync(folder, { recursive: true, force: true });
   }
 });
+
+test("disclosure replay waits for the identified trigger and labels failed evidence separately", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "replay-"));
+  try {
+    mkdirSync(join(folder, "captures"));
+    mkdirSync(join(folder, "boxes"));
+    const page = {
+      name: "edit",
+      readySelector: "main",
+      url: "data:text/html," + encodeURIComponent(`<main><details><summary>Loading</summary>Temporary</details></main>
+        <script>setTimeout(() => document.querySelector("summary").textContent = "Advanced", 150)</script>`),
+    };
+    const path = [{ index: 0, label: "Advanced", kind: "details" as const }];
+    const captured = await captureCell(browser, folder, page, 375, "light", path);
+    expect(captured.steps).toEqual([{ action: "expand Advanced", ok: true }]);
+    const mismatch = await captureCell(browser, folder, page, 375, "dark", [{ ...path[0]!, label: "Other" }]);
+    expect(mismatch.steps?.[0]?.ok).toBe(false);
+    expect(mismatch.capture).toContain("unverified");
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});

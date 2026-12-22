@@ -921,6 +921,9 @@ export const probes: Probe[] = [
           }
         }
         for (const options of groups) {
+          const enabled = (option: HTMLElement) => option.checkVisibility({ visibilityProperty: true }) &&
+            !option.matches(":disabled") && !option.closest('[inert],[aria-disabled="true"]');
+          if (!options.some(enabled)) continue;
           seen++;
           const orders = [
             options.map((_, index) => index),
@@ -931,6 +934,7 @@ export const probes: Probe[] = [
           for (const order of orders) {
             for (const index of order) {
               const option = options[index] as HTMLElement;
+              if (!enabled(option)) continue;
               option.click();
               await settle();
               const checked = options.filter(isChecked);

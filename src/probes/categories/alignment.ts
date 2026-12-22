@@ -216,6 +216,12 @@ export const probes: Probe[] = [
           );
           if (lines.length === 0) continue;
           const line = (after ? lines[0] : lines[lines.length - 1])!;
+          // Adjacent title and subtitle nodes can share one centered icon.
+          // Keep the nearest line as a second valid alignment target.
+          if (texts.length > 1 && texts[0]!.parentElement !== owner) {
+            range.setStart(texts[0]!, 0);
+            range.setEnd(texts.at(-1)!, texts.at(-1)!.length);
+          }
           const whole = range.getBoundingClientRect();
           const iconRect = icon.getBoundingClientRect();
           // An icon stacked above or below its label (a tab bar) shares no line with it.

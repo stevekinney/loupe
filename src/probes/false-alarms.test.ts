@@ -1,6 +1,7 @@
+import { runSteps } from "../verify/steps";
 import { observeControls } from "./observations";
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { type Browser, chromium } from "playwright";
+import { type Browser, type Page, chromium } from "playwright";
 import { defaultProbes, runProbes, selectProbes } from "../cli/run-probes";
 import { allProbes } from "./all";
 
@@ -40,23 +41,25 @@ afterAll(async () => {
   await browser.close();
 });
 
-async function runProbe(html: string, submitFirst: boolean, id = "UI-050", scopeSelector = "body") {
+function fixtureProbe(page: Page, id: string) {
   const probe = allProbes.find((candidate) => candidate.id === id);
   if (!probe) throw new Error(`${id} probe missing`);
-  const page = await browser.newPage();
-  try {
+  return async (html: string, scopeSelector = "body", submitFirst = false) => {
     await page.setContent(html);
     if (submitFirst) await page.click("button");
     // Fixture mode: these pages are set as content, and UI-061 reloads the page in page mode.
-    return await probe.run({
+    return probe.run({
       page,
       scope: page.locator(scopeSelector),
       mode: "fixture",
       stepped: submitFirst,
     });
-  } finally {
-    await page.close();
-  }
+  };
+}
+
+async function runProbe(html: string, submitFirst: boolean, id = "UI-050", scopeSelector = "body") {
+  await using page = await browser.newPage();
+  return await fixtureProbe(page, id)(html, scopeSelector, submitFirst);
 }
 
 const insetList = (rows: string) => `<!doctype html><ul style="margin:0;padding:0;list-style:none">${rows}</ul>`;
@@ -87,103 +90,107 @@ test("UI-299 distinguishes three edges from consistent full-bleed rules", async 
 });
 
 test("UI-300 reads modern colors and accepts a clear fill or border", async () => {
+  await using page = await browser.newPage();
+  const measure = fixtureProbe(page, "UI-300");
   const panel = (fill: string, border: string) => `<section style="background:oklch(18% .02 250);padding:10px"><pre style="width:80%;background:${fill};border:1px solid ${border}">output</pre></section>`;
-  expect((await runProbe(panel("oklch(18.1% .02 250)", "oklch(18.2% .02 250)"), false, "UI-300")).status).toBe("fail");
-  expect((await runProbe(panel("white", "white"), false, "UI-300")).status).toBe("pass");
+  expect((await measure(panel("oklch(18.1% .02 250)", "oklch(18.2% .02 250)"))).status).toBe("fail");
+  expect((await measure(panel("white", "white"))).status).toBe("pass");
   for (const target of ["pre", "section"]) {
     const hidden = panel("white", "white") + `<style>${target}{opacity:0}</style>`;
-    expect((await runProbe(hidden, false, "UI-300")).status).toBe("not-applicable");
+    expect((await measure(hidden)).status).toBe("not-applicable");
   }
   for (const target of ["pre", "section"]) {
     const image = panel("black", "transparent") + `<style>${target}{background-image:linear-gradient(white,white)!important}</style>`;
-    expect((await runProbe(image, false, "UI-300")).status).toBe("not-verified");
+    expect((await measure(image)).status).toBe("not-verified");
   }
   const covered = panel("white", "white") + "<style>body{background-image:linear-gradient(white,white)}</style>";
-  expect((await runProbe(covered, false, "UI-300")).status).toBe("pass");
-  expect((await runProbe(panel("oklch(18.1% .02 250)", "transparent"), false, "UI-300", "pre")).status).toBe("fail");
-  expect((await runProbe(panel("oklch(18.1% .02 250)", "white"), false, "UI-300")).status).toBe("pass");
+  expect((await measure(covered)).status).toBe("pass");
+  expect((await measure(panel("oklch(18.1% .02 250)", "transparent"), "pre")).status).toBe("fail");
+  expect((await measure(panel("oklch(18.1% .02 250)", "white"))).status).toBe("pass");
   const wrapped = (edge: string) => `<section style="background:#0d131d"><div style="padding:10px"><div class="panel" style="position:relative;background:#0f1521"><div style="background:#0f1521"><pre style="margin:0;background:#0f1521">output</pre></div></div></div></section><style>.panel:after{content:'';position:absolute;inset:0;box-shadow:inset 0 0 0 1px ${edge}}</style>`;
-  expect((await runProbe(wrapped("#111823"), false, "UI-300")).status).toBe("fail");
-  expect((await runProbe(wrapped("white"), false, "UI-300")).status).toBe("pass");
+  expect((await measure(wrapped("#111823"))).status).toBe("fail");
+  expect((await measure(wrapped("white"))).status).toBe("pass");
   const painted = (shadow: string) => panel("oklch(18% .02 250)", "transparent") + `<style>pre{box-shadow:${shadow}}</style>`;
-  expect((await runProbe(painted("inset 0 0 0 1px white"), false, "UI-300")).status).toBe("pass");
-  expect((await runProbe(painted("0 3px 4px black, inset 0 0 0 1px white"), false, "UI-300")).status).toBe("pass");
-  expect((await runProbe(painted("inset 0 0 0 1px rgba(255,255,255,.01), inset 0 0 0 1px white"), false, "UI-300")).status).toBe("pass");
-  expect((await runProbe(painted("inset 0 0 0 1px black, inset 0 0 0 1px white"), false, "UI-300")).status).toBe("fail");
-  expect((await runProbe(painted("inset 0 0 0 1px black, inset 0 0 0 2px white"), false, "UI-300")).status).toBe("pass");
-  expect((await runProbe(painted("inset 0 0 0 2px black, inset 0 0 0 1px white"), false, "UI-300")).status).toBe("fail");
+  expect((await measure(painted("inset 0 0 0 1px white"))).status).toBe("pass");
+  expect((await measure(painted("0 3px 4px black, inset 0 0 0 1px white"))).status).toBe("pass");
+  expect((await measure(painted("inset 0 0 0 1px rgba(255,255,255,.01), inset 0 0 0 1px white"))).status).toBe("pass");
+  expect((await measure(painted("inset 0 0 0 1px black, inset 0 0 0 1px white"))).status).toBe("fail");
+  expect((await measure(painted("inset 0 0 0 1px black, inset 0 0 0 2px white"))).status).toBe("pass");
+  expect((await measure(painted("inset 0 0 0 2px black, inset 0 0 0 1px white"))).status).toBe("fail");
   const sample = (display: string, fill: string) => `<section style="background:#0d131d"><p>Earlier</p><pre><code style="display:${display};background:${fill}">output</code></pre></section>`;
-  expect((await runProbe(sample("block", "#0f1521"), false, "UI-300")).status).toBe("fail");
-  expect((await runProbe(sample("block", "white"), false, "UI-300")).status).toBe("pass");
-  expect((await runProbe(sample("inline", "#0f1521"), false, "UI-300")).status).toBe("not-applicable");
-  expect((await runProbe(painted("inset 0 1px 0 white"), false, "UI-300")).status).toBe("fail");
-  expect((await runProbe(wrapped("white").replace(":after", ":before"), false, "UI-300")).status).toBe("pass");
+  expect((await measure(sample("block", "#0f1521"))).status).toBe("fail");
+  expect((await measure(sample("block", "white"))).status).toBe("pass");
+  expect((await measure(sample("inline", "#0f1521"))).status).toBe("not-applicable");
+  expect((await measure(painted("inset 0 1px 0 white"))).status).toBe("fail");
+  expect((await measure(wrapped("white").replace(":after", ":before"))).status).toBe("pass");
   for (const scope of ["pre", ".panel"]) {
-    expect((await runProbe(wrapped("#111823"), false, "UI-300", scope)).status).toBe("fail");
-    expect((await runProbe(wrapped("white"), false, "UI-300", scope)).status).toBe("pass");
+    expect((await measure(wrapped("#111823"), scope)).status).toBe("fail");
+    expect((await measure(wrapped("white"), scope)).status).toBe("pass");
   }
   for (const hidden of ["display:none", "visibility:hidden", "opacity:0", "opacity:.01"]) {
     const invisible = wrapped("white") + "<style>.panel:after{" + hidden + "}</style>";
-    expect((await runProbe(invisible, false, "UI-300")).status).toBe("fail");
+    expect((await measure(invisible)).status).toBe("fail");
   }
   for (const faded of ["<pre style='background:white;opacity:.01'>output</pre>", "<div style='opacity:.01'><pre style='background:white'>output</pre></div>", "<pre style='background:black;border:1px solid white;opacity:.01'>output</pre>"]) {
     const markup = '<section style="background:black"><p>Conversation</p>' + faded + "</section>";
-    expect((await runProbe(markup, false, "UI-300")).status).toBe("fail");
+    expect((await measure(markup)).status).toBe("fail");
   }
   const equal = (edge: string) => `<section style="background:#222;padding:10px"><div><pre style="background:#222;border:1px solid ${edge}">output</pre></div></section>`;
-  expect((await runProbe(equal("#242424"), false, "UI-300")).status).toBe("fail");
-  expect((await runProbe(equal("white"), false, "UI-300")).status).toBe("pass");
-  expect((await runProbe("<pre>plain output</pre>", false, "UI-300")).status).toBe("not-applicable");
+  expect((await measure(equal("#242424"))).status).toBe("fail");
+  expect((await measure(equal("white"))).status).toBe("pass");
+  expect((await measure("<pre>plain output</pre>")).status).toBe("not-applicable");
   const transparentFrame = (edge: string, extra = "") => `<section style="background:#0d131d;padding:10px"><div style="border:1px solid ${edge};${extra}"><pre style="margin:0;background:#0f1521">output</pre></div></section>`;
-  expect((await runProbe(transparentFrame("white"), false, "UI-300")).status).toBe("pass");
-  expect((await runProbe(transparentFrame("#111823"), false, "UI-300")).status).toBe("fail");
-  expect((await runProbe(transparentFrame("white", "height:300px"), false, "UI-300")).status).toBe("fail");
+  expect((await measure(transparentFrame("white"))).status).toBe("pass");
+  expect((await measure(transparentFrame("#111823"))).status).toBe("fail");
+  expect((await measure(transparentFrame("white", "height:300px"))).status).toBe("fail");
   const sharedSurface = `<section style="background:white;padding:10px"><article style="background:#0f1521;padding:10px"><p>Earlier message</p><pre style="margin:0;background:#0f1521">output</pre><p>Later message</p></article></section>`;
-  expect((await runProbe(sharedSurface, false, "UI-300")).status).toBe("fail");
+  expect((await measure(sharedSurface)).status).toBe("fail");
 });
 
 test("UI-301 measures a disclosure's own masked output viewport", async () => {
+  await using page = await browser.newPage();
+  const measure = fixtureProbe(page, "UI-301");
   const output = (padding: number) => `<button aria-expanded="true" aria-controls="code">Output</button><pre id="code" style="box-sizing:border-box;height:60px;padding-top:${padding}px;overflow:auto;mask-image:linear-gradient(black calc(100% - 24px),transparent)">output</pre>`;
-  expect((await runProbe(output(45), false, "UI-301")).status).toBe("fail");
-  expect((await runProbe(output(0), false, "UI-301")).status).toBe("pass");
+  expect((await measure(output(45))).status).toBe("fail");
+  expect((await measure(output(0))).status).toBe("pass");
   const nested = `<button aria-expanded="true" aria-controls="outer">Output</button><div id="outer" style="height:60px;overflow:auto;mask-image:linear-gradient(black calc(100% - 24px),transparent)"><div style="height:45px"></div><pre style="margin:0;height:30px;overflow:auto;mask-image:linear-gradient(black calc(100% - 4px),transparent)">output</pre></div>`;
-  expect((await runProbe(nested, false, "UI-301")).status).toBe("fail");
+  expect((await measure(nested)).status).toBe("fail");
   const gradient = (mask: string) => `<button aria-expanded="true" aria-controls="frame">Output</button><div id="frame" style="height:60px;overflow:hidden;mask-image:${mask}"><div style="height:40px"></div><pre style="margin:0">output</pre></div>`;
   for (const mask of ["linear-gradient(to right, black calc(100% - 24px), transparent)", "linear-gradient(45deg, black calc(100% - 24px), transparent)", "linear-gradient(to top, black calc(100% - 24px), transparent)", "radial-gradient(black calc(100% - 24px), transparent)"])
-    expect((await runProbe(gradient(mask), false, "UI-301")).status).toBe("pass");
-  expect((await runProbe(gradient("linear-gradient(to bottom, black 0px, transparent 0px, black 16px, black calc(100% - 24px), transparent)"), false, "UI-301")).status).toBe("fail");
-  expect((await runProbe(gradient("linear-gradient(180deg, black calc(100% - 24px), transparent 100%)"), false, "UI-301")).status).toBe("fail");
-  expect((await runProbe(gradient("linear-gradient(black calc(100% - 24px), transparent 65%, black 66%)"), false, "UI-301")).status).toBe("pass");
-  expect((await runProbe(gradient("linear-gradient(black calc(100% - 24px), transparent 90%, black 100%)"), false, "UI-301")).status).toBe("fail");
+    expect((await measure(gradient(mask))).status).toBe("pass");
+  expect((await measure(gradient("linear-gradient(to bottom, black 0px, transparent 0px, black 16px, black calc(100% - 24px), transparent)"))).status).toBe("fail");
+  expect((await measure(gradient("linear-gradient(180deg, black calc(100% - 24px), transparent 100%)"))).status).toBe("fail");
+  expect((await measure(gradient("linear-gradient(black calc(100% - 24px), transparent 65%, black 66%)"))).status).toBe("pass");
+  expect((await measure(gradient("linear-gradient(black calc(100% - 24px), transparent 90%, black 100%)"))).status).toBe("fail");
   for (const start of ["60%", "36px", "calc(60% - 2px)"]) {
-    expect((await runProbe(gradient(`linear-gradient(black ${start}, transparent)`), false, "UI-301")).status).toBe("fail");
+    expect((await measure(gradient(`linear-gradient(black ${start}, transparent)`))).status).toBe("fail");
   }
-  expect((await runProbe(gradient("linear-gradient(black 96%, transparent)"), false, "UI-301")).status).toBe("pass");
+  expect((await measure(gradient("linear-gradient(black 96%, transparent)"))).status).toBe("pass");
   for (const geometry of ["mask-size:100% 200%;mask-repeat:no-repeat", "mask-position:0 8px", "mask-origin:content-box", "mask-mode:luminance"]) {
     const custom = gradient("linear-gradient(black 60%, transparent)").replace("overflow:hidden", "overflow:hidden;" + geometry);
-    expect((await runProbe(custom, false, "UI-301")).status).toBe("not-verified");
+    expect((await measure(custom)).status).toBe("not-verified");
   }
   for (const direction of ["to top", "0deg", "360deg", "1turn"]) {
-    expect((await runProbe(gradient(`linear-gradient(${direction}, transparent 0px, black 24px)`), false, "UI-301")).status).toBe("fail");
-    expect((await runProbe(gradient(`linear-gradient(${direction}, transparent 0px, black 2px)`), false, "UI-301")).status).toBe("pass");
+    expect((await measure(gradient(`linear-gradient(${direction}, transparent 0px, black 24px)`))).status).toBe("fail");
+    expect((await measure(gradient(`linear-gradient(${direction}, transparent 0px, black 2px)`))).status).toBe("pass");
   }
-  expect((await runProbe(gradient("linear-gradient(black 0px, transparent 20px)"), false, "UI-301")).status).toBe("fail");
-  expect((await runProbe(gradient("linear-gradient(transparent 58px, black 60px)"), false, "UI-301")).status).toBe("fail");
-  expect((await runProbe(gradient("linear-gradient(black, black, transparent)"), false, "UI-301")).status).toBe("not-verified");
+  expect((await measure(gradient("linear-gradient(black 0px, transparent 20px)"))).status).toBe("fail");
+  expect((await measure(gradient("linear-gradient(transparent 58px, black 60px)"))).status).toBe("fail");
+  expect((await measure(gradient("linear-gradient(black, black, transparent)"))).status).toBe("not-verified");
   const scoped = '<details open><summary>Details</summary><div style="height:10px;overflow:hidden"><pre style="margin:0;line-height:18px">output</pre></div></details>';
-  expect((await runProbe(scoped, false, "UI-301", "details")).status).toBe("fail");
-  expect((await runProbe(scoped, false, "UI-301", "pre")).status).toBe("fail");
+  expect((await measure(scoped, "details")).status).toBe("fail");
+  expect((await measure(scoped, "pre")).status).toBe("fail");
   const scaled = (height: number, scale: number) => scoped.replace("height:10px", `height:${height}px;transform:scale(${scale});transform-origin:top left`).replace("line-height:18px", "line-height:28px");
-  expect((await runProbe(scaled(40, 2), false, "UI-301")).status).toBe("pass");
-  expect((await runProbe(scaled(10, 0.5), false, "UI-301")).status).toBe("fail");
-  expect((await runProbe(scaled(40, 2).replace("overflow:hidden", "overflow:hidden;mask-image:linear-gradient(black calc(100% - 8px),transparent)"), false, "UI-301")).status).toBe("pass");
-  expect((await runProbe(output(45), false, "UI-301", "#code")).status).toBe("fail");
+  expect((await measure(scaled(40, 2))).status).toBe("pass");
+  expect((await measure(scaled(10, 0.5))).status).toBe("fail");
+  expect((await measure(scaled(40, 2).replace("overflow:hidden", "overflow:hidden;mask-image:linear-gradient(black calc(100% - 8px),transparent)"))).status).toBe("pass");
+  expect((await measure(output(45), "#code")).status).toBe("fail");
   const clippedTop = `<button aria-expanded="true" aria-controls="frame">Output</button><div id="frame" style="height:60px;overflow:hidden"><pre style="margin:-6px 0 0">output</pre></div>`;
-  expect((await runProbe(clippedTop, false, "UI-301")).status).toBe("fail");
+  expect((await measure(clippedTop)).status).toBe("fail");
   const below = gradient("none").replace("height:40px", "height:65px");
-  expect((await runProbe(below, false, "UI-301")).status).toBe("fail");
-  expect((await runProbe(below.replace("overflow:hidden", "overflow:clip"), false, "UI-301")).status).toBe("fail");
-  expect((await runProbe(below.replace("overflow:hidden", "overflow:auto"), false, "UI-301")).status).toBe("not-applicable");
+  expect((await measure(below)).status).toBe("fail");
+  expect((await measure(below.replace("overflow:hidden", "overflow:clip"))).status).toBe("fail");
+  expect((await measure(below.replace("overflow:hidden", "overflow:auto"))).status).toBe("not-applicable");
 });
 
 test("UI-301 finds a first line under a mask without moving the scroll position", async () => {
@@ -3216,4 +3223,380 @@ test("UI-214 measures navigation bars without treating visually hidden headers a
   const header = (size: number) => `<header style="overflow:hidden;position:absolute;height:${size}px;width:${size}px;clip-path:inset(50%);white-space:nowrap"><span>Message from you</span></header><nav>Inbox</nav>`;
   expect((await runProbe(header(1), false, "UI-214")).status).toBe("pass");
   expect((await runProbe(header(24), false, "UI-214")).status).toBe("fail");
+});
+
+test("UI-003 checks the painted option in a closed native select, including its padding", async () => {
+  const select = (width: number, chosen: boolean) =>
+    `<select style="font: bold 17px/1.3 sans-serif; width:${width}px; appearance:none; padding-inline:12px 36px">
+       <option>Mix</option><option ${chosen ? "selected" : ""} label="Movement Effect volume">Gain</option>
+     </select>`;
+  expect((await runProbe(select(130, true), false, "UI-003")).status).toBe("fail");
+  expect((await runProbe(select(130, false), false, "UI-003")).status).toBe("pass");
+  expect((await runProbe(select(430, true), false, "UI-003")).status).toBe("pass");
+});
+
+test("UI-032 samples an image even when the page disallows data URLs", async () => {
+  const content = (color: string) =>
+    `<meta http-equiv="Content-Security-Policy" content="img-src 'self'"><p style="color:${color}; background:linear-gradient(white,#fff)">Label</p>`;
+  expect((await runProbe(content("black"), false, "UI-032")).status).toBe("pass");
+  expect((await runProbe(content("white"), false, "UI-032")).status).toBe("fail");
+});
+
+test("UI-178 checks hidden associations without clicking and reports blocked visible labels", async () => {
+  const clipped = '<label for="x" style="position:absolute;clip-path:inset(50%);width:1px;height:1px">Name</label>';
+  expect((await runProbe(clipped + '<input id="x">', false, "UI-178")).status).toBe("pass");
+  expect((await runProbe(clipped, false, "UI-178")).status).toBe("fail");
+  const covered = '<label for="x">Name</label><input id="x"><div style="position:fixed;inset:0"></div>';
+  expect((await runProbe(covered, false, "UI-178")).status).toBe("not-verified");
+});
+
+test("UI-112 distinguishes a keyboard file picker from a pointer-only drop area", async () => {
+  const drop = (content: string) => `<div role="group" style="cursor:pointer"><input type=file tabindex="-1">${content}</div>`;
+  expect((await runProbe(drop("<button>Open files</button>"), false, "UI-112")).status).toBe("pass");
+  expect((await runProbe(drop("<button disabled>Open files</button>"), false, "UI-112")).status).toBe("fail");
+  expect((await runProbe(drop("<button>Remove</button>"), false, "UI-112")).status).toBe("fail");
+});
+
+test("UI-058 includes filter feedback without accepting an unchanged button", async () => {
+  const button = '<button style="appearance:none;background:teal;border:0;color:white">Connect</button>';
+  expect((await runProbe('<style>button:hover{filter:brightness(.7)}button:active{filter:brightness(.5)}</style>'+button, false, "UI-058")).status).toBe("pass");
+  expect((await runProbe(button, false, "UI-058")).status).toBe("fail");
+});
+
+test("UI-187 skips disabled choices but counts stale disabled selections", async () => {
+  const group = (selected: boolean) => `<div role="radiogroup"><button role="radio" aria-checked="true">One</button><button disabled role="radio" aria-checked="${selected}">Two</button></div>`;
+  expect((await runProbe(group(false), false, "UI-187")).status).toBe("pass");
+  expect((await runProbe(group(true), false, "UI-187")).status).toBe("fail");
+});
+
+test("UI-220 catches a discarded unsent edit even if text and selection labels stay identical", async () => {
+  const page = (reset: boolean) => `<main><label>New name <input id="name"></label></main><script>
+    const input = document.querySelector("input");
+    input.value="private draft";
+    if (${reset}) addEventListener("resize",()=>{if(innerWidth===812) input.value=""});
+    </script>`;
+  expect((await runProbe(page(false),false,"UI-220")).status).toBe("pass");
+  const lost = await runProbe(page(true),false,"UI-220");
+  expect(lost.status).toBe("fail");
+  expect(JSON.stringify(lost)).not.toContain("private draft");
+});
+
+test("UI-217 ignores the focus outline and requires a visible checked mark", async () => {
+  const box = (mark: string) => `<style>input { appearance:none; width:22px; height:22px; border:2px solid CanvasText }
+    input:checked { border-color:Highlight; ${mark} } </style><input type=checkbox aria-label="Send">`;
+  expect((await runProbe(box(""),false,"UI-217")).status).toBe("fail");
+  expect((await runProbe(box("background:ButtonText;forced-color-adjust:none"),false,"UI-217")).status).toBe("pass");
+});
+
+test("UI-217 waits for an asynchronous checkmark even if the border changes immediately", async () => {
+  const html = `<style>
+    input { appearance:none; forced-color-adjust:none; width:22px; height:22px; border:2px solid black; background:white }
+    input:checked { border-color:blue }
+    input:checked.marked { background:black }
+    </style>
+    <input type="checkbox" aria-label="Send" onchange="setTimeout(() => this.classList.toggle('marked', this.checked), 165)">`;
+  expect((await runProbe(html, false, "UI-217")).status).toBe("pass");
+});
+
+test("UI-234 distinguishes local imports from a network upload without progress", async () => {
+  const page = await browser.newPage();
+  try {
+    const probe = allProbes.find(item=>item.id==="UI-234")!;
+    await page.route("https://example.test/**", route => route.fulfill({body:"<input type=file>",contentType:"text/html"}));
+    await page.goto("https://example.test/");
+    const run = () => probe.run({page,scope:page.locator("body"),mode:"fixture",stepped:false});
+    expect((await run()).status).toBe("not-applicable");
+    await page.evaluate(()=> {
+      document.querySelector("input")!.onchange = (event) => {
+        void fetch("/upload",{method:"POST",body:(event.target as HTMLInputElement).files![0]});
+      };
+    });
+    expect((await run()).status).toBe("fail");
+  } finally {
+    await page.close();
+  }
+});
+
+test("UI-228 samples both modal edges with an unfinished scroll animation", async () => {
+  const classic = await chromium.launch({ ignoreDefaultArgs:["--hide-scrollbars"], args:["--disable-features=OverlayScrollbar,FluentOverlayScrollbar"] });
+  try {
+    const page = await classic.newPage();
+    const probe = allProbes.find(item=>item.id==="UI-228")!;
+    for (const stable of [false,true]) {
+      await page.setContent(`<style>html{scrollbar-gutter:${stable?"stable":"auto"}}main{width:400px;margin:auto;height:2400px}
+        @keyframes scroll {from {opacity:.9}to {opacity:1}} span{animation:scroll linear;animation-timeline:scroll(root)}</style>
+        <main><button aria-haspopup="dialog" onclick="document.documentElement.style.overflow='hidden';document.querySelector('dialog').showModal()">Help</button><span>Scroll</span></main>
+        <dialog onclose="document.documentElement.style.overflow=''">Help text</dialog>`);
+      expect((await probe.run({page,scope:page.locator("body"),mode:"fixture",stepped:false})).status).toBe(stable?"pass":"fail");
+    }
+  } finally {
+    await classic.close();
+  }
+});
+
+test("UI-240 distinguishes blocked controls and catches a wheel edit reverted on blur", async () => {
+  expect((await runProbe('<input type="number" disabled>',false,"UI-240")).status).toBe("not-applicable");
+  const field = (change: string) => `<input type="number" value="5" onwheel="event.preventDefault();${change}" onblur="this.value='5'">`;
+  expect((await runProbe(field(""),false,"UI-240")).status).toBe("pass");
+  expect((await runProbe(field("this.value='4';this.dispatchEvent(new Event('input'));this.value='5'"),false,"UI-240")).status).toBe("fail");
+});
+
+test("UI-011 measures stacked title and description as one label without missing shifted icons", async () => {
+  const item = (offset: number) => `<button style="display:flex;align-items:center;font:16px/22px sans-serif"><span><strong style="display:block">Title</strong><span>Subtitle</span></span><svg style="transform:translateY(${offset}px)" width="16" height="16"></svg></button>`;
+  expect((await runProbe(item(0), false, "UI-011")).status).toBe("pass");
+  expect((await runProbe(item(5), false, "UI-011")).status).toBe("fail");
+});
+
+test("UI-112 recognizes a single labeled native checkbox shell and still catches separate pointer actions", async () => {
+  const shell = (attributes: string, extra = "") => `<label for="check">Include</label><div style="cursor:pointer"><span><input id="check" type="checkbox" ${attributes}><span aria-hidden="true"></span></span>${extra}</div>`;
+  expect((await runProbe(shell(""), false, "UI-112")).status).toBe("pass");
+  for (const page of [shell("disabled"), shell("tabindex=-1"), shell("", "Remove"), shell("hidden")])
+    expect((await runProbe(page, false, "UI-112")).status).toBe("fail");
+});
+
+test("UI-032 measures visible captions instead of zero-area clipped assistive text", async () => {
+  const content = (color: string) => `<div style="background:linear-gradient(white,white)"><span style="position:absolute;width:1px;height:1px;clip:rect(0,0,0,0);color:white"><span>Hidden</span></span><span style="color:${color}">Visible</span></div>`;
+  expect((await runProbe(content("black"), false, "UI-032")).status).toBe("pass");
+  expect((await runProbe(content("white"), false, "UI-032")).status).toBe("fail");
+});
+
+test("UI-040 enables both a segment and its group for the comparison and restores both", async () => {
+  const page = await browser.newPage();
+  try {
+    const group = '<div role="radiogroup" aria-disabled="true"><button role="radio" aria-disabled="true">Low</button></div>';
+    const probe = allProbes.find(candidate => candidate.id === "UI-040")!;
+    for (const [style, status] of [["[aria-disabled=true] button,button[aria-disabled=true]{color:gray}", "pass"], ["", "fail"]] as const) {
+      await page.setContent(`<style>button{color:black;opacity:1;background:white;border:1px solid black}${style}</style>${group}`);
+      expect((await probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false })).status).toBe(status);
+      expect(await page.locator('[aria-disabled="true"]').count()).toBe(2);
+    }
+  } finally {
+    await page.close();
+  }
+});
+
+test("UI-280 spots obstructed sibling actions across groups even when both are in one row", async () => {
+  const actions = (layout: string) => `<section style="display:flex;gap:8px">
+    <div role="group" style="container-type:inline-size;${layout}"><button style="width:100px">Open files</button></div>
+    <button>Find devices</button></section>`;
+  expect((await runProbe(actions(""), false, "UI-280")).status).toBe("fail");
+  for (const layout of ["width:120px", "width:99px", "overflow:hidden;width:80px"])
+    expect((await runProbe(actions(layout), false, "UI-280")).status).toBe("pass");
+});
+
+test("UI-220 follows the current form through both rotations including a controlled edit", async () => {
+  const probe = allProbes.find(item => item.id === "UI-220")!;
+  const page = await browser.newPage();
+  try {
+    const mismatches: string[] = [];
+    for (const [replace, controlled, reset, expected] of [
+      [true, false, "never", "pass"],
+      [true, false, "landscape", "fail"],
+      [false, false, "portrait", "fail"],
+      [false, true, "never", "pass"],
+      [false, true, "landscape", "fail"],
+      [true, true, "portrait", "fail"],
+    ] as const) {
+      await page.goto("about:blank");
+      await page.setContent(`<main><label>Title<input></label></main>
+        <script>
+          if (${controlled}) document.oninput = e => e.target.defaultValue = e.target.value;
+          let rotated = false;
+          window.onresize = () => {
+            const main = document.querySelector("main");
+            if (${replace}) main.replaceWith(main.cloneNode(true));
+            const reset = innerWidth === 812 ? "landscape" : rotated && innerWidth === 375 ? "portrait" : "";
+            if (reset === "${reset}") document.querySelector("input").value = "";
+            if (innerWidth === 812) rotated = true;
+          };
+        </script>`);
+      const steps = await runSteps(page, [{ action: "edit", step: { kind: "fill", selector: "input", value: "private title" } }]);
+      expect(steps[0]?.ok).toBe(true);
+      const result = await probe.run({ page, scope: page.locator("main"), mode: "fixture", stepped: true });
+      expect(JSON.stringify(result)).not.toContain("private title");
+      if (result.status !== expected) mismatches.push(JSON.stringify({ replace, controlled, reset, expected, status: result.status }));
+    }
+    expect(mismatches).toEqual([]);
+  } finally {
+    await page.close();
+  }
+});
+
+test("UI-220 detects a controlled draft lost after replay navigates to a new document", async () => {
+  const probe = allProbes.find(item => item.id === "UI-220")!;
+  const page = await browser.newPage();
+  try {
+    await page.route("https://fixture.test/**", route => route.fulfill({
+      contentType: "text/html",
+      body: route.request().url().endsWith("/edit")
+        ? `<main><label>Title<input oninput="this.defaultValue = this.value"></label></main>
+           <script>window.onresize = () => {
+             if (innerWidth === 812) document.querySelector("input").value = "";
+           };</script>`
+        : '<a href="/edit">Edit</a>',
+    }));
+    await page.goto("https://fixture.test/");
+    const outcomes = await runSteps(page, [
+      { action: "open", step: { kind: "click", selector: "a" } },
+      { action: "edit", step: { kind: "fill", selector: "input", value: "private draft" } },
+    ]);
+    expect(outcomes.map(outcome => outcome.ok)).toEqual([true, true]);
+    const result = await probe.run({ page, scope: page.locator("main"), mode: "fixture", stepped: true });
+    expect(JSON.stringify(result)).not.toContain("private draft");
+    expect(result.status).toBe("fail");
+  } finally {
+    await page.close();
+  }
+});
+
+test("UI-220 keeps a draft when its label shortens but its field identifier is stable", async () => {
+  const page = await browser.newPage();
+  try {
+    const probe = allProbes.find(item => item.id === "UI-220")!;
+    for (const identifier of ['id="title"', 'name="title"']) {
+      await page.setContent(`<main><p>Edit the name of the selected Program. Your original file stays unchanged until you save a copy.</p><label>Program title<input ${identifier}></label></main>
+        <script>
+          window.onresize = () => {
+            const label = document.querySelector("label");
+            label.firstChild.textContent = innerWidth === 812 ? "Title" : "Program title";
+            label.replaceWith(label.cloneNode(true));
+          };
+        </script>`);
+      await page.fill("input", "unsaved edit");
+      const result = await probe.run({ page, scope: page.locator("main"), mode: "fixture", stepped: true });
+      expect(result.status).toBe("pass");
+    }
+  } finally {
+    await page.close();
+  }
+});
+
+test("UI-234 ignores a small same-type selection POST and exercises the actual upload", async () => {
+  const page = await browser.newPage();
+  try {
+    const probe = allProbes.find(item => item.id === "UI-234")!;
+    await page.route("https://files.test/**", route => route.fulfill({
+      contentType: "text/html",
+      body: `<form onsubmit="upload();return false">
+        <input type="file" accept=".json" onchange="fetch('/event',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})">
+        <button>Upload</button>
+        <div hidden><progress value="1" max="100"></progress><button type="button">Cancel</button></div>
+        </form><script>
+        function upload() {
+          document.querySelector("div").hidden = false;
+          fetch("/file",{method:"POST",body:document.querySelector("input").files[0]});
+          setInterval(() => document.querySelector("progress").value++, 80);
+        }
+        </script>`,
+    }));
+    await page.goto("https://files.test/");
+    const requests: string[] = [];
+    page.on("request", request => requests.push(new URL(request.url()).pathname));
+    const result = await probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false });
+    expect(requests).toEqual(["/event", "/file"]);
+    expect(result.status).toBe("pass");
+  } finally {
+    await page.close();
+  }
+});
+
+test("UI-240 measures a replacement number input before and after blur", async () => {
+  for (const [value, expected] of [["5", "pass"], ["4", "fail"]] as const) {
+    const html = `<input type="number" value="5" onwheel="event.preventDefault();
+      const next = this.cloneNode(); next.value = '${value}'; this.replaceWith(next);
+      next.focus(); next.onblur = () => next.value = '5';">`;
+    expect((await runProbe(html, false, "UI-240")).status).toBe(expected);
+  }
+});
+
+test("UI-235 catches raw and ranged file chunks sent before the size error", async () => {
+  const page = await browser.newPage();
+  try {
+    const probe = allProbes.find(item => item.id === "UI-235")!;
+    await page.route("https://files.test/**", route => route.fulfill({
+      contentType: "text/html",
+      body: '<label>Limit 1 KB<input type=file accept=".json"></label><span role="alert"></span>',
+    }));
+    const outcomes = [];
+    for (const mode of ["local", "raw", "range"]) {
+      await page.goto("https://files.test/");
+      await page.evaluate(mode => {
+        const input = document.querySelector("input")!;
+        input.onchange = async () => {
+          const file = input.files![0]!;
+          if (mode === "local") {
+            await fetch("/event", { method: "POST", headers: { "Content-Type": file.type }, body: "{}" });
+          } else {
+            const headers = new Headers();
+            if (mode === "range") headers.set("Content-Range", "bytes 0-127/" + file.size);
+            await fetch("/upload", { method: "PUT", headers, body: file.slice(0, 128, file.type) });
+          }
+          document.querySelector("[role=alert]")!.textContent = "File too large";
+        };
+      }, mode);
+      const result = await probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false });
+      outcomes.push([mode, result.status, JSON.stringify(result).includes("upload request")]);
+    }
+    expect(outcomes).toEqual([["local", "pass", false], ["raw", "fail", true], ["range", "fail", true]]);
+  } finally {
+    await page.close();
+  }
+});
+
+test("UI-220 compares each repeated field with its own draft even when the values swap", async () => {
+  const page = await browser.newPage();
+  try {
+    const probe = allProbes.find(item => item.id === "UI-220")!;
+    const results = [];
+    for (const change of ["retain", "swap", "swap on remount", "swap without ids", "reorder"]) {
+      await page.goto("about:blank");
+      await page.setContent(`<main>
+        <label>Title A<input name="items[]" id="first"></label>
+        <label>Title B<input name="items[]" id="second"></label></main>
+        <script>
+          const change = "${change}";
+          if (change === "swap without ids") document.querySelectorAll("input").forEach(field => field.removeAttribute("id"));
+          let rotated = false;
+          window.onresize = () => {
+            if (innerWidth !== 812 || rotated) return;
+            rotated = true;
+            const main = document.querySelector("main");
+            if (change !== "swap") main.replaceWith(main.cloneNode(true));
+            const [a, b] = document.querySelectorAll("input");
+            if (change.startsWith("swap")) [a.value, b.value] = [b.value, a.value];
+            if (change === "reorder") a.parentElement.before(b.parentElement);
+          };
+        </script>`);
+      await page.getByLabel("Title A").fill("one");
+      await page.getByLabel("Title B").fill("two");
+      const result = await probe.run({ page, scope: page.locator("main"), mode: "fixture", stepped: true });
+      results.push(result.status);
+    }
+    expect(results).toEqual(["pass", "fail", "fail", "fail", "pass"]);
+  } finally {
+    await page.close();
+  }
+});
+
+test("UI-240 never mistakes the next field for a closed inline editor", async () => {
+  await using page = await browser.newPage();
+  const measure = fixtureProbe(page, "UI-240");
+  for (const close of ["this.remove()", "this.hidden = true"]) {
+    const fields = (change: string) => `<input type="number" value="5" onwheel="event.preventDefault()" onblur="${close}">
+      <input type="number" value="20" onwheel="event.preventDefault(); ${change}">`;
+    expect((await measure(fields(""))).status).toBe("not-verified");
+    expect((await measure(fields("this.value = '19'"))).status).toBe("fail");
+  }
+});
+
+test("UI-240 follows the same field through a reorder and a keyed replacement on blur", async () => {
+  await using page = await browser.newPage();
+  const measure = fixtureProbe(page, "UI-240");
+  for (const [value, status] of [["5", "pass"], ["4", "fail"]] as const) {
+    const html = `<input id="gain" type="number" value="5" onwheel="event.preventDefault()"
+        onblur="const next = document.createElement('input'); next.type='number'; next.id=this.id;
+        next.value='${value}'; this.remove(); document.body.append(next)">
+      <input id="volume" type="number" value="20" onwheel="event.preventDefault()">`;
+    expect((await measure(html)).status).toBe(status);
+  }
 });

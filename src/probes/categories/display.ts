@@ -656,6 +656,7 @@ export const probes: Probe[] = [
             const rect = target.getBoundingClientRect();
             target.setAttribute(mark, "");
             return {
+              interior: !hidden && rect.width >= 10 && rect.height >= 10 && rect.width <= rect.height * 2,
               usable:
                 rect.width > 0 &&
                 rect.height > 0 &&
@@ -700,8 +701,9 @@ export const probes: Probe[] = [
                     .getAnimations()
                     .filter(
                       (animation) =>
-                        animation.effect?.getComputedTiming().endTime !==
-                        Infinity,
+                        animation.timeline instanceof DocumentTimeline &&
+                        animation.playState === "running" && animation.playbackRate !== 0 &&
+                        Number.isFinite(animation.effect?.getComputedTiming().endTime),
                     )
                     .map((animation) =>
                       animation.finished.catch(() => undefined),
@@ -718,12 +720,30 @@ export const probes: Probe[] = [
             } catch {
               continue;
             }
+            // A border or focus ring can change even when the checkmark disappeared.
+            const sameMark = async (second: Buffer) => first.equals(second) || (info.interior && await page.evaluate(async (images) => {
+              const read = async (bytes: number[]) => {
+                const bitmap = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: "image/png" }));
+                const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+                const context = canvas.getContext("2d")!;
+                const inset = Math.ceil(Math.min(bitmap.width, bitmap.height) / 5);
+                context.drawImage(bitmap, 0, 0);
+                bitmap.close();
+                return context.getImageData(inset, inset, canvas.width - 2 * inset, canvas.height - 2 * inset).data;
+              };
+              const before = await read(images.before);
+              const after = await read(images.after);
+              return before.length === after.length && before.every((value, i) => value === after[i]);
+            }, { before: [...first], after: [...second] }));
             let second = await shot();
-            // A mark drawn from state that settles a beat after the click (a debounced handler) may not be on
-            // screen yet. Photograph again until the pictures differ or the 200ms a fixed wait used to give runs out.
+            // An immediate border change must not end the settling window
+            // before a deferred checkmark has appeared inside the control.
             const deadline = Date.now() + 200;
-            while (first.equals(second) && Date.now() < deadline)
+            let unchanged = await sameMark(second);
+            while (unchanged && Date.now() < deadline) {
               second = await marked.first().screenshot({ timeout: 3000 });
+              unchanged = await sameMark(second);
+            }
             const toggled = await control.evaluate((element) => {
               const input = element as HTMLInputElement;
               return (
@@ -732,10 +752,11 @@ export const probes: Probe[] = [
             });
             if (toggled === info.checked) continue;
             tested += 1;
-            if (first.equals(second))
+            if (unchanged)
               findings.push({
-                message:
-                  "checked and unchecked screenshots are byte-identical under forced-colors: active",
+                message: first.equals(second)
+                  ? "checked and unchecked screenshots are byte-identical under forced-colors: active"
+                  : "the checked mark is missing under forced-colors: active, only the outside edge changed",
                 element: info.label,
               });
             if (!info.radio) await marked.first().click({ timeout: 2000 });
@@ -1088,12 +1109,63 @@ export const probes: Probe[] = [
           };
         });
       };
+      // Keep values inside this page. Only the number of lost edits enters the report.
+      const edits = await scope.evaluateHandle((root) => {
+        const fields = (current: Element) => [...current.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
+          'textarea,input:not([type]),input[type=text],input[type=search],input[type=number],input[type=email],input[type=tel],input[type=url]',
+        )].filter(field => field.checkVisibility({ visibilityProperty: true }) && !field.closest("[inert],:disabled") && !field.readOnly);
+        const snapshot = (current: Element) => fields(current).map(field => ({
+          field, id: field.id, name: field.name, value: field.value,
+          caption: field.getAttribute("aria-label") || field.labels?.[0]?.innerText,
+        }));
+        const edited = (window as Window & { __loupeEditedFields?: WeakSet<Element> }).__loupeEditedFields;
+        const original = snapshot(root);
+        const drafts = original.filter(({ field }) => edited?.has(field) || field.value !== field.defaultValue);
+        return (current: Element) => {
+          if (!drafts.length) return 0;
+          const candidates = snapshot(current);
+          // Resolve identity before comparing values. Reserve surviving nodes
+          // and unique IDs first, including those of unedited siblings. Never
+          // pair repeated inputs by their shared name or by their position.
+          type Entry = typeof original[number];
+          const matches = new Map<Entry, Entry>();
+          const used = new Set<Entry>();
+          for (const key of ["field", "id", "name", "caption"] as const) {
+            const unique = (entries: Entry[]) => {
+              const index = new Map<Entry[typeof key], Entry | null>();
+              for (const entry of entries) {
+                const value = entry[key];
+                if (value) index.set(value, index.has(value) ? null : entry);
+              }
+              return index;
+            };
+            const targets = unique(candidates);
+            for (const [value, source] of unique(original)) {
+              const target = targets.get(value);
+              if (!source || !target || matches.has(source) || used.has(target)) continue;
+              if (key === "caption" && source.name !== target.name) continue;
+              matches.set(source, target);
+              used.add(target);
+            }
+          }
+          return drafts.filter(source => matches.get(source)?.value !== source.value).length;
+        };
+      });
+      // Re-resolve the locator each time. Responsive layouts may replace the
+      // entire scoped form while retaining its edited values.
+      const losses = () => scope.evaluate((root, check) => check(root), edits);
       try {
         await page.setViewportSize({ width: 375, height: 812 });
         const portrait = await measure();
+        const portraitLoss = await losses();
         await page.setViewportSize({ width: 812, height: 375 });
         const landscape = await measure();
+        const landscapeLoss = await losses();
+        await page.setViewportSize({ width: 375, height: 812 });
+        await nextFrames(page);
+        const lost = Math.max(portraitLoss, landscapeLoss, await losses());
         const findings: Finding[] = [];
+        if (lost) findings.push({ message: `${lost} edited field(s) lost their value or became unavailable on rotation` });
         if (
           landscape.hasMain &&
           !landscape.fixedStage &&
@@ -1122,6 +1194,7 @@ export const probes: Probe[] = [
             });
         }
         if (
+          !lost &&
           portrait.length === 0 &&
           landscape.length === 0 &&
           !landscape.hasMain
@@ -1132,6 +1205,7 @@ export const probes: Probe[] = [
           };
         return done(findings);
       } finally {
+        await edits.dispose();
         await page.setViewportSize(original);
       }
     },

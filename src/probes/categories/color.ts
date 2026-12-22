@@ -32,7 +32,11 @@ async function measureTextOverImage(
         ancestor;
         ancestor = ancestor.parentElement
       ) {
-        const value = getComputedStyle(ancestor).backgroundImage;
+        const style = getComputedStyle(ancestor);
+        // Clipped labels remain in layout but paint no text over the image.
+        if ((["absolute", "fixed"].includes(style.position) && style.clip === "rect(0px, 0px, 0px, 0px)") ||
+            /^inset\((?:50|100)%\)$/.test(style.clipPath)) return 0;
+        const value = style.backgroundImage;
         if (value === "none") continue;
         if (value.includes("url(")) image = true;
         else gradient = true;
@@ -56,7 +60,7 @@ async function measureTextOverImage(
     const found: { element: HTMLElement; priority: number }[] = [];
     for (const element of root.querySelectorAll<HTMLElement>("*")) {
       if (element.closest("script, style, svg")) continue;
-      if (!element.checkVisibility()) continue;
+      if (!element.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
       const hasText = [...element.childNodes].some(
         (child) =>
           child.nodeType === Node.TEXT_NODE &&
@@ -167,9 +171,10 @@ async function measureTextOverImage(
       const png = await page.screenshot({ clip: box });
       const measured = await page.evaluate(
         async ({ base64, color }) => {
-          const image = new Image();
-          image.src = `data:image/png;base64,${base64}`;
-          await image.decode();
+          // Decode the captured bytes directly. A page may legitimately forbid
+          // data: image sources. Its content security policy stays in force.
+          const bytes = Uint8Array.from(atob(base64), character => character.charCodeAt(0));
+          const image = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
           const canvas = document.createElement("canvas");
           canvas.width = image.width;
           canvas.height = image.height;
@@ -178,6 +183,7 @@ async function measureTextOverImage(
           });
           if (!context) return null;
           context.drawImage(image, 0, 0);
+          image.close();
           const toLinear = (value: number) => {
             const channel = value / 255;
             return channel <= 0.04045
@@ -759,21 +765,26 @@ export const probes: Probe[] = [
               control.style.getPropertyPriority("transition");
             control.style.setProperty("transition", "none", "important");
             const disabledLook = read(control);
-            // A native button can expose both flags and style either. Leaving one in
-            // place compares two disabled states. Preserve the original attribute values.
+            // A segment may be disabled both individually and through its group.
+            // Removing only its own flag leaves the inherited disabled style intact.
             const disabled = control.getAttribute("disabled");
-            if (native) control.removeAttribute("disabled");
-            if (aria) control.removeAttribute("aria-disabled");
-            const enabledLook = read(control);
-            if (disabled !== null) control.setAttribute("disabled", disabled);
-            if (aria) control.setAttribute("aria-disabled", "true");
-            if (priorTransition)
-              control.style.setProperty(
-                "transition",
-                priorTransition,
-                priorPriority,
-              );
-            else control.style.removeProperty("transition");
+            const groups: Element[] = [];
+            for (let parent = control.parentElement; parent; parent = parent.parentElement)
+              if (parent.getAttribute("aria-disabled") === "true") groups.push(parent);
+            let enabledLook;
+            try {
+              if (native) control.removeAttribute("disabled");
+              if (aria) control.removeAttribute("aria-disabled");
+              for (const group of groups) group.removeAttribute("aria-disabled");
+              enabledLook = read(control);
+            } finally {
+              for (const group of groups) group.setAttribute("aria-disabled", "true");
+              if (disabled !== null) control.setAttribute("disabled", disabled);
+              if (aria) control.setAttribute("aria-disabled", "true");
+              if (priorTransition)
+                control.style.setProperty("transition", priorTransition, priorPriority);
+              else control.style.removeProperty("transition");
+            }
             const differs =
               disabledLook.opacity < 1 ||
               disabledLook.color !== enabledLook.color ||

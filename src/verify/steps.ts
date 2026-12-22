@@ -112,6 +112,28 @@ export async function runSteps(
   page: Page,
   steps: { action: string; step: Step }[],
 ): Promise<StepOutcome[]> {
+  // Controlled fields can mirror every edit into defaultValue. Remember the
+  // targets of input events during replay, without copying their contents.
+  if (steps.some(({ step }) => step.kind === "fill" || step.kind === "press")) {
+    const observeEdits = () => {
+      const state = window as Window & {
+        __loupeEditedFields?: WeakSet<Element>;
+        __loupeTrackInput?: (event: Event) => void;
+      };
+      const edited = state.__loupeEditedFields ??= new WeakSet<Element>();
+      state.__loupeTrackInput ??= event => {
+        if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement)
+          edited.add(event.target);
+      };
+      // document.open() clears listeners but can keep the window. Registering
+      // the same callback again is harmless when the listener is still present.
+      document.addEventListener("input", state.__loupeTrackInput, true);
+    };
+    // The current document is already loaded. A link or form submission can
+    // replace it before the next edit, so observe subsequent documents too.
+    await page.addInitScript(observeEdits);
+    await page.evaluate(observeEdits);
+  }
   const outcomes: StepOutcome[] = [];
   for (const { action, step } of steps) {
     const error = await runStep(page, step).then(

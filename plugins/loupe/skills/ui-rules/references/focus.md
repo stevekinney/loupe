@@ -74,7 +74,7 @@ Focus that gets clipped, hidden, lost, or sent somewhere the person can't see. E
 
 - **Why it fails**: The label's for attribute points at an old ID. Click the label: nothing happens, and screen readers announce an unnamed field.
 - **Fix**: Point for at the input's actual id (or wrap the input in the label). Clicking the label then focuses the field.
-- **Check** (Rendered measurement): Evaluate every `label` and every form control on the rendered page: read `label.control` for each label and `labels.length` for each input, select and textarea. Then click each label and assert the matching control receives focus.
+- **Check** (Rendered measurement): Evaluate every `label` and every form control on the rendered page: read `label.control` for each label and `labels.length` for each input, select and textarea. Then click each label and assert the matching control receives focus. Check associations for visually hidden labels too. Try pointer activation only on visible labels with a usable target. A blocked click leaves that activation unverified.
 - **Passes when**: Every `label` that is not a pure group caption has `label.control !== null`, every visible `input` (excluding hidden, submit and button types), `select` and `textarea` has `labels.length >= 1` or an `aria-label`/`aria-labelledby`, and clicking each label focuses its control.
 - **Also**: axe-core: label (passes when an `aria-label` masks a broken `for`)
 

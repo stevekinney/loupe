@@ -22,7 +22,7 @@ Content that escapes, gets cut off, or pushes its neighbors around. Each rule na
 
 - **Why it fails**: overflow: hidden alone cuts text mid-letter, and here it hides the only part that tells the files apart.
 - **Fix**: Truncate in the middle with an ellipsis so the distinguishing end stays visible, and keep the full name in a tooltip.
-- **Check** (Rendered measurement): Seed a list with filenames that share a long prefix and differ only in their final characters (including the extension). For every element where scrollWidth > clientWidth, measure the Range rect of the differing suffix against the element's rect, and check a full-text fallback exists.
+- **Check** (Rendered measurement): Seed a list with filenames that share a long prefix and differ only in their final characters (including the extension). For every element where scrollWidth > clientWidth, measure the Range rect of the differing suffix against the element's rect, and check a full-text fallback exists. For a closed native select, measure the selected option and its insets in an unconstrained copy. The field’s scroll width can hide clipping.
 - **Passes when**: For every truncated element, the differing suffix's Range rect lies fully inside the element's rect (so the tail is not the clipped part), and the full text is exposed via a title attribute or equivalent accessible name.
 
 ### UI-004 A fixed height slices through a line
