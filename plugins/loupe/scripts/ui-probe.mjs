@@ -19054,6 +19054,12 @@ var probeList2 = [
                   break;
                 ancestors.push(box);
               }
+              const verticalBounds = (current) => {
+                const rect = current.getBoundingClientRect();
+                const scale = current instanceof HTMLElement && current.offsetHeight && rect.height ? rect.height / current.offsetHeight : 1;
+                const top = rect.top + current.clientTop * scale;
+                return { top, bottom: top + current.clientHeight * scale, scale };
+              };
               try {
                 for (const current of ancestors) {
                   const style = getComputedStyle(current);
@@ -19062,13 +19068,12 @@ var probeList2 = [
                   if (!["auto", "scroll"].includes(style.overflowY))
                     continue;
                   saved.push({ element: current, top: current.scrollTop });
-                  const clip = current.getBoundingClientRect(), target = element.getBoundingClientRect();
-                  const top = clip.top + current.clientTop;
-                  const bottom = top + current.clientHeight;
+                  const target = element.getBoundingClientRect();
+                  const { top, bottom, scale } = verticalBounds(current);
                   if (target.bottom > bottom)
-                    current.scrollBy({ top: target.bottom - bottom, behavior: "instant" });
+                    current.scrollBy({ top: (target.bottom - bottom) / scale, behavior: "instant" });
                   else if (target.top < top && !checkBottomOnly)
-                    current.scrollBy({ top: target.top - top, behavior: "instant" });
+                    current.scrollBy({ top: (target.top - top) / scale, behavior: "instant" });
                 }
                 const target = element.getBoundingClientRect();
                 let top = 0, bottom = innerHeight;
@@ -19078,9 +19083,9 @@ var probeList2 = [
                     continue;
                   if (!["auto", "scroll", "hidden", "clip"].includes(style.overflowY))
                     continue;
-                  const clip = current.getBoundingClientRect();
-                  top = Math.max(top, clip.top + current.clientTop);
-                  bottom = Math.min(bottom, clip.top + current.clientTop + current.clientHeight);
+                  const clip = verticalBounds(current);
+                  top = Math.max(top, clip.top);
+                  bottom = Math.min(bottom, clip.bottom);
                 }
                 if (checkBottomOnly)
                   return target.bottom >= top && target.bottom <= bottom + 0.5;

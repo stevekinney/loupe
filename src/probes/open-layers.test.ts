@@ -39,6 +39,16 @@ test("UI-105 follows a fixed dialog's actual containing block across overflow wr
   expect((await run("UI-105", `<div style="transform:translateZ(0)">${shell("")}</div>`)).status).toBe("pass");
 });
 
+test("UI-105 measures scaled clipping in viewport pixels and scrolls in layout pixels", async () => {
+  const scaled = (scale: number, overflow: string, gap: number) =>
+    drawer(`position:fixed;top:0;left:0;width:150px;height:105px;transform-origin:0 0;transform:scale(${scale})`,
+      `<div style="height:100px;overflow:${overflow};border:2px solid"><div style="height:${gap}px"></div><button style="display:block;height:20px">Accept</button><div style="height:180px"></div></div>`);
+  expect((await run("UI-105", scaled(2, "hidden", 60))).status).toBe("pass");
+  expect((await run("UI-105", scaled(0.5, "hidden", 125))).status).toBe("fail");
+  for (const scale of [0.5, 2])
+    expect((await run("UI-105", scaled(scale, "auto", 200))).status).toBe("pass");
+});
+
 test("UI-105 requires enough scroll travel for dialog links and buttons", async () => {
   const clipped = drawer("position:fixed;top:50px;height:240px;width:280px;overflow:auto", '<div style="height:208px"></div><a href="#" style="display:block;height:20px">Footer</a><div style="height:14px"></div>');
   const result = await run("UI-105", clipped);

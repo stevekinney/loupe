@@ -795,21 +795,29 @@ const probeList: Probe[] = [
                 if (!box || box === document.body) break;
                 ancestors.push(box);
               }
+              // A transform scales the visible client area, while scrollBy still
+              // takes layout pixels. Measure again after each inner scroll.
+              const verticalBounds = (current: Element) => {
+                const rect = current.getBoundingClientRect();
+                const scale = current instanceof HTMLElement && current.offsetHeight && rect.height
+                  ? rect.height / current.offsetHeight : 1;
+                const top = rect.top + current.clientTop * scale;
+                return { top, bottom: top + current.clientHeight * scale, scale };
+              };
               try {
                 for (const current of ancestors) {
                   const style = getComputedStyle(current);
                   if (style.display === "inline" || style.display === "contents") continue;
                   if (!["auto", "scroll"].includes(style.overflowY)) continue;
                   saved.push({ element: current, top: current.scrollTop });
-                  const clip = current.getBoundingClientRect(), target = element.getBoundingClientRect();
+                  const target = element.getBoundingClientRect();
                   // Align inside each scrollport in its own coordinates. An outer scroller
                   // can still move this entire box into the viewport.
-                  const top = clip.top + current.clientTop;
-                  const bottom = top + current.clientHeight;
+                  const { top, bottom, scale } = verticalBounds(current);
                   if (target.bottom > bottom)
-                    current.scrollBy({ top: target.bottom - bottom, behavior: "instant" });
+                    current.scrollBy({ top: (target.bottom - bottom) / scale, behavior: "instant" });
                   else if (target.top < top && !checkBottomOnly)
-                    current.scrollBy({ top: target.top - top, behavior: "instant" });
+                    current.scrollBy({ top: (target.top - top) / scale, behavior: "instant" });
                 }
                 const target = element.getBoundingClientRect();
                 let top = 0, bottom = innerHeight;
@@ -817,9 +825,9 @@ const probeList: Probe[] = [
                   const style = getComputedStyle(current);
                   if (style.display === "inline" || style.display === "contents") continue;
                   if (!["auto", "scroll", "hidden", "clip"].includes(style.overflowY)) continue;
-                  const clip = current.getBoundingClientRect();
-                  top = Math.max(top, clip.top + current.clientTop);
-                  bottom = Math.min(bottom, clip.top + current.clientTop + current.clientHeight);
+                  const clip = verticalBounds(current);
+                  top = Math.max(top, clip.top);
+                  bottom = Math.min(bottom, clip.bottom);
                 }
                 if (checkBottomOnly) return target.bottom >= top && target.bottom <= bottom + 0.5;
                 return target.top >= top - 0.5 && target.bottom <= bottom + 0.5 && target.left >= -0.5 && target.right <= innerWidth + 0.5;
