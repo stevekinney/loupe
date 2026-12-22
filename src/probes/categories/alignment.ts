@@ -575,12 +575,15 @@ export const probes: Probe[] = [
                 )].filter((button) => {
                   if (wrapper.contains(button) || !visible(button) || !caption(button)) return false;
                   // A sibling slider can have its own caption and value buttons.
-                  // Direct peer actions and button-only groups still belong to the row.
+                  // Only separate a slider explicitly named for the group it occupies.
                   const group = button.parentElement!;
                   if (group === row) return true;
+                  const label = group.getAttribute("aria-label")?.trim();
+                  if (!label || group.hasAttribute("aria-labelledby")) return true;
                   return ![...group.querySelectorAll<HTMLElement>(
                     'input[type=range], [role=slider]',
-                  )].some(visible);
+                  )].some((slider) => visible(slider) && !slider.hasAttribute("aria-labelledby") &&
+                    slider.getAttribute("aria-label")?.trim() === label && slider.closest('[role="group"]') === group);
                 });
                 const fieldBox = wrapper.getBoundingClientRect();
                 for (const action of actions) {
