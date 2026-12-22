@@ -12,7 +12,7 @@ afterAll(async () => {
   await browser.close();
 });
 
-async function runProbe(html: string, id: string) {
+async function runProbe(html: string, id: string, mode: "fixture" | "page" = "fixture") {
   const page = await browser.newPage();
   try {
     await page.setContent(html);
@@ -21,7 +21,7 @@ async function runProbe(html: string, id: string) {
     return await probe.run({
       page,
       scope: page.locator("body"),
-      mode: "fixture",
+      mode,
       stepped: false,
     });
   } finally {
@@ -120,4 +120,24 @@ test("UI-264 measures an enclosing frame and ignores a truly invisible control",
   const radio = (indicator: string) => `<button role="radio" aria-checked="true" style="width:220px;height:40px;border:0;background:transparent;text-align:left"><span aria-hidden="true" style="display:inline-grid;place-items:center;width:18px;height:18px;border:1px solid ${indicator};background:${indicator}"><span data-checked style="width:6px;height:6px;background:#fff"></span></span>Selected</button>`;
   expect((await runProbe(radio("#333"), "UI-264")).status).toBe("pass");
   expect((await runProbe(radio("#f5f5f5"), "UI-264")).status).toBe("fail");
+});
+
+test("UI-037 treats opaque and translucent states of one pigment consistently", async () => {
+  const buttons = ["white", "blue", "oklch(0.95 0.025 25)", "oklch(0.95 0.025 25 / 0.65)"]
+    .map(color => `<button style="background:${color}">Action</button>`).join("");
+  expect((await runProbe(buttons, "UI-037")).status).toBe("pass");
+  expect((await runProbe(buttons + '<button style="background:green">Save</button>', "UI-037")).status).toBe("fail");
+});
+
+test("UI-038 distinguishes labeled artwork and theme inversions from a stuck white panel", async () => {
+  const shell = `<style>
+    main { background: white; }
+    p { background: black; color: white }
+    @media(prefers-color-scheme: dark) {
+      main { background: black; } p { background: white; color: black }
+    }
+    i { display:block; width:70px; height:30px; background:white }
+  </style><main><p>Copied</p><span role="img" aria-label="White sample"><i></i></span></main>`;
+  expect((await runProbe(shell, "UI-038", "page")).status).toBe("pass");
+  expect((await runProbe(shell.replace("background: black; color: white", "background: white; color: black"), "UI-038", "page")).status).toBe("fail");
 });

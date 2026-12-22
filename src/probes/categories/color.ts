@@ -588,8 +588,13 @@ export const probes: Probe[] = [
           swatch.fillStyle = "#000";
           swatch.fillStyle = css;
           swatch.fillRect(0, 0, 1, 1);
-          const [r, g, b, a] = swatch.getImageData(0, 0, 1, 1).data;
-          return a === 0 ? null : `rgb(${r},${g},${b})`;
+          if (!swatch.getImageData(0, 0, 1, 1).data[3]) return null;
+          // Distinguish pigments, not opacity states. Reading a translucent
+          // pixel back as 8-bit RGB rounds each premultiplied channel twice.
+          swatch.fillStyle = `rgb(from ${css} r g b / 1)`;
+          swatch.fillRect(0, 0, 1, 1);
+          const [r, g, b] = swatch.getImageData(0, 0, 1, 1).data;
+          return `rgb(${r},${g},${b})`;
         };
         const colors = new Map<string, number>();
         let seen = 0;
@@ -661,9 +666,20 @@ export const probes: Probe[] = [
     tier: "dom",
     calibration: { representable: true },
     async run({ page, scope, mode }) {
-      if (mode === "page") await page.emulateMedia({ colorScheme: "dark" });
+      if (mode === "page") await page.emulateMedia({ colorScheme: "light" });
+      const light = await scope.evaluateHandle((root) => {
+        const colors = new WeakMap<Element, string>();
+        for (const transition of document.getAnimations()) {
+          if (transition instanceof CSSTransition) transition.finish();
+        }
+        for (const node of root.querySelectorAll("*")) {
+          colors.set(node, getComputedStyle(node).backgroundColor);
+        }
+        return colors;
+      });
       try {
-        const out = await scope.evaluate((root) => {
+        if (mode === "page") await page.emulateMedia({ colorScheme: "dark" });
+        const out = await scope.evaluate((root, before) => {
           const swatch = document
             .createElement("canvas")
             .getContext("2d", { willReadFrequently: true });
@@ -713,7 +729,7 @@ export const probes: Probe[] = [
           for (const element of root.querySelectorAll<HTMLElement>("*")) {
             if (
               element.matches("img, video, canvas, svg, picture") ||
-              element.closest("svg")
+              element.closest('svg, [role="img"][aria-label], [role="img"][aria-labelledby]')
             )
               continue;
             if (!element.checkVisibility()) continue;
@@ -743,8 +759,7 @@ export const probes: Probe[] = [
                 element.hasAttribute("aria-label") ||
                 element.getAttribute("role") === "img" ||
                 element.getAttribute("role") === "presentation" ||
-                (rectangle.width <= 8 && rectangle.height <= 8) ||
-                getComputedStyle(element).borderRadius === "50%")
+                 getComputedStyle(element).borderRadius === "50%")
             )
               continue;
             const own = parse(getComputedStyle(element).backgroundColor);
@@ -753,6 +768,13 @@ export const probes: Probe[] = [
             if (own.luminance < 0.5) continue;
             const surround = opaqueSurface(element.parentElement);
             if (surround !== null && surround < 0.18) {
+              // An inverse theme surface (for example, a tooltip) is dark in
+              // light mode and reverses both paints in dark mode. A hard-coded
+              // light panel cannot demonstrate this change on the same node.
+              const previous = parse(before.get(element) ?? "transparent");
+              const foreground = parse(getComputedStyle(element).color);
+              if (previous && previous.alpha >= 0.99 && previous.luminance < 0.18 &&
+                  foreground && foreground.alpha >= 0.99 && foreground.luminance < 0.18) continue;
               findings.push({
                 message: `opaque background luminance ${own.luminance.toFixed(2)} >= 0.5 sits on a dark surface of luminance ${surround.toFixed(3)} < 0.18`,
                 element: `${element.tagName.toLowerCase()}${element.className && typeof element.className === "string" ? `.${element.className.split(" ").filter(Boolean).join(".")}` : ""}`,
@@ -760,13 +782,14 @@ export const probes: Probe[] = [
             }
           }
           return { findings, seen };
-        });
+        }, light);
         return verdict(
           out.findings,
           out.seen,
           "element with an opaque background",
         );
       } finally {
+        await light.dispose();
         if (mode === "page") await page.emulateMedia({ colorScheme: null });
       }
     },

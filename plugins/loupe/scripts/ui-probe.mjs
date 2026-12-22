@@ -6658,6 +6658,8 @@ var probes2 = [
         };
         const choiceSelector = "input[type='checkbox'], input[type='radio'], [role='checkbox'], [role='radio'], [role='option']";
         const namedContentGroup = (element) => {
+          if (element.matches('aside,[role="complementary"]') && element.getAttribute("aria-label")?.trim())
+            return true;
           if (!element.matches('article,[role="group"],[role="article"]'))
             return false;
           const labels = (element.getAttribute("aria-labelledby") ?? "").trim().split(/\s+/).filter(Boolean);
@@ -8093,6 +8095,7 @@ async function measureTextOverImage(page, scope) {
     const hasMediaBehind = (element, rect) => {
       let image = false;
       let gradient = false;
+      let inheritedTextPaint = false;
       const ownStyle = getComputedStyle(element);
       const ownTextPaint = ownStyle.backgroundClip === "text" || ownStyle.getPropertyValue("-webkit-background-clip") === "text";
       for (let ancestor = element;ancestor; ancestor = ancestor.parentElement) {
@@ -8100,8 +8103,14 @@ async function measureTextOverImage(page, scope) {
         if (["absolute", "fixed"].includes(style.position) && style.clip === "rect(0px, 0px, 0px, 0px)" || /^inset\((?:50|100)%\)$/.test(style.clipPath))
           return 0;
         const value = style.backgroundImage;
-        if (value === "none" || ancestor === element && ownTextPaint)
+        const textPaint = style.backgroundClip === "text" || style.getPropertyValue("-webkit-background-clip") === "text";
+        if (value === "none")
           continue;
+        if (textPaint) {
+          if (ancestor !== element)
+            inheritedTextPaint = true;
+          continue;
+        }
         if (value.includes("url("))
           image = true;
         else
@@ -8114,7 +8123,7 @@ async function measureTextOverImage(page, scope) {
         if (hit)
           image = true;
       }
-      return image ? 2 : gradient || ownTextPaint ? 1 : 0;
+      return image ? 2 : gradient || ownTextPaint || inheritedTextPaint ? 1 : 0;
     };
     const found = [];
     for (const element of root.querySelectorAll("*")) {
@@ -8134,11 +8143,24 @@ async function measureTextOverImage(page, scope) {
       element.setAttribute("data-loupe-text", String(index));
       const style = getComputedStyle(element);
       const own = [...element.childNodes].find((child) => child.nodeType === Node.TEXT_NODE && (child.textContent ?? "").trim() !== "");
+      let paint = style.backgroundImage;
+      let gradientText = style.backgroundClip === "text" || style.getPropertyValue("-webkit-background-clip") === "text";
+      if (!gradientText) {
+        for (let owner = element.parentElement;owner; owner = owner.parentElement) {
+          const ownerStyle = getComputedStyle(owner);
+          const textPaint = ownerStyle.backgroundClip === "text" || ownerStyle.getPropertyValue("-webkit-background-clip") === "text";
+          if (textPaint && ownerStyle.backgroundImage !== "none") {
+            paint = ownerStyle.backgroundImage;
+            gradientText = true;
+            break;
+          }
+        }
+      }
       return {
         index,
         color: style.color,
-        paint: style.backgroundImage,
-        gradientText: style.backgroundClip === "text" || style.getPropertyValue("-webkit-background-clip") === "text",
+        paint,
+        gradientText,
         size: parseFloat(style.fontSize),
         weight: parseInt(style.fontWeight, 10) || 400,
         label: (own?.textContent ?? "").trim().slice(0, 30)
@@ -8572,8 +8594,12 @@ var probes4 = [
           swatch.fillStyle = "#000";
           swatch.fillStyle = css;
           swatch.fillRect(0, 0, 1, 1);
-          const [r, g, b, a] = swatch.getImageData(0, 0, 1, 1).data;
-          return a === 0 ? null : `rgb(${r},${g},${b})`;
+          if (!swatch.getImageData(0, 0, 1, 1).data[3])
+            return null;
+          swatch.fillStyle = `rgb(from ${css} r g b / 1)`;
+          swatch.fillRect(0, 0, 1, 1);
+          const [r, g, b] = swatch.getImageData(0, 0, 1, 1).data;
+          return `rgb(${r},${g},${b})`;
         };
         const colors = new Map;
         let seen = 0;
@@ -8620,9 +8646,22 @@ var probes4 = [
     calibration: { representable: true },
     async run({ page, scope, mode }) {
       if (mode === "page")
-        await page.emulateMedia({ colorScheme: "dark" });
+        await page.emulateMedia({ colorScheme: "light" });
+      const light = await scope.evaluateHandle((root) => {
+        const colors = new WeakMap;
+        for (const transition of document.getAnimations()) {
+          if (transition instanceof CSSTransition)
+            transition.finish();
+        }
+        for (const node of root.querySelectorAll("*")) {
+          colors.set(node, getComputedStyle(node).backgroundColor);
+        }
+        return colors;
+      });
       try {
-        const out = await scope.evaluate((root) => {
+        if (mode === "page")
+          await page.emulateMedia({ colorScheme: "dark" });
+        const out = await scope.evaluate((root, before) => {
           const swatch = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
           const toLinear = (value) => {
             const channel = value / 255;
@@ -8657,7 +8696,7 @@ var probes4 = [
             } catch {}
           }
           for (const element of root.querySelectorAll("*")) {
-            if (element.matches("img, video, canvas, svg, picture") || element.closest("svg"))
+            if (element.matches("img, video, canvas, svg, picture") || element.closest('svg, [role="img"][aria-label], [role="img"][aria-labelledby]'))
               continue;
             if (!element.checkVisibility())
               continue;
@@ -8666,7 +8705,7 @@ var probes4 = [
             const rectangle = element.getBoundingClientRect();
             const text = (element.textContent ?? "").trim();
             const semanticState = element.hasAttribute("aria-current") || element.hasAttribute("aria-selected") || element.hasAttribute("aria-pressed") || element.hasAttribute("aria-checked");
-            if (!text && rectangle.width > 1 && rectangle.height > 1 && rectangle.width <= 24 && rectangle.height <= 24 && (semanticState || element.hasAttribute("aria-label") || element.getAttribute("role") === "img" || element.getAttribute("role") === "presentation" || rectangle.width <= 8 && rectangle.height <= 8 || getComputedStyle(element).borderRadius === "50%"))
+            if (!text && rectangle.width > 1 && rectangle.height > 1 && rectangle.width <= 24 && rectangle.height <= 24 && (semanticState || element.hasAttribute("aria-label") || element.getAttribute("role") === "img" || element.getAttribute("role") === "presentation" || getComputedStyle(element).borderRadius === "50%"))
               continue;
             const own = parse(getComputedStyle(element).backgroundColor);
             if (!own || own.alpha < 0.99)
@@ -8676,6 +8715,10 @@ var probes4 = [
               continue;
             const surround = opaqueSurface(element.parentElement);
             if (surround !== null && surround < 0.18) {
+              const previous = parse(before.get(element) ?? "transparent");
+              const foreground = parse(getComputedStyle(element).color);
+              if (previous && previous.alpha >= 0.99 && previous.luminance < 0.18 && foreground && foreground.alpha >= 0.99 && foreground.luminance < 0.18)
+                continue;
               findings.push({
                 message: `opaque background luminance ${own.luminance.toFixed(2)} >= 0.5 sits on a dark surface of luminance ${surround.toFixed(3)} < 0.18`,
                 element: `${element.tagName.toLowerCase()}${element.className && typeof element.className === "string" ? `.${element.className.split(" ").filter(Boolean).join(".")}` : ""}`
@@ -8683,9 +8726,10 @@ var probes4 = [
             }
           }
           return { findings, seen };
-        });
+        }, light);
         return verdict3(out.findings, out.seen, "element with an opaque background");
       } finally {
+        await light.dispose();
         if (mode === "page")
           await page.emulateMedia({ colorScheme: null });
       }
@@ -8940,6 +8984,13 @@ var probes4 = [
             ratios = [...ratios, ...edges(box, backdrop(box.parentElement))];
           }
           if (field.matches('[role="radio"], [role="checkbox"], [role="switch"]')) {
+            const fieldRect = field.getBoundingClientRect();
+            const indicators = [...field.querySelectorAll('[aria-hidden="true"], [data-checked], [aria-checked]')].filter((indicator) => {
+              const rect = indicator.getBoundingClientRect();
+              return shown(indicator) && rect.width < fieldRect.width && rect.height < fieldRect.height && (rect.width > 1 || rect.height > 1);
+            });
+            for (const indicator of indicators)
+              ratios = [...ratios, ...edges(indicator, backdrop(indicator.parentElement))];
             for (let ancestor = field.parentElement;ancestor; ancestor = ancestor.parentElement) {
               if (!ancestor.matches('[role="radiogroup"]'))
                 continue;

@@ -1870,6 +1870,9 @@ export const probes: Probe[] = [
         const choiceSelector =
           "input[type='checkbox'], input[type='radio'], [role='checkbox'], [role='radio'], [role='option']";
         const namedContentGroup = (element: Element) => {
+          // Individually named complementary regions are standalone notices,
+          // not repeated rows. A plain bordered aside is still a candidate.
+          if (element.matches('aside,[role="complementary"]') && element.getAttribute("aria-label")?.trim()) return true;
           if (!element.matches('article,[role="group"],[role="article"]')) return false;
           const labels = (element.getAttribute("aria-labelledby") ?? "").trim().split(/\s+/).filter(Boolean);
           return labels.length >= 2 && labels.every((id) => {

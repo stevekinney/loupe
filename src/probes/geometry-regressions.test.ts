@@ -148,6 +148,11 @@ test("UI-283 distinguishes named content groups from individually framed list ro
   };
   expect((await run(true)).status).not.toBe("fail");
   expect((await run(false)).status).toBe("fail");
+  for (const named of [true, false]) {
+    await page.setContent([1, 2, 3].map(i => `<aside ${named ? `aria-label="Notice ${i}"` : ""} style="border:1px solid">Update ${i}</aside>`).join(""));
+    const result = await probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false });
+    expect(result.status === "fail").toBe(!named);
+  }
 });
 
 test("UI-020 compares painted nested corners and distinguishes a floating surface", async () => {
