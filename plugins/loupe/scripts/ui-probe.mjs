@@ -9554,7 +9554,7 @@ var probes4 = [
                   continue;
                 }
               }
-              if (element.matches('span[aria-hidden="true"]:empty') && linkText && !element.matches('[role="button"], [tabindex]') && (element.parentElement?.matches('[role="img"][aria-label], [role="status"][aria-label], [role="status"][aria-labelledby]') || !element.closest('button, input, select, textarea, [role="button"], [tabindex]:not([role="tabpanel"])')) && box.width > 0 && box.width === box.height && layoutWidth <= parseFloat(style.fontSize) && [style.borderTopLeftRadius, style.borderTopRightRadius, style.borderBottomLeftRadius, style.borderBottomRightRadius].every((radius) => radius.endsWith("%") ? parseFloat(radius) >= 50 : parseFloat(radius) >= layoutWidth / 2)) {
+              if (element.matches('span[aria-hidden="true"]:empty') && linkText && !element.matches('[role="button"], [tabindex]') && (element.parentElement?.matches('[role="img"][aria-label], [role="status"][aria-label], [role="status"][aria-labelledby]') || !element.closest('button, input, select, textarea, [role="button"], [tabindex]:not([role="tabpanel"])')) && box.width > 0 && Math.abs(box.width - box.height) < 0.01 && layoutWidth <= parseFloat(style.fontSize) && [style.borderTopLeftRadius, style.borderTopRightRadius, style.borderBottomLeftRadius, style.borderBottomRightRadius].every((radius) => radius.endsWith("%") ? parseFloat(radius) >= 50 : parseFloat(radius) >= layoutWidth / 2)) {
                 indicators++;
                 continue;
               }
