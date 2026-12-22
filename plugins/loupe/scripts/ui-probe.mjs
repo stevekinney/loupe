@@ -12552,7 +12552,7 @@ var probes8 = [
               const canvas = document.createElement("canvas");
               const context = canvas.getContext("2d");
               if (context) {
-                context.font = computed.font;
+                context.font = computed.font || `${computed.fontStyle} ${computed.fontWeight} ${computed.fontSize} ${computed.fontFamily}`;
                 const ellipsis = context.measureText("…").width;
                 const left = box.left + parseFloat(computed.borderLeftWidth) + parseFloat(computed.paddingLeft);
                 const right = box.right - parseFloat(computed.borderRightWidth) - parseFloat(computed.paddingRight);
