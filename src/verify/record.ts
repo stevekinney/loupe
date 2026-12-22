@@ -406,8 +406,19 @@ export function renderReport(
   ledger: Ledger,
   comparisons: string[] = [],
 ): string {
+  const results = record.probes.flatMap((run) => run.rows);
+  const rules = [...new Set(results.map((row) => row.id))].sort();
+  const passed = new Set(results.filter((row) => row.status === "pass").map((row) => row.id));
+  const inactive = rules.filter((id) =>
+    results.every((row) => row.id !== id || row.status === "not-applicable"),
+  );
   const lines = [
-    `# UI verification: ${readiness.ready ? "ready" : "not ready"}`,
+    `# UI verification: ${readiness.ready ? "ready for the recorded scope" : "not ready"}`,
+    "",
+    rules.length
+      ? `${passed.size} of ${rules.length} ${rules.length === 1 ? "rule" : "rules"} passed on at least one capture. Rules run: ${rules.join(", ")}.`
+      : "No automated probe results were recorded.",
+    ...(inactive.length ? [`Inapplicable on every capture: ${inactive.join(", ")}.`] : []),
     "",
     `Environment: ${environmentLine(record)}`,
     "",
