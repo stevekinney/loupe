@@ -21688,6 +21688,41 @@ var probeList3 = [
         const findings = [];
         const documentElement = document.documentElement;
         const previous = documentElement.style.fontSize;
+        const onlyScrollPadding = (container) => {
+          const bounds = container.getBoundingClientRect();
+          if (Math.abs(bounds.height - container.offsetHeight) > 1)
+            return false;
+          const bottom = bounds.top + container.clientTop + container.clientHeight;
+          const range = document.createRange();
+          let padding = false;
+          const fits = (parent) => {
+            for (const child of parent.childNodes) {
+              if (child instanceof Text) {
+                if (!child.data.trim())
+                  continue;
+                range.selectNodeContents(child);
+                if ([...range.getClientRects()].some((rect) => rect.bottom > bottom + 1))
+                  return false;
+              } else if (child instanceof Element) {
+                const style = getComputedStyle(child);
+                const extra = child.getBoundingClientRect().bottom - bottom;
+                if (style.overflowY === "auto" || style.overflowY === "scroll") {
+                  if (extra <= 1)
+                    continue;
+                  if (extra > parseFloat(style.paddingBottom) + 1 || extra > -parseFloat(style.marginBottom) + 1)
+                    return false;
+                  range.selectNodeContents(child);
+                  if ([...range.getClientRects()].some((rect) => rect.bottom > bottom + 1))
+                    return false;
+                  padding = true;
+                } else if (extra > 1 || !fits(child))
+                  return false;
+              }
+            }
+            return true;
+          };
+          return fits(container) && padding;
+        };
         const lineHeightOf = (element) => {
           const computed = parseFloat(getComputedStyle(element).lineHeight);
           if (Number.isFinite(computed))
@@ -21719,7 +21754,7 @@ var probeList3 = [
                   element: name(element)
                 });
               }
-            } else if (cut) {
+            } else if (cut && !onlyScrollPadding(element)) {
               findings.push({
                 message: `scrollHeight ${element.scrollHeight} > clientHeight ${element.clientHeight} + 1 at 200% text size`,
                 element: name(element)

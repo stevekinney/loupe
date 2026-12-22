@@ -410,6 +410,19 @@ test("UI-301 finds a first line under a mask without moving the scroll position"
   } finally { await page.close(); }
 });
 
+test("UI-004 distinguishes overhanging scroll padding from a clipped line", async () => {
+  const frame = (offset: number, sibling = "") =>
+    `<div style="height:60px;overflow:clip">
+      <div style="height:40px;overflow:auto">First<br>Second<br>Third</div>
+      <nav><div style="height:20px;overflow-x:auto;padding-block:5px;margin-block:-5px">
+        <div style="font:16px/20px sans-serif;transform:translateY(${offset}px)">Home</div>
+      </div></nav>${sibling}
+    </div>`;
+  expect((await runProbe(frame(0), false, "UI-004")).status).toBe("pass");
+  expect((await runProbe(frame(4), false, "UI-004")).status).toBe("fail");
+  expect((await runProbe(frame(0, '<span style="position:relative;top:-8px">Cut</span>'), false, "UI-004")).status).toBe("fail");
+});
+
 test("UI-012 compares the insets of navigation groups separately from their links", async () => {
   const group = (top: number, side = 0) => `<li style="padding:${top}px ${side}px 0"><ul aria-label="Section"><li>Open</li></ul></li>`;
   const list = (last: string) => `<nav><ul><li>Home</li>${group(12)}${last}</ul></nav>`;
