@@ -572,7 +572,16 @@ export const probes: Probe[] = [
                 if (!style.display.includes("grid") && !(style.display.includes("flex") && style.flexDirection.startsWith("row"))) continue;
                 const actions = [...row.querySelectorAll<HTMLElement>(
                   `:scope > ${actionSelector}, :scope > [role=group] > ${actionSelector}`,
-                )].filter((button) => !wrapper.contains(button) && visible(button) && caption(button));
+                )].filter((button) => {
+                  if (wrapper.contains(button) || !visible(button) || !caption(button)) return false;
+                  // A sibling slider can have its own caption and value buttons.
+                  // Direct peer actions and button-only groups still belong to the row.
+                  const group = button.parentElement!;
+                  if (group === row) return true;
+                  return ![...group.querySelectorAll<HTMLElement>(
+                    'input[type=range], [role=slider]',
+                  )].some(visible);
+                });
                 const fieldBox = wrapper.getBoundingClientRect();
                 for (const action of actions) {
                   const box = action.getBoundingClientRect();
