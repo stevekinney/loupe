@@ -444,6 +444,21 @@ function trackNumberFields(_root, nodes) {
       return replacement;
   };
 }
+function measureVideoPosters(scope) {
+  return scope.evaluate((root) => Promise.all([...root.querySelectorAll("video[poster]")].filter((video) => video.poster !== "").map((video) => new Promise((resolve) => {
+    const address = video.poster;
+    const image = new Image;
+    image.onload = () => resolve({
+      address,
+      state: "loaded",
+      width: image.naturalWidth,
+      height: image.naturalHeight
+    });
+    image.onerror = () => resolve({ address, state: "broken" });
+    setTimeout(() => resolve({ address, state: "waiting" }), 1500);
+    image.src = video.poster;
+  }))));
+}
 
 // src/verify/capture-cell.ts
 import { createHash } from "node:crypto";
@@ -1549,7 +1564,7 @@ var plugin_default = {
   name: "loupe",
   displayName: "Loupe",
   icon: "./assets/icon.png",
-  version: "0.20.0",
+  version: "0.20.1",
   description: "Plan interfaces before building them, check rendered screens against a catalog of known defects, and review screenshots of each state. Every rule includes a fix and a way to verify it.",
   author: {
     name: "Lost Gradient",
@@ -7865,7 +7880,8 @@ var probes2 = [
     tier: "dom",
     calibration: { representable: true },
     async run({ scope }) {
-      const outcome = await scope.evaluate((root) => {
+      const posters = (await measureVideoPosters(scope)).filter((poster) => poster.state === "loaded");
+      const outcome = await scope.evaluate((root, loadedPosters) => {
         const name = (element) => `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
         const corners = [
           { radius: "borderTopLeftRadius", sides: ["Top", "Left"] },
@@ -7882,10 +7898,42 @@ var probes2 = [
           canvas.fillRect(0, 0, 1, 1);
           return canvas.getImageData(0, 0, 1, 1).data[3];
         };
-        const painted = (style) => alpha(style.backgroundColor) > 0 || style.backgroundImage !== "none" || style.boxShadow !== "none" || ["Top", "Right", "Bottom", "Left"].some((side) => {
-          const values = style;
-          return parseFloat(values[`border${side}Width`]) > 0 && !["none", "hidden"].includes(values[`border${side}Style`]) && alpha(values[`border${side}Color`]) > 0;
-        });
+        const painted = (style) => {
+          return alpha(style.backgroundColor) > 0 || style.backgroundImage !== "none" || style.boxShadow !== "none" || ["Top", "Right", "Bottom", "Left"].some((side) => {
+            const values = style;
+            return parseFloat(values[`border${side}Width`]) > 0 && !["none", "hidden"].includes(values[`border${side}Style`]) && alpha(values[`border${side}Color`]) > 0;
+          });
+        };
+        const mediaInsets = (element, style) => {
+          if (!(element instanceof HTMLImageElement || element instanceof HTMLVideoElement))
+            return;
+          const media = element instanceof HTMLImageElement ? { width: element.naturalWidth, height: element.naturalHeight } : element.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA ? { width: element.videoWidth, height: element.videoHeight } : loadedPosters.find((poster) => poster.address === element.poster);
+          if (!media?.width || !media.height)
+            return;
+          const left = parseFloat(style.paddingLeft), right = parseFloat(style.paddingRight);
+          const top = parseFloat(style.paddingTop), bottom = parseFloat(style.paddingBottom);
+          const width = element.clientWidth - left - right, height = element.clientHeight - top - bottom;
+          if (width <= 0 || height <= 0)
+            return;
+          const contain = Math.min(width / media.width, height / media.height);
+          const scale = style.objectFit === "contain" ? contain : style.objectFit === "scale-down" ? Math.min(1, contain) : style.objectFit === "cover" ? Math.max(width / media.width, height / media.height) : 1;
+          const gapX = style.objectFit === "fill" ? 0 : width - media.width * scale;
+          const gapY = style.objectFit === "fill" ? 0 : height - media.height * scale;
+          const [x, y] = style.objectPosition.match(/calc\([^)]+\)|[^ ]+/g) ?? [];
+          const offset = (value, gap) => {
+            if (!value)
+              return gap / 2;
+            const lengths = value.replaceAll(" ", "").match(/[+-]?[\d.]+(?:%|px)/g);
+            return lengths?.reduce((sum, part) => sum + parseFloat(part) * (part.endsWith("%") ? gap / 100 : 1), 0) ?? gap / 2;
+          };
+          const dx = offset(x, gapX), dy = offset(y, gapY);
+          return {
+            Left: left + Math.max(0, dx),
+            Right: right + Math.max(0, gapX - dx),
+            Top: top + Math.max(0, dy),
+            Bottom: bottom + Math.max(0, gapY - dy)
+          };
+        };
         const px = (style, property, rect) => {
           const value = style[property].split(" ")[0];
           const amount = parseFloat(value) || 0;
@@ -7900,13 +7948,17 @@ var probes2 = [
         ]) {
           const parentStyle = getComputedStyle(parent);
           const parentRect = parent.getBoundingClientRect();
-          if (parentRect.width === 0 || !painted(parentStyle))
+          if (parentRect.width === 0 || !painted(parentStyle) || !parent.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }))
             continue;
           for (const child of parent.children) {
             const childStyle = getComputedStyle(child);
             const childRect = child.getBoundingClientRect();
             const backdropAlpha = alpha(parentStyle.backgroundColor);
-            if (childRect.width === 0 || !painted(childStyle) || childStyle.boxShadow !== "none" && backdropAlpha > 0 && backdropAlpha < 255)
+            if (childRect.width === 0 || !child.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) || childStyle.boxShadow !== "none" && backdropAlpha > 0 && backdropAlpha < 255)
+              continue;
+            const hasPaint = painted(childStyle);
+            const media = hasPaint ? undefined : mediaInsets(child, childStyle);
+            if (!hasPaint && !media)
               continue;
             for (const corner of corners) {
               const parentRadius = px(parentStyle, corner.radius, parentRect);
@@ -7923,6 +7975,12 @@ var probes2 = [
               const dy = vertical === "Top" ? childRect.top - parentRect.top : parentRect.bottom - childRect.bottom;
               if (dx > insetX + 1 || dy > insetY + 1)
                 continue;
+              if (media) {
+                const x = Math.max(0, childRadius - media[horizontal]);
+                const y = Math.max(0, childRadius - media[vertical]);
+                if (Math.hypot(x, y) <= childRadius)
+                  continue;
+              }
               pairs++;
               const expected = Math.max(0, parentRadius - Math.min(insetX, insetY));
               const expectedWide = Math.max(0, parentRadius - Math.max(insetX, insetY));
@@ -7937,7 +7995,7 @@ var probes2 = [
           }
         }
         return { pairs, findings };
-      });
+      }, posters);
       if (outcome.pairs === 0)
         return {
           status: "not-applicable",
@@ -19941,14 +19999,7 @@ var probes15 = [
         return;
       });
       await settleImages();
-      const posters = await scope.evaluate((root) => Promise.all([...root.querySelectorAll("video[poster]")].filter((video) => video.poster !== "").map((video) => new Promise((resolve) => {
-        const address = video.poster.slice(0, 200);
-        const image = new Image;
-        image.onload = () => resolve({ address, state: "loaded" });
-        image.onerror = () => resolve({ address, state: "broken" });
-        setTimeout(() => resolve({ address, state: "waiting" }), 1500);
-        image.src = video.poster;
-      }))));
+      const posters = await measureVideoPosters(scope);
       const live = await measure(null);
       if (live.length === 0 && posters.length === 0)
         return {
@@ -19956,7 +20007,7 @@ var probes15 = [
           reason: "No img elements or video posters in scope."
         };
       const addresses = (state) => [
-        ...new Set(posters.filter((poster) => poster.state === state).map((poster) => poster.address))
+        ...new Set(posters.filter((poster) => poster.state === state).map((poster) => poster.address.slice(0, 200)))
       ];
       const findings = addresses("broken").map((address) => ({
         message: `the video poster ${address} did not load as an image`,
