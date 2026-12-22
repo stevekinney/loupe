@@ -143,6 +143,7 @@ const probeList: Probe[] = [
       const out = await scope.evaluate((root) => {
         const findings: { message: string; element: string }[] = [];
         let seen = 0;
+        let unknownMask = false;
         const panels = new Set<Element>();
         for (const control of document.querySelectorAll('[aria-expanded="true"][aria-controls]')) {
           for (const id of (control.getAttribute("aria-controls") ?? "").split(/\s+/)) {
@@ -182,18 +183,30 @@ const probeList: Probe[] = [
             const downward = mask.startsWith("linear-gradient(") &&
               (!direction || direction === "to bottom" || direction === "180deg") &&
               !/\)\s*,\s*(?:[\w-]*gradient|url|image-set)\(/i.test(mask);
-            // A bottom fade may return to opaque. Only the portion from the last
-            // opaque stop through that return can obscure the line.
+            // Chromium resolves lengths to pixels but keeps percentages relative to
+            // the mask box. A transparent interval may return to opaque before the line.
             let fade = 0;
             if (downward) {
-              const fades = /calc\(100% - ([\d.]+)px\)\s*,\s*(?:transparent|rgba\([^)]*,\s*0\))(?:\s+[\d.]+(?:px|%))?(?:\s*,\s*rgb\([^)]+\)(?:\s+([\d.]+)(px|%))?)?\s*(?=[,)])/gi;
-              for (const stop of mask.matchAll(fades)) {
-                const start = bottom - Number(stop[1]);
-                const end = !stop[2] ? bottom : top + Number(stop[2]) * (stop[3] === "%" ? (bottom - top) / 100 : 1);
-                if (Math.min(line.bottom, end) > Math.max(line.top, start) + 1) {
-                  fade = Number(stop[1]);
+              const height = bottom - top;
+              const stops = mask.slice(mask.indexOf("(") + 1, -1).split(/,\s*(?![^(]*\))/);
+              if (direction) stops.shift();
+              let previous: { y: number; translucent: boolean } | undefined;
+              for (const [index, stop] of stops.entries()) {
+                const match = /^rgba?\([^)]+\)(?: (.+))?$/.exec(stop);
+                const position = match?.[1] ?? (index === 0 ? "0%" : index === stops.length - 1 ? "100%" : "");
+                const calc = /^calc\(([-\d.]+)% ([+-]) ([\d.]+)px\)$/.exec(position);
+                const offset = calc ? Number(calc[1]) * height / 100 + (calc[2] === "-" ? -1 : 1) * Number(calc[3])
+                  : /^[-\d.]+%$/.test(position) ? parseFloat(position) * height / 100
+                  : /^[-\d.]+px$/.test(position) ? parseFloat(position) : NaN;
+                if (!match || !Number.isFinite(offset)) { unknownMask = true; break; }
+                const y = Math.max(previous?.y ?? -Infinity, top + offset);
+                const translucent = stop.startsWith("rgba(");
+                if (previous && (previous.translucent || translucent) &&
+                    Math.min(line.bottom, y) > Math.max(line.top, previous.y) + 1) {
+                  fade = bottom - previous.y;
                   break;
                 }
+                previous = { y, translucent };
               }
             }
             if (disclosure.contains(ancestor) && ancestor.scrollTop > 0) { offscreen = true; break; }
@@ -204,9 +217,11 @@ const probeList: Probe[] = [
           }
           if (!offscreen && measured) { seen++; findings.push(...pending); }
         }
-        return { findings, seen };
+        return { findings, seen, unknownMask };
       });
-      return out.findings.length ? verdict(out.findings) : out.seen ? { status: "pass" } : { status: "not-applicable", reason: "No visible first output line in a clipped or scrollable region." };
+      if (out.findings.length) return verdict(out.findings);
+      if (out.unknownMask) return { status: "not-verified", reason: "Could not resolve the output mask stops." };
+      return out.seen ? { status: "pass" } : { status: "not-applicable", reason: "No visible first output line in a clipped or scrollable region." };
     },
   },
   {
