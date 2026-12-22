@@ -11900,33 +11900,36 @@ var probes8 = [
               if (floating)
                 continue;
               const boxes = [];
+              const addBox = (box, control) => {
+                let { left, right, top, bottom } = box;
+                const clips = (overflow) => control ? overflow === "scroll" || overflow === "auto" : overflow !== "visible";
+                for (let inner = control ? child.parentElement : child;inner && inner !== bar; inner = inner.parentElement) {
+                  const css = getComputedStyle(inner);
+                  if (css.display === "contents" || css.display === "inline")
+                    continue;
+                  const frame = inner.getBoundingClientRect();
+                  if (clips(css.overflowX)) {
+                    left = Math.max(left, frame.left + inner.clientLeft);
+                    right = Math.min(right, frame.left + inner.clientLeft + inner.clientWidth);
+                  }
+                  if (clips(css.overflowY)) {
+                    top = Math.max(top, frame.top + inner.clientTop);
+                    bottom = Math.min(bottom, frame.top + inner.clientTop + inner.clientHeight);
+                  }
+                }
+                if (right > left && bottom > top)
+                  boxes.push(new DOMRect(left, top, right - left, bottom - top));
+              };
               for (const node of child.childNodes) {
                 if (node.nodeType !== Node.TEXT_NODE || !node.textContent?.trim())
                   continue;
                 const range = document.createRange();
                 range.selectNodeContents(node);
-                for (const text of range.getClientRects()) {
-                  let { left, right, top, bottom } = text;
-                  for (let inner = child;inner && inner !== bar; inner = inner.parentElement) {
-                    const css = getComputedStyle(inner);
-                    if (css.display === "contents" || css.display === "inline")
-                      continue;
-                    const frame = inner.getBoundingClientRect();
-                    if (css.overflowX !== "visible") {
-                      left = Math.max(left, frame.left + inner.clientLeft);
-                      right = Math.min(right, frame.left + inner.clientLeft + inner.clientWidth);
-                    }
-                    if (css.overflowY !== "visible") {
-                      top = Math.max(top, frame.top + inner.clientTop);
-                      bottom = Math.min(bottom, frame.top + inner.clientTop + inner.clientHeight);
-                    }
-                  }
-                  if (right > left && bottom > top)
-                    boxes.push(new DOMRect(left, top, right - left, bottom - top));
-                }
+                for (const text of range.getClientRects())
+                  addBox(text, false);
               }
               if (child.matches('button, input, select, textarea, img, svg, canvas, video, [role="button"]'))
-                boxes.push(child.getBoundingClientRect());
+                addBox(child.getBoundingClientRect(), true);
               if (boxes.some((box) => (!scrollsY || fixedScrollY) && (box.bottom > bottom + 1 || clipsY && box.top < top - 1) || !scrollsX && (box.left < left - 1 || box.right > right + 1))) {
                 findings.push({
                   message: "Text or a control extends beyond the bar at 640px wide",
