@@ -49,6 +49,9 @@ test("UI-032 measures gradient ink against the surface behind the glyphs", async
   ).toBe("pass");
   const whiteGradient = `<p style="font:16px sans-serif;color:transparent;background:linear-gradient(white,white);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent">Unreadable gradient</p>`;
   expect((await runProbe(whiteGradient, "UI-032")).status).toBe("fail");
+  const inherited = (color: string) => `<div style="background:linear-gradient(${color},${color});background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent"><p>Inherited gradient label</p></div>`;
+  expect((await runProbe(inherited("white"), "UI-032")).status).toBe("fail");
+  expect((await runProbe(inherited("black"), "UI-032")).status).toBe("pass");
 });
 
 test("UI-037 does not count semantic state colors or labeled swatches", async () => {
@@ -113,4 +116,8 @@ test("UI-264 measures an enclosing frame and ignores a truly invisible control",
 
   const composer = `<div style="padding:8px"><div><div><div><div style="border:2px solid #333;background:#fff;padding:8px"><div role="toolbar" style="height:24px">Tools</div><div role="textbox" contenteditable="true" style="height:40px;border:0;background:transparent">Write</div><div style="height:20px">Attachments</div></div></div></div></div></div>`;
   expect((await runProbe(composer, "UI-264")).status).toBe("pass");
+
+  const radio = (indicator: string) => `<button role="radio" aria-checked="true" style="width:220px;height:40px;border:0;background:transparent;text-align:left"><span aria-hidden="true" style="display:inline-grid;place-items:center;width:18px;height:18px;border:1px solid ${indicator};background:${indicator}"><span data-checked style="width:6px;height:6px;background:#fff"></span></span>Selected</button>`;
+  expect((await runProbe(radio("#333"), "UI-264")).status).toBe("pass");
+  expect((await runProbe(radio("#f5f5f5"), "UI-264")).status).toBe("fail");
 });

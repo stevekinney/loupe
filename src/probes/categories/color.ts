@@ -27,6 +27,7 @@ async function measureTextOverImage(
     const hasMediaBehind = (element: HTMLElement, rect: DOMRect) => {
       let image = false;
       let gradient = false;
+      let inheritedTextPaint = false;
       const ownStyle = getComputedStyle(element);
       const ownTextPaint =
         ownStyle.backgroundClip === "text" ||
@@ -41,7 +42,14 @@ async function measureTextOverImage(
         if ((["absolute", "fixed"].includes(style.position) && style.clip === "rect(0px, 0px, 0px, 0px)") ||
             /^inset\((?:50|100)%\)$/.test(style.clipPath)) return 0;
         const value = style.backgroundImage;
-        if (value === "none" || (ancestor === element && ownTextPaint)) continue;
+        const textPaint =
+          style.backgroundClip === "text" ||
+          style.getPropertyValue("-webkit-background-clip") === "text";
+        if (value === "none") continue;
+        if (textPaint) {
+          if (ancestor !== element) inheritedTextPaint = true;
+          continue;
+        }
         if (value.includes("url(")) image = true;
         else gradient = true;
       }
@@ -59,7 +67,7 @@ async function measureTextOverImage(
           );
         if (hit) image = true;
       }
-      return image ? 2 : gradient || ownTextPaint ? 1 : 0;
+      return image ? 2 : gradient || ownTextPaint || inheritedTextPaint ? 1 : 0;
     };
     const found: { element: HTMLElement; priority: number }[] = [];
     for (const element of root.querySelectorAll<HTMLElement>("*")) {
@@ -84,13 +92,28 @@ async function measureTextOverImage(
           child.nodeType === Node.TEXT_NODE &&
           (child.textContent ?? "").trim() !== "",
       );
+      let paint = style.backgroundImage;
+      let gradientText =
+        style.backgroundClip === "text" ||
+        style.getPropertyValue("-webkit-background-clip") === "text";
+      if (!gradientText) {
+        for (let owner = element.parentElement; owner; owner = owner.parentElement) {
+          const ownerStyle = getComputedStyle(owner);
+          const textPaint =
+            ownerStyle.backgroundClip === "text" ||
+            ownerStyle.getPropertyValue("-webkit-background-clip") === "text";
+          if (textPaint && ownerStyle.backgroundImage !== "none") {
+            paint = ownerStyle.backgroundImage;
+            gradientText = true;
+            break;
+          }
+        }
+      }
       return {
         index,
         color: style.color,
-        paint: style.backgroundImage,
-        gradientText:
-          style.backgroundClip === "text" ||
-          style.getPropertyValue("-webkit-background-clip") === "text",
+        paint,
+        gradientText,
         size: parseFloat(style.fontSize),
         weight: parseInt(style.fontWeight, 10) || 400,
         label: (own?.textContent ?? "").trim().slice(0, 30),
@@ -1064,6 +1087,20 @@ export const probes: Probe[] = [
             ratios = [...ratios, ...edges(box, backdrop(box.parentElement))];
           }
           if (field.matches('[role="radio"], [role="checkbox"], [role="switch"]')) {
+            const fieldRect = field.getBoundingClientRect();
+            const indicators = [...field.querySelectorAll<HTMLElement>(
+              '[aria-hidden="true"], [data-checked], [aria-checked]'
+            )].filter((indicator) => {
+              const rect = indicator.getBoundingClientRect();
+              return (
+                shown(indicator) &&
+                rect.width < fieldRect.width &&
+                rect.height < fieldRect.height &&
+                (rect.width > 1 || rect.height > 1)
+              );
+            });
+            for (const indicator of indicators)
+              ratios = [...ratios, ...edges(indicator, backdrop(indicator.parentElement))];
             for (let ancestor = field.parentElement; ancestor; ancestor = ancestor.parentElement) {
               if (!ancestor.matches('[role="radiogroup"]')) continue;
               const groupRect = ancestor.getBoundingClientRect();
