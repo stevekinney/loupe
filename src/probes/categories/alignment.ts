@@ -651,9 +651,29 @@ export const probes: Probe[] = [
               }
               return false;
             };
+            // Text ranges keep their layout bounds even inside a fully clipped
+            // screen-reader description. A partial inset still paints text.
+            const fullyClipped = (element: Element) => {
+              for (let node: Element | null = element; node; node = node.parentElement) {
+                const style = getComputedStyle(node);
+                if (style.clip.startsWith("rect(") && (style.position === "absolute" || style.position === "fixed")) {
+                  const [top, right, bottom, left] = style.clip.slice(5, -1).split(/[\s,]+/).map(parseFloat);
+                  if (right! <= left! || bottom! <= top!) return true;
+                }
+                if (!style.clipPath.startsWith("inset(")) continue;
+                const edges = style.clipPath.slice(6, -1).split(" round ")[0]!.trim().split(/\s+/);
+                if (edges.some((edge) => !/^-?[\d.]+(?:%|px)$/.test(edge))) continue;
+                const [top, right = top, bottom = top, left = right] = edges;
+                const box = node.getBoundingClientRect();
+                const inset = (edge: string, size: number) => parseFloat(edge) * (edge.endsWith("%") ? size / 100 : 1);
+                if (inset(top!, box.height) + inset(bottom!, box.height) >= box.height ||
+                    inset(left!, box.width) + inset(right!, box.width) >= box.width) return true;
+              }
+              return false;
+            };
             const painted = (element: Element) => {
               const rect = element.getBoundingClientRect();
-              return rect.width > 1 && rect.height > 1 && element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+              return rect.width > 1 && rect.height > 1 && !fullyClipped(element) && element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
             };
             const rendered = (element: Element) => !suppressed(element) && painted(element);
             const labelsFor = (control: Element): Element[] => {
@@ -679,7 +699,7 @@ export const probes: Probe[] = [
                 for (let node = walker.nextNode(); node; node = walker.nextNode()) {
                   if (!node.textContent?.trim() || control.contains(node)) continue;
                   const parent = node.parentElement;
-                  if (!parent || suppressed(parent) || !parent.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+                  if (!parent || suppressed(parent) || fullyClipped(parent) || !parent.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
                   const range = document.createRange();
                   range.selectNodeContents(node);
                   fragments.push(...[...range.getClientRects()].filter((rect) => rect.width > 0 && rect.height > 0));
