@@ -95,9 +95,17 @@ const feedFixture = (hold: boolean) => `<!doctype html>
     <li role="article">One</li><li role="article">Reading item</li><li role="article">Three</li>
   </ul>${hold ? '<button id="new">0 new posts</button>' : ""}</main>
   <script>
-    setTimeout(() => {
+    // Deliver the update only once the feed is being observed. A timer from
+    // page load can expire before Playwright even starts the check.
+    const Observer = window.MutationObserver;
+    window.MutationObserver = class extends Observer {
+      observe(target, options) {
+        super.observe(target, options);
+        if (target.id === 'feed') queueMicrotask(() => {
       ${hold ? "document.querySelector('#new').textContent = '2 new posts';" : "document.querySelector('#feed').insertAdjacentHTML('afterbegin', '<li role=\"article\">New post</li>');"}
-    }, 100);
+        });
+      }
+    };
   </script>`;
 
 test("UI-250 requires live updates to stay behind a counted control", async () => {
@@ -193,7 +201,7 @@ test("UI-250 detects a feed that recycles its visible rows", async () => {
 
 test("UI-232 hovers a named sibling trigger and still catches an obscured tooltip", async () => {
   const tooltip = (obstruction: string) =>
-    `<span><button aria-label="Details" onmouseenter="this.nextElementSibling.hidden=false">?</button><span role="tooltip" hidden style="position:absolute;background:white;inset:60px auto auto 30px;padding:15px">Details</span></span>${obstruction}`;
+    `<span><button aria-label="Details" onmouseenter="this.nextElementSibling.hidden=false">?</button><span role="tooltip" hidden style="position:absolute;background:white;inset:60px auto auto 30px;padding:15px;border-radius:12px">Details</span></span>${obstruction}`;
   expect((await runProbe("UI-232", tooltip(""))).status).toBe("pass");
   expect(
     (
@@ -205,6 +213,11 @@ test("UI-232 hovers a named sibling trigger and still catches an obscured toolti
       )
     ).status,
   ).toBe("fail");
+});
+
+test("UI-232 catches a thin obstruction at a rounded tooltip edge", async () => {
+  const html = '<div role="tooltip" style="position:absolute;top:50px;left:20px;width:160px;height:44px;border-radius:16px;background:white">Tip</div><div style="position:absolute;top:50px;left:86px;width:28px;height:5px;background:red"></div>';
+  expect((await runProbe("UI-232", html)).status).toBe("fail");
 });
 
 test("a disabled burst or radio does not count as an interaction", async () => {
