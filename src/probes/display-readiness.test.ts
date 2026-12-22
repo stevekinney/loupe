@@ -92,7 +92,15 @@ test("UI-223 detects newly unreadable nested navigation labels while preserving 
     expect((await measure("UI-223", scaled(scale, 32))).status).toBe("fail");
     expect((await measure("UI-223", scaled(scale, 40))).status).toBe("pass");
   }
-  const tabular = navigation(56, "Reviews").replace("12px/1.2 sans-serif", "13px/1.3 system-ui; font-variant-numeric: tabular-nums");
+  // Each initial takes multiple UTF-16 positions but renders as one character.
+  for (const initial of ["A\u0301", "𝙰", "H\u200b"]) {
+    const label = (width: number) => scaled(1, width).replace("Home", initial + "ome");
+    expect((await measure("UI-223", label(32))).status).toBe("fail");
+    expect((await measure("UI-223", label(40))).status).toBe("pass");
+  }
+  expect((await measure("UI-223", scaled(1, 36).replace("Home", "📦 Box"))).status).toBe("fail");
+  expect((await measure("UI-223", scaled(1, 62).replace("Home", "📦 Box"))).status).toBe("pass");
+  const tabular = navigation(44, "Hero").replace("12px/1.2 sans-serif", "13px/1.3 system-ui; font-variant-numeric: tabular-nums");
   expect((await measure("UI-223", tabular)).status).toBe("fail");
   expect((await measure("UI-223", navigation(120, "Reviews"))).status).toBe("pass");
   expect((await measure("UI-223", navigation(50, "A long intentionally truncated title"))).status).toBe("pass");

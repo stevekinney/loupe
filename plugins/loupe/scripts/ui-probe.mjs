@@ -12723,16 +12723,21 @@ var probes8 = [
                 const left = box.left + (parseFloat(computed.borderLeftWidth) + parseFloat(computed.paddingLeft)) * scale;
                 const right = box.right - (parseFloat(computed.borderRightWidth) + parseFloat(computed.paddingRight)) * scale;
                 const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+                const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
                 let visible = 0;
                 for (let node = walker.nextNode();node && visible < 2; node = walker.nextNode()) {
                   const text = node;
-                  for (let index = 0;index < text.length && visible < 2; index++) {
-                    if (!text.data[index]?.trim())
+                  for (const { index, segment } of graphemes.segment(text.data)) {
+                    if (visible >= 2)
+                      break;
+                    if (!segment.trim())
                       continue;
                     const range = document.createRange();
                     range.setStart(text, index);
-                    range.setEnd(text, index + 1);
+                    range.setEnd(text, index + segment.length);
                     const character = range.getBoundingClientRect();
+                    if (!character.width || !character.height)
+                      continue;
                     if (computed.direction === "rtl" ? character.left >= left + ellipsis && character.right <= right : character.left >= left && character.right <= right - ellipsis)
                       visible++;
                   }
