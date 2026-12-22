@@ -483,10 +483,10 @@ const probeList: Probe[] = [
             NodeFilter.SHOW_TEXT,
           );
           const lines: DOMRect[] = [];
-          let label = "";
+          const fragments: string[] = [];
           for (let node = walker.nextNode(); node; node = walker.nextNode()) {
             if (
-              !node.textContent ||
+              !node.textContent?.trim() ||
               visuallyHidden(node.parentElement) ||
               node.parentElement?.closest("svg")
             )
@@ -497,10 +497,10 @@ const probeList: Probe[] = [
               (rect) => rect.width > 0,
             );
             if (!boxes.length) continue;
-            label += node.textContent;
+            fragments.push(node.textContent.trim());
             lines.push(...boxes);
           }
-          const words = label.trim().split(/\s+/);
+          const words = fragments.join(" ").split(/\s+/);
           if (words.length < 2 || words.length > 3) return;
           if (lines.some((line) => line.top >= lines[0]!.bottom - 1)) {
             findings.push({

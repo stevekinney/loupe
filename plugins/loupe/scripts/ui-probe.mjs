@@ -20901,19 +20901,19 @@ var probeList3 = [
             return;
           const walker = document.createTreeWalker(button, NodeFilter.SHOW_TEXT);
           const lines = [];
-          let label = "";
+          const fragments = [];
           for (let node = walker.nextNode();node; node = walker.nextNode()) {
-            if (!node.textContent || visuallyHidden(node.parentElement) || node.parentElement?.closest("svg"))
+            if (!node.textContent?.trim() || visuallyHidden(node.parentElement) || node.parentElement?.closest("svg"))
               continue;
             const range = document.createRange();
             range.selectNodeContents(node);
             const boxes = [...range.getClientRects()].filter((rect) => rect.width > 0);
             if (!boxes.length)
               continue;
-            label += node.textContent;
+            fragments.push(node.textContent.trim());
             lines.push(...boxes);
           }
-          const words = label.trim().split(/\s+/);
+          const words = fragments.join(" ").split(/\s+/);
           if (words.length < 2 || words.length > 3)
             return;
           if (lines.some((line) => line.top >= lines[0].bottom - 1)) {

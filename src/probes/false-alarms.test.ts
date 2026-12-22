@@ -2843,6 +2843,12 @@ test("UI-002 rechecks the visible navigation label at double text size before in
   const squeezed = await runProbe(action(""), false, "UI-002");
   expect(squeezed.status).toBe("fail");
   expect(JSON.stringify(squeezed)).toContain("wraps beside its icon at 200% text size");
+  const adjacent = action("").replace(
+    "<span>Search <span>projects</span></span>",
+    "<span>Search</span><span>projects</span>",
+  ).replace("display: flex;", "display: flex; flex-wrap: wrap; gap: 4px;");
+  const wrapped = await runProbe(adjacent, false, "UI-002");
+  expect(JSON.stringify(wrapped)).toContain("wraps beside its icon at 200% text size");
   const compact = action("@container (width < 10rem) { button span span { display: none } }");
   expect((await runProbe(compact, false, "UI-002")).status).toBe("pass");
 });
