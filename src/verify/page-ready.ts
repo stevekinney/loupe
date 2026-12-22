@@ -78,14 +78,19 @@ export function watchRequests(page: Page): RequestWatch {
   };
 }
 
+/** Keep the original Playwright selector live across hydration and replacement of the server markup. */
+export function readyTarget(page: Page, selector: string) {
+  return page.locator(selector).first().and(
+    page.locator(':visible:not([inert], [inert] *, [aria-busy="true"], [aria-busy="true"] *)'),
+  );
+}
+
 /** A caller-selected state, rather than document load, is the witness that the page is usable. */
 export async function waitForExpectedState(
   page: Page,
   selector: string,
 ): Promise<boolean> {
-  return page
-    .locator(selector)
-    .first()
+  return readyTarget(page, selector)
     .waitFor({ state: "visible", timeout: 5_000 })
     .then(
       () => true,
