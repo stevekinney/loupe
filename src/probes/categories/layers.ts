@@ -354,18 +354,15 @@ export const probes: Probe[] = [
             new Promise<void>((resolve) => setTimeout(resolve, 150));
           // Open the menus the page offers behind a trigger.
           const opened: HTMLElement[] = [];
-          for (const trigger of root.querySelectorAll<HTMLElement>(
+          const triggers = [...root.querySelectorAll<HTMLElement>(
             "[aria-haspopup]:not([aria-haspopup=false]):not([aria-haspopup=dialog])",
-          )) {
-            if (trigger.getAttribute("aria-expanded") === "true") continue;
-            trigger.click();
-            opened.push(trigger);
-          }
-          if (opened.length > 0) await settle();
+          )];
           const visible = (element: Element) =>
             (element as HTMLElement).checkVisibility?.({
               checkVisibilityCSS: true,
             }) ?? true;
+          let seen = 0;
+          const inspect = () => {
           const menus = new Set<HTMLElement>();
           for (const menu of root.querySelectorAll<HTMLElement>(
             "[role=menu], [role=listbox], [popover]",
@@ -392,7 +389,6 @@ export const probes: Probe[] = [
               menus.add(element);
             }
           }
-          let seen = 0;
           for (const menu of menus) {
             const items = [
               ...menu.querySelectorAll<HTMLElement>(
@@ -423,10 +419,8 @@ export const probes: Probe[] = [
                   continue;
                 const box = ancestor.getBoundingClientRect();
                 if (
-                  x < box.left ||
-                  x > box.right ||
-                  y < box.top ||
-                  y > box.bottom
+                  (ancestorStyle.overflowX !== "visible" && (x < box.left + ancestor.clientLeft || x >= box.left + ancestor.clientLeft + ancestor.clientWidth)) ||
+                  (ancestorStyle.overflowY !== "visible" && (y < box.top + ancestor.clientTop || y >= box.top + ancestor.clientTop + ancestor.clientHeight))
                 ) {
                   clipped = true;
                   break;
@@ -445,6 +439,16 @@ export const probes: Probe[] = [
                 });
               }
             }
+          }
+          };
+          inspect();
+          for (const trigger of triggers) {
+            if (trigger.getAttribute("aria-expanded") === "true" || !trigger.checkVisibility()) continue;
+            trigger.click();
+            opened.push(trigger);
+            await settle();
+            inspect();
+            if (trigger.getAttribute("aria-expanded") === "true") trigger.click();
           }
           for (const trigger of opened) {
             if (trigger.getAttribute("aria-expanded") === "true")

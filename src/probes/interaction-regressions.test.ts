@@ -29,6 +29,18 @@ async function runProbe(html: string, id: string) {
   }
 }
 
+test("UI-224 measures each opened menu independently and respects its scrollport", async () => {
+  const fixture = (covered: boolean) => `<button aria-haspopup="listbox" aria-expanded="false" onclick="const open=this.getAttribute('aria-expanded')!=='true';this.setAttribute('aria-expanded',String(open));document.getElementById('list').hidden=!open">Open</button><div id="list" role="listbox" hidden style="position:absolute;top:40px;height:30px;width:100px;overflow:auto"><div role="option" style="height:30px">First</div><div role="option" style="height:30px">Second</div></div><button aria-haspopup="menu" aria-expanded="false" onclick="const open=this.getAttribute('aria-expanded')!=='true';this.setAttribute('aria-expanded',String(open));document.getElementById('menu').hidden=!open">More</button><div id="menu" role="menu" hidden style="position:absolute;top:40px;background:white"><div role="menuitem">Action</div></div>${covered ? '<div style="position:absolute;top:40px;left:0;width:120px;height:30px;background:red;z-index:2"></div>' : ''}`;
+  expect((await runProbe(fixture(false), "UI-224")).status).not.toBe("fail");
+  expect((await runProbe(fixture(true), "UI-224")).status).toBe("fail");
+});
+
+test("UI-175 checks searchable picker filtering and keyboard navigation", async () => {
+  const fixture = (broken: boolean) => `<button id="trigger" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-controls="list">Apple</button><div id="panel" hidden><input id="search" role="combobox" aria-controls="list" aria-activedescendant="apple"><div id="list" role="listbox"><div id="apple" role="option">Apple</div><div id="banana" role="option">Banana</div></div></div><script>const t=document.getElementById('trigger'), p=document.getElementById('panel'), s=document.getElementById('search');t.onkeydown=e=>{if(['Enter','ArrowDown'].includes(e.key)){e.preventDefault();t.setAttribute('aria-expanded','true');p.hidden=false;s.focus()}};s.onkeydown=e=>{if(e.key==='ArrowDown')s.setAttribute('aria-activedescendant','banana');if(e.key==='Enter'){t.textContent=document.getElementById(s.getAttribute('aria-activedescendant')).textContent;t.setAttribute('aria-expanded','false');p.hidden=true;t.focus()}if(e.key==='Escape'){t.setAttribute('aria-expanded','false');p.hidden=true;t.focus()}};s.oninput=()=>{if(!${broken}) for(const o of document.querySelectorAll('[role=option]'))o.hidden=!o.textContent.toLowerCase().includes(s.value.toLowerCase())}</script>`;
+  expect((await runProbe(fixture(false).replaceAll("Banana", "Berry"), "UI-175")).status).toBe("pass");
+  expect((await runProbe(fixture(true).replaceAll("Banana", "Berry"), "UI-175")).status).toBe("fail");
+});
+
 test("UI-053 passes a keyboard-operable custom control with delegated hover paint", async () => {
   const fixed = `<div role="button" tabindex="0" style="cursor:pointer;padding:12px">
     <span style="display:block">Open details</span>

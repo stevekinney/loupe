@@ -955,11 +955,12 @@ const probeList: Probe[] = [
             (element.textContent ?? "").trim(),
           active:
             element.getAttribute("aria-activedescendant") ||
+            document.activeElement?.getAttribute("aria-activedescendant") ||
             (document.activeElement && document.activeElement !== element
               ? (document.activeElement.textContent ?? "").trim()
               : ""),
           activeText: (() => {
-            const id = element.getAttribute("aria-activedescendant");
+            const id = element.getAttribute("aria-activedescendant") || document.activeElement?.getAttribute("aria-activedescendant");
             const described = id ? document.getElementById(id) : null;
             const source =
               described ??
@@ -1060,10 +1061,18 @@ const probeList: Probe[] = [
             : null;
         });
         if (plan) {
+          const searchable = await page.evaluate(() => document.activeElement instanceof HTMLInputElement && document.activeElement.matches('[role="combobox"],[role="searchbox"],input[type="search"]'));
           await page.keyboard.press(plan.letter);
           await settle(page, 150);
           const typed = await readState(trigger);
-          if (!typed.activeText.toLowerCase().startsWith(plan.letter))
+          const filtered = searchable && await page.evaluate((letter) => {
+            const input = document.activeElement;
+            if (!(input instanceof HTMLInputElement) || !input.value.toLowerCase().includes(letter)) return false;
+            const list = document.getElementById(input.getAttribute("aria-controls") ?? "");
+            const options = [...(list?.querySelectorAll('[role="option"]') ?? [])].filter((option) => option.checkVisibility());
+            return options.length > 0 && options.every((option) => (option.textContent ?? "").toLowerCase().includes(letter));
+          }, plan.letter);
+          if (searchable ? !filtered : !typed.activeText.toLowerCase().startsWith(plan.letter))
             findings.push({
               message: `"${label}": typing "${plan.letter}" leaves the active option as "${typed.activeText.slice(0, 30)}"; it must move to "${plan.expected.slice(0, 30)}"`,
             });
