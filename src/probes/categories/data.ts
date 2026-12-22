@@ -68,6 +68,16 @@ const numericColumns = (root: HTMLElement): Column[] => {
       );
       const numbers = values.filter((cell) => numeric.test(cell.text));
       if (numbers.length < 2 || numbers.length !== values.length) continue;
+      // A responsive table can stack the fields of each record on separate lines.
+      // Only compare values that still share a row with another field.
+      if (numbers.every(({ element }) => {
+        const box = element.getBoundingClientRect();
+        const peers = [...element.parentElement!.children].filter((peer) => peer !== element);
+        return peers.length > 0 && peers.every((peer) => {
+          const other = peer.getBoundingClientRect();
+          return box.bottom <= other.top || other.bottom <= box.top;
+        });
+      })) continue;
       const headerRow = table.querySelector("tr");
       const header = (headerRow?.children[index]?.textContent ?? "").trim();
       if (identifierHeader.test(header)) continue;

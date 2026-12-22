@@ -381,9 +381,15 @@ export async function inspectEmptyCollections(scope: Locator) {
         const panel = notice.closest(regions) ?? root;
         // The notice, its filters and its actions can have separate wrappers,
         // but they must all belong to this collection in the inspected scope.
-        const local = (control: Node): control is Element =>
-          control instanceof Element && root.contains(control) && (control.closest(regions) ?? root) === panel &&
-          !control.closest('header,nav,[role=banner],[role=navigation],[inert]') && visible(control);
+        const local = (control: Node): control is Element => {
+          if (!(control instanceof Element) || !root.contains(control) || (control.closest(regions) ?? root) !== panel ||
+            control.closest("[inert]") || !visible(control)) return false;
+          // A dialog may live inside its launcher's navigation. Only chrome inside
+          // that dialog disqualifies an action in its own empty state.
+          const chrome = control.closest("header,nav,[role=banner],[role=navigation]");
+          const dialog = panel.closest("dialog");
+          return !chrome || (dialog !== null && !dialog.contains(chrome));
+        };
         const searches = [...panel.querySelectorAll('input[type=search],[role=searchbox]')].filter(local);
         // A plural collection can be empty even when the whole action area was omitted.
         // A standalone status such as “No changes yet” does not identify a collection.

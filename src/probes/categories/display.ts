@@ -492,7 +492,8 @@ export const probes: Probe[] = [
             ),
           ).filter(
             (bar) =>
-              bar.checkVisibility() &&
+              bar.checkVisibility({ visibilityProperty: true, opacityProperty: true }) &&
+              !(bar.offsetWidth <= 1 && bar.offsetHeight <= 1 && getComputedStyle(bar).overflow === "hidden") &&
               (bar.textContent ?? "").trim().length > 0,
           );
           // The height CSS declares for an element, read from inline style and same-origin rules (the last match wins).
