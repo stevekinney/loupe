@@ -12952,18 +12952,7 @@ var probes8 = [
             } catch {
               continue;
             }
-            let second = await shot();
-            const deadline = Date.now() + 200;
-            while (first.equals(second) && Date.now() < deadline)
-              second = await marked.first().screenshot({ timeout: 3000 });
-            const toggled = await control.evaluate((element) => {
-              const input = element;
-              return input.checked ?? element.getAttribute("aria-checked") === "true";
-            });
-            if (toggled === info.checked)
-              continue;
-            tested += 1;
-            const unchanged = first.equals(second) || info.interior && await page.evaluate(async (images) => {
+            const sameMark = async (second) => first.equals(second) || info.interior && await page.evaluate(async (images) => {
               const read = async (bytes) => {
                 const bitmap = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: "image/png" }));
                 const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
@@ -12977,6 +12966,20 @@ var probes8 = [
               const after = await read(images.after);
               return before.length === after.length && before.every((value, i) => value === after[i]);
             }, { before: [...first], after: [...second] });
+            let second = await shot();
+            const deadline = Date.now() + 200;
+            let unchanged = await sameMark(second);
+            while (unchanged && Date.now() < deadline) {
+              second = await marked.first().screenshot({ timeout: 3000 });
+              unchanged = await sameMark(second);
+            }
+            const toggled = await control.evaluate((element) => {
+              const input = element;
+              return input.checked ?? element.getAttribute("aria-checked") === "true";
+            });
+            if (toggled === info.checked)
+              continue;
+            tested += 1;
             if (unchanged)
               findings.push({
                 message: first.equals(second) ? "checked and unchecked screenshots are byte-identical under forced-colors: active" : "the checked mark is missing under forced-colors: active, only the outside edge changed",
