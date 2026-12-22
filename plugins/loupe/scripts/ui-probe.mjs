@@ -4939,13 +4939,10 @@ var probes = [
         await field.fill(`loupe draft ${index + 1}`);
         typed.set(index, await field.inputValue());
       }
-      const readDrafts = async () => {
-        const total = await fields.count();
-        return Promise.all([...typed].map(async ([index, value]) => ({
-          value,
-          current: index < total ? await fields.nth(index).inputValue({ timeout: 1000 }).catch(() => null) : null
-        })));
-      };
+      const readDrafts = () => fields.evaluateAll((nodes, drafts) => drafts.map(([index, value]) => ({
+        value,
+        current: nodes[index]?.value ?? null
+      })), [...typed]);
       const dialogSelector = "[role=dialog],[role=alertdialog],dialog[open]";
       const extend = /extend|stay|keep|renew|refresh|prolong|resume|continue|more time|add time|still (here|working)/i;
       const sessionText = /session|expir|time[sd]? ?out|inactiv|idle|sign(ed)? ?out|log(ged)? ?out|still (here|working|there)/i;
@@ -4957,9 +4954,13 @@ var probes = [
         try {
           if (page.url() !== startUrl)
             return `the page moved to ${page.url()}`;
-          if (typed.size > 0 && (await readDrafts()).some((entry) => entry.current !== entry.value))
+          const [drafts, text] = await Promise.all([
+            typed.size ? readDrafts() : [],
+            alreadyEnded ? "" : readText()
+          ]);
+          if (drafts.some((entry) => entry.current !== entry.value))
             return "the draft field was cleared or removed";
-          if (!alreadyEnded && endedText.test(await readText()))
+          if (!alreadyEnded && endedText.test(text))
             return "the page now says the session has ended";
         } catch {
           return page.url() !== startUrl ? "the page navigated away" : null;
@@ -10155,9 +10156,10 @@ var probes6 = [
         let messages = 0;
         for (const block of blocks) {
           const text = (block.textContent ?? "").replace(/\s+/g, " ").trim();
+          const failed = failure.test(text.replaceAll("’", "'"));
           const isVague = vague.test(text);
-          const isPartial = failure.test(text) && noun.test(text) && partial.test(text);
-          const isCounted = failure.test(text) && noun.test(text) && /\d/.test(text);
+          const isPartial = failed && noun.test(text) && partial.test(text);
+          const isCounted = failed && noun.test(text) && /\d/.test(text);
           if (!isVague && !isPartial && !isCounted)
             continue;
           messages++;
