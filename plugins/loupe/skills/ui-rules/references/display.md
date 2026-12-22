@@ -6,8 +6,8 @@ Layouts that break when people zoom, enlarge text, or turn on high contrast. Eac
 
 - **Why it fails**: The header has a fixed pixel height. Zoomed to 200%, the text grows, the header doesn't, and the navigation spills under the page content.
 - **Fix**: Size bars with padding and min-height, never a fixed height, and check the page at 200% zoom.
-- **Check** (Rendered measurement): Load each page at a 640x800 CSS px viewport with deviceScaleFactor 2 (the layout a 1280px window has at 200% browser zoom). For every header, nav bar and toolbar, compare scrollHeight to clientHeight and check that every descendant's getBoundingClientRect lies inside the bar's rect, or that the bar is not clipping.
-- **Passes when**: For every bar element: scrollHeight <= clientHeight and no descendant's bottom edge exceeds the bar's bottom edge, at the 200% zoom layout (WCAG 1.4.4 Resize Text, 200%). Also fail if a bar with text has a computed height that is a fixed px value set by CSS height with overflow other than visible.
+- **Check** (Rendered measurement): At 640x800 CSS pixels, inspect visible text and in-flow controls in each header, navigation bar and toolbar. Measure each axis independently and distinguish overflowing content from empty padding.
+- **Passes when**: Flag content that spills beyond the bar by more than 1px or requires vertical scrolling within a fixed-height bar at the 200% zoom layout.
 - **Also**: stylelint: declaration-property-value-disallowed-list (disallow px values for height on header and nav selectors)
 
 ### UI-215 Font sizes that ignore the reader's setting
@@ -77,8 +77,8 @@ Layouts that break when people zoom, enlarge text, or turn on high contrast. Eac
 
 - **Why it fails**: Rows have a fixed height in px. Enlarge the text alone (Firefox, Safari, or the OS text size) and descenders and second lines are cut off.
 - **Fix**: Use padding and min-height, and let rows grow with their text.
-- **Check** (Rendered measurement): After load, read the computed font-size of every element and set an inline style font-size of twice that value with !important on each, in one pass of reads then writes, to simulate 200% text-only enlargement. Then assert no element with overflow other than visible is clipping its content.
-- **Passes when**: After doubling text sizes, every element with computed overflow-x or overflow-y of hidden or clip, and every element with a fixed CSS height containing text, has scrollHeight <= clientHeight and scrollWidth <= clientWidth (WCAG 1.4.4 Resize Text, 200%).
+- **Check** (Rendered measurement): Double each element’s computed font size in a single pass after reading the original sizes. Check each clipping axis separately and measure newly ellipsized navigation labels, including text inside a control’s descendants.
+- **Passes when**: Text must still fit the unclamped row at twice its original size. Fail a navigation label newly shortened to one visible character or less.
 - **Also**: stylelint: declaration-property-value-disallowed-list (flag px values for height on text rows)
 
 ### UI-265 Content that never appears with reduced motion

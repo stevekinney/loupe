@@ -90,5 +90,5 @@ Color that hides information or carries it alone. Each rule names the defect, th
 
 - **Why it fails**: Near-identical surfaces and a faint border leave the extent of the output hard to see.
 - **Fix**: Give the panel a distinct fill or a visible border.
-- **Check** (Rendered measurement): Compare an inset code panel's rendered fill and border with its surrounding surface.
+- **Check** (Rendered measurement): Compare an inset code panel’s rendered fill and complete outside border with the surrounding surface. Include a code toolbar or adjoining copy rail when it forms part of the frame. Ignore unrelated surrounding cards.
 - **Passes when**: The fill reaches 1.2:1 or the border reaches 1.5:1 against the surrounding surface.

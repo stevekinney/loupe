@@ -1,7 +1,7 @@
 // src/cli/ui-verify.ts
 import { spawnSync } from "node:child_process";
 import { createHash as createHash2 } from "node:crypto";
-import { existsSync as existsSync2, mkdirSync, readdirSync, readFileSync as readFileSync2, statSync as statSync2, writeFileSync as writeFileSync2 } from "node:fs";
+import { existsSync as existsSync3, mkdirSync, readdirSync, readFileSync as readFileSync3, statSync as statSync2, writeFileSync as writeFileSync2 } from "node:fs";
 import { arch, platform, release } from "node:os";
 import { join as join4, relative, resolve as resolve2 } from "node:path";
 import { parseArgs } from "node:util";
@@ -361,7 +361,12 @@ function watchRequests(page) {
     if (!openEnded.has(request.resourceType()))
       inflight.add(request);
   };
+  const response = (value) => {
+    if (/^text\/event-stream(?:\s*;|\s*$)/i.test(value.headers()["content-type"] ?? ""))
+      done(value.request());
+  };
   page.on("request", started);
+  page.on("response", response);
   page.on("requestfinished", done);
   page.on("requestfailed", done);
   const idle = () => inflight.size === 0 ? Promise.resolve() : new Promise((resolve) => waiters.push(resolve));
@@ -386,6 +391,7 @@ function watchRequests(page) {
     },
     stop: () => {
       page.off("request", started);
+      page.off("response", response);
       page.off("requestfinished", done);
       page.off("requestfailed", done);
     }
@@ -1410,7 +1416,8 @@ var plugin_default = {
 
 // src/cli/run-probes.ts
 import { createRequire } from "node:module";
-import { join as join3 } from "node:path";
+import { existsSync as existsSync2, readFileSync as readFileSync2 } from "node:fs";
+import { dirname, join as join3 } from "node:path";
 
 // src/catalog/categories.json
 var categories_default = [
@@ -1759,8 +1766,8 @@ var defects_default = [
     fix: "Let the parent own spacing with gap.",
     detection: {
       tier: "dom",
-      check: "Check that wrapped rows of chips, badges and pills leave visible space between lines. For each stacked list, compute the gaps between consecutive sibling bounding boxes. As a pre-filter, grep stylesheets for margin rules on list children.",
-      threshold: "Max gap minus min gap <= 1px within each list (1px for sub-pixel rounding).",
+      check: "Check that wrapped chips, badges and pills leave space between lines. Compare consecutive gaps in stacked lists, accounting for flexible spacers. In semantic lists, intersect the visible text rectangles of adjacent items after clipping, including unselected rows.",
+      threshold: "Allow at most 1px of variation in fixed gaps for subpixel rounding. Fail when text from adjacent rows overlaps by more than 1px on both axes.",
       question: null,
       alternatives: []
     }
@@ -1894,7 +1901,7 @@ var defects_default = [
     detection: {
       tier: "dom",
       check: "Count distinct size and weight pairs for visible text. Check the shared navigation and page chrome together, then all content together including nested headings, navigation and loose text.",
-      threshold: "At most six pairs in either group. Never reset the count for each card or section.",
+      threshold: "At most six pairs in either group unless the project explicitly sets a type hierarchy limit in the Values section of ui.rules.md. Never reset the count for each card or section.",
       question: null,
       alternatives: []
     }
@@ -3400,7 +3407,7 @@ var defects_default = [
     fix: "Give form fields at least 16px text, so focusing one never zooms the page.",
     detection: {
       tier: "dom",
-      check: "In the rendered page, read the computed `font-size` of every visible `input` (excluding checkbox, radio, range, file, hidden, button types), `select` and `textarea`, at a mobile viewport such as 390x844.",
+      check: "Measure the computed font size of every visible text field, select and textarea at 390x844 with a coarse pointer. Confirm touch emulation took effect and restore the original input mode.",
       threshold: "Computed `font-size` >= 16px for every such control (iOS Safari zooms on focus below 16px).",
       question: null,
       alternatives: [
@@ -4711,8 +4718,8 @@ var defects_default = [
     fix: "Size bars with padding and min-height, never a fixed height, and check the page at 200% zoom.",
     detection: {
       tier: "dom",
-      check: "Load each page at a 640x800 CSS px viewport with deviceScaleFactor 2 (the layout a 1280px window has at 200% browser zoom). For every header, nav bar and toolbar, compare scrollHeight to clientHeight and check that every descendant's getBoundingClientRect lies inside the bar's rect, or that the bar is not clipping.",
-      threshold: "For every bar element: scrollHeight <= clientHeight and no descendant's bottom edge exceeds the bar's bottom edge, at the 200% zoom layout (WCAG 1.4.4 Resize Text, 200%). Also fail if a bar with text has a computed height that is a fixed px value set by CSS height with overflow other than visible.",
+      check: "At 640x800 CSS pixels, inspect visible text and in-flow controls in each header, navigation bar and toolbar. Measure each axis independently and distinguish overflowing content from empty padding.",
+      threshold: "Flag content that spills beyond the bar by more than 1px or requires vertical scrolling within a fixed-height bar at the 200% zoom layout.",
       question: null,
       alternatives: [
         "stylelint: declaration-property-value-disallowed-list (disallow px values for height on header and nav selectors)"
@@ -4854,8 +4861,8 @@ var defects_default = [
     fix: "Use padding and min-height, and let rows grow with their text.",
     detection: {
       tier: "dom",
-      check: "After load, read the computed font-size of every element and set an inline style font-size of twice that value with !important on each, in one pass of reads then writes, to simulate 200% text-only enlargement. Then assert no element with overflow other than visible is clipping its content.",
-      threshold: "After doubling text sizes, every element with computed overflow-x or overflow-y of hidden or clip, and every element with a fixed CSS height containing text, has scrollHeight <= clientHeight and scrollWidth <= clientWidth (WCAG 1.4.4 Resize Text, 200%).",
+      check: "Double each element’s computed font size in a single pass after reading the original sizes. Check each clipping axis separately and measure newly ellipsized navigation labels, including text inside a control’s descendants.",
+      threshold: "Text must still fit the unclamped row at twice its original size. Fail a navigation label newly shortened to one visible character or less.",
       question: null,
       alternatives: [
         "stylelint: declaration-property-value-disallowed-list (flag px values for height on text rows)"
@@ -4898,8 +4905,8 @@ var defects_default = [
     fix: "Reserve the space up front with scrollbar-gutter: stable.",
     detection: {
       tier: "dom",
-      check: "Launch Chromium with ignoreDefaultArgs: ['--hide-scrollbars'] so classic scrollbars take space, load a list short enough not to scroll, and record documentElement.clientWidth and the left and width of the main content rect. Then add rows until the page scrolls and record them again.",
-      threshold: "documentElement.clientWidth and the main content's bounding rect left and width differ by <= 0.5px between the non-scrolling and scrolling states; getComputedStyle(document.documentElement).scrollbarGutter should begin with 'stable' as a pre-filter.",
+      check: "Use Chromium with classic scrollbars. Compare the content bounds with and without the bar. When the viewport cannot scroll, measure the application’s scrolling containers instead.",
+      threshold: "Content left and width must stay within 0.5px between states. A permanent bar or stable scrollbar gutter reserves the space.",
       question: null,
       alternatives: [
         "Static pre-filter: grep for `scrollbar-gutter` on html or :root"
@@ -5912,7 +5919,7 @@ var defects_default = [
     fix: "Give the panel a distinct fill or a visible border.",
     detection: {
       tier: "dom",
-      check: "Compare an inset code panel's rendered fill and border with its surrounding surface.",
+      check: "Compare an inset code panel’s rendered fill and complete outside border with the surrounding surface. Include a code toolbar or adjoining copy rail when it forms part of the frame. Ignore unrelated surrounding cards.",
       threshold: "The fill reaches 1.2:1 or the border reaches 1.5:1 against the surrounding surface.",
       question: null,
       alternatives: []
@@ -7223,6 +7230,43 @@ var probes2 = [
         let lists = 0;
         for (const parent of [root, ...root.querySelectorAll("*")]) {
           const semantic = parent.matches("ul,ol,menu,[role=list]");
+          if (semantic) {
+            const items = [...parent.children].filter((item) => item.matches('li,[role="listitem"]') && item.checkVisibility({ visibilityProperty: true, opacityProperty: true }));
+            const textRects = (item) => {
+              const rects = [];
+              const walker = document.createTreeWalker(item, NodeFilter.SHOW_TEXT);
+              for (let node = walker.nextNode();node; node = walker.nextNode()) {
+                if (!node.textContent?.trim() || !node.parentElement?.checkVisibility({ visibilityProperty: true, opacityProperty: true }))
+                  continue;
+                const range = document.createRange();
+                range.selectNodeContents(node);
+                for (const box of range.getClientRects()) {
+                  let { left, right, top, bottom } = box;
+                  for (let ancestor = node.parentElement;ancestor; ancestor = ancestor.parentElement) {
+                    const style = getComputedStyle(ancestor), clip = ancestor.getBoundingClientRect();
+                    if (["hidden", "clip", "auto", "scroll"].includes(style.overflowX)) {
+                      left = Math.max(left, clip.left + ancestor.clientLeft);
+                      right = Math.min(right, clip.left + ancestor.clientLeft + ancestor.clientWidth);
+                    }
+                    if (["hidden", "clip", "auto", "scroll"].includes(style.overflowY)) {
+                      top = Math.max(top, clip.top + ancestor.clientTop);
+                      bottom = Math.min(bottom, clip.top + ancestor.clientTop + ancestor.clientHeight);
+                    }
+                  }
+                  if (right > left && bottom > top)
+                    rects.push({ left, right, top, bottom });
+                }
+              }
+              return rects;
+            };
+            if (items.length >= 2)
+              lists++;
+            for (let index = 1;index < items.length; index++) {
+              const previous = textRects(items[index - 1]), current = textRects(items[index]);
+              if (previous.some((a) => current.some((b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1)))
+                findings.push({ element: name(parent), message: "Visible text in adjacent list items overlaps." });
+            }
+          }
           const pills = [...parent.children].filter((child) => /(?:^|[-_\s])(chip|badge|pill)(?:$|[-_\s])/i.test(child.getAttribute("class") ?? "") && child.checkVisibility() && !child.closest("[role=radiogroup],[role=tablist]"));
           if (pills.length >= 3) {
             const boxes = pills.map((pill) => pill.getBoundingClientRect()).filter((box) => box.width && box.height);
@@ -7277,7 +7321,35 @@ var probes2 = [
               continue;
             lists++;
             const gaps = rects.slice(1).map((rect, index) => rect.top - rects[index].bottom);
-            const spread = Math.max(...gaps) - Math.min(...gaps);
+            const parentStyle = getComputedStyle(parent);
+            const anchored = new Set;
+            if (parent instanceof HTMLElement && parentStyle.display === "flex" && parentStyle.flexDirection === "column") {
+              const height = parseFloat(parentStyle.height);
+              const beforeHeight = parent.getBoundingClientRect().height;
+              const margins = items.map((item) => ({ top: parseFloat(getComputedStyle(item).marginTop), bottom: parseFloat(getComputedStyle(item).marginBottom) }));
+              const previous = parent.getAttribute("style");
+              try {
+                if (Number.isFinite(height)) {
+                  parent.style.setProperty("height", `${height + 20}px`, "important");
+                  const growth = parent.getBoundingClientRect().height - beforeHeight;
+                  if (growth > 1)
+                    for (let index = 1;index < items.length; index++) {
+                      const top = parseFloat(getComputedStyle(items[index]).marginTop) - margins[index].top;
+                      const bottom = parseFloat(getComputedStyle(items[index - 1]).marginBottom) - margins[index - 1].bottom;
+                      const gap = items[index].getBoundingClientRect().top - items[index - 1].getBoundingClientRect().bottom;
+                      if (top + bottom > 1 && Math.abs(gap - gaps[index - 1] - (top + bottom)) <= 1)
+                        anchored.add(index - 1);
+                    }
+                }
+              } finally {
+                if (previous !== null)
+                  parent.setAttribute("style", previous);
+                else
+                  parent.removeAttribute("style");
+              }
+            }
+            const comparable = gaps.filter((_, index) => !anchored.has(index));
+            const spread = comparable.length > 1 ? Math.max(...comparable) - Math.min(...comparable) : 0;
             if (spread > 1) {
               findings.push({
                 message: `gaps between stacked items are ${gaps.map((gap) => gap.toFixed(1)).join(", ")}px: max minus min ${spread.toFixed(1)}px > 1px`,
@@ -9761,25 +9833,44 @@ var probes4 = [
           const box = wrapper.getBoundingClientRect(), inside = child.getBoundingClientRect();
           const style = getComputedStyle(wrapper);
           const inset = (value) => parseFloat(value) || 0;
-          let barHeight = 0;
-          if (wrapper.textContent?.trim() !== pre.textContent?.trim()) {
-            const bar = child.previousElementSibling;
-            if (wrapper.children.length !== 2 || !bar || child.textContent?.trim() !== pre.textContent?.trim())
-              return false;
+          let extraHeight = 0;
+          let extraWidth = 0;
+          if (wrapper.children.length > 1 || wrapper.textContent?.trim() !== pre.textContent?.trim()) {
             if ([...wrapper.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim()))
               return false;
-            const action = bar.querySelector('button, [role="button"]');
-            const name = action?.getAttribute("aria-label") || action?.textContent || action?.getAttribute("title") || "";
-            if (!bar.matches('[role="toolbar"], figcaption') && !/^copy\b.*\bcode\b/i.test(name.trim()))
-              return false;
-            if (bar.matches("article, section, p, pre") || bar.querySelector("p, pre, article, section, ul, ol, table"))
-              return false;
-            const bounds = bar.getBoundingClientRect();
-            if (bounds.height <= 0 || Math.abs(bounds.bottom - inside.top) > 2)
-              return false;
-            barHeight = bounds.height;
+            const codeCopy = (name) => /^copy\b.*\bcode\b/i.test(name.trim());
+            const copy = [...wrapper.querySelectorAll('button, [role="button"]')].some((action) => codeCopy(action.getAttribute("aria-label") || action.textContent || action.getAttribute("title") || ""));
+            for (const sibling of wrapper.children) {
+              if (sibling === child)
+                continue;
+              const action = sibling.matches('button, [role="button"]') ? sibling : sibling.querySelector('button, [role="button"]');
+              const name = action?.getAttribute("aria-label") || action?.textContent || action?.getAttribute("title") || "";
+              const numbers = sibling.getAttribute("aria-hidden") === "true" && /^[\d\s]+$/.test(sibling.textContent ?? "");
+              const toolbar = sibling.matches('[role="toolbar"], figcaption');
+              const bar = toolbar && (!action || /^copy$/i.test(name.trim()) || codeCopy(name)) || codeCopy(name);
+              const label = copy && sibling.matches("span") && !sibling.children.length && (sibling.textContent?.trim().length ?? 0) <= 20;
+              if (!numbers && !bar && !label)
+                return false;
+              if (sibling.matches("article, section, p, pre") || sibling.querySelector("p, pre, article, section, ul, ol, table"))
+                return false;
+              const bounds = sibling.getBoundingClientRect();
+              if (bounds.height <= 0)
+                return false;
+              if (bounds.bottom <= inside.top + 2)
+                extraHeight += bounds.height;
+              else if (!numbers && !label && getComputedStyle(sibling).position !== "absolute" && getComputedStyle(sibling).float === "none")
+                return false;
+              if (bar && getComputedStyle(sibling).position === "absolute" && bounds.bottom > inside.top && bounds.top < inside.bottom) {
+                const left = box.left + inset(style.borderLeftWidth) + inset(style.paddingLeft);
+                const right = box.right - inset(style.borderRightWidth) - inset(style.paddingRight);
+                if (Math.abs(bounds.left - inside.right) <= 2 && Math.abs(bounds.right - right) <= 2)
+                  extraWidth += bounds.width;
+                else if (Math.abs(bounds.right - inside.left) <= 2 && Math.abs(bounds.left - left) <= 2)
+                  extraWidth += bounds.width;
+              }
+            }
           }
-          return box.height <= barHeight + inside.height + inset(style.paddingTop) + inset(style.paddingBottom) + inset(style.borderTopWidth) + inset(style.borderBottomWidth) + 2 && box.width <= inside.width + inset(style.paddingLeft) + inset(style.paddingRight) + inset(style.borderLeftWidth) + inset(style.borderRightWidth) + 2;
+          return box.height <= extraHeight + inside.height + inset(style.paddingTop) + inset(style.paddingBottom) + inset(style.borderTopWidth) + inset(style.borderBottomWidth) + 2 && box.width <= extraWidth + inside.width + inset(style.paddingLeft) + inset(style.paddingRight) + inset(style.borderLeftWidth) + inset(style.borderRightWidth) + 2;
         };
         for (const pre of root.matches("pre") ? [root] : root.querySelectorAll("pre")) {
           if (!pre.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || !pre.textContent?.trim())
@@ -9794,11 +9885,11 @@ var probes4 = [
           if (getComputedStyle(panel).backgroundImage === "none" && color(getComputedStyle(panel).backgroundColor)[3] === 0 && !hasEdge(panel))
             continue;
           const initial = getComputedStyle(panel).backgroundColor;
+          let contained = panel;
           for (let ancestor = panel.parentElement;ancestor && ancestor !== document.body; ancestor = ancestor.parentElement) {
-            if (hasEdge(panel))
+            if (!owns(ancestor, contained, pre))
               break;
-            if (!owns(ancestor, panel, pre))
-              break;
+            contained = ancestor;
             const fill = color(getComputedStyle(ancestor).backgroundColor);
             if ((fill[3] ?? 0) === 0) {
               if (hasEdge(ancestor)) {
@@ -9809,7 +9900,8 @@ var probes4 = [
             }
             if (getComputedStyle(ancestor).backgroundColor !== initial)
               break;
-            panel = ancestor;
+            if (hasEdge(ancestor) || !hasEdge(panel))
+              panel = ancestor;
           }
           if (!panel.parentElement)
             continue;
@@ -12905,17 +12997,11 @@ var probes8 = [
             const name = `${bar.tagName.toLowerCase()}${bar.id ? `#${bar.id}` : ""}`;
             const rect = bar.getBoundingClientRect();
             const style = getComputedStyle(bar);
-            const scrolls = /auto|scroll/.test(style.overflowY) || /auto|scroll/.test(style.overflowX);
+            const scrollsX = /auto|scroll/.test(style.overflowX);
+            const scrollsY = /auto|scroll/.test(style.overflowY);
+            const fixedScrollY = scrollsY && /^[\d.]+px$/.test(declaredHeight(bar));
             const clipsY = /hidden|clip/.test(style.overflowY);
-            if (clipsY && bar.scrollHeight > bar.clientHeight + 1) {
-              findings.push({
-                message: `scrollHeight ${bar.scrollHeight} > clientHeight ${bar.clientHeight} + 1 at 640px wide`,
-                element: name
-              });
-            }
-            for (const child of Array.from(bar.querySelectorAll("*"))) {
-              if (scrolls)
-                break;
+            for (const child of [bar, ...bar.querySelectorAll("*")]) {
               if (!child.checkVisibility({ visibilityProperty: true }))
                 continue;
               let floating = false;
@@ -12925,36 +13011,23 @@ var probes8 = [
               }
               if (floating)
                 continue;
-              const box = child.getBoundingClientRect();
-              if (box.width === 0 || box.height === 0)
-                continue;
-              if (box.bottom > rect.bottom + 1) {
+              const boxes = [];
+              for (const node of child.childNodes) {
+                if (node.nodeType !== Node.TEXT_NODE || !node.textContent?.trim())
+                  continue;
+                const range = document.createRange();
+                range.selectNodeContents(node);
+                boxes.push(...range.getClientRects());
+              }
+              if (child.matches('button, input, select, textarea, img, svg, canvas, video, [role="button"]'))
+                boxes.push(child.getBoundingClientRect());
+              if (boxes.some((box) => (!scrollsY || fixedScrollY) && (box.bottom > rect.bottom + 1 || clipsY && box.top < rect.top - 1) || !scrollsX && (box.left < rect.left - 1 || box.right > rect.right + 1))) {
                 findings.push({
-                  message: `descendant bottom ${Math.round(box.bottom)} > bar bottom ${Math.round(rect.bottom)} + 1`,
+                  message: "Text or a control extends beyond the bar at 640px wide",
                   element: `${name} > ${child.tagName.toLowerCase()}`
                 });
                 break;
               }
-            }
-            const height = declaredHeight(bar);
-            const clips = /hidden|clip/.test(style.overflowY) || /hidden|clip/.test(style.overflowX);
-            if (clips && /^[\d.]+px$/.test(height)) {
-              findings.push({
-                message: `bar with text has a fixed CSS height of ${height} and overflow ${style.overflowY}`,
-                element: name
-              });
-            }
-            if (/auto|scroll/.test(style.overflowY) && /^[\d.]+px$/.test(height) && bar.scrollHeight > bar.clientHeight + 1) {
-              findings.push({
-                message: `scrollHeight ${bar.scrollHeight} > clientHeight ${bar.clientHeight} + 1 in a bar with a fixed CSS height of ${height} and overflow ${style.overflowY}`,
-                element: name
-              });
-            }
-            if (clips && !scrolls && bar.scrollWidth > bar.clientWidth + 1) {
-              findings.push({
-                message: `scrollWidth ${bar.scrollWidth} > clientWidth ${bar.clientWidth} + 1 with overflow ${style.overflowX}`,
-                element: name
-              });
             }
           }
           return { findings, count: bars.length };
@@ -13609,7 +13682,9 @@ var probes8 = [
               continue;
             const computed = getComputedStyle(element);
             const hasOwnText = Array.from(element.childNodes).some((node) => node.nodeType === Node.TEXT_NODE && (node.textContent ?? "").trim());
-            const clips = ["hidden", "clip"].includes(computed.overflowX) || ["hidden", "clip"].includes(computed.overflowY);
+            const clipsX = ["hidden", "clip"].includes(computed.overflowX);
+            const clipsY = ["hidden", "clip"].includes(computed.overflowY);
+            const clips = clipsX || clipsY;
             const parentDisplay = element.parentElement ? getComputedStyle(element.parentElement).display : "block";
             const fixedHeight = hasOwnText && computed.overflowY === "visible" && (read.declaredFixed || !/flex|grid/.test(parentDisplay) && element.getBoundingClientRect().height <= read.height + 1);
             if (!clips && !fixedHeight)
@@ -13623,12 +13698,43 @@ var probes8 = [
             const name = `${element.tagName.toLowerCase()}${element.className ? `.${String(element.className).split(" ").join(".")}` : ""}`;
             const grewY = element.scrollHeight - element.clientHeight > read.before.y + 1;
             const grewX = element.scrollWidth - element.clientWidth > read.before.x + 1;
-            if (element.scrollHeight > element.clientHeight + 1 && (clips || fixedHeight) && (hasOwnText || grewY)) {
+            if (computed.textOverflow === "ellipsis" && read.before.x <= 1 && element.scrollWidth > element.clientWidth + 1 && element.closest('nav, [role="navigation"]') && element.closest('a[href], button, [role="link"], [role="button"], [role="tab"]')) {
+              const box = element.getBoundingClientRect();
+              const canvas = document.createElement("canvas");
+              const context = canvas.getContext("2d");
+              if (context) {
+                context.font = computed.font;
+                const ellipsis = context.measureText("…").width;
+                const left = box.left + parseFloat(computed.borderLeftWidth) + parseFloat(computed.paddingLeft);
+                const right = box.right - parseFloat(computed.borderRightWidth) - parseFloat(computed.paddingRight);
+                const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+                let visible = 0;
+                for (let node = walker.nextNode();node && visible < 2; node = walker.nextNode()) {
+                  const text = node;
+                  for (let index = 0;index < text.length && visible < 2; index++) {
+                    if (!text.data[index]?.trim())
+                      continue;
+                    const range = document.createRange();
+                    range.setStart(text, index);
+                    range.setEnd(text, index + 1);
+                    const character = range.getBoundingClientRect();
+                    if (computed.direction === "rtl" ? character.left >= left + ellipsis && character.right <= right : character.left >= left && character.right <= right - ellipsis)
+                      visible++;
+                  }
+                }
+                if (visible < 2)
+                  findings.push({
+                    message: "Navigation label is reduced to at most one visible character at 2x text size",
+                    element: name
+                  });
+              }
+            }
+            if (element.scrollHeight > element.clientHeight + 1 && (clipsY || fixedHeight) && (hasOwnText || grewY)) {
               findings.push({
                 message: `scrollHeight ${element.scrollHeight} > clientHeight ${element.clientHeight} + 1 at 2x text size`,
                 element: name
               });
-            } else if (clips && element.scrollWidth > element.clientWidth + 1 && computed.textOverflow !== "ellipsis" && (hasOwnText || grewX)) {
+            } else if (clipsX && element.scrollWidth > element.clientWidth + 1 && computed.textOverflow !== "ellipsis" && (hasOwnText || grewX)) {
               findings.push({
                 message: `scrollWidth ${element.scrollWidth} > clientWidth ${element.clientWidth} + 1 at 2x text size`,
                 element: name
@@ -13710,6 +13816,8 @@ var probes8 = [
       try {
         const before = await read("before");
         await page.emulateMedia({ reducedMotion: "reduce" });
+        if (!await waitForQuietDom(page))
+          return { status: "not-verified", reason: "The page kept changing after reduced motion was enabled." };
         const after = await read("after");
         if (before.seen === 0)
           return {
@@ -18034,6 +18142,65 @@ var probes14 = [
           return { kind: "none" };
         const frame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
         const viewportOverflow = getComputedStyle(root).overflowY !== "visible" ? getComputedStyle(root).overflowY : getComputedStyle(document.body).overflowY;
+        if (viewportOverflow === "hidden" || viewportOverflow === "clip") {
+          const ancestors = [];
+          for (let ancestor = main.parentElement;ancestor && ancestor !== root; ancestor = ancestor.parentElement)
+            ancestors.push(ancestor);
+          const containers = [main, ...main.querySelectorAll("*"), ...ancestors].filter((element) => {
+            const overflow = getComputedStyle(element).overflowY;
+            return element.checkVisibility() && (overflow === "scroll" || overflow === "auto");
+          });
+          if (!containers.length)
+            return { kind: "no-scroll" };
+          let result;
+          let reserved = false;
+          let unreadable = false;
+          for (const container of containers) {
+            const style = getComputedStyle(container);
+            if (style.overflowY === "scroll" || style.scrollbarGutter.startsWith("stable")) {
+              reserved = true;
+              continue;
+            }
+            if (container.scrollHeight <= container.clientHeight) {
+              unreadable = true;
+              continue;
+            }
+            const content = container.firstElementChild;
+            if (!content) {
+              unreadable = true;
+              continue;
+            }
+            const previous = container.style.getPropertyValue("overflow-y");
+            const priority = container.style.getPropertyPriority("overflow-y");
+            const scrollTop = container.scrollTop;
+            const measure = () => {
+              const rect = content.getBoundingClientRect();
+              return { clientWidth: container.clientWidth, left: rect.left, width: rect.width };
+            };
+            try {
+              container.style.setProperty("overflow-y", "hidden", "important");
+              await frame();
+              const quiet = measure();
+              container.style.setProperty("overflow-y", "scroll", "important");
+              await frame();
+              const scrolling = measure();
+              const current = { kind: "measured", gutter: style.scrollbarGutter, quiet, scrolling, barWidth: quiet.clientWidth - scrolling.clientWidth };
+              if (Math.abs(quiet.left - scrolling.left) > 0.5 || Math.abs(quiet.width - scrolling.width) > 0.5)
+                return current;
+              if (!result || current.barWidth === 0)
+                result = current;
+            } finally {
+              if (previous)
+                container.style.setProperty("overflow-y", previous, priority);
+              else
+                container.style.removeProperty("overflow-y");
+              container.scrollTop = scrollTop;
+            }
+          }
+          if (unreadable)
+            return { kind: "unreadable" };
+          return result ?? (reserved ? { kind: "reserved", gutter } : { kind: "unreadable" });
+        }
         if (viewportOverflow === "scroll") {
           return { kind: "reserved", gutter };
         }
@@ -18081,6 +18248,10 @@ var probes14 = [
           reason: "No main content element found."
         };
       }
+      if (out.kind === "no-scroll")
+        return { status: "not-applicable", reason: "The viewport is locked and main has no active scroll container." };
+      if (out.kind === "unreadable")
+        return { status: "not-verified", reason: "Cannot establish a scrollbar shift for every scroll container." };
       if (out.kind === "reserved" || out.gutter.startsWith("stable"))
         return { status: "pass" };
       if (out.barWidth === 0) {
@@ -26987,29 +27158,56 @@ var probes23 = [
       reason: "The specimen's fields are divs, not input elements, and the defect is a transform: scale() zoom inside a drawn phone, so no control has a computed font-size to read."
     },
     async run({ page, scope }) {
-      const outcome = await atViewport2(page, { width: 390, height: 844 }, () => scope.evaluate((root) => {
-        const controls = root.querySelectorAll("input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=hidden]):not([type=button]):not([type=submit]):not([type=reset]):not([type=image]):not([type=color]), select, textarea");
-        const findings = [];
-        let count = 0;
-        for (const control of controls) {
-          if (!control.checkVisibility())
-            continue;
-          count += 1;
-          const size = parseFloat(getComputedStyle(control).fontSize);
-          if (size < 16)
-            findings.push({
-              message: `computed font-size ${size}px < 16px`,
-              element: `${control.tagName.toLowerCase()}${control.name ? `[name=${control.name}]` : ""}`
-            });
+      const original = await page.evaluate(() => ({ coarse: matchMedia("(pointer: coarse)").matches, touches: navigator.maxTouchPoints }));
+      if (!original.coarse && original.touches > 0)
+        return { status: "not-verified", reason: "Cannot restore this mixed pointer and touch configuration after emulation." };
+      let session;
+      let emulated = false;
+      try {
+        if (!original.coarse) {
+          try {
+            session = await page.context().newCDPSession(page);
+            await session.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+            emulated = true;
+          } catch {
+            return { status: "not-verified", reason: "Cannot emulate a coarse pointer on this page." };
+          }
+          if (!await page.evaluate(() => matchMedia("(pointer: coarse)").matches))
+            return { status: "not-verified", reason: "Touch emulation did not produce a coarse pointer." };
         }
-        return { count, findings };
-      }));
-      if (outcome.count === 0)
-        return {
-          status: "not-applicable",
-          reason: "No visible text input, select or textarea in scope."
-        };
-      return verdict13(outcome.findings);
+        const outcome = await atViewport2(page, { width: 390, height: 844 }, () => scope.evaluate((root) => {
+          const controls = root.querySelectorAll("input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=hidden]):not([type=button]):not([type=submit]):not([type=reset]):not([type=image]):not([type=color]), select, textarea");
+          const findings = [];
+          let count = 0;
+          for (const control of controls) {
+            if (!control.checkVisibility())
+              continue;
+            count += 1;
+            const size = parseFloat(getComputedStyle(control).fontSize);
+            if (size < 16)
+              findings.push({
+                message: `computed font-size ${size}px < 16px`,
+                element: `${control.tagName.toLowerCase()}${control.name ? `[name=${control.name}]` : ""}`
+              });
+          }
+          return { count, findings };
+        }));
+        if (outcome.count === 0)
+          return {
+            status: "not-applicable",
+            reason: "No visible text input, select or textarea in scope."
+          };
+        return verdict13(outcome.findings);
+      } finally {
+        if (session) {
+          try {
+            if (emulated)
+              await session.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+          } finally {
+            await session.detach();
+          }
+        }
+      }
     }
   },
   {
@@ -27698,7 +27896,7 @@ var probes24 = [
       representable: false,
       reason: "The budget is per page (at most 6 distinct size and weight pairs). The defect stage is a single card that holds only 5 pairs, under the budget, so a stage-sized scope cannot exceed it."
     },
-    async run({ scope }) {
+    async run({ scope, typeHierarchyLimit }) {
       const out = await scope.evaluate((root) => {
         const shown = (element) => getComputedStyle(element).visibility !== "hidden" && (getComputedStyle(element).display === "contents" || element.getClientRects().length > 0);
         const shell = new Set;
@@ -27724,15 +27922,18 @@ var probes24 = [
           status: "not-applicable",
           reason: "No visible text in scope."
         };
-      const offenders = out.filter((region) => region.pairs.length > 6);
+      const limit = typeHierarchyLimit ?? 6;
+      const offenders = out.filter((region) => region.pairs.length > limit);
+      const measured = out.map((region) => `${region.name}: ${region.pairs.length} distinct font-size/weight pairs`).join("; ");
+      const source = typeHierarchyLimit === undefined ? "" : " (ui.rules.md)";
       return offenders.length > 0 ? {
         status: "fail",
         findings: [
           {
-            message: offenders.map((region) => `${region.name}: ${region.pairs.length} distinct font-size/weight pairs > 6 (${region.pairs.join(", ")})`).join("; ")
+            message: (typeHierarchyLimit === undefined ? "" : `${measured}; limit ${limit}${source}; `) + offenders.map((region) => `${region.name}: ${region.pairs.length} distinct font-size/weight pairs > ${limit}${source} (${region.pairs.join(", ")})`).join("; ")
           }
         ]
-      } : { status: "pass" };
+      } : typeHierarchyLimit === undefined ? { status: "pass" } : { status: "pass", note: `${measured}; limit ${limit}${source}` };
     }
   },
   {
@@ -28958,6 +29159,40 @@ var allProbes = [
 ].sort((a, b) => a.id.localeCompare(b.id));
 
 // src/cli/run-probes.ts
+function typeHierarchyLimit() {
+  const cwd = process.cwd();
+  let root = cwd;
+  while (!existsSync2(join3(root, ".git")) && dirname(root) !== root)
+    root = dirname(root);
+  if (!existsSync2(join3(root, ".git")))
+    root = cwd;
+  const path = join3(root, "ui.rules.md");
+  if (!existsSync2(path))
+    return;
+  const lines = [];
+  let fence;
+  for (const line of readFileSync2(path, "utf8").split(/\r?\n/)) {
+    const mark = line.match(/^ {0,3}(`{3,}|~{3,})/);
+    if (mark) {
+      const token = mark[1];
+      if (!fence)
+        fence = { marker: token[0], length: token.length };
+      else if (token[0] === fence.marker && token.length >= fence.length)
+        fence = undefined;
+      continue;
+    }
+    if (!fence)
+      lines.push(line);
+  }
+  const sections = lines.join(`
+`).split(/^## /m);
+  const values = sections.filter((section) => /^Values\s*(?:\n|$)/.test(section));
+  if (values.length !== 1 || (values[0].match(/\bUI-024\b/g) ?? []).length !== 1)
+    return;
+  const match = values[0].match(/^- UI-024, type hierarchy: at most ([1-9]\d*) distinct font-size and font-weight pairs on a page, not 6(?:\.[ \t]+[^\r\n]+|\.?)[ \t]*$/m);
+  const limit = Number(match?.[1]);
+  return Number.isSafeInteger(limit) && limit > 0 ? limit : undefined;
+}
 var refusedResizes = new WeakMap;
 function holdContextWidth(browser, page) {
   const target = browser;
@@ -29064,7 +29299,7 @@ function describe(result) {
     return result.note ?? "";
   return result.reason;
 }
-async function runProbe(browser, shared, probe, url, options) {
+async function runProbe(browser, shared, probe, url, options, hierarchyLimit) {
   const page = probe.tier === "behavior" ? await browser.newPage({
     viewport: { width: options.width, height: options.height },
     colorScheme: options.colorScheme
@@ -29093,7 +29328,7 @@ async function runProbe(browser, shared, probe, url, options) {
     const restoreScroll = page === shared ? await rememberScroll(page) : undefined;
     let result;
     try {
-      result = await probe.run({ page, scope, mode: "page", peers: options.peers, stepped: Boolean(options.steps?.length || options.panels?.length) });
+      result = await probe.run({ page, scope, mode: "page", peers: options.peers, stepped: Boolean(options.steps?.length || options.panels?.length), typeHierarchyLimit: hierarchyLimit });
     } finally {
       await restoreScroll?.().catch(() => {
         return;
@@ -29126,6 +29361,7 @@ async function runProbes(browser, url, probes, options, discover) {
     colorScheme: options.colorScheme
   });
   const rows = [];
+  const hierarchyLimit = probes.some((probe) => probe.id === "UI-024") ? typeHierarchyLimit() : undefined;
   try {
     let missingState = await reachState(shared, url, options, discover);
     const watchState = options.panels?.length || options.steps?.length || options.readySelector;
@@ -29139,7 +29375,7 @@ async function runProbes(browser, url, probes, options, discover) {
       if (options.colorScheme && probe.tier !== "behavior") {
         await shared.emulateMedia({ colorScheme: options.colorScheme });
       }
-      let result = missingState === undefined ? await runProbe(browser, shared, probe, url, options) : { status: "not-verified", reason: missingState };
+      let result = missingState === undefined ? await runProbe(browser, shared, probe, url, options, hierarchyLimit) : { status: "not-verified", reason: missingState };
       if (!missingState && watchState && probe.tier === "dom") {
         const visible = expected.length ? await openDisclosures(shared, options) : [];
         const lost = expected.find((label) => {
@@ -29218,7 +29454,7 @@ var run = (command, args) => {
   const result = spawnSync(command, args, { encoding: "utf8" });
   return result.status === 0 ? result.stdout.trim() : null;
 };
-var readJson = (path) => JSON.parse(readFileSync2(path, "utf8"));
+var readJson = (path) => JSON.parse(readFileSync3(path, "utf8"));
 var writeJson = (path, value) => writeFileSync2(path, `${JSON.stringify(value, null, 2)}
 `);
 function checkoutAt(directory) {
@@ -29380,7 +29616,7 @@ async function capture(values) {
     for (const page of pages)
       if (page.url.startsWith("board:")) {
         const file = page.url.slice("board:".length);
-        if (!existsSync2(resolve2(boardRoot, file))) {
+        if (!existsSync3(resolve2(boardRoot, file))) {
           await boardServer.close();
           throw new Error(`Board ${file} is not in ${boardRoot}.`);
         }
@@ -29516,12 +29752,12 @@ Read every slice of a cell before its verdict. The full-page image shows the lay
 }
 function loadRecord(folder) {
   const recordPath = join4(folder, "record.json");
-  if (!existsSync2(recordPath))
+  if (!existsSync3(recordPath))
     throw new Error(`No record.json in ${folder}. Run capture first.`);
   const ledgerPath = join4(folder, "ledger.json");
   return {
     record: readJson(recordPath),
-    ledger: existsSync2(ledgerPath) ? readJson(ledgerPath) : emptyLedger()
+    ledger: existsSync3(ledgerPath) ? readJson(ledgerPath) : emptyLedger()
   };
 }
 function verdict14(values) {
@@ -29628,7 +29864,7 @@ function check(values) {
     const path = join4(folder, expected);
     if (!statSync2(path, { throwIfNoEntry: false })?.isFile()) {
       readiness.blockers.push(`${cell.id}: capture is missing.`);
-    } else if (createHash2("sha256").update(readFileSync2(path)).digest("hex") !== cell.sha256) {
+    } else if (createHash2("sha256").update(readFileSync3(path)).digest("hex") !== cell.sha256) {
       readiness.blockers.push(`${cell.id}: capture changed after it was recorded.`);
     }
     for (const [index, slice] of (cell.slices ?? []).entries()) {
@@ -29636,13 +29872,13 @@ function check(values) {
       const file = join4(folder, slicePath);
       if (slice.capture !== slicePath || !statSync2(file, { throwIfNoEntry: false })?.isFile())
         readiness.blockers.push(`${cell.id}: slice ${index + 1} is missing.`);
-      else if (createHash2("sha256").update(readFileSync2(file)).digest("hex") !== slice.sha256)
+      else if (createHash2("sha256").update(readFileSync3(file)).digest("hex") !== slice.sha256)
         readiness.blockers.push(`${cell.id}: slice ${index + 1} changed after it was recorded.`);
     }
   }
   readiness.ready = readiness.blockers.length === 0;
   const comparisonPath = join4(folder, "comparison.md");
-  const comparisons = existsSync2(comparisonPath) ? readFileSync2(comparisonPath, "utf8").trimEnd().split(`
+  const comparisons = existsSync3(comparisonPath) ? readFileSync3(comparisonPath, "utf8").trimEnd().split(`
 `) : [];
   const report = renderReport(record, readiness, ledger, comparisons);
   writeFileSync2(join4(folder, "report.md"), report);

@@ -34,8 +34,8 @@ Edges, gaps, and rhythm that drift because nothing shared a system. Each rule na
 
 - **Why it fails**: Margins set item by item come out unequal, and in normal flow they collapse, so the spacing drifts.
 - **Fix**: Let the parent own spacing with gap.
-- **Check** (Rendered measurement): Check that wrapped rows of chips, badges and pills leave visible space between lines. For each stacked list, compute the gaps between consecutive sibling bounding boxes. As a pre-filter, grep stylesheets for margin rules on list children.
-- **Passes when**: Max gap minus min gap <= 1px within each list (1px for sub-pixel rounding).
+- **Check** (Rendered measurement): Check that wrapped chips, badges and pills leave space between lines. Compare consecutive gaps in stacked lists, accounting for flexible spacers. In semantic lists, intersect the visible text rectangles of adjacent items after clipping, including unselected rows.
+- **Passes when**: Allow at most 1px of variation in fixed gaps for subpixel rounding. Fail when text from adjacent rows overlaps by more than 1px on both axes.
 
 ### UI-016 Cards of uneven height with drifting buttons
 
