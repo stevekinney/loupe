@@ -129,6 +129,27 @@ test("UI-300 measures the outside frame around numbered and floating code", asyn
   expect((await runProbe(floating.replace('2px solid white', '2px solid #111823'), false, "UI-300")).status).toBe("fail");
 });
 
+test("UI-300 accounts for an adjacent code copy rail without adopting unrelated frames", async () => {
+  const panel = (edge: string, action: string, railWidth = 44) => `<section style="background:#0d131d;padding:10px"><div style="position:relative;box-sizing:border-box;width:768px;background:#0f1521;border:1px solid ${edge}"><div style="position:absolute;right:0;top:0;width:${railWidth}px"><button aria-label="${action}"></button></div><div style="width:722px;background:#0f1521"><div><pre style="margin:0;background:#0f1521">output</pre></div></div></div></section>`;
+  expect((await runProbe(panel("white", "Copy JSON code"), false, "UI-300")).status).toBe("pass");
+  expect((await runProbe(panel("#111823", "Copy JSON code"), false, "UI-300")).status).toBe("fail");
+  expect((await runProbe(panel("white", "Copy message"), false, "UI-300")).status).toBe("fail");
+  expect((await runProbe(panel("white", "Copy JSON code", 20), false, "UI-300")).status).toBe("fail");
+});
+
+test("UI-015 distinguishes a flex auto margin from uneven fixed gaps", async () => {
+  const list = (margin: string) => `<ul style="display:flex;flex-direction:column;height:300px;list-style:none;padding:0;gap:2px"><li>First</li><li>Second</li><li>Third</li><li style="margin-top:${margin}">Last</li></ul>`;
+  expect((await runProbe(list("auto"), false, "UI-015")).status).toBe("pass");
+  expect((await runProbe(list("50px"), false, "UI-015")).status).toBe("fail");
+  expect((await runProbe(list("auto").replace("<li>Second", '<li style="margin-top:12px">Second'), false, "UI-015")).status).toBe("fail");
+  await using page = await browser.newPage();
+  await page.setContent(list("auto").replace("height:300px", "height:300px !important"));
+  const before = await page.locator("ul").getAttribute("style");
+  const probe = allProbes.find((item) => item.id === "UI-015")!;
+  await probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false });
+  expect(await page.locator("ul").getAttribute("style")).toBe(before);
+});
+
 test("UI-299 distinguishes three edges from consistent full-bleed rules", async () => {
   const collection = (groupInset: number, rowInset: number) => `<div style="width:200px"><div class="heading">Today</div><ul><li><a href="#" aria-current="page">Selected</a></li><li>Other</li></ul></div><style>ul{padding:0;list-style:none}.heading,li{position:relative}.heading:after,li:first-child:after{content:'';position:absolute;bottom:0;border-bottom:1px solid}.heading:after{left:${groupInset}px;right:${groupInset}px}li:first-child:after{left:${rowInset}px;right:${rowInset}px}li:first-child{background:#ddd}</style>`;
   expect((await runProbe(collection(8, 14), false, "UI-299")).status).toBe("fail");
