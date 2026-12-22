@@ -5861,6 +5861,7 @@ var probes2 = [
     calibration: { representable: true },
     async run({ page, scope, mode }) {
       let applicable = false;
+      let ambiguousIndicator = false;
       const findings = await acrossViewports(page, mode, [375, 1280], async (label) => {
         const outcome = await scope.evaluate((root, inPageMode) => {
           const name = (element) => `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
@@ -5935,6 +5936,7 @@ var probes2 = [
           }
           const out = [];
           let checked = 0;
+          let ambiguous = false;
           const actionSelector = ":is(button,[role=button],input:is([type=button],[type=submit],[type=reset],[type=image]))";
           const caption = (action) => {
             const label = action.getAttribute("aria-label") || action.title;
@@ -6108,8 +6110,12 @@ var probes2 = [
           const indicatorFor = (control, labels) => {
             if (rendered(control))
               return control.getBoundingClientRect();
-            const candidates = labels.flatMap((label) => [label, ...label.querySelectorAll("*")]).filter((element) => element !== control && painted(element)).map((element) => ({ element, rect: element.getBoundingClientRect(), style: getComputedStyle(element) })).filter(({ element, rect, style }) => !element.textContent?.trim() && rect.width <= 48 && rect.height <= 48 && (parseFloat(style.borderWidth) > 0 || style.backgroundColor !== "rgba(0, 0, 0, 0)"));
-            return candidates.sort((a, b) => a.rect.width * a.rect.height - b.rect.width * b.rect.height)[0]?.rect ?? null;
+            if (!control.parentElement || !labels.some((label) => label.contains(control)))
+              return null;
+            const candidates = [...control.parentElement.children].filter((element) => element !== control && painted(element)).map((element) => ({ element, rect: element.getBoundingClientRect(), style: getComputedStyle(element) })).filter(({ element, rect, style }) => !element.textContent?.trim() && rect.width <= 48 && rect.height <= 48 && (parseFloat(style.borderWidth) > 0 || style.backgroundColor !== "rgba(0, 0, 0, 0)"));
+            if (candidates.length > 1)
+              ambiguous = true;
+            return candidates.length === 1 ? candidates[0].rect : null;
           };
           const choices = [root, ...root.querySelectorAll(choiceSelector)].filter((element) => element.matches(choiceSelector));
           for (const control of choices) {
@@ -6132,19 +6138,26 @@ var probes2 = [
               });
             }
           }
-          return { checked, findings: out };
+          return { checked, ambiguous, findings: out };
         }, mode === "page");
         if (outcome.checked > 0)
           applicable = true;
+        if (outcome.ambiguous)
+          ambiguousIndicator = true;
         return outcome.findings.map((finding) => ({
           ...finding,
           message: `${finding.message} at ${label}`
         }));
       });
+      if (!findings.length && ambiguousIndicator)
+        return {
+          status: "not-verified",
+          reason: "Multiple painted siblings could be the checkbox or radio indicator."
+        };
       if (!applicable)
         return {
           status: "not-applicable",
-          reason: "No form with two or more stacked fields in scope."
+          reason: "No comparable field rows, actions or visible choice labels in scope."
         };
       return verdict2(findings);
     }
