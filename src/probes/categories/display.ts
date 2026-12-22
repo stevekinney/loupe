@@ -274,7 +274,7 @@ function installShortWindow(root: Element): ShortWindow {
     if (/grab|move|all-scroll/.test(style.cursor)) return true;
     if (style.touchAction === "none") return true;
     if (box.closest("[aria-roledescription], [role=application]")) return true;
-    if (box instanceof HTMLElement && isPager?.(box)) return true;
+    if (box instanceof HTMLElement && isPager?.(box, true)) return true;
     return [
       ...(box.parentElement ?? box).querySelectorAll(
         "button, a, summary, [role=button]",

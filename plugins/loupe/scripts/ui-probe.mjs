@@ -10620,18 +10620,24 @@ var probes7 = [
 function installPagerCheck() {
   const names = /^(next|previous|prev|newer|older|(next|previous) (page|slide|item|section|step)|scroll (up|down|left|right|back|forward)|(page|slide) (up|down|\d+))$/i;
   const buttons = "button, a, [role=button]";
+  const commands = /^(cancel|close|dismiss|ok|okay|done|apply|save|confirm|delete|remove|submit|send|reset|clear|yes|no)\b/i;
+  const arrow = /^[\s‹›«»<>←→↑↓⟨⟩❮❯◀▶▲▼]+$/;
   const shown = (element) => element.checkVisibility({ visibilityProperty: true });
-  const isPair = (group, rest) => {
+  const isPair = (group, rest, sure) => {
     if (group.length !== 2)
       return false;
     if (!/^[^\d]{0,12}(\d+[^\d]{0,12}){0,2}$/.test(rest))
       return false;
     if (group.some((button) => button.matches("[aria-expanded], [aria-haspopup]")))
       return false;
+    const words = group.map((button) => (button.textContent ?? "").trim());
+    const signs = /\d/.test(rest) || words.every((word) => arrow.test(word)) || group.filter((button) => button.matches(":disabled, [aria-disabled=true]")).length === 1;
+    if (words.some((word) => commands.test(word)) || !signs && (sure || group.some((button) => button.matches("a[href]"))))
+      return false;
     const [first, second] = group.map((button) => button.getBoundingClientRect());
     return Math.abs(first.top - second.top) <= 4 || Math.abs(first.left - second.left) <= 4;
   };
-  const isPager = (region) => {
+  const isPager = (region, sure) => {
     const whole = region === (document.scrollingElement ?? document.documentElement);
     const around = whole ? document.body : region.parentElement;
     if (!around)
@@ -10647,7 +10653,7 @@ function installPagerCheck() {
     }
     const places = [...around.children].filter((place) => place !== region && !place.contains(region) && shown(place) && (!whole || getComputedStyle(place).position === "fixed"));
     const loose = places.filter((place) => place.matches(buttons));
-    if (!whole && isPair(loose, ""))
+    if (!whole && isPair(loose, "", sure))
       return true;
     return places.some((place) => {
       if (place.matches(`${buttons}, header, [role=banner], form`) || place.querySelector("form, input, textarea, select, [contenteditable]"))
@@ -10656,7 +10662,7 @@ function installPagerCheck() {
       let rest = place.textContent ?? "";
       for (const button of group)
         rest = rest.replace(button.textContent ?? "", "");
-      return isPair(group, rest.trim());
+      return isPair(group, rest.trim(), sure);
     });
   };
   window.__loupePager = isPager;
@@ -10792,7 +10798,7 @@ function installShortWindow(root) {
       return true;
     if (box.closest("[aria-roledescription], [role=application]"))
       return true;
-    if (box instanceof HTMLElement && isPager?.(box))
+    if (box instanceof HTMLElement && isPager?.(box, true))
       return true;
     return [
       ...(box.parentElement ?? box).querySelectorAll("button, a, summary, [role=button]")
@@ -15854,7 +15860,7 @@ function checkHiddenOffsets(root) {
     for (const child of [...region.children, ...around.children])
       if (child.matches("[role=scrollbar]") || /scroll-?bar([-_ ]|$)|ps__rail/i.test(child.getAttribute("class") ?? "") && /absolute|fixed|sticky/.test(getComputedStyle(child).position))
         return true;
-    return isPager?.(region) ?? false;
+    return isPager?.(region, false) ?? false;
   };
   const isStrip = (region) => {
     const drawn = (element) => [...element.children].filter((child) => child.getClientRects().length > 0);

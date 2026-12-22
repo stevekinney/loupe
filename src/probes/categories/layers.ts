@@ -166,7 +166,7 @@ function checkHiddenOffsets(root: Element): { findings: Raw[]; seen: number } {
           /absolute|fixed|sticky/.test(getComputedStyle(child).position))
       )
         return true;
-    return isPager?.(region) ?? false;
+    return isPager?.(region, false) ?? false;
   };
   /** Columns of one width side by side are slides or a board, which a script pages through. */
   const isStrip = (region: Element) => {

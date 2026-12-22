@@ -2420,6 +2420,26 @@ test("UI-297 knows a pager by its shape, whatever its buttons say", async () => 
   expect((await measure("UI-297", frame(orders).replace("</main>", `</main><div><button>Help</button></div>`))).status).toBe("fail");
 });
 
+test("UI-297 does not take a dialog's own buttons or two plain links for a pager", async () => {
+  const under = (controls: string) => frame(orders).replace("</main>", `</main>${controls}`);
+  expect((await measure("UI-297", under(`<div><button>Cancel</button><button>Save</button></div>`))).status).toBe("fail");
+  expect((await measure("UI-297", under(`<a href="#terms">Terms</a><a href="#privacy">Privacy</a>`))).status).toBe("fail");
+});
+
+const shellWith = (controls: string) =>
+  shell("", lowComposer, "<style>.shell { grid-template-rows: 48px minmax(0, 1fr) auto }</style>").replace("</main>", `</main>${controls}`);
+
+test("UI-298 still finds a control cut off above a row of two buttons", async () => {
+  for (const [first, second] of [["Cancel", "Save"], ["Abbrechen", "Speichern"]])
+    expect((await measure("UI-298", shellWith(`<div><button>${first}</button><button>${second}</button></div>`))).status).toBe("fail");
+});
+
+test("UI-298 passes a pager with arrows, a count or a button disabled at the end", async () => {
+  expect(await measure("UI-298", shellWith(`<div><button aria-label="Zurück">‹</button><button aria-label="Weiter">›</button></div>`))).toEqual({ status: "pass" });
+  expect(await measure("UI-298", shellWith(`<div><button>Zurück</button><span>1 / 3</span><button>Weiter</button></div>`))).toEqual({ status: "pass" });
+  expect(await measure("UI-298", shellWith(`<div><button disabled>Zurück</button><button>Weiter</button></div>`))).toEqual({ status: "pass" });
+});
+
 test("UI-275 passes short text with room to spare beside it, at any scale", async () => {
   const tagline = "We build calm tools for small teams that care about details.";
   const footer = (link: string, style = "") => `<style>body { margin: 0; font: 16px/20px monospace } footer { display: flex; justify-content: space-between; width: 1200px; ${style} } p { width: 140px; margin: 0 }</style><footer><p>${tagline}</p>${link}</footer>`;
