@@ -274,6 +274,9 @@ const probeList: Probe[] = [
                 if (/\binset\b/.test(shadow)) continue;
                 const lengths = (shadow.match(/-?[\d.]+px/g) ?? []).map(parseFloat);
                 if (lengths.length < 2) return Infinity;
+                // A centred, diffuse drop shadow adds ink overflow, not layout
+                // overflow. Offsets and solid spreads can still draw a hard edge.
+                if (lengths[0] === 0 && (lengths[2] ?? 0) > 0 && (lengths[3] ?? 0) <= 0) continue;
                 reach = Math.max(reach, (left ? -lengths[0]! : lengths[0]!) + Math.max(0, lengths[2] ?? 0) * 2 + Math.max(0, lengths[3] ?? 0));
               }
               return reach;
@@ -568,13 +571,6 @@ const probeList: Probe[] = [
       const outcome = await scope.evaluate((root) => {
         const selector =
           "button,[role=button],input[type=button],input[type=submit],input[type=reset]";
-        const buttons = [
-          ...root.querySelectorAll<HTMLElement>(selector),
-        ].filter((button) => {
-          const rect = button.getBoundingClientRect();
-          return rect.width > 0 && rect.height > 0;
-        });
-        if (buttons.length === 0) return { applicable: false, findings: [] };
         const findings: { message: string; element: string }[] = [];
         const documentElement = document.documentElement;
         const previous = documentElement.style.fontSize;
@@ -610,6 +606,13 @@ const probeList: Probe[] = [
           }
           return false;
         };
+        const buttons = [
+          ...root.querySelectorAll<HTMLElement>(selector),
+        ].filter((button) => {
+          const rect = button.getBoundingClientRect();
+          return rect.width > 0 && rect.height > 0 && !visuallyHidden(button);
+        });
+        if (buttons.length === 0) return { applicable: false, findings: [] };
         // The boxes a Range over the button's contents would give, less anything visually hidden.
         const labelRect = (button: HTMLElement) => {
           const rects: DOMRect[] = [];

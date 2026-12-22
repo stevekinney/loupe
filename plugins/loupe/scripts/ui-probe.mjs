@@ -21053,6 +21053,8 @@ var probeList3 = [
               const lengths = (shadow.match(/-?[\d.]+px/g) ?? []).map(parseFloat);
               if (lengths.length < 2)
                 return Infinity;
+              if (lengths[0] === 0 && (lengths[2] ?? 0) > 0 && (lengths[3] ?? 0) <= 0)
+                continue;
               reach = Math.max(reach, (left ? -lengths[0] : lengths[0]) + Math.max(0, lengths[2] ?? 0) * 2 + Math.max(0, lengths[3] ?? 0));
             }
             return reach;
@@ -21336,14 +21338,6 @@ var probeList3 = [
     async run({ scope }) {
       const outcome = await scope.evaluate((root) => {
         const selector = "button,[role=button],input[type=button],input[type=submit],input[type=reset]";
-        const buttons = [
-          ...root.querySelectorAll(selector)
-        ].filter((button) => {
-          const rect = button.getBoundingClientRect();
-          return rect.width > 0 && rect.height > 0;
-        });
-        if (buttons.length === 0)
-          return { applicable: false, findings: [] };
         const findings = [];
         const documentElement = document.documentElement;
         const previous = documentElement.style.fontSize;
@@ -21369,6 +21363,14 @@ var probeList3 = [
           }
           return false;
         };
+        const buttons = [
+          ...root.querySelectorAll(selector)
+        ].filter((button) => {
+          const rect = button.getBoundingClientRect();
+          return rect.width > 0 && rect.height > 0 && !visuallyHidden(button);
+        });
+        if (buttons.length === 0)
+          return { applicable: false, findings: [] };
         const labelRect = (button) => {
           const rects = [];
           for (const child of button.children)
@@ -26984,6 +26986,14 @@ async function measureWords(scope, kind) {
     let seen = 0;
     const describe = (element) => `${element.tagName.toLowerCase()}${element.id ? `#${element.id}` : ""} "${(element.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 30)}"`;
     const shown = (element) => {
+      for (let node = element;node; node = node.parentElement) {
+        const style = getComputedStyle(node);
+        if (style.display === "contents")
+          continue;
+        const box = node.getBoundingClientRect();
+        if (style.overflowX === "hidden" && box.width <= 2 || style.overflowY === "hidden" && box.height <= 2 || /^inset\((?:50|100)%\)$/.test(style.clipPath))
+          return false;
+      }
       const rect = element.getBoundingClientRect();
       return element.checkVisibility({
         visibilityProperty: true

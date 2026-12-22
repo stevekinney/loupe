@@ -53,6 +53,16 @@ async function measureWords(
     const describe = (element: Element) =>
       `${element.tagName.toLowerCase()}${element.id ? `#${element.id}` : ""} "${(element.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 30)}"`;
     const shown = (element: Element) => {
+      // A stacked table can retain its desktop column labels in a one-pixel
+      // clip for assistive technology. Their layout boxes still span lines.
+      for (let node: Element | null = element; node; node = node.parentElement) {
+        const style = getComputedStyle(node);
+        if (style.display === "contents") continue;
+        const box = node.getBoundingClientRect();
+        if ((style.overflowX === "hidden" && box.width <= 2) ||
+            (style.overflowY === "hidden" && box.height <= 2) ||
+            /^inset\((?:50|100)%\)$/.test(style.clipPath)) return false;
+      }
       const rect = element.getBoundingClientRect();
       return (
         (element as HTMLElement).checkVisibility({

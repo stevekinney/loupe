@@ -86,6 +86,8 @@ test("UI-002 distinguishes an ellipsis from a silently clipped label", async () 
   };
   expect((await run(true)).status).toBe("pass");
   expect((await run(false)).status).toBe("fail");
+  await page.setContent('<div style="position:absolute;overflow:hidden;width:1px;height:1px;clip-path:inset(50%)"><button style="width:20px;white-space:nowrap">Hidden header</button></div>');
+  expect((await probe.run({ page, scope: page.locator("body"), mode: "fixture" })).status).toBe("not-applicable");
   const overlay = async (paint: string) => {
     await page.setContent(`<style>button{position:relative;width:24px;height:40px;padding:0}button::after{content:'';position:absolute;left:0;right:-10px;top:0;bottom:0;${paint}}</style><button aria-label="Close"><svg width="10" height="10"></svg></button>`);
     return probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false });
@@ -122,6 +124,8 @@ test("UI-001 discounts empty handed-back scroller padding but detects painted ov
   expect((await nested('<div class="marker">Text</div>', '.marker{position:relative;width:30px}.marker::after{content:"";position:absolute;right:0;width:4px;height:4px;background:red}')).status).toBe("pass");
   expect((await nested('<div class="marker">Text</div>', '.marker{position:relative}.marker::after{content:"";position:absolute;right:-3px;width:4px;height:4px;background:red}')).status).toBe("fail");
   expect((await nested('<div style="margin-right:-3px;background:rgba(255,0,0,0)">Text</div>')).status).toBe("pass");
+  expect((await nested('<form style="background:white;box-shadow:0 4px 6px -1px #0003">Text</form>')).status).toBe("pass");
+  expect((await nested('<form style="background:white;box-shadow:3px 0 0 red">Text</form>')).status).toBe("fail");
 });
 
 test("UI-001 measures a negative-margin action by its visible glyph", async () => {
