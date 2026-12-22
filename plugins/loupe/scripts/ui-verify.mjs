@@ -1605,7 +1605,7 @@ var plugin_default = {
   name: "loupe",
   displayName: "Loupe",
   icon: "./assets/icon.png",
-  version: "0.20.7",
+  version: "0.20.8",
   description: "Plan interfaces before building them, check rendered screens against a catalog of known defects, and review screenshots of each state. Every rule includes a fix and a way to verify it.",
   author: {
     name: "Lost Gradient",
@@ -11125,13 +11125,54 @@ var probes4 = [
           let box = field;
           let ratios = edges(box, backdrop(box.parentElement));
           const fieldRect = field.getBoundingClientRect();
-          const nestedEditor = field.matches('[role="textbox"]');
+          const spinFrame = (wrapper, rect) => {
+            if (!field.matches('input[type="number"], [role="spinbutton"]') || Math.abs(rect.top - fieldRect.top) > 2 || Math.abs(rect.bottom - fieldRect.bottom) > 2)
+              return false;
+            const actions = [...wrapper.querySelectorAll('button, [role="button"]')].filter(shown);
+            if (actions.length !== 2)
+              return false;
+            const names = actions.map((button) => (button.getAttribute("aria-label") || button.innerText || button.getAttribute("title") || "").trim());
+            const steps = (minus, plus) => /^(?:[-−]$|decrease\b|decrement\b)/i.test(minus) && /^(?:\+$|increase\b|increment\b)/i.test(plus);
+            if (!steps(names[0], names[1]) && !steps(names[1], names[0]))
+              return false;
+            const buttons = actions.map((button) => button.getBoundingClientRect()).sort((a, b) => a.left - b.left);
+            const first = buttons[0];
+            const last = buttons[1];
+            if (Math.abs(first.right - last.left) > 2 || buttons.some((b) => b.top < rect.top || b.bottom > rect.bottom))
+              return false;
+            const inputFirst = fieldRect.right <= first.left;
+            const left = inputFirst ? fieldRect.left : first.left;
+            const right = inputFirst ? last.right : fieldRect.right;
+            if (Math.abs(left - rect.left) > 2 || Math.abs(right - rect.right) > 2)
+              return false;
+            const start = inputFirst ? fieldRect.right : last.right;
+            const end = inputFirst ? first.left : fieldRect.left;
+            if (end - start <= 2)
+              return end >= start;
+            return [...wrapper.querySelectorAll("*")].some((unit) => {
+              if (!shown(unit) || !unit.innerText?.trim() || unit.contains(field) || actions.some((action) => unit.contains(action) || action.contains(unit)))
+                return false;
+              const bounds = unit.getBoundingClientRect();
+              return Math.abs(bounds.left - start) <= 2 && Math.abs(bounds.right - end) <= 2 && bounds.top >= rect.top && bounds.bottom <= rect.bottom;
+            });
+          };
+          if (field.matches("textarea")) {
+            while (box.parentElement && box.parentElement !== root) {
+              const wrapper = box.parentElement;
+              const rect = wrapper.getBoundingClientRect();
+              if (rect.left !== fieldRect.left || rect.top !== fieldRect.top || rect.right !== fieldRect.right || rect.bottom !== fieldRect.bottom || wrapper.querySelectorAll(fieldSelector).length !== 1)
+                break;
+              box = wrapper;
+              ratios.push(...edges(box, backdrop(box.parentElement)));
+            }
+          }
+          const nestedEditor = field.matches('[role="textbox"]:not(input, textarea)');
           for (let depth = 0;Math.max(0, ...ratios) < 3 && depth < (nestedEditor ? 6 : 3); depth++) {
             const wrapper = box.parentElement;
             if (!wrapper || wrapper === root)
               break;
             const rect = wrapper.getBoundingClientRect();
-            if (wrapper.querySelectorAll(fieldSelector).length !== 1 || !nestedEditor && rect.height > fieldRect.height + 24 || !nestedEditor && rect.width > fieldRect.width * 2 || nestedEditor && (rect.width > innerWidth || rect.height > innerHeight))
+            if (wrapper.querySelectorAll(fieldSelector).length !== 1 || !nestedEditor && rect.height > fieldRect.height + 24 || !nestedEditor && rect.width > fieldRect.width * 2 && !spinFrame(wrapper, rect) || nestedEditor && (rect.width > innerWidth || rect.height > innerHeight))
               break;
             box = wrapper;
             ratios = [...ratios, ...edges(box, backdrop(box.parentElement))];
@@ -30703,7 +30744,7 @@ var splitUnitProbe = {
   async run({ page, scope, mode }) {
     const measure = (zoom) => scope.evaluate((root, zoomed) => {
       const unit = "(?:ms|sec(?:onds?)?|s|min(?:utes?)?|h|hrs?|hours?|d|days?|weeks?|months?|years?|kb|mb|gb|tb|kg|g|lbs?|oz|km|miles?|cm|mm|ft|users?|files?|items?|%|USD|EUR|GBP|[ap]\\.?m\\.?)";
-      const pattern = new RegExp(`(?<![\\p{L}\\d])(\\d[\\d.,]*(?::\\d{2}){0,2})([ \\t\\n\\r\\u00a0\\u202f]+)(${unit})(?![\\p{L}])`, "giu");
+      const pattern = new RegExp(`(?<![\\p{L}\\d])(\\d+(?:[.,]\\d+)*(?::\\d{2}){0,2})([ \\t\\n\\r\\u00a0\\u202f]+)(${unit})(?![\\p{L}])`, "giu");
       const previousSize = document.documentElement.style.fontSize;
       if (zoomed)
         document.documentElement.style.fontSize = "200%";
@@ -30744,6 +30785,8 @@ var splitUnitProbe = {
         let pairs = 0;
         for (const match of flat.matchAll(pattern)) {
           const number = match[1] ?? "";
+          if (match[3]?.toLowerCase() === "file" && number !== "1" && /\b[Aa]n?\s+\p{L}*\p{Lu}{2,}\s+$/u.test(flat.slice(0, match.index)))
+            continue;
           const gap = match[2] ?? "";
           const numberEnd = match.index + number.length - 1;
           const gapStart = match.index + number.length;

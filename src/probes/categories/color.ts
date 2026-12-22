@@ -1285,7 +1285,52 @@ export const probes: Probe[] = [
           let box: Element = field;
           let ratios = edges(box, backdrop(box.parentElement));
           const fieldRect = field.getBoundingClientRect();
-          const nestedEditor = field.matches('[role="textbox"]');
+          const spinFrame = (wrapper: Element, rect: DOMRect) => {
+            if (!field.matches('input[type="number"], [role="spinbutton"]') ||
+                Math.abs(rect.top - fieldRect.top) > 2 || Math.abs(rect.bottom - fieldRect.bottom) > 2)
+              return false;
+            const actions = [...wrapper.querySelectorAll<HTMLElement>('button, [role="button"]')].filter(shown);
+            if (actions.length !== 2) return false;
+            const names = actions.map(button =>
+              (button.getAttribute("aria-label") || button.innerText || button.getAttribute("title") || "").trim());
+            const steps = (minus: string, plus: string) =>
+              /^(?:[-−]$|decrease\b|decrement\b)/i.test(minus) && /^(?:\+$|increase\b|increment\b)/i.test(plus);
+            if (!steps(names[0]!, names[1]!) && !steps(names[1]!, names[0]!)) return false;
+            const buttons = actions.map(button => button.getBoundingClientRect()).sort((a, b) => a.left - b.left);
+            const first = buttons[0]!;
+            const last = buttons[1]!;
+            if (Math.abs(first.right - last.left) > 2 ||
+                buttons.some(b => b.top < rect.top || b.bottom > rect.bottom)) return false;
+            const inputFirst = fieldRect.right <= first.left;
+            const left = inputFirst ? fieldRect.left : first.left;
+            const right = inputFirst ? last.right : fieldRect.right;
+            if (Math.abs(left - rect.left) > 2 || Math.abs(right - rect.right) > 2) return false;
+            const start = inputFirst ? fieldRect.right : last.right;
+            const end = inputFirst ? first.left : fieldRect.left;
+            if (end - start <= 2) return end >= start;
+            // A rendered unit can occupy the entire gap. Empty toolbar space cannot.
+            return [...wrapper.querySelectorAll<HTMLElement>("*")].some(unit => {
+              if (!shown(unit) || !unit.innerText?.trim() || unit.contains(field) ||
+                  actions.some(action => unit.contains(action) || action.contains(unit))) return false;
+              const bounds = unit.getBoundingClientRect();
+              return Math.abs(bounds.left - start) <= 2 && Math.abs(bounds.right - end) <= 2 &&
+                bounds.top >= rect.top && bounds.bottom <= rect.bottom;
+            });
+          };
+          // Plain text editors can stack a transparent textarea over syntax highlighting.
+          // Traversing coincident layers does not leave the editor's footprint.
+          if (field.matches("textarea")) {
+            while (box.parentElement && box.parentElement !== root) {
+              const wrapper = box.parentElement;
+              const rect = wrapper.getBoundingClientRect();
+              if (rect.left !== fieldRect.left || rect.top !== fieldRect.top ||
+                  rect.right !== fieldRect.right || rect.bottom !== fieldRect.bottom ||
+                  wrapper.querySelectorAll(fieldSelector).length !== 1) break;
+              box = wrapper;
+              ratios.push(...edges(box, backdrop(box.parentElement)));
+            }
+          }
+          const nestedEditor = field.matches('[role="textbox"]:not(input, textarea)');
           for (let depth = 0; Math.max(0, ...ratios) < 3 && depth < (nestedEditor ? 6 : 3); depth++) {
             const wrapper: Element | null = box.parentElement;
             if (!wrapper || wrapper === root) break;
@@ -1293,7 +1338,7 @@ export const probes: Probe[] = [
             if (
               wrapper.querySelectorAll(fieldSelector).length !== 1 ||
               (!nestedEditor && rect.height > fieldRect.height + 24) ||
-              (!nestedEditor && rect.width > fieldRect.width * 2) ||
+              (!nestedEditor && rect.width > fieldRect.width * 2 && !spinFrame(wrapper, rect)) ||
               (nestedEditor && (rect.width > innerWidth || rect.height > innerHeight))
             )
               break;

@@ -1303,6 +1303,17 @@ test("UI-206 reads short hour and day units without matching prefixes of other w
   expect((await runProbe(narrowTime("12 hosts, 10 disks", 20), false, "UI-206")).status).toBe("not-applicable");
 });
 
+test("UI-206 separates clauses and version labels from amounts without losing decimal and grouped numbers", async () => {
+  for (const text of ["Failed at step 2, file template.json", "See step 2. File size follows.", "An OpenAPI 3 file", "An XML 1.1 file"]) {
+    expect({ text, status: (await runProbe(narrowTime(text, 20), false, "UI-206")).status })
+      .toEqual({ text, status: "not-applicable" });
+  }
+  for (const amount of ["1 file", "3 files", "1.6 GB", "1,6 GB", "1,234.50 kg", "XML 3 files", "MAX 3 file limit", "An OpenAPI 3 file with 45 items"]) {
+    expect({ amount, status: (await runProbe(narrowTime(amount, 20), false, "UI-206")).status })
+      .toEqual({ amount, status: "fail" });
+  }
+});
+
 test("UI-206 checks the captured width even when a narrower layout keeps the pair together", async () => {
   await using page = await browser.newPage({ viewport: { width: 375, height: 800 } });
   await page.setContent(narrowTime("120 minutes", 40) + "<style>@media(max-width:320px){p{white-space:nowrap}}</style>");
