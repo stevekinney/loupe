@@ -110,6 +110,8 @@ test("UI-300 reads modern colors and accepts a clear fill or border", async () =
   expect((await runProbe(painted("0 3px 4px black, inset 0 0 0 1px white"), false, "UI-300")).status).toBe("pass");
   expect((await runProbe(painted("inset 0 0 0 1px rgba(255,255,255,.01), inset 0 0 0 1px white"), false, "UI-300")).status).toBe("pass");
   expect((await runProbe(painted("inset 0 0 0 1px black, inset 0 0 0 1px white"), false, "UI-300")).status).toBe("fail");
+  expect((await runProbe(painted("inset 0 0 0 1px black, inset 0 0 0 2px white"), false, "UI-300")).status).toBe("pass");
+  expect((await runProbe(painted("inset 0 0 0 2px black, inset 0 0 0 1px white"), false, "UI-300")).status).toBe("fail");
   const sample = (display: string, fill: string) => `<section style="background:#0d131d"><p>Earlier</p><pre><code style="display:${display};background:${fill}">output</code></pre></section>`;
   expect((await runProbe(sample("block", "#0f1521"), false, "UI-300")).status).toBe("fail");
   expect((await runProbe(sample("block", "white"), false, "UI-300")).status).toBe("pass");

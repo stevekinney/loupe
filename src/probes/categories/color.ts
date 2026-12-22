@@ -330,11 +330,11 @@ export const probes: Probe[] = [
           const x = luminance(a), y = luminance(b);
           return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
         };
-        const shadowEdge = (element: Element): number[] | null => {
+        const shadowEdges = (element: Element): number[][] => {
           // Check the same continuous stroke whether the box or a full-size
           // pseudo-element paints it. Ancestor opacity is applied by backdrop.
-          strokes.clearRect(0, 0, 1, 1);
-          strokes.globalCompositeOperation = "destination-over";
+          const layers: { opacity: number; strokes: { width: number; paint: string }[] }[] = [];
+          const widths = new Set<number>();
           for (const layer of ["::after", "::before", null]) {
             const style = getComputedStyle(element, layer);
             if (!style.boxShadow.includes("inset")) continue;
@@ -342,29 +342,48 @@ export const probes: Probe[] = [
               style.display === "none" || style.visibility !== "visible" ||
               Number(style.opacity) === 0 || style.position !== "absolute" ||
               [style.left, style.right, style.top, style.bottom].some((edge) => !Number.isFinite(parseFloat(edge)) || Math.abs(parseFloat(edge)) > 2))) continue;
-            canvas.save();
-            canvas.clearRect(0, 0, 1, 1);
-            canvas.globalCompositeOperation = "destination-over";
+            const paints: { width: number; paint: string }[] = [];
             for (const shadow of style.boxShadow.split(/,\s*(?![^(]*\))/)) {
               if (!shadow.includes("inset")) continue;
               const match = shadow.match(/(?:rgba?|color|oklch|oklab|lab|lch|hsl|hwb)\([^)]*\)/i);
               if (!match) continue;
               const lengths = shadow.replace(match[0], "").match(/-?[\d.]+px/g)?.map(parseFloat) ?? [];
               if (lengths.length < 4 || lengths[0] !== 0 || lengths[1] !== 0 || lengths[2] !== 0 || (lengths[3] ?? 0) < 1) continue;
-              canvas.fillStyle = match[0];
-              canvas.fillRect(0, 0, 1, 1);
+              const width = lengths[3]!;
+              if (!color(match[0])[3]) continue;
+              paints.push({ width, paint: match[0] });
+              widths.add(width);
             }
-            canvas.restore();
-            strokes.globalAlpha = layer ? Number(style.opacity) : 1;
-            strokes.drawImage(canvas.canvas, 0, 0);
+            if (paints.length) layers.push({ opacity: layer ? Number(style.opacity) : 1, strokes: paints });
           }
-          const ink = [...strokes.getImageData(0, 0, 1, 1).data];
-          return ink[3] ? ink : null;
+          // Between two spread widths the same strokes overlap. Sample each
+          // exposed band once, keeping the narrower strokes out of wider bands.
+          const bands: number[][] = [];
+          for (const width of widths) {
+            strokes.clearRect(0, 0, 1, 1);
+            strokes.globalCompositeOperation = "destination-over";
+            for (const layer of layers) {
+              canvas.save();
+              canvas.clearRect(0, 0, 1, 1);
+              canvas.globalCompositeOperation = "destination-over";
+              for (const stroke of layer.strokes) {
+                if (stroke.width < width) continue;
+                canvas.fillStyle = stroke.paint;
+                canvas.fillRect(0, 0, 1, 1);
+              }
+              canvas.restore();
+              strokes.globalAlpha = layer.opacity;
+              strokes.drawImage(canvas.canvas, 0, 0);
+            }
+            const ink = [...strokes.getImageData(0, 0, 1, 1).data];
+            if (ink[3]) bands.push(ink);
+          }
+          return bands;
         };
         const hasEdge = (element: Element) => {
           const style = getComputedStyle(element);
           const values = style as unknown as Record<string, string>;
-          return ["Top", "Right", "Bottom", "Left"].some((side) => values[`border${side}Style`] !== "none" && parseFloat(values[`border${side}Width`] ?? "0") >= 1 && (color(values[`border${side}Color`] ?? "transparent")[3] ?? 0) > 0) || shadowEdge(element) !== null;
+          return ["Top", "Right", "Bottom", "Left"].some((side) => values[`border${side}Style`] !== "none" && parseFloat(values[`border${side}Width`] ?? "0") >= 1 && (color(values[`border${side}Color`] ?? "transparent")[3] ?? 0) > 0) || shadowEdges(element).length > 0;
         };
         const owns = (wrapper: Element, child: Element, pre: Element) => {
           if (wrapper.textContent?.trim() !== pre.textContent?.trim()) return false;
@@ -414,11 +433,10 @@ export const probes: Probe[] = [
             const edge = backdrop(panel, color(values[`border${side}Color`] ?? "transparent"));
             return edge ? contrast(edge, outside) : null;
           });
-          const shadowColor = shadowEdge(panel);
-          const shadow = shadowColor ? backdrop(panel, shadowColor) : outside;
-          if (!shadow || border.some((edge) => edge === null)) { unknownPaint = true; continue; }
+          const shadows = shadowEdges(panel).map((ink) => backdrop(panel, ink));
+          if (shadows.includes(null) || border.includes(null)) { unknownPaint = true; continue; }
           seen++;
-          const shadowRatio = contrast(shadow, outside);
+          const shadowRatio = Math.max(1, ...shadows.map((shadow) => contrast(shadow!, outside)));
           const fillRatio = contrast(inside, outside), edgeRatio = Math.max(Math.min(...border.filter((edge) => edge !== null)), shadowRatio);
           if (fillRatio < 1.2 && edgeRatio < 1.5) findings.push({ element: panel.tagName.toLowerCase(), message: `inset code panel fill is ${fillRatio.toFixed(2)}:1 against its surroundings and its weakest border is ${edgeRatio.toFixed(2)}:1` });
         }
