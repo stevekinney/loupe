@@ -14,7 +14,10 @@ import {
 export const DESTRUCTIVE =
   /\b(delete|remove|discard|pay|buy|purchase|order|checkout|check out|subscribe|sign in|log in|sign out|log out|logout|submit|send|publish|archive|confirm|save|add to cart|add to bag)\b/i;
 /** A toggle has no reason to be named like these either. */
-const COMMAND = new RegExp(`${DESTRUCTIVE.source}|\\b(cancel|unsubscribe)\\b`, "i");
+const COMMAND = new RegExp(
+  `${DESTRUCTIVE.source}|\\b(cancel|unsubscribe)\\b`,
+  "i",
+);
 /** "How do I delete my account?" opens an answer. "Delete account?" and "Are you sure you want to delete it?" may not. */
 const QUESTION =
   /^(?!are you sure|do you (really )?want)(how|what|when|where|why|who|which|can|could|do|does|did|is|are|will|would|should|may|must|has|have|if)\b.*[?？]$/i;
@@ -71,8 +74,7 @@ function installGuard(
     outsideContent: string;
   },
 ): Guard {
-  const isOpen = (window as OpenCheckWindow)
-    .__loupeIsOpen;
+  const isOpen = (window as OpenCheckWindow).__loupeIsOpen;
   const command = new RegExp(config.command, "i");
   const question = new RegExp(config.question, "i");
   const interactive =
@@ -111,6 +113,7 @@ function installGuard(
         .join(" "),
       own.textContent,
       element.getAttribute("title"),
+      element instanceof HTMLInputElement ? element.value : "",
       ...[...own.querySelectorAll("img[alt]")].map((image) =>
         image.getAttribute("alt"),
       ),
@@ -126,8 +129,8 @@ function installGuard(
     if (element.closest("[inert], [aria-hidden=true]")) return "not-shown";
     const modal =
       document.querySelector("dialog:modal") ??
-      [...document.querySelectorAll('[aria-modal="true"]')].find(
-        (candidate) => isOpen?.(candidate),
+      [...document.querySelectorAll('[aria-modal="true"]')].find((candidate) =>
+        isOpen?.(candidate),
       );
     if (modal && !modal.contains(element)) return "not-shown";
     if (element.closest("a[href]")) return "a link";
@@ -324,7 +327,9 @@ export async function pressToggle(
       await page.evaluate(nextFrames);
       const changed = await refusal();
       if (changed) return changed;
-      if (!(await guard.evaluate((held, { x, y }) => held.isClear(x, y), point)))
+      if (
+        !(await guard.evaluate((held, { x, y }) => held.isClear(x, y), point))
+      )
         continue;
       await options.beforePress?.();
       await guard.evaluate((held) => held.listen());

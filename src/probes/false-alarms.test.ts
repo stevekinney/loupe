@@ -2882,3 +2882,14 @@ test("UI-177 and UI-296 never press a submit input that is drawn as a toggle", a
     expect({ id, seen }).toEqual({ id, seen: [] });
   }
 });
+
+test("UI-177 and UI-296 read the name an input button takes from its value", async () => {
+  const toggle = (value: string) =>
+    `${heard}<input type="button" role="button" aria-expanded="false" aria-controls="more" value="${value}" onclick="const open = this.getAttribute('aria-expanded') !== 'true'; this.setAttribute('aria-expanded', open); document.getElementById('more').hidden = !open"><p id="more" hidden>12</p>`;
+  for (const id of ["UI-177", "UI-296"]) {
+    const command = await visit(id, toggle("Delete"), presses);
+    expect({ id, seen: command.seen }).toEqual({ id, seen: [] });
+    const ordinary = await visit(id, toggle("More"), presses);
+    expect({ id, pressed: ordinary.seen.length > 0 }).toEqual({ id, pressed: true });
+  }
+});

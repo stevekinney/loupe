@@ -459,6 +459,7 @@ function installGuard(element, config) {
       (element.getAttribute("aria-labelledby") ?? "").split(/\s+/).filter((id) => id !== "" && id !== element.id).map((id) => document.getElementById(id)?.textContent ?? "").join(" "),
       own.textContent,
       element.getAttribute("title"),
+      element instanceof HTMLInputElement ? element.value : "",
       ...[...own.querySelectorAll("img[alt]")].map((image) => image.getAttribute("alt"))
     ].map((name) => (name ?? "").replace(/\s+/g, " ").trim()).filter((name) => name !== "");
   };
@@ -1343,9 +1344,12 @@ var plugin_default = {
   name: "loupe",
   displayName: "Loupe",
   icon: "./assets/icon.png",
-  version: "0.16.4",
+  version: "0.17.0",
   description: "Design guidance, interface rules and visual verification for coding agents: a design step before building, 295 known UI defects each with its fix and check, and screenshots of every state reviewed before the work is called done.",
-  author: { name: "Lost Gradient", url: "https://github.com/stevekinney" },
+  author: {
+    name: "Lost Gradient",
+    url: "https://github.com/stevekinney"
+  },
   homepage: "https://github.com/stevekinney/loupe",
   repository: "https://github.com/stevekinney/loupe",
   license: "MIT",

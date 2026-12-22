@@ -12854,6 +12854,7 @@ function installGuard(element, config) {
       (element.getAttribute("aria-labelledby") ?? "").split(/\s+/).filter((id) => id !== "" && id !== element.id).map((id) => document.getElementById(id)?.textContent ?? "").join(" "),
       own.textContent,
       element.getAttribute("title"),
+      element instanceof HTMLInputElement ? element.value : "",
       ...[...own.querySelectorAll("img[alt]")].map((image) => image.getAttribute("alt"))
     ].map((name) => (name ?? "").replace(/\s+/g, " ").trim()).filter((name) => name !== "");
   };
