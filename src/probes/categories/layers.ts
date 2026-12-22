@@ -353,21 +353,17 @@ export const probes: Probe[] = [
           const settle = () =>
             new Promise<void>((resolve) => setTimeout(resolve, 150));
           // Open the menus the page offers behind a trigger.
-          const triggers = [...root.querySelectorAll<HTMLElement>(
-            "[aria-haspopup]:not([aria-haspopup=false]):not([aria-haspopup=dialog])",
-          )];
+          const selector = "[aria-haspopup]:not([aria-haspopup=false]):not([aria-haspopup=dialog])";
           const visible = (element: Element) =>
             (element as HTMLElement).checkVisibility?.({
               checkVisibilityCSS: true,
             }) ?? true;
           let seen = 0;
+          const openMenus = () => [...root.querySelectorAll<HTMLElement>(
+            "[role=menu], [role=listbox], [popover]",
+          )].filter((menu) => isOpen?.(menu));
           const inspect = () => {
-            const menus = new Set<HTMLElement>();
-            for (const menu of root.querySelectorAll<HTMLElement>(
-              "[role=menu], [role=listbox], [popover]",
-            )) {
-              if (isOpen?.(menu)) menus.add(menu);
-            }
+            const menus = new Set(openMenus());
             // A menu with no ARIA: a floating, positioned list of two or more sibling items.
             for (const element of root.querySelectorAll<HTMLElement>("*")) {
               const position = getComputedStyle(element).position;
@@ -441,17 +437,29 @@ export const probes: Probe[] = [
             }
           };
           inspect();
-          for (const trigger of triggers) {
-            if (trigger.getAttribute("aria-expanded") === "true" || !trigger.checkVisibility()) continue;
-            trigger.click();
-            await settle();
-            inspect();
-            if (trigger.getAttribute("aria-expanded") === "true") trigger.click();
-          }
+          const visited = new Set<HTMLElement>();
+          const walk = async (container: Element) => {
+            for (const trigger of container.querySelectorAll<HTMLElement>(selector)) {
+              if (visited.has(trigger) || !visible(trigger)) continue;
+              visited.add(trigger);
+              const alreadyOpen = trigger.getAttribute("aria-expanded") === "true";
+              const before = new Set(openMenus());
+              if (!alreadyOpen) {
+                trigger.click();
+                await settle();
+                inspect();
+              }
+              const id = trigger.getAttribute("aria-controls");
+              const owned = id ? document.getElementById(id) : null;
+              const menus = owned ? [owned] : openMenus().filter((menu) => !before.has(menu));
+              for (const menu of menus) if (menu !== container) await walk(menu);
+              if (!alreadyOpen && trigger.getAttribute("aria-expanded") === "true") trigger.click();
+            }
+          };
+          await walk(root);
           return { findings, seen };
         }),
       );
-      await page.keyboard.press("Escape");
       return verdict(out.findings, out.seen, "open menu or dropdown");
     },
   },

@@ -8223,7 +8223,7 @@ async function measureTextOverImage(page, scope) {
   }, candidates);
   try {
     for (const candidate of candidates) {
-      const box = await scope.evaluate((root, index) => {
+      const geometry = await scope.evaluate((root, index) => {
         const element = root.querySelector(`[data-loupe-text="${index}"]`);
         if (!element)
           return null;
@@ -8234,6 +8234,7 @@ async function measureTextOverImage(page, scope) {
         });
         const range = document.createRange();
         let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+        const fragments = [];
         for (const child of element.childNodes) {
           if (child.nodeType !== Node.TEXT_NODE || !(child.textContent ?? "").trim())
             continue;
@@ -8245,19 +8246,35 @@ async function measureTextOverImage(page, scope) {
             top = Math.min(top, rect.top);
             right = Math.max(right, rect.right);
             bottom = Math.max(bottom, rect.bottom);
+            const x = Math.max(0, rect.left);
+            const y = Math.max(0, rect.top);
+            const fragmentRight = Math.min(innerWidth, rect.right);
+            const fragmentBottom = Math.min(innerHeight, rect.bottom);
+            if (fragmentRight - x >= 1 && fragmentBottom - y >= 1) {
+              fragments.push({
+                x,
+                y,
+                width: fragmentRight - x,
+                height: fragmentBottom - y
+              });
+            }
           }
         }
-        return Number.isFinite(left) ? {
-          x: Math.max(0, left),
-          y: Math.max(0, top),
-          width: Math.min(right, innerWidth) - Math.max(0, left),
-          height: Math.min(bottom, innerHeight) - Math.max(0, top)
-        } : null;
+        const x = Math.max(0, left);
+        const y = Math.max(0, top);
+        const width = Math.min(right, innerWidth) - x;
+        const height = Math.min(bottom, innerHeight) - y;
+        return Number.isFinite(left) && width >= 1 && height >= 1 ? { box: { x, y, width, height }, fragments } : null;
       }, candidate.index);
-      if (!box || box.width < 1 || box.height < 1)
+      if (!geometry)
         continue;
-      const png = await page.screenshot({ clip: box });
-      let ink;
+      const clips = candidate.gradientText ? geometry.fragments : [geometry.box];
+      const baseline = [];
+      for (const clip of clips) {
+        baseline.push({
+          base64: (await page.screenshot({ clip })).toString("base64")
+        });
+      }
       if (candidate.gradientText) {
         const owner = await scope.evaluateHandle((root, { index, depth }) => {
           let node = root.querySelector(`[data-loupe-text="${index}"]`);
@@ -8280,7 +8297,9 @@ async function measureTextOverImage(page, scope) {
             unmeasured = true;
             continue;
           }
-          ink = (await page.screenshot({ clip: box })).toString("base64");
+          for (let index = 0;index < baseline.length; index++) {
+            baseline[index].ink = (await page.screenshot({ clip: clips[index] })).toString("base64");
+          }
         } finally {
           if (saved !== null)
             await owner.evaluate((node, previous) => {
@@ -8290,73 +8309,75 @@ async function measureTextOverImage(page, scope) {
           await owner.dispose();
         }
       }
-      const measured = await page.evaluate(async ({ base64, color, ink }) => {
-        const bytes = Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
-        const image = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
-        const canvas = document.createElement("canvas");
-        canvas.width = image.width;
-        canvas.height = image.height;
-        const context = canvas.getContext("2d", {
-          willReadFrequently: true
-        });
-        if (!context)
-          return null;
-        context.drawImage(image, 0, 0);
-        image.close();
-        const toLinear = (value) => {
-          const channel = value / 255;
-          return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
-        };
-        const luminance = (r, g, b) => 0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
-        const swatch = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
-        if (!swatch)
-          return null;
-        const data = context.getImageData(0, 0, canvas.width, canvas.height).data;
-        if (ink) {
-          const pixels = Uint8Array.from(atob(ink), (c) => c.charCodeAt(0));
-          const foreground = await createImageBitmap(new Blob([pixels], { type: "image/png" }));
-          context.drawImage(foreground, 0, 0);
-          foreground.close();
-          context.fillStyle = color;
-          context.fillRect(0, 0, canvas.width, canvas.height);
-          const painted = context.getImageData(0, 0, canvas.width, canvas.height).data;
-          let worst = Infinity;
-          for (let offset = 0;offset < data.length; offset += 4) {
-            const a = luminance(data[offset], data[offset + 1], data[offset + 2]);
-            const b = luminance(painted[offset], painted[offset + 1], painted[offset + 2]);
-            worst = Math.min(worst, (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05));
+      const measured = await page.evaluate(async ({ samples, color }) => {
+        let worstOverall = Infinity;
+        for (const { base64, ink } of samples) {
+          const bytes = Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
+          const image = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+          const canvas = document.createElement("canvas");
+          canvas.width = image.width;
+          canvas.height = image.height;
+          const context = canvas.getContext("2d", {
+            willReadFrequently: true
+          });
+          if (!context)
+            return null;
+          context.drawImage(image, 0, 0);
+          image.close();
+          const toLinear = (value) => {
+            const channel = value / 255;
+            return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+          };
+          const luminance = (r, g, b) => 0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
+          const swatch = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+          if (!swatch)
+            return null;
+          const data = context.getImageData(0, 0, canvas.width, canvas.height).data;
+          if (ink) {
+            const pixels = Uint8Array.from(atob(ink), (c) => c.charCodeAt(0));
+            const foreground = await createImageBitmap(new Blob([pixels], { type: "image/png" }));
+            context.drawImage(foreground, 0, 0);
+            foreground.close();
+            context.fillStyle = color;
+            context.fillRect(0, 0, canvas.width, canvas.height);
+            const painted = context.getImageData(0, 0, canvas.width, canvas.height).data;
+            let worst = Infinity;
+            for (let offset = 0;offset < data.length; offset += 4) {
+              const a = luminance(data[offset], data[offset + 1], data[offset + 2]);
+              const b = luminance(painted[offset], painted[offset + 1], painted[offset + 2]);
+              worst = Math.min(worst, (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05));
+            }
+            worstOverall = Math.min(worstOverall, worst);
+            continue;
           }
-          return { worst };
+          let lightest = { value: -1, r: 0, g: 0, b: 0 };
+          let darkest = { value: 2, r: 0, g: 0, b: 0 };
+          for (let offset = 0;offset < data.length; offset += 4) {
+            const r = data[offset] ?? 0;
+            const g = data[offset + 1] ?? 0;
+            const b = data[offset + 2] ?? 0;
+            const value = luminance(r, g, b);
+            if (value > lightest.value)
+              lightest = { value, r, g, b };
+            if (value < darkest.value)
+              darkest = { value, r, g, b };
+          }
+          const contrastOver = (paintColor, pixel) => {
+            swatch.clearRect(0, 0, 1, 1);
+            swatch.fillStyle = paintColor;
+            swatch.fillRect(0, 0, 1, 1);
+            const [tr = 0, tg = 0, tb = 0, ta = 255] = swatch.getImageData(0, 0, 1, 1).data;
+            const alpha = ta / 255;
+            const blended = luminance(tr * alpha + pixel.r * (1 - alpha), tg * alpha + pixel.g * (1 - alpha), tb * alpha + pixel.b * (1 - alpha));
+            return (Math.max(blended, pixel.value) + 0.05) / (Math.min(blended, pixel.value) + 0.05);
+          };
+          const worst = Math.min(contrastOver(color, lightest), contrastOver(color, darkest));
+          worstOverall = Math.min(worstOverall, worst);
         }
-        let lightest = { value: -1, r: 0, g: 0, b: 0 };
-        let darkest = { value: 2, r: 0, g: 0, b: 0 };
-        for (let offset = 0;offset < data.length; offset += 4) {
-          const r = data[offset] ?? 0;
-          const g = data[offset + 1] ?? 0;
-          const b = data[offset + 2] ?? 0;
-          const value = luminance(r, g, b);
-          if (value > lightest.value)
-            lightest = { value, r, g, b };
-          if (value < darkest.value)
-            darkest = { value, r, g, b };
-        }
-        const contrastOver = (paintColor, pixel) => {
-          swatch.clearRect(0, 0, 1, 1);
-          swatch.fillStyle = paintColor;
-          swatch.fillRect(0, 0, 1, 1);
-          const [tr = 0, tg = 0, tb = 0, ta = 255] = swatch.getImageData(0, 0, 1, 1).data;
-          const alpha = ta / 255;
-          const blended = luminance(tr * alpha + pixel.r * (1 - alpha), tg * alpha + pixel.g * (1 - alpha), tb * alpha + pixel.b * (1 - alpha));
-          return (Math.max(blended, pixel.value) + 0.05) / (Math.min(blended, pixel.value) + 0.05);
-        };
-        const worst = Math.min(contrastOver(color, lightest), contrastOver(color, darkest));
-        return {
-          worst
-        };
+        return Number.isFinite(worstOverall) ? { worst: worstOverall } : null;
       }, {
-        base64: png.toString("base64"),
-        color: candidate.color,
-        ink
+        samples: baseline,
+        color: candidate.color
       });
       if (!measured) {
         unmeasured = true;
@@ -14785,7 +14806,7 @@ var probeList = [
               for (let length = 1;length <= expected.length; length++) {
                 const query = expected.slice(0, length);
                 if (names.some((name) => !name.includes(query)))
-                  return { query, expected, searchable: true };
+                  return { query, expected, searchable: true, listId: controls };
               }
             }
             return null;
@@ -14802,11 +14823,11 @@ var probeList = [
           await settle3(page, 150);
           const typed = await readState(trigger);
           if (plan.searchable) {
-            const filtered = await page.evaluate(({ query, expected }) => {
+            const filtered = await page.evaluate(({ query, expected, listId }) => {
               const input = document.activeElement;
               if (!(input instanceof HTMLInputElement) || !input.value.toLowerCase().includes(query))
                 return false;
-              const list = document.getElementById(input.getAttribute("aria-controls") ?? "");
+              const list = listId ? document.getElementById(listId) : null;
               const names = [...list?.querySelectorAll('[role="option"]') ?? []].filter((option) => option.checkVisibility({ visibilityProperty: true })).map((option) => (option.textContent ?? "").trim().toLowerCase());
               return names.includes(expected) && names.every((name) => name.includes(query));
             }, plan);
@@ -17282,17 +17303,14 @@ var probes14 = [
         const isOpen = window.__loupeIsOpen;
         const findings = [];
         const settle = () => new Promise((resolve) => setTimeout(resolve, 150));
-        const triggers = [...root.querySelectorAll("[aria-haspopup]:not([aria-haspopup=false]):not([aria-haspopup=dialog])")];
+        const selector = "[aria-haspopup]:not([aria-haspopup=false]):not([aria-haspopup=dialog])";
         const visible = (element) => element.checkVisibility?.({
           checkVisibilityCSS: true
         }) ?? true;
         let seen = 0;
+        const openMenus = () => [...root.querySelectorAll("[role=menu], [role=listbox], [popover]")].filter((menu) => isOpen?.(menu));
         const inspect = () => {
-          const menus = new Set;
-          for (const menu of root.querySelectorAll("[role=menu], [role=listbox], [popover]")) {
-            if (isOpen?.(menu))
-              menus.add(menu);
-          }
+          const menus = new Set(openMenus());
           for (const element of root.querySelectorAll("*")) {
             const position = getComputedStyle(element).position;
             if (position !== "absolute" && position !== "fixed")
@@ -17343,18 +17361,32 @@ var probes14 = [
           }
         };
         inspect();
-        for (const trigger of triggers) {
-          if (trigger.getAttribute("aria-expanded") === "true" || !trigger.checkVisibility())
-            continue;
-          trigger.click();
-          await settle();
-          inspect();
-          if (trigger.getAttribute("aria-expanded") === "true")
-            trigger.click();
-        }
+        const visited = new Set;
+        const walk = async (container) => {
+          for (const trigger of container.querySelectorAll(selector)) {
+            if (visited.has(trigger) || !visible(trigger))
+              continue;
+            visited.add(trigger);
+            const alreadyOpen = trigger.getAttribute("aria-expanded") === "true";
+            const before = new Set(openMenus());
+            if (!alreadyOpen) {
+              trigger.click();
+              await settle();
+              inspect();
+            }
+            const id = trigger.getAttribute("aria-controls");
+            const owned = id ? document.getElementById(id) : null;
+            const menus = owned ? [owned] : openMenus().filter((menu) => !before.has(menu));
+            for (const menu of menus)
+              if (menu !== container)
+                await walk(menu);
+            if (!alreadyOpen && trigger.getAttribute("aria-expanded") === "true")
+              trigger.click();
+          }
+        };
+        await walk(root);
         return { findings, seen };
       }));
-      await page.keyboard.press("Escape");
       return verdict8(out.findings, out.seen, "open menu or dropdown");
     }
   },

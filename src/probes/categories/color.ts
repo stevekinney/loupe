@@ -172,7 +172,7 @@ async function measureTextOverImage(
   }, candidates);
   try {
     for (const candidate of candidates) {
-      const box = await scope.evaluate((root, index) => {
+      const geometry = await scope.evaluate((root, index) => {
         const element = root.querySelector<HTMLElement>(
           `[data-loupe-text="${index}"]`,
         );
@@ -187,6 +187,7 @@ async function measureTextOverImage(
           top = Infinity,
           right = -Infinity,
           bottom = -Infinity;
+        const fragments: { x: number; y: number; width: number; height: number }[] = [];
         for (const child of element.childNodes) {
           if (
             child.nodeType !== Node.TEXT_NODE ||
@@ -200,20 +201,36 @@ async function measureTextOverImage(
             top = Math.min(top, rect.top);
             right = Math.max(right, rect.right);
             bottom = Math.max(bottom, rect.bottom);
+            const x = Math.max(0, rect.left);
+            const y = Math.max(0, rect.top);
+            const fragmentRight = Math.min(innerWidth, rect.right);
+            const fragmentBottom = Math.min(innerHeight, rect.bottom);
+            if (fragmentRight - x >= 1 && fragmentBottom - y >= 1) {
+              fragments.push({
+                x,
+                y,
+                width: fragmentRight - x,
+                height: fragmentBottom - y,
+              });
+            }
           }
         }
-        return Number.isFinite(left)
-          ? {
-              x: Math.max(0, left),
-              y: Math.max(0, top),
-              width: Math.min(right, innerWidth) - Math.max(0, left),
-              height: Math.min(bottom, innerHeight) - Math.max(0, top),
-            }
+        const x = Math.max(0, left);
+        const y = Math.max(0, top);
+        const width = Math.min(right, innerWidth) - x;
+        const height = Math.min(bottom, innerHeight) - y;
+        return Number.isFinite(left) && width >= 1 && height >= 1
+          ? { box: { x, y, width, height }, fragments }
           : null;
       }, candidate.index);
-      if (!box || box.width < 1 || box.height < 1) continue;
-      const png = await page.screenshot({ clip: box });
-      let ink: string | undefined;
+      if (!geometry) continue;
+      const clips = candidate.gradientText ? geometry.fragments : [geometry.box];
+      const baseline = [] as { base64: string; ink?: string }[];
+      for (const clip of clips) {
+        baseline.push({
+          base64: (await page.screenshot({ clip })).toString("base64"),
+        });
+      }
       if (candidate.gradientText) {
         // Ask the browser to paint the gradient over the same pixels without
         // its glyph mask. Endpoints alone miss low-contrast interpolated colors.
@@ -236,91 +253,95 @@ async function measureTextOverImage(
             unmeasured = true;
             continue;
           }
-          ink = (await page.screenshot({ clip: box })).toString("base64");
+          for (let index = 0; index < baseline.length; index++) {
+            baseline[index]!.ink = (await page.screenshot({ clip: clips[index]! })).toString("base64");
+          }
         } finally {
           if (saved !== null) await owner.evaluate((node, previous) => { if (node) node.style.cssText = previous; }, saved);
           await owner.dispose();
         }
       }
       const measured = await page.evaluate(
-        async ({ base64, color, ink }) => {
-          // Decode the captured bytes directly. A page may legitimately forbid
-          // data: image sources. Its content security policy stays in force.
-          const bytes = Uint8Array.from(atob(base64), character => character.charCodeAt(0));
-          const image = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
-          const canvas = document.createElement("canvas");
-          canvas.width = image.width;
-          canvas.height = image.height;
-          const context = canvas.getContext("2d", {
-            willReadFrequently: true,
-          });
-          if (!context) return null;
-          context.drawImage(image, 0, 0);
-          image.close();
-          const toLinear = (value: number) => {
-            const channel = value / 255;
-            return channel <= 0.04045
-              ? channel / 12.92
-              : ((channel + 0.055) / 1.055) ** 2.4;
-          };
-          const luminance = (r: number, g: number, b: number) =>
-            0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
-          const swatch = document
-            .createElement("canvas")
-            .getContext("2d", { willReadFrequently: true });
-          if (!swatch) return null;
-          const data = context.getImageData(
-            0,
-            0,
-            canvas.width,
-            canvas.height,
-          ).data;
-          if (ink) {
-            const pixels = Uint8Array.from(atob(ink), c => c.charCodeAt(0));
-            const foreground = await createImageBitmap(new Blob([pixels], { type: "image/png" }));
-            context.drawImage(foreground, 0, 0);
-            foreground.close();
-            // Text fill paints over the clipped background, including partial
-            // alpha and a descendant overriding its parent's transparent fill.
-            context.fillStyle = color;
-            context.fillRect(0, 0, canvas.width, canvas.height);
-            const painted = context.getImageData(0, 0, canvas.width, canvas.height).data;
-            let worst = Infinity;
-            for (let offset = 0; offset < data.length; offset += 4) {
-              const a = luminance(data[offset]!, data[offset + 1]!, data[offset + 2]!);
-              const b = luminance(painted[offset]!, painted[offset + 1]!, painted[offset + 2]!);
-              worst = Math.min(worst, (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05));
+        async ({ samples, color }) => {
+          let worstOverall = Infinity;
+          for (const { base64, ink } of samples) {
+            // Decode the captured bytes directly. A page may legitimately forbid
+            // data: image sources. Its content security policy stays in force.
+            const bytes = Uint8Array.from(atob(base64), character => character.charCodeAt(0));
+            const image = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+            const canvas = document.createElement("canvas");
+            canvas.width = image.width;
+            canvas.height = image.height;
+            const context = canvas.getContext("2d", {
+              willReadFrequently: true,
+            });
+            if (!context) return null;
+            context.drawImage(image, 0, 0);
+            image.close();
+            const toLinear = (value: number) => {
+              const channel = value / 255;
+              return channel <= 0.04045
+                ? channel / 12.92
+                : ((channel + 0.055) / 1.055) ** 2.4;
+            };
+            const luminance = (r: number, g: number, b: number) =>
+              0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
+            const swatch = document
+              .createElement("canvas")
+              .getContext("2d", { willReadFrequently: true });
+            if (!swatch) return null;
+            const data = context.getImageData(
+              0,
+              0,
+              canvas.width,
+              canvas.height,
+            ).data;
+            if (ink) {
+              const pixels = Uint8Array.from(atob(ink), c => c.charCodeAt(0));
+              const foreground = await createImageBitmap(new Blob([pixels], { type: "image/png" }));
+              context.drawImage(foreground, 0, 0);
+              foreground.close();
+              // Text fill paints over the clipped background, including partial
+              // alpha and a descendant overriding its parent's transparent fill.
+              context.fillStyle = color;
+              context.fillRect(0, 0, canvas.width, canvas.height);
+              const painted = context.getImageData(0, 0, canvas.width, canvas.height).data;
+              let worst = Infinity;
+              for (let offset = 0; offset < data.length; offset += 4) {
+                const a = luminance(data[offset]!, data[offset + 1]!, data[offset + 2]!);
+                const b = luminance(painted[offset]!, painted[offset + 1]!, painted[offset + 2]!);
+                worst = Math.min(worst, (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05));
+              }
+              worstOverall = Math.min(worstOverall, worst);
+              continue;
             }
-            return { worst };
+            let lightest = { value: -1, r: 0, g: 0, b: 0 };
+            let darkest = { value: 2, r: 0, g: 0, b: 0 };
+            for (let offset = 0; offset < data.length; offset += 4) {
+              const r = data[offset] ?? 0;
+              const g = data[offset + 1] ?? 0;
+              const b = data[offset + 2] ?? 0;
+              const value = luminance(r, g, b);
+              if (value > lightest.value) lightest = { value, r, g, b };
+              if (value < darkest.value) darkest = { value, r, g, b };
+            }
+            const contrastOver = (paintColor: string, pixel: typeof lightest) => {
+              swatch.clearRect(0, 0, 1, 1);
+              swatch.fillStyle = paintColor;
+              swatch.fillRect(0, 0, 1, 1);
+              const [tr = 0, tg = 0, tb = 0, ta = 255] = swatch.getImageData(0, 0, 1, 1).data;
+              const alpha = ta / 255;
+              const blended = luminance(tr * alpha + pixel.r * (1 - alpha), tg * alpha + pixel.g * (1 - alpha), tb * alpha + pixel.b * (1 - alpha));
+              return (Math.max(blended, pixel.value) + 0.05) / (Math.min(blended, pixel.value) + 0.05);
+            };
+            const worst = Math.min(contrastOver(color, lightest), contrastOver(color, darkest));
+            worstOverall = Math.min(worstOverall, worst);
           }
-          let lightest = { value: -1, r: 0, g: 0, b: 0 };
-          let darkest = { value: 2, r: 0, g: 0, b: 0 };
-          for (let offset = 0; offset < data.length; offset += 4) {
-            const r = data[offset] ?? 0;
-            const g = data[offset + 1] ?? 0;
-            const b = data[offset + 2] ?? 0;
-            const value = luminance(r, g, b);
-            if (value > lightest.value) lightest = { value, r, g, b };
-            if (value < darkest.value) darkest = { value, r, g, b };
-          }
-          const contrastOver = (paintColor: string, pixel: typeof lightest) => {
-            swatch.clearRect(0, 0, 1, 1);
-            swatch.fillStyle = paintColor;
-            swatch.fillRect(0, 0, 1, 1);
-            const [tr = 0, tg = 0, tb = 0, ta = 255] = swatch.getImageData(0, 0, 1, 1).data;
-            const alpha = ta / 255;
-            const blended = luminance(tr * alpha + pixel.r * (1 - alpha), tg * alpha + pixel.g * (1 - alpha), tb * alpha + pixel.b * (1 - alpha));
-            return (Math.max(blended, pixel.value) + 0.05) / (Math.min(blended, pixel.value) + 0.05);
-          };
-          const worst = Math.min(contrastOver(color, lightest), contrastOver(color, darkest));
-          return {
-            worst,
-          };
+          return Number.isFinite(worstOverall) ? { worst: worstOverall } : null;
         },
         {
-          base64: png.toString("base64"),
+          samples: baseline,
           color: candidate.color,
-          ink,
         },
       );
       if (!measured) {

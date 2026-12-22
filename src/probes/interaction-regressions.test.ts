@@ -59,16 +59,33 @@ test("UI-224 measures each opened menu independently and respects its scrollport
   expect((await runProbe(fixture(true), "UI-224")).status).toBe("fail");
 });
 
-test("UI-175 checks searchable picker filtering and keyboard navigation", async () => {
-  const fixture = (broken: boolean) => `<button id="trigger" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-controls="list">Apple</button><div id="panel" hidden><input id="search" role="combobox" aria-controls="list" aria-activedescendant="apple"><div id="list" role="listbox"><div id="apple" role="option">Apple</div><div id="banana" role="option">Banana</div></div></div><script>const t=document.getElementById('trigger'), p=document.getElementById('panel'), s=document.getElementById('search');t.onkeydown=e=>{if(['Enter','ArrowDown'].includes(e.key)){e.preventDefault();t.setAttribute('aria-expanded','true');p.hidden=false;s.focus()}};s.onkeydown=e=>{if(e.key==='ArrowDown')s.setAttribute('aria-activedescendant','banana');if(e.key==='Enter'){t.textContent=document.getElementById(s.getAttribute('aria-activedescendant')).textContent;t.setAttribute('aria-expanded','false');p.hidden=true;t.focus()}if(e.key==='Escape'){t.setAttribute('aria-expanded','false');p.hidden=true;t.focus()}};s.oninput=()=>{if(!${broken}) for(const o of document.querySelectorAll('[role=option]'))o.hidden=!o.textContent.toLowerCase().includes(s.value.toLowerCase())}</script>`;
-  expect((await runProbe(fixture(false).replaceAll("Banana", "Berry"), "UI-175")).status).toBe("pass");
-  expect((await runProbe(fixture(true).replaceAll("Banana", "Berry"), "UI-175")).status).toBe("fail");
-  const sharedInitial = (broken: boolean) => fixture(broken)
-    .replaceAll("Apple", "Grape").replaceAll("Banana", "Orange")
-    .replace("Orange</div>", 'Orange</div><div role="option">Mango</div>');
-  expect((await runProbe(sharedInitial(false), "UI-175")).status).toBe("pass");
-  expect((await runProbe(sharedInitial(true), "UI-175")).status).toBe("fail");
-});
+for (const covered of [false, true]) {
+  test(`UI-224 inspects a lazy submenu and preserves its open parent (${covered ? "covered" : "clear"})`, async () => {
+    const page = await browser.newPage();
+    try {
+      await page.setContent(`<button id="parent" aria-haspopup="menu" aria-expanded="true" aria-controls="outer">Parent</button><div id="outer" role="menu" style="position:absolute;left:10px;top:40px;width:100px"><button role="menuitem" aria-haspopup="menu" aria-expanded="false" aria-controls="inner" onclick="toggle(this)">Nested menu</button></div>${covered ? '<div style="position:absolute;left:150px;top:40px;width:100px;height:30px;background:red;z-index:2"></div>' : ''}<script>function toggle(button){if(button.getAttribute('aria-expanded')==='true'){button.setAttribute('aria-expanded','false');document.getElementById('inner').remove()}else{button.setAttribute('aria-expanded','true');const menu=document.createElement('div');menu.id='inner';menu.setAttribute('role','menu');menu.style.cssText='position:absolute;left:150px;top:40px;width:100px';const item=document.createElement('div');item.setAttribute('role','menuitem');item.textContent='Nested';menu.append(item);document.body.append(menu)}}</script>`);
+      const probe = allProbes.find((candidate) => candidate.id === "UI-224")!;
+      const result = await probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false });
+      expect(result.status).toBe(covered ? "fail" : "pass");
+      expect(await page.locator("#parent").getAttribute("aria-expanded")).toBe("true");
+    } finally { await page.close(); }
+  });
+}
+
+const searchablePicker = (broken: boolean) => `<button id="trigger" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-controls="list">Apple</button><div id="panel" hidden><input id="search" role="combobox" aria-controls="list" aria-activedescendant="apple"><div id="list" role="listbox"><div id="apple" role="option">Apple</div><div id="banana" role="option">Banana</div></div></div><script>const t=document.getElementById('trigger'), p=document.getElementById('panel'), s=document.getElementById('search');t.onkeydown=e=>{if(['Enter','ArrowDown'].includes(e.key)){e.preventDefault();t.setAttribute('aria-expanded','true');p.hidden=false;s.focus()}};s.onkeydown=e=>{if(e.key==='ArrowDown')s.setAttribute('aria-activedescendant','banana');if(e.key==='Enter'){t.textContent=document.getElementById(s.getAttribute('aria-activedescendant')).textContent;t.setAttribute('aria-expanded','false');p.hidden=true;t.focus()}if(e.key==='Escape'){t.setAttribute('aria-expanded','false');p.hidden=true;t.focus()}};s.oninput=()=>{if(!${broken}) for(const o of document.querySelectorAll('[role=option]'))o.hidden=!o.textContent.toLowerCase().includes(s.value.toLowerCase())}</script>`;
+for (const shared of [false, true]) for (const broken of [false, true]) {
+  test(`UI-175 ${shared ? "shared initials" : "distinct initials"}, filtering ${broken ? "broken" : "working"}`, async () => {
+    let html = searchablePicker(broken);
+    html = shared ? html.replaceAll("Apple", "Grape").replaceAll("Banana", "Orange").replace("Orange</div>", 'Orange</div><div role="option">Mango</div>') : html.replaceAll("Banana", "Berry");
+    expect((await runProbe(html, "UI-175")).status).toBe(broken ? "fail" : "pass");
+  });
+}
+for (const broken of [false, true]) {
+  test(`UI-175 uses trigger-owned list when filtering is ${broken ? "broken" : "working"}`, async () => {
+    const html = searchablePicker(broken).replace('id="search" role="combobox" aria-controls="list"', 'id="search" role="combobox"').replaceAll("Banana", "Berry");
+    expect((await runProbe(html, "UI-175")).status).toBe(broken ? "fail" : "pass");
+  });
+}
 
 test("UI-053 passes a keyboard-operable custom control with delegated hover paint", async () => {
   const fixed = `<div role="button" tabindex="0" style="cursor:pointer;padding:12px">

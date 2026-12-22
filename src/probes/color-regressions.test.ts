@@ -162,6 +162,12 @@ test("UI-032 measures the interpolated gradient between readable stops", async (
   expect((await runProbe(sample("white"), "UI-032")).status).toBe("pass");
 });
 
+test("UI-032 measures wrapped gradient fragments without sampling the gaps between them", async () => {
+  const sample = (color: string) => `<div style="background:white"><span style="display:inline-block;width:120px;font:16px/20px monospace;background:linear-gradient(${color},${color});background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent">Wrapped gradient text with several words</span></div>`;
+  expect((await runProbe(sample("black"), "UI-032")).status).toBe("pass");
+  expect((await runProbe(sample("#888"), "UI-032")).status).toBe("fail");
+});
+
 test("UI-038 finishes dark surface transitions after starting in dark mode", async () => {
   await using page = await browser.newPage({ colorScheme: "dark" });
   await page.setContent(`<style>

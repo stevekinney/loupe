@@ -1056,7 +1056,7 @@ const probeList: Probe[] = [
               for (let length = 1; length <= expected.length; length++) {
                 const query = expected.slice(0, length);
                 if (names.some(name => !name.includes(query)))
-                  return { query, expected, searchable: true };
+                  return { query, expected, searchable: true, listId: controls };
               }
             }
             return null;
@@ -1081,10 +1081,10 @@ const probeList: Probe[] = [
           await settle(page, 150);
           const typed = await readState(trigger);
           if (plan.searchable) {
-            const filtered = await page.evaluate(({ query, expected }) => {
+            const filtered = await page.evaluate(({ query, expected, listId }) => {
               const input = document.activeElement;
               if (!(input instanceof HTMLInputElement) || !input.value.toLowerCase().includes(query)) return false;
-              const list = document.getElementById(input.getAttribute("aria-controls") ?? "");
+              const list = listId ? document.getElementById(listId) : null;
               const names = [...(list?.querySelectorAll('[role="option"]') ?? [])]
                 .filter(option => option.checkVisibility({ visibilityProperty: true }))
                 .map(option => (option.textContent ?? "").trim().toLowerCase());
