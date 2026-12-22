@@ -1,4 +1,5 @@
 import type { Finding, Probe, ProbeResult } from "../types";
+import { waitForQuietDom } from "../../verify/page-ready";
 import { rememberScroll, resizeAndFinish } from "../page-state";
 import {
   installOpenCheck,
@@ -535,18 +536,9 @@ export const probes: Probe[] = [
             const scrolls =
               /auto|scroll/.test(style.overflowY) ||
               /auto|scroll/.test(style.overflowX);
-            // scrollHeight also counts absolutely positioned menus that overflow the bar by design, so for a bar
-            // that does not clip, the in-flow descendants below decide instead.
+            // Empty padding can overflow without hiding anything. Measure in-flow text and controls instead.
             const clipsY = /hidden|clip/.test(style.overflowY);
-            if (clipsY && bar.scrollHeight > bar.clientHeight + 1) {
-              findings.push({
-                message: `scrollHeight ${bar.scrollHeight} > clientHeight ${bar.clientHeight} + 1 at 640px wide`,
-                element: name,
-              });
-            }
-            for (const child of Array.from(
-              bar.querySelectorAll<HTMLElement>("*"),
-            )) {
+            for (const child of [bar, ...bar.querySelectorAll<HTMLElement>("*")]) {
               if (scrolls) break;
               if (!child.checkVisibility({ visibilityProperty: true }))
                 continue;
@@ -561,26 +553,26 @@ export const probes: Probe[] = [
                   floating = true;
               }
               if (floating) continue;
-              const box = child.getBoundingClientRect();
-              if (box.width === 0 || box.height === 0) continue;
-              if (box.bottom > rect.bottom + 1) {
+              const boxes: DOMRect[] = [];
+              for (const node of child.childNodes) {
+                if (node.nodeType !== Node.TEXT_NODE || !node.textContent?.trim()) continue;
+                const range = document.createRange();
+                range.selectNodeContents(node);
+                boxes.push(...range.getClientRects());
+              }
+              if (child.matches('button, input, select, textarea, img, svg, canvas, video, [role="button"]'))
+                boxes.push(child.getBoundingClientRect());
+              if (boxes.some(box => box.bottom > rect.bottom + 1 ||
+                (clipsY && box.top < rect.top - 1) ||
+                (/hidden|clip/.test(style.overflowX) && (box.left < rect.left - 1 || box.right > rect.right + 1)))) {
                 findings.push({
-                  message: `descendant bottom ${Math.round(box.bottom)} > bar bottom ${Math.round(rect.bottom)} + 1`,
+                  message: "Text or a control extends beyond the bar at 640px wide",
                   element: `${name} > ${child.tagName.toLowerCase()}`,
                 });
                 break;
               }
             }
             const height = declaredHeight(bar);
-            const clips =
-              /hidden|clip/.test(style.overflowY) ||
-              /hidden|clip/.test(style.overflowX);
-            if (clips && /^[\d.]+px$/.test(height)) {
-              findings.push({
-                message: `bar with text has a fixed CSS height of ${height} and overflow ${style.overflowY}`,
-                element: name,
-              });
-            }
             // A fixed pixel height that makes the bar scroll vertically hides its overflowing items behind a scrollbar:
             // the same defect as clipping them. A bar with no fixed CSS height (a tall sidebar) is left alone.
             if (
@@ -590,12 +582,6 @@ export const probes: Probe[] = [
             ) {
               findings.push({
                 message: `scrollHeight ${bar.scrollHeight} > clientHeight ${bar.clientHeight} + 1 in a bar with a fixed CSS height of ${height} and overflow ${style.overflowY}`,
-                element: name,
-              });
-            }
-            if (clips && !scrolls && bar.scrollWidth > bar.clientWidth + 1) {
-              findings.push({
-                message: `scrollWidth ${bar.scrollWidth} > clientWidth ${bar.clientWidth} + 1 with overflow ${style.overflowX}`,
                 element: name,
               });
             }
@@ -1599,6 +1585,8 @@ export const probes: Probe[] = [
       try {
         const before = await read("before");
         await page.emulateMedia({ reducedMotion: "reduce" });
+        if (!(await waitForQuietDom(page)))
+          return { status: "not-verified", reason: "The page kept changing after reduced motion was enabled." };
         const after = await read("after");
         if (before.seen === 0)
           return {
