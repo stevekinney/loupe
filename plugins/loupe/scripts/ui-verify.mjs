@@ -7428,7 +7428,9 @@ var probes2 = [
                 return labels;
             }
             const nearest = control.closest("label");
-            return nearest instanceof HTMLLabelElement && rendered(nearest) ? [nearest] : [];
+            if (nearest instanceof HTMLLabelElement && rendered(nearest))
+              return [nearest];
+            return control instanceof HTMLInputElement ? [] : [control];
           };
           const firstTextLine = (labels) => {
             const fragments = [];

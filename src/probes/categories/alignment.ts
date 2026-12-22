@@ -691,7 +691,10 @@ export const probes: Probe[] = [
                 if (labels.length) return labels;
               }
               const nearest = control.closest("label");
-              return nearest instanceof HTMLLabelElement && rendered(nearest) ? [nearest] : [];
+              if (nearest instanceof HTMLLabelElement && rendered(nearest)) return [nearest];
+              // ARIA choices can take their name directly from their contents.
+              // The text and indicator passes still require separate visible geometry.
+              return control instanceof HTMLInputElement ? [] : [control];
             };
             const firstTextLine = (labels: Element[]) => {
               const fragments: DOMRect[] = [];
