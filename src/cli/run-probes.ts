@@ -231,7 +231,7 @@ async function runProbe(
     const restoreScroll = page === shared ? await rememberScroll(page) : undefined;
     let result: ProbeResult;
     try {
-      result = await probe.run({ page, scope, mode: "page", projectRules: options.projectRules, peers: options.peers, stepped: Boolean(options.steps?.length || options.panels?.length) });
+      result = await probe.run({ page, scope, mode: "page", replay: (target) => reachState(target, url, options), projectRules: options.projectRules, peers: options.peers, stepped: Boolean(options.steps?.length || options.panels?.length) });
     } finally {
       await restoreScroll?.().catch(() => undefined);
     }

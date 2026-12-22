@@ -756,6 +756,8 @@ export const probes: Probe[] = [
               rectangle.width <= 24 &&
               rectangle.height <= 24 &&
               (semanticState ||
+                (element.getAttribute("aria-hidden") === "true" && element.tabIndex < 0 &&
+                  !element.matches("button, input, select, textarea, a[href]") && !element.children.length) ||
                 element.hasAttribute("aria-label") ||
                 element.getAttribute("role") === "img" ||
                 element.getAttribute("role") === "presentation" ||
@@ -1112,11 +1114,12 @@ export const probes: Probe[] = [
           if (field.matches('[role="radio"], [role="checkbox"], [role="switch"]')) {
             const fieldRect = field.getBoundingClientRect();
             const indicators = [...field.querySelectorAll<HTMLElement>(
-              '[aria-hidden="true"], [data-checked], [aria-checked]'
+              '[aria-hidden="true"], [aria-hidden="true"] > *, [aria-checked]'
             )].filter((indicator) => {
               const rect = indicator.getBoundingClientRect();
               return (
                 shown(indicator) &&
+                !indicator.textContent?.trim() &&
                 rect.width < fieldRect.width &&
                 rect.height < fieldRect.height &&
                 (rect.width > 1 || rect.height > 1)

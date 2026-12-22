@@ -8705,7 +8705,7 @@ var probes4 = [
             const rectangle = element.getBoundingClientRect();
             const text = (element.textContent ?? "").trim();
             const semanticState = element.hasAttribute("aria-current") || element.hasAttribute("aria-selected") || element.hasAttribute("aria-pressed") || element.hasAttribute("aria-checked");
-            if (!text && rectangle.width > 1 && rectangle.height > 1 && rectangle.width <= 24 && rectangle.height <= 24 && (semanticState || element.hasAttribute("aria-label") || element.getAttribute("role") === "img" || element.getAttribute("role") === "presentation" || getComputedStyle(element).borderRadius === "50%"))
+            if (!text && rectangle.width > 1 && rectangle.height > 1 && rectangle.width <= 24 && rectangle.height <= 24 && (semanticState || element.getAttribute("aria-hidden") === "true" && element.tabIndex < 0 && !element.matches("button, input, select, textarea, a[href]") && !element.children.length || element.hasAttribute("aria-label") || element.getAttribute("role") === "img" || element.getAttribute("role") === "presentation" || getComputedStyle(element).borderRadius === "50%"))
               continue;
             const own = parse(getComputedStyle(element).backgroundColor);
             if (!own || own.alpha < 0.99)
@@ -8985,9 +8985,9 @@ var probes4 = [
           }
           if (field.matches('[role="radio"], [role="checkbox"], [role="switch"]')) {
             const fieldRect = field.getBoundingClientRect();
-            const indicators = [...field.querySelectorAll('[aria-hidden="true"], [data-checked], [aria-checked]')].filter((indicator) => {
+            const indicators = [...field.querySelectorAll('[aria-hidden="true"], [aria-hidden="true"] > *, [aria-checked]')].filter((indicator) => {
               const rect = indicator.getBoundingClientRect();
-              return shown(indicator) && rect.width < fieldRect.width && rect.height < fieldRect.height && (rect.width > 1 || rect.height > 1);
+              return shown(indicator) && !indicator.textContent?.trim() && rect.width < fieldRect.width && rect.height < fieldRect.height && (rect.width > 1 || rect.height > 1);
             });
             for (const indicator of indicators)
               ratios = [...ratios, ...edges(indicator, backdrop(indicator.parentElement))];
@@ -16915,7 +16915,7 @@ var settle5 = (target) => target.evaluate(async () => {
   await frame();
   await frame();
 });
-async function withVisibleScrollbars(page, work) {
+async function withVisibleScrollbars(page, work, replay) {
   const type = page.context().browser()?.browserType();
   if (!type)
     return null;
@@ -16934,6 +16934,13 @@ async function withVisibleScrollbars(page, work) {
       storageState,
       viewport: page.viewportSize() ?? { width: 1280, height: 900 }
     });
+    if (replay) {
+      const launched = await context.newPage();
+      if (await replay(launched))
+        return null;
+      await settle5(launched);
+      return await work(launched);
+    }
     await context.clock.install();
     const launched = await context.newPage();
     let inFlight = 0;
@@ -17284,7 +17291,33 @@ var probes14 = [
       representable: false,
       reason: "The check needs classic scrollbars that take layout space (Chromium launched without --hide-scrollbars) and a whole page that changes between non-scrolling and scrolling; the specimen fakes the bar with a padding difference on two boxes, and the harness runs headless with hidden scrollbars."
     },
-    async run({ page }) {
+    async run({ page, replay }) {
+      const locked = () => !!document.querySelector("dialog:modal") && [document.documentElement, document.body].some((node) => ["hidden", "clip"].includes(getComputedStyle(node).overflowY));
+      if (await page.evaluate(locked)) {
+        const frame = () => {
+          const main = document.querySelector('main, [role="main"]');
+          if (!main)
+            return null;
+          const { left, width } = main.getBoundingClientRect();
+          return { left, width };
+        };
+        const shift = await withVisibleScrollbars(page, async (copy) => {
+          if (!await copy.evaluate(locked))
+            return null;
+          const before = await copy.evaluate(frame);
+          await copy.keyboard.press("Escape");
+          await settle5(copy);
+          if (await copy.evaluate(locked) || await copy.locator("dialog:modal").count())
+            return null;
+          const after = await copy.evaluate(frame);
+          if (!before || !after)
+            return null;
+          return Math.max(Math.abs(before.left - after.left), Math.abs(before.width - after.width));
+        }, replay);
+        if (shift === null)
+          return { status: "not-verified", reason: "Could not reproduce and release the modal scroll lock with classic scrollbars." };
+        return shift > 0.5 ? { status: "fail", findings: [{ element: "main", message: `Closing the modal shifts the main content by ${shift.toFixed(1)}px (limit 0.5px).` }] } : { status: "pass" };
+      }
       const measureShift = async () => {
         const root = document.documentElement;
         const gutter = getComputedStyle(root).scrollbarGutter;
@@ -17330,7 +17363,7 @@ var probes14 = [
       };
       let out = await page.evaluate(measureShift);
       if (out.kind === "measured" && out.barWidth === 0 && !out.gutter.startsWith("stable")) {
-        const visible = await withVisibleScrollbars(page, (launched) => launched.evaluate(measureShift));
+        const visible = await withVisibleScrollbars(page, (launched) => launched.evaluate(measureShift), replay);
         if (visible)
           out = visible;
       }
@@ -28850,7 +28883,7 @@ async function runProbe(browser, shared, probe, url, options) {
     const restoreScroll = page === shared ? await rememberScroll(page) : undefined;
     let result;
     try {
-      result = await probe.run({ page, scope, mode: "page", projectRules: options.projectRules, peers: options.peers, stepped: Boolean(options.steps?.length || options.panels?.length) });
+      result = await probe.run({ page, scope, mode: "page", replay: (target) => reachState(target, url, options), projectRules: options.projectRules, peers: options.peers, stepped: Boolean(options.steps?.length || options.panels?.length) });
     } finally {
       await restoreScroll?.().catch(() => {
         return;

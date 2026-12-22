@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadPlaywright, runPageProbes, runProbes } from "./run-probes";
+import { loadPlaywright, runPageProbes, runProbes, selectProbes } from "./run-probes";
 
 const root = mkdtempSync(join(tmpdir(), "loupe-playwright-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -143,6 +143,23 @@ describe("runProbes on a page that fills in after load", () => {
   // earlier one. The probes read the page once it has settled, as the capture does.
   const panelOptions = { scope: "main", width: 800, height: 600 };
   const panelUrl = (html: string) => `data:text/html,${encodeURIComponent(`<main>${html}</main>`)}`;
+
+  test("UI-226 replays the open modal and measures the actual scroll lock", async () => {
+    for (const reserve of [true, false]) {
+      const url = panelUrl(`<style>
+        html { scrollbar-gutter: stable }
+        html:has(:modal) { overflow: hidden; scrollbar-gutter: auto }
+        html:has(:modal) body { scrollbar-gutter: ${reserve ? "stable" : "auto"} }
+        main { height: 1600px; }
+      </style><button onclick="document.querySelector('dialog').showModal()">Open</button>
+      <dialog><button>Inside</button></dialog>`);
+      const rows = await runProbes(browser, url, selectProbes("UI-226"), {
+        ...panelOptions, steps: [{ action: "click:button", step: { kind: "click", selector: "main > button" } }],
+        readySelector: "dialog[open]",
+      });
+      expect(rows[0]?.status).toBe(reserve ? "pass" : "fail");
+    }
+  });
 
   test("a resize cannot silently replace an expanded state for later measurements", async () => {
     const rotate: Probe = {

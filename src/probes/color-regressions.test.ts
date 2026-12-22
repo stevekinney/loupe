@@ -80,7 +80,8 @@ test("UI-037 does not count semantic state colors or labeled swatches", async ()
 });
 
 test("UI-038 ignores swatches and dots but catches a bright widget surface", async () => {
-  const marks = `<span aria-label="Blue swatch" style="display:inline-block;width:20px;height:20px;border-radius:50%;background:#fff"></span>
+  const marks = `<span aria-hidden="true" style="display:inline-block;width:6px;height:6px;background:#fff;border-radius:99px"></span>
+    <span aria-label="Blue swatch" style="display:inline-block;width:20px;height:20px;border-radius:50%;background:#fff"></span>
     <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#fff"></span>`;
   expect(
     (await runProbe(`<main style="background:#15181f">${marks}</main>`, "UI-038")).status,
@@ -120,6 +121,9 @@ test("UI-264 measures an enclosing frame and ignores a truly invisible control",
   const radio = (indicator: string) => `<button role="radio" aria-checked="true" style="width:220px;height:40px;border:0;background:transparent;text-align:left"><span aria-hidden="true" style="display:inline-grid;place-items:center;width:18px;height:18px;border:1px solid ${indicator};background:${indicator}"><span data-checked style="width:6px;height:6px;background:#fff"></span></span>Selected</button>`;
   expect((await runProbe(radio("#333"), "UI-264")).status).toBe("pass");
   expect((await runProbe(radio("#f5f5f5"), "UI-264")).status).toBe("fail");
+  const nested = (color: string) => radio(color).replace('<span aria-hidden="true"', '<span aria-hidden="true"><span').replace("Selected", "</span>Selected");
+  expect((await runProbe(nested("#333"), "UI-264")).status).toBe("pass");
+  expect((await runProbe(nested("#f5f5f5"), "UI-264")).status).toBe("fail");
 });
 
 test("UI-037 treats opaque and translucent states of one pigment consistently", async () => {

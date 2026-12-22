@@ -65,6 +65,7 @@ const settle = (target: Page) =>
 async function withVisibleScrollbars<T>(
   page: Page,
   work: (launched: Page) => Promise<T>,
+  replay?: (target: Page) => Promise<string | undefined>,
 ): Promise<T | null> {
   const type = page.context().browser()?.browserType();
   if (!type) return null;
@@ -85,6 +86,12 @@ async function withVisibleScrollbars<T>(
       storageState,
       viewport: page.viewportSize() ?? { width: 1280, height: 900 },
     });
+    if (replay) {
+      const launched = await context.newPage();
+      if (await replay(launched)) return null;
+      await settle(launched);
+      return await work(launched);
+    }
     // The copy's timers run on a controlled clock, so what the page schedules after load (late-rendered content,
     // a delayed scroll lock) fires on demand instead of needing a real wait.
     await context.clock.install();
@@ -556,7 +563,34 @@ export const probes: Probe[] = [
       reason:
         "The check needs classic scrollbars that take layout space (Chromium launched without --hide-scrollbars) and a whole page that changes between non-scrolling and scrolling; the specimen fakes the bar with a padding difference on two boxes, and the harness runs headless with hidden scrollbars.",
     },
-    async run({ page }) {
+    async run({ page, replay }) {
+      // Overriding a modal's scroll lock with overflow:scroll creates a state
+      // that cannot occur: both the lock compensation and scrollbar are present.
+      // Compare the real locked and unlocked layouts in a disposable copy.
+      const locked = () => !!document.querySelector("dialog:modal") &&
+        [document.documentElement, document.body].some(node => ["hidden", "clip"].includes(getComputedStyle(node).overflowY));
+      if (await page.evaluate(locked)) {
+        const frame = () => {
+          const main = document.querySelector('main, [role="main"]');
+          if (!main) return null;
+          const { left, width } = main.getBoundingClientRect();
+          return { left, width };
+        };
+        const shift = await withVisibleScrollbars(page, async (copy) => {
+          if (!await copy.evaluate(locked)) return null;
+          const before = await copy.evaluate(frame);
+          await copy.keyboard.press("Escape");
+          await settle(copy);
+          if (await copy.evaluate(locked) || await copy.locator("dialog:modal").count()) return null;
+          const after = await copy.evaluate(frame);
+          if (!before || !after) return null;
+          return Math.max(Math.abs(before.left - after.left), Math.abs(before.width - after.width));
+        }, replay);
+        if (shift === null) return { status: "not-verified", reason: "Could not reproduce and release the modal scroll lock with classic scrollbars." };
+        return shift > 0.5
+          ? { status: "fail", findings: [{ element: "main", message: `Closing the modal shifts the main content by ${shift.toFixed(1)}px (limit 0.5px).` }] }
+          : { status: "pass" };
+      }
       const measureShift = async () => {
         const root = document.documentElement;
         const gutter = getComputedStyle(root).scrollbarGutter;
@@ -626,7 +660,7 @@ export const probes: Probe[] = [
         !out.gutter.startsWith("stable")
       ) {
         const visible = await withVisibleScrollbars(page, (launched) =>
-          launched.evaluate(measureShift),
+          launched.evaluate(measureShift), replay,
         );
         if (visible) out = visible;
       }

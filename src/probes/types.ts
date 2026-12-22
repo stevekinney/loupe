@@ -8,6 +8,8 @@ import type { Locator, Page } from "playwright";
 export type ProbeContext = {
   projectRules?: import("../cli/project-rules").ProjectRules;
   page: Page;
+  /** Reproduce the requested route, steps and disclosures in a different browser. */
+  replay?: (target: Page) => Promise<string | undefined>;
   scope: Locator;
   mode: "fixture" | "page";
   /** True when the page was put into this state by --step actions, so it is not a page nobody has touched. */
