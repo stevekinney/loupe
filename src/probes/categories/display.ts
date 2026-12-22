@@ -1,3 +1,4 @@
+import { choiceGeometry } from "../choice-geometry";
 import type { Finding, Probe, ProbeResult } from "../types";
 import { waitForQuietDom } from "../../verify/page-ready";
 import { rememberScroll, resizeAndFinish } from "../page-state";
@@ -1496,7 +1497,8 @@ export const probes: Probe[] = [
     tier: "dom",
     calibration: { representable: true },
     async run({ scope }) {
-      const result = await scope.evaluate((root) => {
+      await using geometry = await scope.evaluateHandle(choiceGeometry);
+      const result = await scope.evaluate((root, foldedPrefix) => {
         const elements = Array.from(root.querySelectorAll<HTMLElement>("*"));
         // The height CSS declares for an element, read from inline style and same-origin rules (the last match wins).
         // Walk the rules once, so a large page costs one pass over its stylesheets rather than one per element.
@@ -1640,7 +1642,8 @@ export const probes: Probe[] = [
             if (
               element.scrollHeight > element.clientHeight + 1 &&
               (clipsY || fixedHeight) &&
-              (hasOwnText || grewY)
+              (hasOwnText || grewY) &&
+              !(element.firstElementChild && foldedPrefix(element.firstElementChild))
             ) {
               findings.push({
                 message: `scrollHeight ${element.scrollHeight} > clientHeight ${element.clientHeight} + 1 at 2x text size`,
@@ -1670,7 +1673,7 @@ export const probes: Probe[] = [
             else read.element.style.removeProperty("font-size");
           }
         }
-      });
+      }, geometry);
       if (result.checked === 0)
         return {
           status: "not-applicable",

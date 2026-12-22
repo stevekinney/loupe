@@ -148,6 +148,28 @@ test("UI-002 and UI-004 distinguish a folded decorative prefix from a lost choic
   expect(await run(true, 20, "")).toEqual(["fail", "fail"]);
 });
 
+test("UI-223 measures the selected value when a prefix folds at double size", async () => {
+  await using page = await browser.newPage();
+  const probe = allProbes.find((candidate) => candidate.id === "UI-223")!;
+  const run = async (decorative: boolean, height: number, value = "All", extra = "") => {
+    await page.setContent(`<style>button{display:flex;padding:0;border:0;width:125px;font:12px/1.25 monospace;white-space:nowrap}
+      div{display:flex;flex-wrap:wrap;max-height:${height}px;overflow:hidden;width:100%}
+      span:first-child{order:1;flex:none}span+span{flex:auto;min-width:0;overflow:hidden;text-overflow:ellipsis}</style>
+      <button role="combobox" aria-label="Status"><div><span aria-hidden="${decorative}">Status:</span><span>${value}</span>${extra}</div></button>`);
+    const row = page.locator("div");
+    const before = await row.evaluate((element) => [element.scrollHeight, element.clientHeight]);
+    expect(before[0]).toBe(before[1]);
+    const result = await probe.run({ page, scope: page.locator("body"), mode: "fixture" });
+    expect(await row.evaluate((element) => [element.scrollHeight, element.clientHeight])).toEqual(before);
+    return result.status;
+  };
+  expect(await run(true, 30)).toBe("pass");
+  expect(await run(false, 30)).toBe("fail");
+  expect(await run(true, 38)).toBe("fail");
+  expect(await run(true, 30, "All", "More")).toBe("fail");
+  expect(await run(true, 30, "All", "<span>More</span>")).toBe("fail");
+});
+
 test("UI-002 distinguishes an ellipsis from a silently clipped label", async () => {
   await using page = await browser.newPage();
   const probe = allProbes.find((candidate) => candidate.id === "UI-002")!;

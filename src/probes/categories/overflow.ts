@@ -1,3 +1,4 @@
+import { choiceGeometry } from "../choice-geometry";
 import type { ElementHandle, Page } from "playwright";
 import { describeSkipped, pressToggle, refusalOf } from "../disclosures";
 import { resizeAndFinish } from "../page-state";
@@ -133,29 +134,6 @@ async function documentScrollFindings(
 
 const fixtureViewportReason =
   "This rule is measured at a phone-sized viewport, and a specimen stage cannot resize the viewport it sits in. Run it in page mode.";
-
-// A choice can move a redundant prefix to a wholly clipped second line.
-// Keep measuring the value, partially visible lines and nondecorative labels.
-function choiceGeometry() {
-  return (part: Element) => {
-    if (part.getAttribute("aria-hidden") !== "true" || part.childElementCount) return false;
-    const row = part.parentElement;
-    const value = part.nextElementSibling;
-    if (!row || row.children.length !== 2 || !value?.textContent?.trim() ||
-        value.getAttribute("aria-hidden") === "true" ||
-        !value.checkVisibility({ visibilityProperty: true, opacityProperty: true }) ||
-        !row.closest('[role="combobox"],button[aria-haspopup="listbox"]')) return false;
-    const style = getComputedStyle(row);
-    if (!style.display.includes("flex") || style.flexWrap !== "wrap" ||
-        !["hidden", "clip"].includes(style.overflowY)) return false;
-    const line = row.getBoundingClientRect();
-    const visible = value.getBoundingClientRect();
-    return part.getBoundingClientRect().top >= line.bottom &&
-      visible.height > 0 && visible.width > 0 &&
-      visible.top >= line.top && visible.bottom <= line.bottom &&
-      visible.left >= line.left && visible.right <= line.right;
-  };
-}
 
 const probeList: Probe[] = [
   {
