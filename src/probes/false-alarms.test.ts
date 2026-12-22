@@ -3405,3 +3405,30 @@ test("UI-220 follows the current form through both rotations including a control
     await page.close();
   }
 });
+
+test("UI-220 detects a controlled draft lost after replay navigates to a new document", async () => {
+  const probe = allProbes.find(item => item.id === "UI-220")!;
+  const page = await browser.newPage();
+  try {
+    await page.route("https://fixture.test/**", route => route.fulfill({
+      contentType: "text/html",
+      body: route.request().url().endsWith("/edit")
+        ? `<main><label>Title<input oninput="this.defaultValue = this.value"></label></main>
+           <script>window.onresize = () => {
+             if (innerWidth === 812) document.querySelector("input").value = "";
+           };</script>`
+        : '<a href="/edit">Edit</a>',
+    }));
+    await page.goto("https://fixture.test/");
+    const outcomes = await runSteps(page, [
+      { action: "open", step: { kind: "click", selector: "a" } },
+      { action: "edit", step: { kind: "fill", selector: "input", value: "private draft" } },
+    ]);
+    expect(outcomes.map(outcome => outcome.ok)).toEqual([true, true]);
+    const result = await probe.run({ page, scope: page.locator("main"), mode: "fixture", stepped: true });
+    expect(JSON.stringify(result)).not.toContain("private draft");
+    expect(result.status).toBe("fail");
+  } finally {
+    await page.close();
+  }
+});
