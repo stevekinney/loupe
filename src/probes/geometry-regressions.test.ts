@@ -152,9 +152,9 @@ test("UI-223 measures the selected value when a prefix folds at double size", as
   await using page = await browser.newPage();
   const probe = allProbes.find((candidate) => candidate.id === "UI-223")!;
   const run = async (decorative: boolean, height: number, value = "All", extra = "") => {
-    await page.setContent(`<style>button{display:flex;padding:0;border:0;width:125px;font:12px/1.25 monospace;white-space:nowrap}
+    await page.setContent(`<style>button{display:flex;padding:0;border:0;width:140px;font:12px/1.25 monospace;white-space:nowrap}
       div{display:flex;flex-wrap:wrap;max-height:${height}px;overflow:hidden;width:100%}
-      span:first-child{order:1;flex:none}span+span{flex:auto;min-width:0;overflow:hidden;text-overflow:ellipsis}</style>
+      span:first-child{order:1;flex:0 0 5em}span+span{flex:1 0 3em;min-width:0;overflow:hidden;text-overflow:ellipsis}</style>
       <button role="combobox" aria-label="Status"><div><span aria-hidden="${decorative}">Status:</span><span>${value}</span>${extra}</div></button>`);
     const row = page.locator("div");
     const before = await row.evaluate((element) => [element.scrollHeight, element.clientHeight]);
