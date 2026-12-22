@@ -1043,9 +1043,24 @@ const probeList: Probe[] = [
               const top = box.top + element.clientTop;
               const bottom = top + element.clientHeight;
               const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+              // A Range still has line boxes for text that an inner accessibility
+              // label clips completely. That text cannot be cut by this outer box.
+              const hiddenLabel = (parent: Element) => {
+                for (let part: Element | null = parent; part && part !== element; part = part.parentElement) {
+                  const inner = getComputedStyle(part);
+                  if (/inset\(\s*(50|100)%/.test(inner.clipPath)) return true;
+                  if ((inner.position === "absolute" || inner.position === "fixed") && inner.clip.startsWith("rect(")) {
+                    const [y = NaN, right = NaN, bottom = NaN, x = NaN] =
+                      inner.clip.slice(5, -1).split(/[\s,]+/).map(parseFloat);
+                    if (right <= x || bottom <= y) return true;
+                  }
+                }
+                return false;
+              };
               let clippedLine = false;
               for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-                if (!node.textContent?.trim() || !node.parentElement?.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+                if (!node.textContent?.trim() || !node.parentElement?.checkVisibility({ visibilityProperty: true, opacityProperty: true }) ||
+                    hiddenLabel(node.parentElement)) continue;
                 const range = document.createRange();
                 range.selectNodeContents(node);
                 if ([...range.getClientRects()].some((line) => line.width > 0 && (line.top < top - 1 || line.bottom > bottom + 1))) {

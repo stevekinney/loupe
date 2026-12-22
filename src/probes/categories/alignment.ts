@@ -482,7 +482,11 @@ export const probes: Probe[] = [
             for (const field of fields) {
               // Wrappers inside one declared form do not split its column. A sidebar still does.
               const owner = field.parentElement?.closest(landmarks + "," + forms);
-              const nearest = owner?.matches(forms) ? owner : field.parentElement?.closest(boundaries);
+              // A display:contents fieldset can disable an entire workbench without
+              // laying out its columns. Keep sections inside it independent.
+              const nearest = owner?.matches(forms) && getComputedStyle(owner).display !== "contents"
+                ? owner
+                : field.parentElement?.closest(boundaries + "," + forms);
               const region = nearest && root.contains(nearest) ? nearest : root;
               const members = regions.get(region) ?? [];
               members.push(field);

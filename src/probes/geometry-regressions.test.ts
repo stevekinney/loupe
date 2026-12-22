@@ -18,6 +18,20 @@ test("UI-001 ignores SVG text metrics while detecting overflowing HTML text", as
   expect((await run('<div style="width:30px;white-space:nowrap">An overflowing label</div>')).status).toBe("fail");
 });
 
+test("UI-013 keeps fields in independent regions separate inside a boxless fieldset", async () => {
+  await using page = await browser.newPage();
+  const probe = allProbes.find((candidate) => candidate.id === "UI-013")!;
+  const measure = async (offset: number) => {
+    await page.setContent(`<fieldset style="display:contents"><div style="display:flex;gap:32px">
+      <section style="display:grid;gap:8px"><input><input style="margin-left:${offset}px"></section>
+      <section style="display:grid;gap:8px;margin-top:80px"><input><input></section>
+    </div></fieldset>`);
+    return probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false });
+  };
+  expect((await measure(0)).status).toBe("pass");
+  expect((await measure(12)).status).toBe("fail");
+});
+
 test("UI-004 distinguishes empty overflow from a clipped text line", async () => {
   await using page = await browser.newPage();
   const probe = allProbes.find((candidate) => candidate.id === "UI-004")!;
@@ -26,6 +40,13 @@ test("UI-004 distinguishes empty overflow from a clipped text line", async () =>
     return probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false });
   };
   expect((await run('<div style="height:40px;overflow:hidden"><div style="height:80px;margin-bottom:-40px">Visible</div></div>')).status).toBe("pass");
+  const animated = (clip: string, label = "") => `<div style="position:relative;width:32px;height:32px;overflow:clip">
+    <div style="width:32px;height:32px;transform:rotate(45deg)"></div>
+    <span style="position:absolute;top:40px;width:1px;height:1px;overflow:hidden;${clip}"><span>Working</span></span>${label}
+  </div>`;
+  expect((await run(animated("clip:rect(0,0,0,0)"))).status).toBe("pass");
+  expect((await run(animated("clip-path:inset(50%)"))).status).toBe("pass");
+  expect((await run(animated("clip-path:inset(50%)", "Cut off"))).status).toBe("fail");
   expect((await run('<div style="height:10px;overflow:hidden;line-height:30px">Clipped text</div>')).status).toBe("fail");
 });
 

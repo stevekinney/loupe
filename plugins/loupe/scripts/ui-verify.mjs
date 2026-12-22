@@ -7046,7 +7046,7 @@ var probes2 = [
           const regions = new Map;
           for (const field of fields) {
             const owner = field.parentElement?.closest(landmarks + "," + forms);
-            const nearest = owner?.matches(forms) ? owner : field.parentElement?.closest(boundaries);
+            const nearest = owner?.matches(forms) && getComputedStyle(owner).display !== "contents" ? owner : field.parentElement?.closest(boundaries + "," + forms);
             const region = nearest && root.contains(nearest) ? nearest : root;
             const members = regions.get(region) ?? [];
             members.push(field);
@@ -22718,9 +22718,22 @@ var probeList3 = [
               const top = box.top + element.clientTop;
               const bottom = top + element.clientHeight;
               const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+              const hiddenLabel = (parent) => {
+                for (let part = parent;part && part !== element; part = part.parentElement) {
+                  const inner = getComputedStyle(part);
+                  if (/inset\(\s*(50|100)%/.test(inner.clipPath))
+                    return true;
+                  if ((inner.position === "absolute" || inner.position === "fixed") && inner.clip.startsWith("rect(")) {
+                    const [y = NaN, right = NaN, bottom = NaN, x = NaN] = inner.clip.slice(5, -1).split(/[\s,]+/).map(parseFloat);
+                    if (right <= x || bottom <= y)
+                      return true;
+                  }
+                }
+                return false;
+              };
               let clippedLine = false;
               for (let node = walker.nextNode();node; node = walker.nextNode()) {
-                if (!node.textContent?.trim() || !node.parentElement?.checkVisibility({ visibilityProperty: true, opacityProperty: true }))
+                if (!node.textContent?.trim() || !node.parentElement?.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || hiddenLabel(node.parentElement))
                   continue;
                 const range = document.createRange();
                 range.selectNodeContents(node);
