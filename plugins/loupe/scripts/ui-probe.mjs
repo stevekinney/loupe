@@ -17610,6 +17610,14 @@ var probes15 = [
 // src/probes/categories/modals.ts
 function tagModals(root, options) {
   const attribute = "data-loupe-modal";
+  const wasOpen = new Set(options.keepOpen ? document.querySelectorAll(`[${attribute}]`) : []);
+  const isStillOpen = (element) => {
+    const box = element.getBoundingClientRect();
+    return wasOpen.has(element) && element.checkVisibility({
+      opacityProperty: true,
+      visibilityProperty: true
+    }) && !element.closest("[inert], [aria-hidden=true]") && box.height > 0 && box.right > 0 && box.left < innerWidth;
+  };
   for (const old of document.querySelectorAll(`[${attribute}]`))
     old.removeAttribute(attribute);
   const isVisible = (element) => {
@@ -17667,7 +17675,7 @@ function tagModals(root, options) {
   const candidates = [
     ...root.matches(selector) ? [root] : [],
     ...root.querySelectorAll(selector)
-  ].filter((element) => isOpen?.(element));
+  ].filter((element) => isOpen?.(element) || isStillOpen(element));
   const tagged = candidates.filter((element) => !options.modalOnly || isModal(element));
   if (tagged.length === 0) {
     for (const element of root.querySelectorAll("*")) {
@@ -18119,8 +18127,8 @@ var probeList2 = [
           reason: "The page has no emulated viewport size to restore."
         };
       }
-      const tag = () => withOpenCheck(page, () => scope.evaluate(tagModals, { modalOnly: false }));
-      const count = await tag();
+      const tag = (keepOpen) => withOpenCheck(page, () => scope.evaluate(tagModals, { modalOnly: false, keepOpen }));
+      const count = await tag(false);
       if (count === 0) {
         return { status: "not-applicable", reason: "No open dialog in scope." };
       }
@@ -18132,7 +18140,7 @@ var probeList2 = [
         ]) {
           await page.setViewportSize(size);
           await settle6(page, 200);
-          await tag();
+          await tag(true);
           const issues = await scope.evaluate((root, viewport) => {
             const out = [];
             const scrollsWithin = (element, dialog) => {

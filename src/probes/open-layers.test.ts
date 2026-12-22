@@ -146,3 +146,22 @@ describe("a dialog that is closed but still in the page", () => {
     expect((await run("UI-224", menu + `<main style="height:300px">Orders</main>`)).status).toBe("not-applicable");
   });
 });
+
+// UI-105 shrinks the window, which can leave an open dialog wholly above or below it. That is the defect, not a close.
+describe("a dialog that was open before the window shrank", () => {
+  const low = "position:fixed;top:600px;left:0;width:200px;height:100px";
+
+  test("is still measured by UI-105 when the short window leaves it out of sight", async () => {
+    const { status, ...rest } = await run("UI-105", drawer(low, "<button>Accept</button>"));
+    expect(status).toBe("fail");
+    expect(JSON.stringify(rest)).toContain("320x256");
+    expect(JSON.stringify(rest)).toContain("320x568");
+  });
+
+  test("is left alone by UI-105 once the page closes it there", async () => {
+    for (const close of ["visibility:hidden", "transform:translateX(-100%)"]) {
+      const style = `<style>@media (max-width: 600px) { [role=dialog] { ${close} } }</style>`;
+      expect({ close, status: (await run("UI-105", style + drawer(low, "<button>Accept</button>"))).status }).toEqual({ close, status: "pass" });
+    }
+  });
+});
