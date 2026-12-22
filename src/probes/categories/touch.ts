@@ -1,4 +1,4 @@
-import type { Locator, Page } from "playwright";
+import type { CDPSession, Locator, Page } from "playwright";
 import type { Finding, Probe, ProbeResult } from "../types";
 
 function verdict(findings: Finding[]): ProbeResult {
@@ -355,7 +355,22 @@ export const probes: Probe[] = [
         "The specimen's fields are divs, not input elements, and the defect is a transform: scale() zoom inside a drawn phone, so no control has a computed font-size to read.",
     },
     async run({ page, scope }) {
-      const outcome = await atViewport(page, { width: 390, height: 844 }, () =>
+      const original = await page.evaluate(() => ({ coarse: matchMedia("(pointer: coarse)").matches, touches: navigator.maxTouchPoints }));
+      if (!original.coarse && original.touches > 0) return { status: "not-verified", reason: "Cannot restore this mixed pointer and touch configuration after emulation." };
+      let session: CDPSession | undefined;
+      let emulated = false;
+      try {
+        if (!original.coarse) {
+          try {
+            session = await page.context().newCDPSession(page);
+            await session.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+            emulated = true;
+          } catch {
+            return { status: "not-verified", reason: "Cannot emulate a coarse pointer on this page." };
+          }
+          if (!await page.evaluate(() => matchMedia("(pointer: coarse)").matches)) return { status: "not-verified", reason: "Touch emulation did not produce a coarse pointer." };
+        }
+        const outcome = await atViewport(page, { width: 390, height: 844 }, () =>
         scope.evaluate((root) => {
           const controls = root.querySelectorAll<HTMLElement>(
             "input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=hidden]):not([type=button]):not([type=submit]):not([type=reset]):not([type=image]):not([type=color]), select, textarea",
@@ -375,12 +390,19 @@ export const probes: Probe[] = [
           return { count, findings };
         }),
       );
-      if (outcome.count === 0)
-        return {
-          status: "not-applicable",
-          reason: "No visible text input, select or textarea in scope.",
-        };
-      return verdict(outcome.findings);
+        if (outcome.count === 0)
+          return {
+            status: "not-applicable",
+            reason: "No visible text input, select or textarea in scope.",
+          };
+        return verdict(outcome.findings);
+      } finally {
+        if (session) {
+          try {
+            if (emulated) await session.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+          } finally { await session.detach(); }
+        }
+      }
     },
   },
   {
