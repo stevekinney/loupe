@@ -12213,11 +12213,12 @@ var probes8 = [
               active = child.activeElement;
             }
             let style = getComputedStyle(active);
-            if (style.outlineStyle === "none" && active.matches("input,textarea,select")) {
+            const fields = 'input,textarea,select,[contenteditable]:not([contenteditable="false"])';
+            if (style.outlineStyle === "none" && active.matches(fields)) {
               const rect = active.getBoundingClientRect();
               for (let frame = active.parentElement;frame; frame = frame.parentElement) {
                 const box = frame.getBoundingClientRect();
-                if (box.height > rect.height * 2 || box.width > rect.width * 2 || frame.querySelectorAll("input,textarea,select").length !== 1)
+                if (box.height > rect.height * 2 || box.width > rect.width * 2 || frame.querySelectorAll(fields).length !== 1)
                   break;
                 const wrapper = getComputedStyle(frame);
                 if (wrapper.outlineStyle === "none" || !frame.matches(":focus-within"))
@@ -12228,16 +12229,21 @@ var probes8 = [
             }
             const svg = active.closest("svg");
             const target = active.getBoundingClientRect();
-            const ring = svg && [...svg.querySelectorAll("circle,ellipse,rect,path")].some((shape) => {
-              const resting = window.__loupeRestingShapes;
+            const resting = window.__loupeRestingShapes;
+            const strokes = svg ? [...svg.querySelectorAll("circle,ellipse,rect,path")].flatMap((shape) => {
               if (resting?.has(shape) || shape === active || !shape.closest('[aria-hidden="true"]') || !shape.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
-                return false;
-              const box = shape.getBoundingClientRect();
-              if (box.width < target.width - 1 || box.height < target.height - 1 || box.width > target.width * 2 || box.height > target.height * 2 || Math.abs(box.left + box.right - target.left - target.right) > 2 || Math.abs(box.top + box.bottom - target.top - target.bottom) > 2)
-                return false;
+                return [];
               const paint = getComputedStyle(shape);
-              return paint.fill === "none" && paint.stroke !== "none" && parseFloat(paint.strokeWidth) >= 2 && parseFloat(paint.strokeOpacity) > 0;
-            });
+              if (paint.fill !== "none" || paint.stroke === "none" || parseFloat(paint.strokeWidth) < 2 || !parseFloat(paint.strokeOpacity))
+                return [];
+              const box = shape.getBoundingClientRect();
+              return box.width && box.height ? [box] : [];
+            }) : [];
+            const x = target.left + target.width / 2;
+            const y = target.top + target.height / 2;
+            const centered = (box) => Math.abs(box.left + box.width / 2 - x) <= 1 && Math.abs(box.top + box.height / 2 - y) <= 1;
+            const marker = strokes.some((box) => centered(box) && box.width < target.width && box.height < target.height);
+            const ring = strokes.some((box) => box.width >= target.width - 1 && box.height >= target.height - 1 && box.width <= target.width * 2 && box.height <= target.height * 2 && (centered(box) || marker && box.left < x && box.right > x && box.top < y && box.bottom > y));
             const path = `${active.tagName.toLowerCase()}${active.id ? `#${active.id}` : ""}:${Array.from(active.parentElement?.children ?? []).indexOf(active)}:${(active.textContent ?? "").trim().slice(0, 20)}`;
             const visited = window.__loupeFocusSeen ??= new WeakSet;
             const repeat = visited.has(active);

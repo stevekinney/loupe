@@ -41,7 +41,14 @@ test("UI-218 measures focus on a field frame and inside nested documents", async
     <circle tabindex="0" style="outline:none" cx="25" cy="25" r="8"/>
     <circle class="halo" aria-hidden="true" cx="${x}" cy="25" r="10" fill="none" stroke="Highlight" stroke-width="2"/>
   </svg>`;
+  const editor = field.replace("<input>", '<div contenteditable="true" style="outline:none">Type here</div>');
+  expect((await runProbe(editor, "UI-218")).status).toBe("pass");
+  expect((await runProbe(editor.replace("2px solid", "1px solid"), "UI-218")).status).toBe("fail");
   expect((await runProbe(chart(25), "UI-218")).status).toBe("pass");
+  const marker = '<circle aria-hidden="true" cx="25" cy="25" r="2.5" fill="none" stroke="Highlight" stroke-width="2"/>';
+  const edge = chart(29).replace(".halo{", ".halo,.halo + circle{").replace(" + .halo{", " + .halo, circle:focus ~ circle{").replace("</svg>", marker + "</svg>");
+  expect((await runProbe(edge, "UI-218")).status).toBe("pass");
+  expect((await runProbe(chart(29), "UI-218")).status).toBe("fail");
   expect((await runProbe(chart(55), "UI-218")).status).toBe("fail");
   expect((await runProbe(chart(25).replace("display:none", "display:block"), "UI-218")).status).toBe("fail");
 });
