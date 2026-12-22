@@ -186,6 +186,41 @@ describe("runProbes on a page that fills in after load", () => {
     expect(rows[0]?.detail).toContain("Details");
   });
 
+  test("a probe that closes a panel cannot persist its altered state into the replay", async () => {
+    const server = Bun.serve({
+      port: 0,
+      fetch: () => new Response(`<main><details><summary>Tools</summary><input></details></main>
+        <script>if (sessionStorage.closed) document.querySelector("input").remove()</script>`,
+        { headers: { "content-type": "text/html" } }),
+    });
+    const change: Probe = {
+      id: "UI-005", tier: "dom", calibration: { representable: true },
+      async run({ page }) {
+        await page.evaluate(() => {
+          sessionStorage.closed = "1";
+          document.querySelector("details")!.open = false;
+        });
+        return { status: "fail", findings: [{ message: "lost input" }] };
+      },
+    };
+    const check: Probe = {
+      id: "UI-021", tier: "dom", calibration: { representable: true },
+      run: async ({ scope }) => await scope.locator("details[open] input").isVisible()
+        ? { status: "pass" }
+        : { status: "fail", findings: [{ message: "stale panel" }] },
+    };
+    try {
+      const rows = await runProbes(browser, server.url.href, [change, check], {
+        ...panelOptions, panels: [{ index: 0, kind: "details", label: "Tools" }],
+      });
+      expect(rows[0]?.detail).toContain("lost input");
+      expect(rows[0]?.detail).toContain("Tools");
+      expect(rows.map(row => row.status)).toEqual(["fail", "pass"]);
+    } finally {
+      await server.stop(true);
+    }
+  });
+
   test("keeps what a pass left out when only an opened panel has it", async () => {
     const partly: Probe = {
       id: "UI-296",
