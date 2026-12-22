@@ -7354,12 +7354,16 @@ var probes2 = [
                       continue;
                     const clip = ancestor.getBoundingClientRect();
                     if (["hidden", "clip", "auto", "scroll"].includes(style.overflowX)) {
-                      left = Math.max(left, clip.left + ancestor.clientLeft);
-                      right = Math.min(right, clip.left + ancestor.clientLeft + ancestor.clientWidth);
+                      const scale = ancestor instanceof HTMLElement && ancestor.offsetWidth ? clip.width / ancestor.offsetWidth : 1;
+                      const start = clip.left + ancestor.clientLeft * scale;
+                      left = Math.max(left, start);
+                      right = Math.min(right, start + ancestor.clientWidth * scale);
                     }
                     if (["hidden", "clip", "auto", "scroll"].includes(style.overflowY)) {
-                      top = Math.max(top, clip.top + ancestor.clientTop);
-                      bottom = Math.min(bottom, clip.top + ancestor.clientTop + ancestor.clientHeight);
+                      const scale = ancestor instanceof HTMLElement && ancestor.offsetHeight ? clip.height / ancestor.offsetHeight : 1;
+                      const start = clip.top + ancestor.clientTop * scale;
+                      top = Math.max(top, start);
+                      bottom = Math.min(bottom, start + ancestor.clientHeight * scale);
                     }
                   }
                   if (right > left && bottom > top)
@@ -20155,7 +20159,6 @@ var probeList2 = [
           const issues = await scope.evaluate((root, viewport) => {
             const out = [];
             const reachable = (element, checkBottomOnly = false) => {
-              const saved = [];
               const ancestors = [];
               let box = element;
               while (box) {
@@ -20170,20 +20173,39 @@ var probeList2 = [
                 const top = rect.top + current.clientTop * scale;
                 return { top, bottom: top + current.clientHeight * scale, scale };
               };
+              const initial = element.getBoundingClientRect();
+              const start = checkBottomOnly ? initial.bottom : initial.top;
+              const saved = [];
+              let low = 0, high = 0;
+              for (const current of ancestors) {
+                const style = getComputedStyle(current);
+                if (style.display === "inline" || style.display === "contents")
+                  continue;
+                if (!["auto", "scroll", "hidden", "clip"].includes(style.overflowY))
+                  continue;
+                const { top, bottom, scale } = verticalBounds(current);
+                if (["auto", "scroll"].includes(style.overflowY)) {
+                  saved.push({ element: current, top: current.scrollTop, scale, low, high });
+                  low -= current.scrollTop * scale;
+                  high += (current.scrollHeight - current.clientHeight - current.scrollTop) * scale;
+                }
+                low = Math.max(low, initial.bottom - bottom);
+                high = Math.min(high, start - top);
+                if (low > high + 0.5)
+                  return false;
+              }
+              low = Math.max(low, initial.bottom - innerHeight);
+              high = Math.min(high, start);
+              if (low > high + 0.5)
+                return false;
               try {
-                for (const current of ancestors) {
-                  const style = getComputedStyle(current);
-                  if (style.display === "inline" || style.display === "contents")
-                    continue;
-                  if (!["auto", "scroll"].includes(style.overflowY))
-                    continue;
-                  saved.push({ element: current, top: current.scrollTop });
-                  const target = element.getBoundingClientRect();
-                  const { top, bottom, scale } = verticalBounds(current);
-                  if (target.bottom > bottom)
-                    current.scrollBy({ top: (target.bottom - bottom) / scale, behavior: "instant" });
-                  else if (target.top < top && !checkBottomOnly)
-                    current.scrollBy({ top: (target.top - top) / scale, behavior: "instant" });
+                let shift = low <= 0 && high >= 0 ? 0 : (low + high) / 2;
+                for (const entry of saved.toReversed()) {
+                  const inner = Math.max(entry.low, Math.min(shift, entry.high));
+                  const amount = (shift - inner) / entry.scale;
+                  if (amount)
+                    entry.element.scrollBy({ top: amount, behavior: "instant" });
+                  shift = inner;
                 }
                 const target = element.getBoundingClientRect();
                 let top = 0, bottom = innerHeight;
@@ -22186,9 +22208,11 @@ var probeList3 = [
       const findings = await acrossViewports2(page, mode, [{ width: 320 }, { width: 375 }], async (label) => {
         const outcome = await scope.evaluate((root) => {
           const name = (element) => `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
+          const paintedScale = (element, box) => element instanceof HTMLElement && element.offsetWidth ? box.width / element.offsetWidth : 1;
+          const clientRight = (element, box = element.getBoundingClientRect()) => box.left + (element.clientLeft + element.clientWidth) * paintedScale(element, box);
           const contentRight = (element) => {
             let max = -Infinity;
-            const parentRight = element.getBoundingClientRect().left + element.clientLeft + element.clientWidth;
+            const parentRight = clientRight(element);
             let scrollportRight = window.innerWidth;
             for (let ancestor = element.parentElement;ancestor; ancestor = ancestor.parentElement) {
               const style = getComputedStyle(ancestor);
@@ -22196,7 +22220,7 @@ var probeList3 = [
                 continue;
               if (["hidden", "clip", "auto", "scroll"].includes(style.overflowX)) {
                 const box = ancestor.getBoundingClientRect();
-                scrollportRight = Math.min(scrollportRight, box.left + ancestor.clientLeft + ancestor.clientWidth);
+                scrollportRight = Math.min(scrollportRight, clientRight(ancestor, box));
               }
             }
             const visit = (node, clipRight = Infinity, bleed = 0) => {
@@ -22221,14 +22245,15 @@ var probeList3 = [
               const transparent = style.backgroundColor === "rgba(0, 0, 0, 0)" && style.backgroundImage === "none" && style.borderLeftStyle === "none" && style.borderRightStyle === "none" && style.boxShadow === "none";
               const clips = style.display !== "inline" && style.display !== "contents" && style.overflowX !== "visible";
               const branch = node.childNodes.length > 0 && !node.matches("img,svg,video,canvas,picture,input,select,textarea");
-              const edgeBleed = branch && transparent && marginLeft < 0 && Math.abs(marginLeft - marginRight) < 0.01 && rect.right <= Math.min(scrollportRight, parentRight - marginRight) + 1 && rect.left >= element.getBoundingClientRect().left + marginLeft - 1 && (!clips || node.scrollWidth <= node.clientWidth + 1);
+              const scale = paintedScale(node, rect);
+              const edgeBleed = branch && transparent && marginLeft < 0 && Math.abs(marginLeft - marginRight) < 0.01 && rect.right <= Math.min(scrollportRight, parentRight - marginRight * scale) + 1 && rect.left >= element.getBoundingClientRect().left + marginLeft * scale - 1 && (!clips || node.scrollWidth <= node.clientWidth + 1);
               if (edgeBleed) {
-                const limit = clips ? Math.min(clipRight, rect.left + node.clientLeft + node.clientWidth) : clipRight;
+                const limit = clips ? Math.min(clipRight, clientRight(node, rect)) : clipRight;
                 for (const child of node.childNodes)
-                  visit(child, limit, -marginRight);
+                  visit(child, limit, -marginRight * scale);
                 return;
               }
-              const insetBleed = bleed > 0 && transparent && branch && !clips && rect.right <= Math.min(scrollportRight, parentRight + bleed) + 1 && (!node.matches('a,button,[role="button"]') || paddingLeft >= bleed && paddingRight >= bleed);
+              const insetBleed = bleed > 0 && transparent && branch && !clips && rect.right <= Math.min(scrollportRight, parentRight + bleed) + 1 && (!node.matches('a,button,[role="button"]') || paddingLeft * scale >= bleed && paddingRight * scale >= bleed);
               if (insetBleed) {
                 for (const child of node.childNodes)
                   visit(child, clipRight, bleed);
@@ -22236,7 +22261,7 @@ var probeList3 = [
               }
               const compensated = node instanceof HTMLElement && clips && paddingRight > 0 && Math.abs(parseFloat(style.marginRight) + paddingRight) < 0.01 && Math.abs(parseFloat(style.marginLeft) + paddingLeft) < 0.01 && style.backgroundColor === "rgba(0, 0, 0, 0)" && style.backgroundImage === "none" && style.borderRightStyle === "none" && style.boxShadow === "none";
               if (compensated) {
-                const limit = Math.min(clipRight, rect.left + node.clientLeft + node.clientWidth);
+                const limit = Math.min(clipRight, clientRight(node, rect));
                 for (const child of node.childNodes)
                   visit(child, limit);
                 return;
@@ -22286,7 +22311,7 @@ var probeList3 = [
             containers++;
             if (element.scrollWidth <= element.clientWidth + 1)
               continue;
-            const limit = rect.left + element.clientLeft + element.clientWidth;
+            const limit = clientRight(element, rect);
             const right = contentRight(element);
             if (right > limit + 1 && !visuallyHidden(element)) {
               findings.push({

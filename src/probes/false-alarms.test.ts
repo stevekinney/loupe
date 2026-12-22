@@ -64,6 +64,12 @@ async function runProbe(html: string, submitFirst: boolean, id = "UI-050", scope
 
 const insetList = (rows: string) => `<!doctype html><ul style="margin:0;padding:0;list-style:none">${rows}</ul>`;
 
+test("UI-001 compares a transformed container and its contents on the same scale", async () => {
+  const scaled = (width: number) => `<div style="transform-origin:top left;transform:scale(0.5);width:120px"><span style="display:block;width:${width}px">Title</span></div>`;
+  expect((await runProbe(scaled(180), false, "UI-001")).status).toBe("fail");
+  expect((await runProbe(scaled(120), false, "UI-001")).status).toBe("pass");
+});
+
 test("UI-001 measures text inside balanced edge-to-edge rows", async () => {
   const list = (text: string, margin = "-16px") => `<section style="width:273px;margin:0 16px"><div style="margin-inline:${margin}"><ul style="padding:0;list-style:none;margin:0"><li><a href="#" style="display:block;padding-inline:16px">${text}</a></li></ul></div></section>`;
   expect((await runProbe(list("Short label"), false, "UI-001")).status).toBe("pass");
@@ -207,6 +213,10 @@ test("UI-226 measures every visible child and ignores unconstrained auto contain
 test("UI-015 detects visible text intersecting adjacent list items", async () => {
   const rows = (height: number, extra = "") => `<ul style="padding:0;list-style:none"><li style="height:${height}px"><div>First item</div><div>Schedule details</div></li><li><div>Second item</div><div>More details</div></li></ul>${extra}`;
   expect((await runProbe(rows(25), false, "UI-015")).status).toBe("fail");
+  const scaled = (scale: number, height: number) =>
+    rows(25, `<style>ul{font:16px/18px sans-serif;overflow:hidden;height:${height}px;transform:scale(${scale});transform-origin:top left}</style>`);
+  expect((await runProbe(scaled(2, 40), false, "UI-015")).status).toBe("fail");
+  expect((await runProbe(scaled(0.5, 24), false, "UI-015")).status).toBe("pass");
   const inline = rows(25).replace("Schedule details", '<span style="overflow:hidden">Schedule details</span>');
   expect((await runProbe(inline, false, "UI-015")).status).toBe("fail");
   expect((await runProbe(rows(40), false, "UI-015")).status).toBe("pass");

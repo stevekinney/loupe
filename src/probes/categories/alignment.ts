@@ -763,8 +763,18 @@ export const probes: Probe[] = [
                     const style = getComputedStyle(ancestor);
                     if (style.display === "contents" || style.display === "inline") continue;
                     const clip = ancestor.getBoundingClientRect();
-                    if (["hidden", "clip", "auto", "scroll"].includes(style.overflowX)) { left = Math.max(left, clip.left + ancestor.clientLeft); right = Math.min(right, clip.left + ancestor.clientLeft + ancestor.clientWidth); }
-                    if (["hidden", "clip", "auto", "scroll"].includes(style.overflowY)) { top = Math.max(top, clip.top + ancestor.clientTop); bottom = Math.min(bottom, clip.top + ancestor.clientTop + ancestor.clientHeight); }
+                    if (["hidden", "clip", "auto", "scroll"].includes(style.overflowX)) {
+                      const scale = ancestor instanceof HTMLElement && ancestor.offsetWidth ? clip.width / ancestor.offsetWidth : 1;
+                      const start = clip.left + ancestor.clientLeft * scale;
+                      left = Math.max(left, start);
+                      right = Math.min(right, start + ancestor.clientWidth * scale);
+                    }
+                    if (["hidden", "clip", "auto", "scroll"].includes(style.overflowY)) {
+                      const scale = ancestor instanceof HTMLElement && ancestor.offsetHeight ? clip.height / ancestor.offsetHeight : 1;
+                      const start = clip.top + ancestor.clientTop * scale;
+                      top = Math.max(top, start);
+                      bottom = Math.min(bottom, start + ancestor.clientHeight * scale);
+                    }
                   }
                   if (right > left && bottom > top) rects.push({ left, right, top, bottom });
                 }

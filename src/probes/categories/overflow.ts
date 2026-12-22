@@ -257,17 +257,21 @@ const probeList: Probe[] = [
           const outcome = await scope.evaluate((root) => {
             const name = (element: Element) =>
               `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
+            const paintedScale = (element: Element, box: DOMRect) =>
+              element instanceof HTMLElement && element.offsetWidth ? box.width / element.offsetWidth : 1;
+            const clientRight = (element: Element, box = element.getBoundingClientRect()) =>
+              box.left + (element.clientLeft + element.clientWidth) * paintedScale(element, box);
             /** The right edge of the content that flows inside `element`, ignoring out-of-flow children such as badges and menus. */
             const contentRight = (element: HTMLElement) => {
               let max = -Infinity;
-              const parentRight = element.getBoundingClientRect().left + element.clientLeft + element.clientWidth;
+              const parentRight = clientRight(element);
               let scrollportRight = window.innerWidth;
               for (let ancestor: Element | null = element.parentElement; ancestor; ancestor = ancestor.parentElement) {
                 const style = getComputedStyle(ancestor);
                 if (style.display === "inline" || style.display === "contents") continue;
                 if (["hidden", "clip", "auto", "scroll"].includes(style.overflowX)) {
                   const box = ancestor.getBoundingClientRect();
-                  scrollportRight = Math.min(scrollportRight, box.left + ancestor.clientLeft + ancestor.clientWidth);
+                  scrollportRight = Math.min(scrollportRight, clientRight(ancestor, box));
                 }
               }
               const visit = (node: Node, clipRight = Infinity, bleed = 0) => {
@@ -298,18 +302,19 @@ const probeList: Probe[] = [
                 const branch = node.childNodes.length > 0 && !node.matches('img,svg,video,canvas,picture,input,select,textarea');
                 // Balanced list gutters can overlap the padding of a scrollport. Still
                 // inspect the rows, and count any content lost at the list's own edge.
+                const scale = paintedScale(node, rect);
                 const edgeBleed = branch && transparent && marginLeft < 0 &&
                   Math.abs(marginLeft - marginRight) < 0.01 &&
-                  rect.right <= Math.min(scrollportRight, parentRight - marginRight) + 1 &&
-                  rect.left >= element.getBoundingClientRect().left + marginLeft - 1 &&
+                  rect.right <= Math.min(scrollportRight, parentRight - marginRight * scale) + 1 &&
+                  rect.left >= element.getBoundingClientRect().left + marginLeft * scale - 1 &&
                   (!clips || node.scrollWidth <= node.clientWidth + 1);
                 if (edgeBleed) {
-                  const limit = clips ? Math.min(clipRight, rect.left + node.clientLeft + node.clientWidth) : clipRight;
-                  for (const child of node.childNodes) visit(child, limit, -marginRight);
+                  const limit = clips ? Math.min(clipRight, clientRight(node, rect)) : clipRight;
+                  for (const child of node.childNodes) visit(child, limit, -marginRight * scale);
                   return;
                 }
                 const insetBleed = bleed > 0 && transparent && branch && !clips && rect.right <= Math.min(scrollportRight, parentRight + bleed) + 1 &&
-                  (!node.matches('a,button,[role="button"]') || (paddingLeft >= bleed && paddingRight >= bleed));
+                  (!node.matches('a,button,[role="button"]') || (paddingLeft * scale >= bleed && paddingRight * scale >= bleed));
                 if (insetBleed) {
                   for (const child of node.childNodes) visit(child, clipRight, bleed);
                   return;
@@ -322,7 +327,7 @@ const probeList: Probe[] = [
                 if (compensated) {
                   // Only the transparent, compensated padding is empty. Measure
                   // the visible descendants within the clipping edge instead.
-                  const limit = Math.min(clipRight, rect.left + node.clientLeft + node.clientWidth);
+                  const limit = Math.min(clipRight, clientRight(node, rect));
                   for (const child of node.childNodes) visit(child, limit);
                   return;
                 }
@@ -383,8 +388,7 @@ const probeList: Probe[] = [
               if (rect.width <= 2 || rect.height <= 2) continue;
               containers++;
               if (element.scrollWidth <= element.clientWidth + 1) continue;
-              const limit =
-                rect.left + element.clientLeft + element.clientWidth;
+              const limit = clientRight(element, rect);
               const right = contentRight(element);
               if (right > limit + 1 && !visuallyHidden(element)) {
                 findings.push({

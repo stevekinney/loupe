@@ -57,6 +57,15 @@ test("UI-105 measures scaled clipping in viewport pixels and scrolls in layout p
     expect((await run("UI-105", scaled(scale, "auto", 200))).status).toBe("pass");
 });
 
+test("UI-105 uses the visible part of an oversized inner scrollport", async () => {
+  const clipped = (tail: number, overflow = "hidden") =>
+    drawer(`position:fixed;top:0;left:8px;width:200px;height:100px;overflow:${overflow}`,
+      `<div style="height:200px;overflow:auto"><div style="height:120px"></div><button style="display:block;height:20px">Accept</button><div style="height:${tail}px"></div></div>`);
+  expect((await run("UI-105", clipped(200))).status).toBe("pass");
+  expect((await run("UI-105", clipped(90))).status).toBe("fail");
+  expect((await run("UI-105", clipped(0, "auto"))).status).toBe("pass");
+});
+
 test("UI-105 requires enough scroll travel for dialog links and buttons", async () => {
   const clipped = drawer("position:fixed;top:50px;height:240px;width:280px;overflow:auto", '<div style="height:208px"></div><a href="#" style="display:block;height:20px">Footer</a><div style="height:14px"></div>');
   const result = await run("UI-105", clipped);

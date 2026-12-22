@@ -782,7 +782,6 @@ const probeList: Probe[] = [
             // Reachable by scrolling: the element sits in a scrollable box inside the dialog, or the dialog itself
             // sits in a scrollable fixed overlay (the pattern where the overlay, not the dialog, scrolls).
             const reachable = (element: Element, checkBottomOnly = false) => {
-              const saved: { element: Element; top: number }[] = [];
               // Chromium exposes a positioned box's containing block as its offset
               // parent (null for the viewport). Intervening wrappers can
               // neither scroll nor clip it. Use the same chain for both reads.
@@ -804,20 +803,39 @@ const probeList: Probe[] = [
                 const top = rect.top + current.clientTop * scale;
                 return { top, bottom: top + current.clientHeight * scale, scale };
               };
+              const initial = element.getBoundingClientRect();
+              const start = checkBottomOnly ? initial.bottom : initial.top;
+              // Track how far the target can move upward while remaining
+              // inside every inner clip. A scroller adds travel, then its
+              // client area and all outer clips constrain that travel.
+              const saved: { element: Element; top: number; scale: number; low: number; high: number }[] = [];
+              let low = 0, high = 0;
+              for (const current of ancestors) {
+                const style = getComputedStyle(current);
+                if (style.display === "inline" || style.display === "contents") continue;
+                if (!["auto", "scroll", "hidden", "clip"].includes(style.overflowY)) continue;
+                const { top, bottom, scale } = verticalBounds(current);
+                if (["auto", "scroll"].includes(style.overflowY)) {
+                  saved.push({ element: current, top: current.scrollTop, scale, low, high });
+                  low -= current.scrollTop * scale;
+                  high += (current.scrollHeight - current.clientHeight - current.scrollTop) * scale;
+                }
+                low = Math.max(low, initial.bottom - bottom);
+                high = Math.min(high, start - top);
+                if (low > high + 0.5) return false;
+              }
+              low = Math.max(low, initial.bottom - innerHeight);
+              high = Math.min(high, start);
+              if (low > high + 0.5) return false;
               try {
-                for (const current of ancestors) {
-                  const style = getComputedStyle(current);
-                  if (style.display === "inline" || style.display === "contents") continue;
-                  if (!["auto", "scroll"].includes(style.overflowY)) continue;
-                  saved.push({ element: current, top: current.scrollTop });
-                  const target = element.getBoundingClientRect();
-                  // Align inside each scrollport in its own coordinates. An outer scroller
-                  // can still move this entire box into the viewport.
-                  const { top, bottom, scale } = verticalBounds(current);
-                  if (target.bottom > bottom)
-                    current.scrollBy({ top: (target.bottom - bottom) / scale, behavior: "instant" });
-                  else if (target.top < top && !checkBottomOnly)
-                    current.scrollBy({ top: (target.top - top) / scale, behavior: "instant" });
+                // Work back from the viewport to distribute movement across
+                // nested scrollports. Verify actual geometry after scrolling.
+                let shift = low <= 0 && high >= 0 ? 0 : (low + high) / 2;
+                for (const entry of saved.toReversed()) {
+                  const inner = Math.max(entry.low, Math.min(shift, entry.high));
+                  const amount = (shift - inner) / entry.scale;
+                  if (amount) entry.element.scrollBy({ top: amount, behavior: "instant" });
+                  shift = inner;
                 }
                 const target = element.getBoundingClientRect();
                 let top = 0, bottom = innerHeight;
