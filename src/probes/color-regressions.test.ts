@@ -186,3 +186,26 @@ test("UI-032 composites gradient text fill before element and ancestor opacity",
   expect((await runProbe(sample("0.6", "0.6", "black"), "UI-032")).status).toBe("fail");
   expect((await runProbe(sample("0.9", "0.9"), "UI-032")).status).toBe("pass");
 });
+
+test("UI-032 measures clipped fallback color as ink and restores the original paint", async () => {
+  const page = await browser.newPage();
+  try {
+    const probe = allProbes.find(candidate => candidate.id === "UI-032")!;
+    for (const [fallback, image, status] of [
+      ["black", "linear-gradient(black,black)", "pass"],
+      ["black", "linear-gradient(transparent,transparent)", "pass"],
+      ["white", "linear-gradient(transparent,transparent)", "fail"],
+      ["black", "none", "pass"],
+    ] as const) {
+      await page.setContent(`<div style="color:transparent;background:${fallback} ${image} !important;background-clip:text !important"><div id="scope"><span>Text over white</span></div></div>`);
+      const owner = page.locator("body > div");
+      const paint = () => owner.evaluate(el => [getComputedStyle(el).backgroundColor, getComputedStyle(el).backgroundImage, el.style.getPropertyPriority("background-color")]);
+      const before = await paint();
+      const result = await probe.run({ page, scope: page.locator("#scope"), mode: "fixture", stepped: false });
+      expect(result.status).toBe(status);
+      expect(await paint()).toEqual(before);
+    }
+  } finally {
+    await page.close();
+  }
+});

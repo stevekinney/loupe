@@ -9603,13 +9603,13 @@ async function measureTextOverImage(page, scope) {
           return 0;
         const value = style.backgroundImage;
         const textPaint = style.backgroundClip === "text" || style.getPropertyValue("-webkit-background-clip") === "text";
-        if (value === "none")
-          continue;
         if (textPaint) {
           if (ancestor !== element)
             inheritedTextPaint = true;
           continue;
         }
+        if (value === "none")
+          continue;
         if (value.includes("url("))
           image = true;
         else
@@ -9643,6 +9643,7 @@ async function measureTextOverImage(page, scope) {
       const style = getComputedStyle(element);
       const own = [...element.childNodes].find((child) => child.nodeType === Node.TEXT_NODE && (child.textContent ?? "").trim() !== "");
       let paint = style.backgroundImage;
+      let fallback = style.backgroundColor;
       let depth = 0;
       let gradientText = style.backgroundClip === "text" || style.getPropertyValue("-webkit-background-clip") === "text";
       if (!gradientText) {
@@ -9650,8 +9651,9 @@ async function measureTextOverImage(page, scope) {
           depth++;
           const ownerStyle = getComputedStyle(owner);
           const textPaint = ownerStyle.backgroundClip === "text" || ownerStyle.getPropertyValue("-webkit-background-clip") === "text";
-          if (textPaint && ownerStyle.backgroundImage !== "none") {
+          if (textPaint) {
             paint = ownerStyle.backgroundImage;
+            fallback = ownerStyle.backgroundColor;
             gradientText = true;
             break;
           }
@@ -9661,6 +9663,7 @@ async function measureTextOverImage(page, scope) {
         index,
         color: style.getPropertyValue("-webkit-text-fill-color") || style.color,
         paint,
+        fallback,
         depth,
         gradientText,
         size: parseFloat(style.fontSize),
@@ -9675,7 +9678,7 @@ async function measureTextOverImage(page, scope) {
   let unmeasured = false;
   await scope.evaluate((root, candidates) => {
     const saved = [];
-    const properties = ["color", "-webkit-text-fill-color", "text-shadow", "background-image"];
+    const properties = ["color", "-webkit-text-fill-color", "text-shadow", "background-image", "background-color"];
     const elements = new Set([root, ...root.querySelectorAll("*")]);
     for (const { gradientText, index, depth } of candidates) {
       if (!gradientText)
@@ -9698,6 +9701,7 @@ async function measureTextOverImage(page, scope) {
       ]);
       if (getComputedStyle(element).backgroundClip === "text") {
         element.style.setProperty("background-image", "none", "important");
+        element.style.setProperty("background-color", "transparent", "important");
       }
       if (!root.contains(element))
         continue;
@@ -9768,16 +9772,16 @@ async function measureTextOverImage(page, scope) {
       }
       if (candidate.gradientText) {
         const element = scope.locator(`[data-loupe-text="${candidate.index}"]`);
-        const saved = await element.evaluate((text, { paint, depth, color }) => {
+        const saved = await element.evaluate((text, { paint, fallback, depth, color }) => {
           let owner = text;
           for (let i = 0;owner && i < depth; i++)
             owner = owner.parentElement;
-          if (!owner || paint === "none")
+          if (!owner)
             return null;
           const previous = { owner: owner.style.cssText, text: text.style.cssText };
           owner.style.setProperty("transition", "none", "important");
           owner.style.setProperty("background-clip", "border-box", "important");
-          owner.style.setProperty("background-color", "transparent", "important");
+          owner.style.setProperty("background-color", fallback, "important");
           owner.style.setProperty("background-image", paint, "important");
           text.style.setProperty("transition", "none", "important");
           text.style.setProperty("box-shadow", `inset 0 0 0 100vmax ${color}`, "important");
@@ -9887,7 +9891,7 @@ async function measureTextOverImage(page, scope) {
   } finally {
     await scope.evaluate((root) => {
       const holder = window;
-      const properties = ["color", "-webkit-text-fill-color", "text-shadow", "background-image"];
+      const properties = ["color", "-webkit-text-fill-color", "text-shadow", "background-image", "background-color"];
       for (const [element, values] of holder.__loupeSaved ?? []) {
         properties.forEach((property, index) => {
           const value = values[index * 2] ?? "";

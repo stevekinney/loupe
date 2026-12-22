@@ -45,11 +45,11 @@ async function measureTextOverImage(
         const textPaint =
           style.backgroundClip === "text" ||
           style.getPropertyValue("-webkit-background-clip") === "text";
-        if (value === "none") continue;
         if (textPaint) {
           if (ancestor !== element) inheritedTextPaint = true;
           continue;
         }
+        if (value === "none") continue;
         if (value.includes("url(")) image = true;
         else gradient = true;
       }
@@ -93,6 +93,7 @@ async function measureTextOverImage(
           (child.textContent ?? "").trim() !== "",
       );
       let paint = style.backgroundImage;
+      let fallback = style.backgroundColor;
       let depth = 0;
       let gradientText =
         style.backgroundClip === "text" ||
@@ -104,8 +105,9 @@ async function measureTextOverImage(
           const textPaint =
             ownerStyle.backgroundClip === "text" ||
             ownerStyle.getPropertyValue("-webkit-background-clip") === "text";
-          if (textPaint && ownerStyle.backgroundImage !== "none") {
+          if (textPaint) {
             paint = ownerStyle.backgroundImage;
+            fallback = ownerStyle.backgroundColor;
             gradientText = true;
             break;
           }
@@ -114,7 +116,7 @@ async function measureTextOverImage(
       return {
         index,
         color: style.getPropertyValue("-webkit-text-fill-color") || style.color,
-        paint, depth,
+        paint, fallback, depth,
         gradientText,
         size: parseFloat(style.fontSize),
         weight: parseInt(style.fontWeight, 10) || 400,
@@ -129,7 +131,7 @@ async function measureTextOverImage(
   // Make every piece of text under the scope transparent so the screenshot shows only what is behind it.
   await scope.evaluate((root, candidates) => {
     const saved: [HTMLElement, string[]][] = [];
-    const properties = ["color", "-webkit-text-fill-color", "text-shadow", "background-image"];
+    const properties = ["color", "-webkit-text-fill-color", "text-shadow", "background-image", "background-color"];
     const elements = new Set([root as HTMLElement, ...root.querySelectorAll<HTMLElement>("*")]);
     // A scoped descendant may inherit its gradient from outside the selection.
     // The baseline needs that paint removed too, or it contains the glyphs.
@@ -149,7 +151,9 @@ async function measureTextOverImage(
         ]),
       ]);
       if (getComputedStyle(element).backgroundClip === "text") {
+        // Both the image and its fallback color are clipped to glyphs.
         element.style.setProperty("background-image", "none", "important");
+        element.style.setProperty("background-color", "transparent", "important");
       }
       if (!root.contains(element)) continue;
       element.style.setProperty("color", "transparent", "important");
@@ -235,14 +239,14 @@ async function measureTextOverImage(
         // Ask the browser to paint the gradient over the same pixels without
         // its glyph mask. Endpoints alone miss low-contrast interpolated colors.
         const element = scope.locator(`[data-loupe-text="${candidate.index}"]`);
-        const saved = await element.evaluate((text, { paint, depth, color }) => {
+        const saved = await element.evaluate((text, { paint, fallback, depth, color }) => {
           let owner: HTMLElement | null = text as HTMLElement;
           for (let i = 0; owner && i < depth; i++) owner = owner.parentElement;
-          if (!owner || paint === "none") return null;
+          if (!owner) return null;
           const previous = { owner: owner.style.cssText, text: text.style.cssText };
           owner.style.setProperty("transition", "none", "important");
           owner.style.setProperty("background-clip", "border-box", "important");
-          owner.style.setProperty("background-color", "transparent", "important");
+          owner.style.setProperty("background-color", fallback, "important");
           owner.style.setProperty("background-image", paint, "important");
           // Paint the fill above the gradient but inside the text element's
           // compositing group. The browser applies fill alpha, then the element
@@ -367,7 +371,7 @@ async function measureTextOverImage(
       const holder = window as unknown as {
         __loupeSaved?: [HTMLElement, string[]][];
       };
-      const properties = ["color", "-webkit-text-fill-color", "text-shadow", "background-image"];
+      const properties = ["color", "-webkit-text-fill-color", "text-shadow", "background-image", "background-color"];
       for (const [element, values] of holder.__loupeSaved ?? []) {
         properties.forEach((property, index) => {
           const value = values[index * 2] ?? "";
