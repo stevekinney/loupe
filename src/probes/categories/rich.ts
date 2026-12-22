@@ -84,8 +84,9 @@ function acceptedFile(accept: string | null): {
   return { name: "loupe-upload.bin", mimeType: "application/octet-stream" };
 }
 
-// Exclude unrelated writes such as telemetry. A raw File may have a MIME type before
-// Playwright exposes its byte count, and multipart bodies need not include file bytes.
+// Every slice of the synthetic file has the same bytes, even without a
+// Content-Range header. A small event sent with the same MIME does not.
+const uploadByte = 1;
 function carriesFile(request: Request, size: number, mimeType: string) {
   if (!/^(POST|PUT|PATCH)$/.test(request.method())) return false;
   const headers = request.headers();
@@ -96,7 +97,10 @@ function carriesFile(request: Request, size: number, mimeType: string) {
   // A small JSON event about a selected file is not the selected JSON file.
   // Only fall back to MIME when the request size is unavailable.
   const length = body?.length ?? Number(headers["content-length"]);
-  if (Number.isFinite(length)) return length >= size / 2;
+  if (Number.isFinite(length)) {
+    if (length >= size / 2) return true;
+    return !!body?.length && body.every(byte => byte === uploadByte);
+  }
   return type === mimeType || type === "multipart/form-data" ||
     type === "application/octet-stream" || /^(image|video|audio)\//.test(type);
 }
@@ -141,7 +145,7 @@ export const probes: Probe[] = [
           ...file,
           // Large enough to take far longer than the whole check at 50 KB/s (40 seconds), small enough that handing it
           // to the browser costs little of the budget.
-          buffer: Buffer.alloc(size, 1),
+          buffer: Buffer.alloc(size, uploadByte),
         });
         const form = input.locator("xpath=ancestor::form[1]");
         let submit: Locator | null = null;
@@ -397,9 +401,10 @@ export const probes: Probe[] = [
         };
       }
       const uploaded = acceptedFile(await input.getAttribute("accept"));
+      const size = limit + 1;
       const writes: string[] = [];
       const onRequest = (request: Request) => {
-        if (carriesFile(request, limit, uploaded.mimeType))
+        if (carriesFile(request, size, uploaded.mimeType))
           writes.push(`${request.method()} ${request.url()}`);
       };
       page.on("request", onRequest);
@@ -421,7 +426,7 @@ export const probes: Probe[] = [
         const before = await readLines();
         await input.setInputFiles({
           ...uploaded,
-          buffer: Buffer.alloc(limit + 1, 1),
+          buffer: Buffer.alloc(size, uploadByte),
         });
         await settle(page, 1000);
         const after = await readLines();
@@ -1065,6 +1070,10 @@ export const probes: Probe[] = [
       let missed = 0;
       for (let index = 0; index < total; index++) {
         const input = inputs.nth(index);
+        if (!(await input.count())) {
+          missed += total - index;
+          break;
+        }
         await input.scrollIntoViewIfNeeded();
         await input.focus();
         const box = await input.boundingBox();
@@ -1086,18 +1095,27 @@ export const probes: Probe[] = [
             field.removeEventListener("wheel", wheel, true);
             field.removeEventListener("input", check, true);
             field.removeEventListener("change", check, true);
-            return { reached, changed };
+            return { initial, reached, changed };
           };
         });
         const element = await describeElement(input);
         await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
         await page.mouse.wheel(0, 100);
         await settle(page, 120);
-        await input.blur();
-        const { changed, reached } = await observe.evaluate(finish => finish());
+        // A wheel or blur handler may replace the node. Read the live locator at
+        // both boundaries while the listener catches transient edits on the original.
+        const beforeBlur = await input.evaluateAll(matches => {
+          const current = matches[0] as HTMLInputElement | undefined;
+          const value = current?.value;
+          current?.blur();
+          return value;
+        });
+        const afterBlur = await input.evaluateAll(matches => (matches[0] as HTMLInputElement | undefined)?.value);
+        const { initial, changed, reached } = await observe.evaluate(finish => finish());
         await observe.dispose();
-        if (changed) findings.push({ message: "The value changed during a wheel event or blur on a focused number field.", element });
-        if (!reached) missed++;
+        if (changed || [beforeBlur, afterBlur].some(value => value !== undefined && value !== initial))
+          findings.push({ message: "The value changed during a wheel event or blur on a focused number field.", element });
+        if (!reached || beforeBlur === undefined || afterBlur === undefined) missed++;
       }
       if (missed && !findings.length) return { status: "not-verified", reason: `Could not focus or deliver a wheel event to ${missed} number field(s).` };
       return result(findings);

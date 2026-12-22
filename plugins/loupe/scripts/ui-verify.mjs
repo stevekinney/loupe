@@ -24408,6 +24408,7 @@ function acceptedFile(accept) {
   }
   return { name: "loupe-upload.bin", mimeType: "application/octet-stream" };
 }
+var uploadByte = 1;
 function carriesFile(request, size, mimeType) {
   if (!/^(POST|PUT|PATCH)$/.test(request.method()))
     return false;
@@ -24419,8 +24420,11 @@ function carriesFile(request, size, mimeType) {
   if (headers["content-range"]?.endsWith(`/${size}`))
     return true;
   const length = body?.length ?? Number(headers["content-length"]);
-  if (Number.isFinite(length))
-    return length >= size / 2;
+  if (Number.isFinite(length)) {
+    if (length >= size / 2)
+      return true;
+    return !!body?.length && body.every((byte) => byte === uploadByte);
+  }
   return type === mimeType || type === "multipart/form-data" || type === "application/octet-stream" || /^(image|video|audio)\//.test(type);
 }
 var describeElement = (element) => element.evaluate((node) => {
@@ -24459,7 +24463,7 @@ var probes21 = [
         });
         await input.setInputFiles({
           ...file,
-          buffer: Buffer.alloc(size, 1)
+          buffer: Buffer.alloc(size, uploadByte)
         });
         const form = input.locator("xpath=ancestor::form[1]");
         let submit = null;
@@ -24646,9 +24650,10 @@ var probes21 = [
         };
       }
       const uploaded = acceptedFile(await input.getAttribute("accept"));
+      const size = limit + 1;
       const writes = [];
       const onRequest = (request) => {
-        if (carriesFile(request, limit, uploaded.mimeType))
+        if (carriesFile(request, size, uploaded.mimeType))
           writes.push(`${request.method()} ${request.url()}`);
       };
       page.on("request", onRequest);
@@ -24663,7 +24668,7 @@ var probes21 = [
         const before = await readLines();
         await input.setInputFiles({
           ...uploaded,
-          buffer: Buffer.alloc(limit + 1, 1)
+          buffer: Buffer.alloc(size, uploadByte)
         });
         await settle8(page, 1000);
         const after = await readLines();
@@ -25102,6 +25107,10 @@ var probes21 = [
       let missed = 0;
       for (let index = 0;index < total; index++) {
         const input = inputs.nth(index);
+        if (!await input.count()) {
+          missed += total - index;
+          break;
+        }
         await input.scrollIntoViewIfNeeded();
         await input.focus();
         const box = await input.boundingBox();
@@ -25128,19 +25137,25 @@ var probes21 = [
             field.removeEventListener("wheel", wheel, true);
             field.removeEventListener("input", check, true);
             field.removeEventListener("change", check, true);
-            return { reached, changed };
+            return { initial, reached, changed };
           };
         });
         const element = await describeElement(input);
         await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
         await page.mouse.wheel(0, 100);
         await settle8(page, 120);
-        await input.blur();
-        const { changed, reached } = await observe.evaluate((finish) => finish());
+        const beforeBlur = await input.evaluateAll((matches) => {
+          const current = matches[0];
+          const value = current?.value;
+          current?.blur();
+          return value;
+        });
+        const afterBlur = await input.evaluateAll((matches) => matches[0]?.value);
+        const { initial, changed, reached } = await observe.evaluate((finish) => finish());
         await observe.dispose();
-        if (changed)
+        if (changed || [beforeBlur, afterBlur].some((value) => value !== undefined && value !== initial))
           findings.push({ message: "The value changed during a wheel event or blur on a focused number field.", element });
-        if (!reached)
+        if (!reached || beforeBlur === undefined || afterBlur === undefined)
           missed++;
       }
       if (missed && !findings.length)
