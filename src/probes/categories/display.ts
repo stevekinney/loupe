@@ -1496,9 +1496,10 @@ export const probes: Probe[] = [
                 // silently measure the ellipsis at its default 10px.
                 context.font = computed.font ||
                   `${computed.fontStyle} ${computed.fontWeight} ${computed.fontSize} ${computed.fontFamily}`;
-                const ellipsis = context.measureText("…").width;
-                const left = box.left + parseFloat(computed.borderLeftWidth) + parseFloat(computed.paddingLeft);
-                const right = box.right - parseFloat(computed.borderRightWidth) - parseFloat(computed.paddingRight);
+                const scale = element.offsetWidth ? box.width / element.offsetWidth : 1;
+                const ellipsis = context.measureText("…").width * scale;
+                const left = box.left + (parseFloat(computed.borderLeftWidth) + parseFloat(computed.paddingLeft)) * scale;
+                const right = box.right - (parseFloat(computed.borderRightWidth) + parseFloat(computed.paddingRight)) * scale;
                 const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
                 let visible = 0;
                 for (let node = walker.nextNode(); node && visible < 2; node = walker.nextNode()) {

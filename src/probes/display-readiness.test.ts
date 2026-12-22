@@ -85,6 +85,13 @@ test("UI-223 detects newly unreadable nested navigation labels while preserving 
     nav span { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
   </style><nav><a href="#"><span>${label}</span></a></nav>`;
   expect((await measure("UI-223", navigation(50, "Reviews"))).status).toBe("fail");
+  const scaled = (scale: number, width: number) => navigation(width, "Home")
+    .replace("12px/1.2 sans-serif", "10px/1.2 monospace")
+    .replace("<nav>", `<nav style="transform-origin:top left;transform:scale(${scale})">`);
+  for (const scale of [0.5, 1, 2]) {
+    expect((await measure("UI-223", scaled(scale, 32))).status).toBe("fail");
+    expect((await measure("UI-223", scaled(scale, 40))).status).toBe("pass");
+  }
   const tabular = navigation(56, "Reviews").replace("12px/1.2 sans-serif", "13px/1.3 system-ui; font-variant-numeric: tabular-nums");
   expect((await measure("UI-223", tabular)).status).toBe("fail");
   expect((await measure("UI-223", navigation(120, "Reviews"))).status).toBe("pass");

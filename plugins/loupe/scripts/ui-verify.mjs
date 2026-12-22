@@ -10209,7 +10209,8 @@ var probes4 = [
               continue;
             const surround = opaqueSurface(element.parentElement);
             if (surround !== null && surround < 0.18) {
-              const box = element.getBoundingClientRect();
+              const box = bounds;
+              const layoutWidth = element instanceof HTMLElement ? element.offsetWidth : box.width;
               const link = element.closest("a[href]");
               const linkText = !link || (() => {
                 const walker = document.createTreeWalker(link, NodeFilter.SHOW_TEXT);
@@ -10227,12 +10228,12 @@ var probes4 = [
               const chart = element.parentElement;
               if (chart?.matches('span[role="img"][aria-label]') && chart.getAttribute("aria-label")?.trim() && element.matches("span:empty:not([tabindex], [role], [contenteditable], [onclick])")) {
                 const track = chart.getBoundingClientRect();
-                if (track.height > 0 && track.height <= parseFloat(style.fontSize) && track.width > track.height && box.width > 0 && box.left >= track.left && box.right <= track.right && box.top === track.top && box.bottom === track.bottom) {
+                if (track.height > 0 && chart instanceof HTMLElement && chart.offsetHeight <= parseFloat(style.fontSize) && track.width > track.height && box.width > 0 && box.left >= track.left && box.right <= track.right && box.top === track.top && box.bottom === track.bottom) {
                   indicators++;
                   continue;
                 }
               }
-              if (element.matches('span[aria-hidden="true"]:empty') && linkText && !element.matches('[role="button"], [tabindex]') && (element.parentElement?.matches('[role="img"][aria-label]') || !element.closest('button, input, select, textarea, [role="button"], [tabindex]:not([role="tabpanel"])')) && box.width > 0 && box.width === box.height && box.width <= parseFloat(style.fontSize) && [style.borderTopLeftRadius, style.borderTopRightRadius, style.borderBottomLeftRadius, style.borderBottomRightRadius].every((radius) => radius.endsWith("%") ? parseFloat(radius) >= 50 : parseFloat(radius) >= box.width / 2)) {
+              if (element.matches('span[aria-hidden="true"]:empty') && linkText && !element.matches('[role="button"], [tabindex]') && (element.parentElement?.matches('[role="img"][aria-label]') || !element.closest('button, input, select, textarea, [role="button"], [tabindex]:not([role="tabpanel"])')) && box.width > 0 && box.width === box.height && layoutWidth <= parseFloat(style.fontSize) && [style.borderTopLeftRadius, style.borderTopRightRadius, style.borderBottomLeftRadius, style.borderBottomRightRadius].every((radius) => radius.endsWith("%") ? parseFloat(radius) >= 50 : parseFloat(radius) >= layoutWidth / 2)) {
                 indicators++;
                 continue;
               }
@@ -13942,9 +13943,10 @@ var probes8 = [
               const context = canvas.getContext("2d");
               if (context) {
                 context.font = computed.font || `${computed.fontStyle} ${computed.fontWeight} ${computed.fontSize} ${computed.fontFamily}`;
-                const ellipsis = context.measureText("…").width;
-                const left = box.left + parseFloat(computed.borderLeftWidth) + parseFloat(computed.paddingLeft);
-                const right = box.right - parseFloat(computed.borderRightWidth) - parseFloat(computed.paddingRight);
+                const scale = element.offsetWidth ? box.width / element.offsetWidth : 1;
+                const ellipsis = context.measureText("…").width * scale;
+                const left = box.left + (parseFloat(computed.borderLeftWidth) + parseFloat(computed.paddingLeft)) * scale;
+                const right = box.right - (parseFloat(computed.borderRightWidth) + parseFloat(computed.paddingRight)) * scale;
                 const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
                 let visible = 0;
                 for (let node = walker.nextNode();node && visible < 2; node = walker.nextNode()) {

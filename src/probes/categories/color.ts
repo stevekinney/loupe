@@ -674,7 +674,10 @@ export const probes: Probe[] = [
             if (surround !== null && surround < 0.18) {
               // Keep measuring bright dots, but distinguish decorative
               // status marks from the surfaces that hold interactive content.
-              const box = element.getBoundingClientRect();
+              const box = bounds;
+              // Font sizes and corner radii are layout lengths. Compare them with
+              // layout dimensions, retaining painted bounds for shape and containment.
+              const layoutWidth = element instanceof HTMLElement ? element.offsetWidth : box.width;
               const link = element.closest('a[href]');
               const linkText = !link || (() => {
                 const walker = document.createTreeWalker(link, NodeFilter.SHOW_TEXT);
@@ -698,7 +701,7 @@ export const probes: Probe[] = [
               ) {
                 const track = chart.getBoundingClientRect();
                 if (
-                  track.height > 0 && track.height <= parseFloat(style.fontSize) &&
+                  track.height > 0 && chart instanceof HTMLElement && chart.offsetHeight <= parseFloat(style.fontSize) &&
                   track.width > track.height && box.width > 0 &&
                   box.left >= track.left && box.right <= track.right &&
                   box.top === track.top && box.bottom === track.bottom
@@ -713,9 +716,9 @@ export const probes: Probe[] = [
                 !element.matches('[role="button"], [tabindex]') &&
                 (element.parentElement?.matches('[role="img"][aria-label]') ||
                   !element.closest('button, input, select, textarea, [role="button"], [tabindex]:not([role="tabpanel"])')) &&
-                box.width > 0 && box.width === box.height && box.width <= parseFloat(style.fontSize) &&
+                box.width > 0 && box.width === box.height && layoutWidth <= parseFloat(style.fontSize) &&
                 [style.borderTopLeftRadius, style.borderTopRightRadius, style.borderBottomLeftRadius, style.borderBottomRightRadius]
-                  .every(radius => radius.endsWith("%") ? parseFloat(radius) >= 50 : parseFloat(radius) >= box.width / 2)
+                  .every(radius => radius.endsWith("%") ? parseFloat(radius) >= 50 : parseFloat(radius) >= layoutWidth / 2)
               ) {
                 indicators++;
                 continue;
