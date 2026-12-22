@@ -362,6 +362,22 @@ test("UI-013 measures the visible caption past clipped assistive text", async ()
   expect((await measure(choice("clip-path:inset(50% 0 0)"))).status).toBe("fail");
 });
 
+test("UI-013 follows the first caption line past raised markers and a longer second line", async () => {
+  await using page = await browser.newPage();
+  const measure = fixtureProbe(page, "UI-013");
+  for (const caption of [
+    '<sup style="line-height:0">*</sup>Caption',
+    'Caption<sub style="line-height:0">1</sub>',
+    '<span style="position:relative;top:-6px">*</span>Cap<strong>tion</strong>',
+  ]) {
+    const choice = (offset: number) => `<label style="display:flex;align-items:start;gap:8px;width:180px;font:16px/16px sans-serif">
+      <input type="checkbox" style="width:16px;height:16px;flex:none;margin:${offset}px 0 0">
+      <span>${caption}<br>Longer second line</span></label>`;
+    expect((await measure(choice(0))).status).toBe("pass");
+    expect((await measure(choice(8))).status).toBe("fail");
+  }
+});
+
 test("UI-013 handles root-scoped and multi-fragment labels without treating detail as the first line", async () => {
   await using page = await browser.newPage();
   const measure = fixtureProbe(page, "UI-013");

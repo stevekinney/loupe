@@ -691,10 +691,9 @@ export const probes: Probe[] = [
               const nearest = control.closest("label");
               return nearest instanceof HTMLLabelElement && rendered(nearest) ? [nearest] : [];
             };
-            const firstTextLines = (labels: Element[], control: Element) => {
-              const lines: DOMRect[] = [];
+            const firstTextLine = (labels: Element[], control: Element) => {
+              const fragments: DOMRect[] = [];
               for (const label of labels) {
-                const fragments: DOMRect[] = [];
                 const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
                 for (let node = walker.nextNode(); node; node = walker.nextNode()) {
                   if (!node.textContent?.trim() || control.contains(node)) continue;
@@ -704,11 +703,20 @@ export const probes: Probe[] = [
                   range.selectNodeContents(node);
                   fragments.push(...[...range.getClientRects()].filter((rect) => rect.width > 0 && rect.height > 0));
                 }
-                const first = fragments.sort((a, b) => a.top - b.top || a.left - b.left)[0];
-                if (first) lines.push(first);
               }
-              const firstTop = Math.min(...lines.map((line) => line.top));
-              return lines.filter((line) => Math.abs(line.top - firstTop) <= 2);
+              // Raised markers share a line with the caption. Measure the median
+              // text center by painted width, so a footnote cannot set the baseline.
+              const top = fragments.sort((a, b) => a.top - b.top)[0];
+              if (!top) return;
+              const line = fragments.filter(rect =>
+                Math.min(rect.bottom, top.bottom) - rect.top >= Math.min(rect.height, top.height) / 2
+              );
+              const halfway = line.reduce((total, rect) => total + rect.width, 0) / 2;
+              let width = 0;
+              for (const rect of line.sort((a, b) => a.top + a.bottom - b.top - b.bottom)) {
+                width += rect.width;
+                if (width >= halfway) return (rect.top + rect.bottom) / 2;
+              }
             };
             const indicatorFor = (control: Element, labels: Element[]) => {
               if (rendered(control)) return control.getBoundingClientRect();
@@ -729,14 +737,12 @@ export const probes: Probe[] = [
               if (suppressed(control)) continue;
               const labels = labelsFor(control);
               if (!labels.length) continue;
-              const lines = firstTextLines(labels, control);
+              const lineCenter = firstTextLine(labels, control);
               const indicator = indicatorFor(control, labels);
-              if (!lines.length || !indicator) continue;
+              if (lineCenter === undefined || !indicator) continue;
               checked++;
               const indicatorCenter = (indicator.top + indicator.bottom) / 2;
-              const differences = lines.map((line) => Math.abs(indicatorCenter - (line.top + line.bottom) / 2));
-              const difference = Math.max(...differences);
-              const lineCenter = lines[0]!.top + lines[0]!.height / 2;
+              const difference = Math.abs(indicatorCenter - lineCenter);
               if (difference > 2) {
                 out.push({
                   element: name(control),
