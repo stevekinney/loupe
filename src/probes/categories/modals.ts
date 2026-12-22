@@ -781,24 +781,29 @@ const probeList: Probe[] = [
             const out: string[] = [];
             // Reachable by scrolling: the element sits in a scrollable box inside the dialog, or the dialog itself
             // sits in a scrollable fixed overlay (the pattern where the overlay, not the dialog, scrolls).
-            const scrollsWithin = (element: Element, dialog: Element) => {
-              let inside = true;
-              for (
-                let current: Element | null = element;
-                current && current !== document.body;
-                current = current.parentElement
-              ) {
-                const style = getComputedStyle(current);
-                if (
-                  (inside || style.position === "fixed") &&
-                  (style.overflowY === "auto" ||
-                    style.overflowY === "scroll") &&
-                  current.scrollHeight > current.clientHeight + 1
-                )
-                  return true;
-                if (current === dialog) inside = false;
-              }
-              return false;
+            const scrollsWithin = (element: Element, _dialog: Element) => {
+              const saved: { element: Element; top: number }[] = [];
+              try {
+                for (let current = element.parentElement; current && current !== document.body; current = current.parentElement) {
+                  const style = getComputedStyle(current);
+                  if (!["auto", "scroll"].includes(style.overflowY)) continue;
+                  saved.push({ element: current, top: current.scrollTop });
+                  const clip = current.getBoundingClientRect(), target = element.getBoundingClientRect();
+                  const top = Math.max(0, clip.top + current.clientTop);
+                  const bottom = Math.min(innerHeight, clip.top + current.clientTop + current.clientHeight);
+                  if (target.bottom > bottom) current.scrollTop += target.bottom - bottom;
+                  else if (target.top < top) current.scrollTop -= top - target.top;
+                }
+                const target = element.getBoundingClientRect();
+                let top = 0, bottom = innerHeight;
+                for (let current = element.parentElement; current && current !== document.body; current = current.parentElement) {
+                  if (!["auto", "scroll", "hidden", "clip"].includes(getComputedStyle(current).overflowY)) continue;
+                  const clip = current.getBoundingClientRect();
+                  top = Math.max(top, clip.top + current.clientTop);
+                  bottom = Math.min(bottom, clip.top + current.clientTop + current.clientHeight);
+                }
+                return target.top >= top - 0.5 && target.bottom <= bottom + 0.5 && target.left >= -0.5 && target.right <= innerWidth + 0.5;
+              } finally { for (const entry of saved) entry.element.scrollTop = entry.top; }
             };
             for (const dialog of root.querySelectorAll("[data-loupe-modal]")) {
               const box = dialog.getBoundingClientRect();
@@ -812,16 +817,11 @@ const probeList: Probe[] = [
                   `dialog bottom ${Math.round(box.bottom)} > innerHeight ${innerHeight} and it does not scroll`,
                 );
               for (const button of dialog.querySelectorAll(
-                'button, [role="button"], input[type="submit"]',
+                'button, [role="button"], input[type="submit"], a[href]',
               )) {
                 const buttonBox = button.getBoundingClientRect();
                 if (buttonBox.width === 0 || buttonBox.height === 0) continue;
-                const inside =
-                  buttonBox.top >= -0.5 &&
-                  buttonBox.bottom <= innerHeight + 0.5 &&
-                  buttonBox.left >= -0.5 &&
-                  buttonBox.right <= innerWidth + 0.5;
-                if (!inside && !scrollsWithin(button, dialog)) {
+                if (!scrollsWithin(button, dialog)) {
                   const name = (
                     button.getAttribute("aria-label") ??
                     button.textContent ??

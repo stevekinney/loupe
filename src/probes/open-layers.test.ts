@@ -29,6 +29,13 @@ const open = {
 const drawer = (style: string, content = "Menu", attributes = "") =>
   `<div role="dialog" aria-modal="true" aria-label="Menu" ${attributes} style="${style}">${content}</div>`;
 
+test("UI-105 requires enough scroll travel for dialog links and buttons", async () => {
+  const clipped = drawer("position:fixed;top:50px;height:240px;width:280px;overflow:auto", '<div style="height:208px"></div><a href="#">Footer</a><div style="height:12px"></div>');
+  expect((await run("UI-105", clipped)).status).toBe("fail");
+  const nested = drawer("position:fixed;top:0;height:240px;width:280px", '<div style="height:200px;overflow:auto"><div style="height:300px"></div><a href="#">Footer</a><button>Accept</button></div>');
+  expect((await run("UI-105", nested)).status).toBe("pass");
+});
+
 /** Runs one rule on a page with an address, so it can reload, and returns what the rule and the page say. */
 async function run(id: string, html: string) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
