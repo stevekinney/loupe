@@ -497,49 +497,17 @@ export const probes: Probe[] = [
               !(bar.offsetWidth <= 1 && bar.offsetHeight <= 1 && getComputedStyle(bar).overflow === "hidden") &&
               (bar.textContent ?? "").trim().length > 0,
           );
-          // The height CSS declares for an element, read from inline style and same-origin rules (the last match wins).
-          const declaredHeight = (element: HTMLElement) => {
-            let declared = element.style.height;
-            const visit = (rules: CSSRuleList) => {
-              for (const rule of Array.from(rules)) {
-                if (rule instanceof CSSStyleRule) {
-                  try {
-                    if (element.matches(rule.selectorText) && rule.style.height)
-                      declared = rule.style.height;
-                  } catch {
-                    // An unparseable selector cannot match.
-                  }
-                } else if (
-                  rule instanceof CSSMediaRule
-                    ? matchMedia(rule.conditionText).matches
-                    : "cssRules" in rule
-                ) {
-                  visit((rule as CSSGroupingRule).cssRules);
-                }
-              }
-            };
-            for (const sheet of Array.from(document.styleSheets)) {
-              try {
-                visit(sheet.cssRules);
-              } catch {
-                // A cross-origin stylesheet cannot be read.
-              }
-            }
-            return element.style.height || declared;
-          };
           const findings: { message: string; element: string }[] = [];
           for (const bar of bars) {
             const name = `${bar.tagName.toLowerCase()}${bar.id ? `#${bar.id}` : ""}`;
             const rect = bar.getBoundingClientRect();
             const style = getComputedStyle(bar);
-            // A bar that scrolls on purpose (a tall sidebar nav) keeps every item reachable, so it is not clipping.
-            const scrolls =
-              /auto|scroll/.test(style.overflowY) ||
-              /auto|scroll/.test(style.overflowX);
+            // Scrolling on one axis does not make content clipped on the other axis reachable.
+            const scrollsX = /auto|scroll/.test(style.overflowX);
+            const scrollsY = /auto|scroll/.test(style.overflowY);
             // Empty padding can overflow without hiding anything. Measure in-flow text and controls instead.
             const clipsY = /hidden|clip/.test(style.overflowY);
             for (const child of [bar, ...bar.querySelectorAll<HTMLElement>("*")]) {
-              if (scrolls) break;
               if (!child.checkVisibility({ visibilityProperty: true }))
                 continue;
               // Menus, tooltips and visually hidden text are taken out of flow on purpose.
@@ -562,28 +530,15 @@ export const probes: Probe[] = [
               }
               if (child.matches('button, input, select, textarea, img, svg, canvas, video, [role="button"]'))
                 boxes.push(child.getBoundingClientRect());
-              if (boxes.some(box => box.bottom > rect.bottom + 1 ||
-                (clipsY && box.top < rect.top - 1) ||
-                (/hidden|clip/.test(style.overflowX) && (box.left < rect.left - 1 || box.right > rect.right + 1)))) {
+              if (boxes.some(box => (!scrollsY && (box.bottom > rect.bottom + 1 ||
+                (clipsY && box.top < rect.top - 1))) ||
+                (!scrollsX && /hidden|clip/.test(style.overflowX) && (box.left < rect.left - 1 || box.right > rect.right + 1)))) {
                 findings.push({
                   message: "Text or a control extends beyond the bar at 640px wide",
                   element: `${name} > ${child.tagName.toLowerCase()}`,
                 });
                 break;
               }
-            }
-            const height = declaredHeight(bar);
-            // A fixed pixel height that makes the bar scroll vertically hides its overflowing items behind a scrollbar:
-            // the same defect as clipping them. A bar with no fixed CSS height (a tall sidebar) is left alone.
-            if (
-              /auto|scroll/.test(style.overflowY) &&
-              /^[\d.]+px$/.test(height) &&
-              bar.scrollHeight > bar.clientHeight + 1
-            ) {
-              findings.push({
-                message: `scrollHeight ${bar.scrollHeight} > clientHeight ${bar.clientHeight} + 1 in a bar with a fixed CSS height of ${height} and overflow ${style.overflowY}`,
-                element: name,
-              });
             }
           }
           return { findings, count: bars.length };
