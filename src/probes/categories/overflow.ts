@@ -1,4 +1,6 @@
-import type { Page } from "playwright";
+import type { ElementHandle, Page } from "playwright";
+import { describeSkipped, pressToggle, refusalOf } from "../disclosures";
+import { resizeAndFinish } from "../page-state";
 import type { Finding, Probe, ProbeResult } from "../types";
 
 /**
@@ -82,6 +84,7 @@ async function acrossViewports(
   mode: "fixture" | "page",
   sizes: { width: number; height?: number }[],
   measure: (label: string) => Promise<Finding[]>,
+  resizeHandlerMilliseconds = 0,
 ): Promise<Finding[]> {
   if (mode !== "page") return measure("current viewport");
   const original =
@@ -93,20 +96,19 @@ async function acrossViewports(
   const findings: Finding[] = [];
   try {
     for (const size of sizes) {
-      await page.setViewportSize({
+      const target = {
         width: size.width,
         height: size.height ?? original.height,
-      });
-      await page.evaluate(
-        () =>
-          new Promise<void>((resolve) =>
-            requestAnimationFrame(() => resolve()),
-          ),
-      );
+      };
+      const current = page.viewportSize();
+      const same =
+        current?.width === target.width && current.height === target.height;
+      // A slide that this change of width started is Loupe's doing, so it is over before anything is measured.
+      await resizeAndFinish(page, target, same ? 0 : resizeHandlerMilliseconds);
       findings.push(...(await measure(`${size.width}px viewport`)));
     }
   } finally {
-    await page.setViewportSize(original);
+    await resizeAndFinish(page, original);
   }
   return findings;
 }
@@ -362,18 +364,38 @@ const probeList: Probe[] = [
         // A compact action sharing a navigation row with icons should get
         // enough space for its short label before text enlargement or translation.
         for (const button of buttons) {
-          if (!button.closest('nav,header,[role=navigation],[role=toolbar]') ||
-              !button.querySelector("svg,img") || button.querySelector("br")) continue;
+          if (
+            !button.closest("nav,header,[role=navigation],[role=toolbar]") ||
+            !button.querySelector("svg,img") ||
+            button.querySelector("br")
+          )
+            continue;
           const words = button.innerText.trim().split(/\s+/);
           if (words.length < 2 || words.length > 3) continue;
-          const walker = document.createTreeWalker(button, NodeFilter.SHOW_TEXT);
+          const walker = document.createTreeWalker(
+            button,
+            NodeFilter.SHOW_TEXT,
+          );
           for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-            if (!node.textContent?.trim() || visuallyHidden(node.parentElement) || node.parentElement?.closest("svg")) continue;
+            if (
+              !node.textContent?.trim() ||
+              visuallyHidden(node.parentElement) ||
+              node.parentElement?.closest("svg")
+            )
+              continue;
             const range = document.createRange();
             range.selectNodeContents(node);
-            const lines = [...range.getClientRects()].filter((rect) => rect.width > 0);
-            if (lines.length && lines.some((line) => line.top >= lines[0]!.bottom - 1)) {
-              findings.push({ element: name(button), message: `Short navigation label “${words.join(" ")}” wraps beside its icon at the original text size. Give the action its intrinsic width.` });
+            const lines = [...range.getClientRects()].filter(
+              (rect) => rect.width > 0,
+            );
+            if (
+              lines.length &&
+              lines.some((line) => line.top >= lines[0]!.bottom - 1)
+            ) {
+              findings.push({
+                element: name(button),
+                message: `Short navigation label “${words.join(" ")}” wraps beside its icon at the original text size. Give the action its intrinsic width.`,
+              });
               break;
             }
           }
@@ -1463,4 +1485,337 @@ const probeList: Probe[] = [
   },
 ];
 
-export const probes: Probe[] = probeList.map(withClock);
+/** What the recorder keeps between the click that starts a movement and the measurement of its frames. */
+type MotionRecorder = {
+  rest(): void;
+  sample(options: { looping: boolean }): Promise<Finding[]>;
+  stop(): void;
+};
+
+/**
+ * Runs in the page. Freezes every animation in the moment it starts, then steps it through its frames, so a movement
+ * that lasts 150 ms is measured frame by frame and never raced. For each frame it compares `scrollWidth` with
+ * `clientWidth` on the page and on every panel that scrolls, and reports the ones that overflow only on the way.
+ *
+ * What already moves outside `scope` is another region's business and keeps running. What a click in the scope moves
+ * counts wherever it is.
+ */
+function installMotionRecorder(scope: Element): void {
+  const frames = 24;
+  const frozen = new Set<Animation>();
+  /** Animations that keep running and are not measured again. */
+  const looping = new WeakSet<Animation>();
+  let elsewhere = false;
+  if (!scope.contains(document.body))
+    for (const animation of document.getAnimations()) {
+      const target = (animation.effect as KeyframeEffect | null)?.target;
+      if (target && scope.contains(target)) continue;
+      looping.add(animation);
+      elsewhere = true;
+    }
+  const page = document.documentElement;
+  const name = (element: Element) =>
+    `${element.tagName.toLowerCase()}${element.id ? `#${element.id}` : ""}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
+  const endOf = (animation: Animation) => {
+    const timing = animation.effect?.getComputedTiming();
+    if (!timing) return 0;
+    const end = Number(timing.endTime);
+    // An endless animation repeats itself, so one turn of it shows every frame.
+    return Number.isFinite(end)
+      ? end
+      : Number(timing.delay ?? 0) + Number(timing.duration ?? 0);
+  };
+  /** Evenly over the whole movement, and again inside any animation too short for those steps to land in. */
+  const timesOf = (batch: Animation[], end: number) => {
+    const step = end / frames;
+    const times = new Set<number>();
+    for (let index = 0; index <= frames; index++) times.add(index * step);
+    for (const animation of batch) {
+      const finish = endOf(animation);
+      const start = Math.max(
+        0,
+        Number(animation.effect?.getComputedTiming().delay ?? 0),
+      );
+      const length = finish - start;
+      if (length <= 0 || length >= 8 * step) continue;
+      for (let part = 1; part < 8; part++)
+        times.add(start + (length * part) / 8);
+    }
+    return [...times].sort((one, other) => one - other);
+  };
+  const isEndless = (animation: Animation) =>
+    !Number.isFinite(Number(animation.effect?.getComputedTiming().endTime));
+  const freeze = () => {
+    for (const animation of document.getAnimations()) {
+      if (
+        animation.playState !== "running" ||
+        looping.has(animation) ||
+        frozen.has(animation) ||
+        // A scroll-driven animation follows the scroll position, not the clock.
+        !(animation.timeline instanceof DocumentTimeline)
+      )
+        continue;
+      animation.pause();
+      frozen.add(animation);
+    }
+  };
+  /** The page and every panel a person can scroll sideways. A box that hides or clips its overflow never scrolls. */
+  const scrollers = () => {
+    const own = getComputedStyle(page).overflowX;
+    const viewport =
+      own === "visible" ? getComputedStyle(document.body).overflowX : own;
+    const panels = [...document.querySelectorAll<HTMLElement>("body *")].filter(
+      (element) => /auto|scroll/.test(getComputedStyle(element).overflowX),
+    );
+    return /hidden|clip/.test(viewport) ? panels : [page, ...panels];
+  };
+  const excess = (element: Element) =>
+    element.scrollWidth - element.clientWidth;
+  let before = new Map<Element, number>();
+  const frame = () =>
+    new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  // A change made by the click's handler is seen here before the browser paints the first frame of its transition.
+  const observer = new MutationObserver(freeze);
+  observer.observe(document, {
+    attributes: true,
+    childList: true,
+    subtree: true,
+  });
+  const recorder: MotionRecorder = {
+    rest() {
+      before = new Map(
+        scrollers().map((element) => [element, excess(element)]),
+      );
+    },
+    async sample({ looping: endless }) {
+      const peaks = new Map<
+        Element,
+        { width: number; client: number; at: number; mover?: Element }
+      >();
+      const lowest = new Map<Element, number>();
+      let quiet = 0;
+      const started = performance.now();
+      for (let round = 0; round < 12 && quiet < 8;) {
+        freeze();
+        const batch = [...frozen];
+        frozen.clear();
+        if (batch.length === 0) {
+          // A handler can start the movement a little after the click.
+          if (endless) break;
+          quiet = performance.now() - started > 150 ? quiet + 1 : 0;
+          await frame();
+          continue;
+        }
+        quiet = 0;
+        round++;
+        const measured = scrollers();
+        const positions = batch.map((animation) => animation.currentTime);
+        const end = Math.max(...batch.map(endOf));
+        for (const time of timesOf(batch, end)) {
+          for (const animation of batch)
+            animation.currentTime = Math.min(time, endOf(animation));
+          for (const element of measured) {
+            const over = excess(element);
+            lowest.set(element, Math.min(lowest.get(element) ?? over, over));
+            const peak = peaks.get(element);
+            if (over <= 1 || (peak && over <= peak.width - peak.client))
+              continue;
+            const box = element.getBoundingClientRect();
+            const edge = element === page ? 0 : box.left + element.clientLeft;
+            const rightToLeft = getComputedStyle(element).direction === "rtl";
+            let mover: Element | undefined;
+            let furthest = 1;
+            for (const animation of batch) {
+              const target = (animation.effect as KeyframeEffect | null)
+                ?.target;
+              if (!target || !element.contains(target)) continue;
+              const rect = target.getBoundingClientRect();
+              const past = rightToLeft
+                ? edge - rect.left
+                : rect.right - edge - element.clientWidth;
+              if (past > furthest) {
+                furthest = past;
+                mover = target;
+              }
+            }
+            peaks.set(element, {
+              width: element.scrollWidth,
+              client: element.clientWidth,
+              at: Math.round((100 * time) / (end || 1)),
+              mover,
+            });
+          }
+        }
+        for (const [index, animation] of batch.entries()) {
+          if (isEndless(animation)) {
+            looping.add(animation);
+            animation.currentTime = positions[index] ?? 0;
+            animation.play();
+            continue;
+          }
+          try {
+            animation.finish();
+          } catch {
+            animation.cancel();
+          }
+        }
+        // The page hears that the movement ended and may start the next one.
+        await frame();
+      }
+      const findings: Finding[] = [];
+      for (const [element, peak] of peaks) {
+        // Overflow that is there at rest belongs to UI-005 and UI-221, and a panel that scrolls by design is no defect.
+        // Something moving elsewhere stands still while the frames are stepped, so what it adds is in every one of them.
+        const throughout = lowest.get(element) ?? 0;
+        const rest = endless
+          ? throughout
+          : Math.max(
+              before.get(element) ?? 0,
+              excess(element),
+              elsewhere ? throughout : 0,
+            );
+        if (rest > 1) continue;
+        findings.push({
+          message: `${element === page ? "the page" : `<${name(element)}>`} scrolls sideways only while ${peak.mover ? `<${name(peak.mover)}>` : "an animation"} moves: scrollWidth ${peak.width} > clientWidth ${peak.client} + 1 at ${peak.at}% of the movement, no overflow at rest`,
+          element: name(peak.mover ?? element),
+        });
+      }
+      return findings;
+    },
+    stop() {
+      observer.disconnect();
+    },
+  };
+  (window as Window & { __loupeMotion?: MotionRecorder }).__loupeMotion =
+    recorder;
+}
+
+/** Calls the recorder that `installMotionRecorder` left on the page. */
+const recordMotion = (page: Page, call: "rest" | "click" | "load" | "stop") =>
+  page.evaluate(async (which): Promise<Finding[]> => {
+    const recorder = (window as Window & { __loupeMotion?: MotionRecorder })
+      .__loupeMotion;
+    if (which === "rest") recorder?.rest();
+    else if (which === "stop") recorder?.stop();
+    else return (await recorder?.sample({ looping: which === "load" })) ?? [];
+    return [];
+  }, call);
+
+/** Each one takes about a second, open and closed at two widths. */
+const mostDisclosures = 12;
+/** Long enough for a page that lays itself out from a debounced resize handler. */
+const RESIZE_HANDLER_MILLISECONDS = 250;
+
+const movingOverflow: Probe = {
+  id: "UI-296",
+  tier: "behavior",
+  calibration: {
+    representable: false,
+    reason:
+      "The overflow lasts only while an icon turns and is measured on the document; the specimen draws one frame of it inside a mock.",
+  },
+  async run({ page, scope, mode }) {
+    // Rows that repeat one control at the same edge move the same way, so one of them stands for the rest.
+    const toggles = scope.locator(
+      "summary, button[aria-expanded]:not([aria-haspopup=dialog]), [role=button][aria-expanded]:not([aria-haspopup=dialog])",
+    );
+    const width = page.viewportSize()?.width ?? 375;
+    const sizes = width === 375 ? [{ width }] : [{ width }, { width: 375 }];
+    let measured = 0;
+    let animated = false;
+    let skipped = new Map<string, number>();
+    const findings = await acrossViewports(
+      page,
+      mode,
+      sizes,
+      async (label) => {
+        const found: Finding[] = [];
+        const skippedHere = new Map<string, number>();
+        const skipFor = (reason: string) =>
+          skippedHere.set(reason, (skippedHere.get(reason) ?? 0) + 1);
+        await scope.evaluate(installMotionRecorder);
+        try {
+          animated ||= await scope.evaluate((region) =>
+            document.getAnimations().some((animation) => {
+              const target = (animation.effect as KeyframeEffect | null)
+                ?.target;
+              return (
+                animation.playState === "running" &&
+                (region.contains(document.body) ||
+                  (!!target && region.contains(target)))
+              );
+            }),
+          );
+          found.push(...(await recordMotion(page, "load")));
+          const seen = new Set<string>();
+          for (const toggle of (await toggles.elementHandles()) as ElementHandle<Element>[]) {
+            const refusal = await refusalOf(toggle, { contentOnly: true });
+            if (refusal) {
+              if (!/^not-/.test(refusal)) skipFor(refusal);
+              continue;
+            }
+            const signature = await toggle.evaluate((element) => {
+              const box = element.getBoundingClientRect();
+              return `${element.tagName} ${element.getAttribute("class")} ${Math.round(box.left)} ${Math.round(box.right)}`;
+            });
+            if (seen.has(signature)) continue;
+            seen.add(signature);
+            if (seen.size > mostDisclosures) {
+              skipFor(`past the first ${mostDisclosures}`);
+              continue;
+            }
+            // Once to open and once to close: the way back can be a different movement.
+            for (const press of ["open", "close"]) {
+              await recordMotion(page, "rest");
+              const refused = await pressToggle(page, toggle, "click", {
+                contentOnly: true,
+              });
+              if (refused) {
+                if (press === "close") await page.keyboard.press("Escape");
+                await recordMotion(page, "click");
+                skipFor(
+                  press === "open" ? refused : `not closed again (${refused})`,
+                );
+                break;
+              }
+              measured++;
+              found.push(...(await recordMotion(page, "click")));
+            }
+          }
+        } finally {
+          await recordMotion(page, "stop");
+        }
+        // The same disclosures are skipped at both widths, so the longer list stands for both.
+        const count = (reasons: Map<string, number>) =>
+          [...reasons.values()].reduce((sum, value) => sum + value, 0);
+        if (count(skippedHere) > count(skipped)) skipped = skippedHere;
+        const reported = new Set<string>();
+        return found
+          .filter(({ element = "" }) => {
+            if (reported.has(element)) return false;
+            reported.add(element);
+            return true;
+          })
+          .map((finding) => ({
+            ...finding,
+            message: `${finding.message}, at ${label}`,
+          }));
+      },
+      RESIZE_HANDLER_MILLISECONDS,
+    );
+    if (findings.length > 0) return verdict(findings);
+    const note = describeSkipped(skipped);
+    if (measured === 0) {
+      if (note) return { status: "not-verified", reason: note };
+      if (!animated)
+        return {
+          status: "not-applicable",
+          reason: "Nothing in scope opens or closes, and nothing is moving.",
+        };
+    }
+    return note ? { status: "pass", note } : { status: "pass" };
+  },
+};
+
+// The motion probe reads real animation frames, so it runs without the fake clock.
+export const probes: Probe[] = [...probeList.map(withClock), movingOverflow];

@@ -1,4 +1,5 @@
 import type { Locator, Page } from "playwright";
+import { isLayerOpen } from "../open-layers";
 import type { Finding, Probe, ProbeResult } from "../types";
 
 function verdict(findings: Finding[]): ProbeResult {
@@ -652,7 +653,7 @@ export const probes: Probe[] = [
           .locator(dialogSelector)
           .filter({ hasText: sessionText })
           .first();
-        if (!(await dialog.isVisible().catch(() => false))) {
+        if (!(await isLayerOpen(page, dialog))) {
           const ended = await sessionEnd();
           if (ended)
             return {

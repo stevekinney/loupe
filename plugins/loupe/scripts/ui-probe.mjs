@@ -2165,12 +2165,12 @@ var defects_default = [
     id: "UI-145",
     category: "media",
     title: "A broken image collapses the card",
-    why: "When the image fails to load, the browser shows a tiny icon and the alt text, and the card loses its shape.",
-    fix: "Reserve the image's space and show a neutral placeholder when it fails.",
+    why: "When the image fails to load, the browser shows a tiny icon and the alt text, and the card loses its shape. A video whose poster fails shows an empty box, often in another shape.",
+    fix: "Reserve the space with a width and height or an aspect ratio, and show a neutral placeholder when the image or poster fails.",
     detection: {
       tier: "behavior",
-      check: "Record each image card's bounding box on a normal load. Reload with `page.route` aborting or fulfilling every image request with a 404, then compare the boxes and check that no failed `img` is left bare.",
-      threshold: "Each card's width and height with failed images are within 1 CSS px of the baseline, and every `img` with `complete === true` and `naturalWidth === 0` has a visible fallback (placeholder element or styled background) rather than only the browser's broken-image rendering.",
+      check: "Record each image card's bounding box, and the box of each video that has a poster and does not play by itself, on a normal load. Load each poster address as an image too, because a server that answers a missing file with a page reports no failure. Reload once as it is, to see that the same boxes come back with every video's own size known, then reload with `page.route` aborting or fulfilling every image request with a 404, then compare the boxes and check that no failed `img` is left bare.",
+      threshold: "Every video poster loads as an image. With failed images, each card's and each such video's width and height are within 1 CSS px of the baseline, and every `img` with `complete === true` and `naturalWidth === 0` has a visible fallback (placeholder element or styled background) rather than only the browser's broken-image rendering.",
       question: null,
       alternatives: []
     }
@@ -2633,7 +2633,7 @@ var defects_default = [
     fix: "Update aria-expanded every time the panel opens or closes, and point aria-controls at the real panel.",
     detection: {
       tier: "behavior",
-      check: "Click and press Enter on each disclosure toggle, and after each toggle read `aria-expanded` and look up the element named by `aria-controls` with `document.getElementById`. Assert the attribute value, the target's existence and the target's visibility agree.",
+      check: "Click and press Enter on each disclosure toggle that is not a link, a submit button or named like a command, never on a control inside it. Hold the element and ask again right before the second press, because the first can replace or rename it. After each toggle read `aria-expanded` and look up the element named by `aria-controls` with `document.getElementById`. Assert the attribute value, the target's existence and the target's visibility agree.",
       threshold: 'After every toggle, `aria-expanded` flips between "true" and "false", `document.getElementById(aria-controls)` is non-null, and the target is visible exactly when `aria-expanded === "true"`.',
       question: null,
       alternatives: [
@@ -4060,13 +4060,13 @@ var defects_default = [
   {
     id: "UI-275",
     category: "type",
-    title: "A column so narrow it fits one word a line",
-    why: "A wide button takes most of the row, so the sentence beside it is squeezed into a strip that fits one word on each line.",
+    title: "A column so narrow it fits a word or two a line",
+    why: "A button and a badge take most of the row, so the sentence between them is squeezed into a strip that fits a word or two on each line.",
     fix: "Give the text the width: stack the row, let the neighbour drop below, or set a min-width on the text so it wraps before it is squeezed.",
     detection: {
       tier: "dom",
-      check: "For each block of running text, group its ordinary words by rendered line using Range client rects, and count the lines that hold exactly one word. Skip text in code, kbd, samp and pre, words that are not all letters or have a lowercase-to-uppercase step, scripts written without spaces between words (Chinese, Japanese, Korean, Thai), and blocks whose lines are set by `<br>` or preformatted white space.",
-      threshold: "No block of text with 4 or more rendered lines has 75% or more of them holding exactly one ordinary word.",
+      check: "For each block of running text, group its ordinary words by rendered line using Range client rects, and count the lines that hold exactly one word. For a sentence that shares a full row with a button, or a link drawn as one, and at most two other short items, also compare its width with the row's. Skip text in code, kbd, samp and pre, words that are not all letters or have a lowercase-to-uppercase step, scripts written without spaces between words (Chinese, Japanese, Korean, Thai), and blocks whose lines are set by `<br>` or preformatted white space.",
+      threshold: "No block of text with 4 or more rendered lines has 75% or more of them holding exactly one ordinary word. No sentence of 8 or more words beside a button, in a row at least 85% full that would widen the sentence if it could, has under half of the row's width while it wraps onto 4 or more lines averaging 3 words or fewer.",
       question: null,
       alternatives: []
     }
@@ -4310,11 +4310,101 @@ var defects_default = [
       question: "Can a first-time user tell what changes, where and when, and distinguish a draft edit from saving or applying it without opening help?",
       alternatives: []
     }
+  },
+  {
+    id: "UI-296",
+    category: "overflow",
+    title: "A turning icon makes the page scroll sideways",
+    why: "A square is widest partway through a turn. An icon flush with the edge pokes a few pixels past it, so the page scrolls sideways until the turn ends, and every still looks fine.",
+    fix: "Turn the drawing inside the icon, not the icon's box: put the transform on the svg's `path` with `transform-box: view-box` and `transform-origin: center`, and the svg clips it. Or leave end padding of at least a quarter of the icon's size.",
+    detection: {
+      tier: "behavior",
+      check: "Open and close up to 12 different disclosures at the page's width and at 375px, once the change of width has settled. Never press a link, a submit button, anything in navigation, a toggle named like a command (delete, order, save) unless its name asks how, what or when, or a control inside the toggle. Hold the element, ask again right before each press, and say how many were left out. Pause every animation the click starts, step it through its frames with `currentTime`, and compare scrollWidth with clientWidth on the page and on each panel that scrolls. Do the same for one turn of anything already moving, such as a spinner.",
+      threshold: "Wherever scrollWidth <= clientWidth + 1 before and after a movement, it holds at every frame of the movement too.",
+      question: null,
+      alternatives: []
+    }
+  },
+  {
+    id: "UI-297",
+    category: "layers",
+    title: "A clipped region that scrolled and can't be scrolled back",
+    why: "`overflow: hidden` removes the scrollbar, not the scrolling. A script or a focus change that brings a row into view also moves the frame around it, and the page title ends up half hidden under the top bar.",
+    fix: "Remove the spacer or margin that overflows the frame, so there is nothing to scroll. `overflow: clip` also stops a script from moving it, but it cuts off whatever doesn't fit, so keep `overflow: auto` for windows too short to hold the content (UI-298).",
+    detection: {
+      tier: "dom",
+      check: "Load a page that brings something into view, such as a link to one row or a chat that opens at its end. For each region at least half the viewport's height with a computed overflow of hidden, read scrollTop and scrollLeft and look for text or controls cut off at its starting edge. Skip carousels, pagers, text fields, anything behind an open modal, and any region with half a view or more left to scroll. Skip the page itself while a menu, a drawer or any expanded control is open, because pages lock their scroll then.",
+      threshold: "No such region has a scroll offset of 1px or more that cuts more than 1px off text or a control at its starting edge.",
+      question: null,
+      alternatives: []
+    }
+  },
+  {
+    id: "UI-298",
+    category: "display",
+    title: "A short window cuts off the controls at the bottom",
+    why: "The page stops shrinking at a minimum height and the frame around it clips the rest. On a phone held sideways, or a laptop at 200% zoom, the message box and its Send button are below the edge and nothing scrolls to them.",
+    fix: "Let the content shrink to the frame, with one list inside that scrolls. Where it has a minimum height, give the frame `overflow: auto` in windows shorter than that.",
+    detection: {
+      tier: "dom",
+      check: "Load each page at 640x900 and again at 640x400 (a 1280x800 window at 200% zoom), then at 844x900 and 844x390 (a phone on its side). For every visible, enabled control that can be brought fully into view at the taller size, check that scrolling the page or a box with a computed overflow-y of auto or scroll still brings it into view at the shorter one. All of a control up to 48px tall has to fit, and 48px of a taller one, such as a picture that is a link. Skip dialogs (UI-105), menus, the page behind an open modal, carousels, maps, boxes with a scrollbar of their own or a button that expands them, and controls the page removes at that height.",
+      threshold: "No such control loses more than 1px of that height, at either short size, by the window or by a box whose overflow-y is hidden or clip (WCAG 1.4.4 Resize Text, 200%).",
+      question: null,
+      alternatives: []
+    }
   }
 ];
 
 // src/catalog/load.ts
 var defects = defects_default;
+
+// src/probes/open-layers.ts
+function installOpenCheck() {
+  const isOpen = (layer) => {
+    const shown = (element) => element.checkVisibility({
+      opacityProperty: true,
+      visibilityProperty: true
+    });
+    if (!shown(layer) || layer.closest("[inert], [aria-hidden=true]"))
+      return false;
+    const page = document.scrollingElement ?? document.documentElement;
+    const isPinned = (element) => {
+      for (let node = element;node; node = node.parentElement)
+        if (getComputedStyle(node).position === "fixed")
+          return true;
+      return false;
+    };
+    return [layer, ...layer.querySelectorAll("*")].some((element) => {
+      const box = element.getBoundingClientRect();
+      if (box.width === 0 || box.height === 0 || !shown(element))
+        return false;
+      const meets = (left, top, right, bottom) => box.right > left && box.bottom > top && box.left < right && box.top < bottom;
+      if (meets(0, 0, innerWidth, innerHeight))
+        return true;
+      return meets(-page.scrollLeft, -page.scrollTop, page.scrollWidth - page.scrollLeft, page.scrollHeight - page.scrollTop) && !isPinned(element);
+    });
+  };
+  window.__loupeIsOpen = isOpen;
+}
+function removeOpenCheck() {
+  delete window.__loupeIsOpen;
+}
+async function withOpenCheck(page, body) {
+  await page.evaluate(installOpenCheck);
+  try {
+    return await body();
+  } finally {
+    await page.evaluate(removeOpenCheck).catch(() => {
+      return;
+    });
+  }
+}
+var countOpen = (page, selector, scope = page.locator("html")) => withOpenCheck(page, () => scope.evaluate((root, layers) => [...root.querySelectorAll(layers)].filter((layer) => window.__loupeIsOpen?.(layer)).length, selector));
+async function isLayerOpen(page, layer) {
+  if ("count" in layer && await layer.count() === 0)
+    return false;
+  return withOpenCheck(page, () => layer.evaluate((element) => window.__loupeIsOpen?.(element) ?? false)).catch(() => false);
+}
 
 // src/probes/categories/a11y.ts
 function verdict(findings) {
@@ -4810,7 +4900,7 @@ var probes = [
         await tick();
         const minute = Math.round(step * 10 / 6) / 10;
         const dialog = page.locator(dialogSelector).filter({ hasText: sessionText }).first();
-        if (!await dialog.isVisible().catch(() => false)) {
+        if (!await isLayerOpen(page, dialog)) {
           const ended = await sessionEnd();
           if (ended)
             return {
@@ -6841,7 +6931,7 @@ var leaveGuardProbe = {
         return;
       });
     };
-    const visibleDialogs = () => scope.locator('[role="dialog"], [role="alertdialog"]').filter({ visible: true }).count();
+    const visibleDialogs = () => countOpen(page, '[role="dialog"], [role="alertdialog"]', scope);
     page.on("dialog", onDialog);
     try {
       const findings = [];
@@ -7333,14 +7423,16 @@ var lookalikeDisabledProbe = {
       if (!request.url().startsWith("data:"))
         requests.push(request.url());
     };
-    const stateOf = () => scope.evaluate((root) => ({
-      url: location.href,
-      states: Array.from(root.querySelectorAll("[aria-pressed], [aria-checked], [aria-expanded], [aria-selected]")).map((element) => `${element.getAttribute("aria-pressed")}|${element.getAttribute("aria-checked")}|${element.getAttribute("aria-expanded")}|${element.getAttribute("aria-selected")}`),
-      checked: Array.from(root.querySelectorAll("input")).map((input) => `${input.checked}|${input.value}`),
-      dialogs: root.querySelectorAll('[role="dialog"], [role="alertdialog"]').length,
-      lines: (root.innerText ?? "").split(`
+    const stateOf = async () => ({
+      dialogs: await countOpen(page, '[role="dialog"], [role="alertdialog"]', scope),
+      ...await scope.evaluate((root) => ({
+        url: location.href,
+        states: Array.from(root.querySelectorAll("[aria-pressed], [aria-checked], [aria-expanded], [aria-selected]")).map((element) => `${element.getAttribute("aria-pressed")}|${element.getAttribute("aria-checked")}|${element.getAttribute("aria-expanded")}|${element.getAttribute("aria-selected")}`),
+        checked: Array.from(root.querySelectorAll("input")).map((input) => `${input.checked}|${input.value}`),
+        lines: (root.innerText ?? "").split(`
 `).map((line) => line.trim()).filter(Boolean)
-    }));
+      }))
+    });
     const explanation = /\b(disabled|unavailable|not available|required|can.?t|cannot|unable|must|first|need|until|please|add a|enter a|select a|to (publish|save|continue|submit))\b/i;
     page.on("request", onRequest);
     try {
@@ -7629,6 +7721,52 @@ var probes3 = [
   staleListProbe
 ].map(guarded);
 
+// src/probes/page-state.ts
+async function resizeAndFinish(page, size, handlerMilliseconds = 0) {
+  const running = await page.evaluateHandle(() => new Set(document.getAnimations()));
+  try {
+    await page.setViewportSize(size);
+    if (handlerMilliseconds > 0)
+      await page.waitForTimeout(handlerMilliseconds);
+    await page.evaluate(async (before) => {
+      const frame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
+      for (let round = 0;round < 10; round++) {
+        await frame();
+        await frame();
+        const started = document.getAnimations().filter((animation) => !before.has(animation) && animation.playState === "running" && animation.timeline instanceof DocumentTimeline && Number.isFinite(Number(animation.effect?.getComputedTiming().endTime)));
+        if (started.length === 0)
+          return;
+        for (const animation of started) {
+          try {
+            animation.finish();
+          } catch {
+            animation.cancel();
+          }
+        }
+      }
+    }, running);
+  } finally {
+    await running.dispose();
+  }
+}
+async function rememberScroll(page) {
+  const offsets = await page.evaluateHandle(() => new Map([...document.querySelectorAll("*")].map((element) => [
+    element,
+    [element.scrollLeft, element.scrollTop]
+  ])));
+  return async () => {
+    try {
+      await offsets.evaluate((recorded) => {
+        for (const [element, [left, top]] of recorded)
+          if (element.isConnected && (element.scrollLeft !== left || element.scrollTop !== top))
+            element.scrollTo({ left, top, behavior: "instant" });
+      });
+    } finally {
+      await offsets.dispose();
+    }
+  };
+}
+
 // src/probes/categories/color.ts
 function verdict3(findings, seen, noun) {
   if (findings.length > 0) {
@@ -7839,10 +7977,9 @@ var probes4 = [
     async run({ page, scope, mode }) {
       const viewport = await page.evaluate(() => ({
         width: innerWidth,
-        height: innerHeight,
-        x: scrollX,
-        y: scrollY
+        height: innerHeight
       }));
+      const restoreScroll = await rememberScroll(page);
       const widths = mode === "page" ? [375, 768, 1280] : [null];
       const findings = [];
       let seen = 0;
@@ -7868,7 +8005,7 @@ var probes4 = [
             height: viewport.height
           });
         }
-        await page.evaluate(({ x, y }) => scrollTo({ left: x, top: y, behavior: "instant" }), viewport);
+        await restoreScroll();
       }
       return verdict3(findings, seen, "text over a background image, img or video");
     }
@@ -8265,10 +8402,11 @@ var probes5 = [
       representable: false,
       reason: "The specimen dialogs are plain divs with no dialog element, open attribute or dialog/alertdialog role, so role-based selection finds no dialog in either stage."
     },
-    async run({ scope }) {
-      const result = await scope.evaluate((root) => {
+    async run({ page, scope }) {
+      const result = await withOpenCheck(page, () => scope.evaluate((root) => {
+        const isOpen = window.__loupeIsOpen;
         const generic = /^(ok|okay|yes|no|confirm|continue|submit)$/i;
-        const dialogs = Array.from(root.querySelectorAll('dialog[open], [role="dialog"], [role="alertdialog"]')).filter((dialog) => dialog.checkVisibility());
+        const dialogs = Array.from(root.querySelectorAll('dialog[open], [role="dialog"], [role="alertdialog"]')).filter((dialog) => isOpen?.(dialog));
         const findings = [];
         for (const dialog of dialogs) {
           for (const button of Array.from(dialog.querySelectorAll('button, [role="button"], input[type=submit], input[type=button]'))) {
@@ -8282,7 +8420,7 @@ var probes5 = [
           }
         }
         return { findings, count: dialogs.length };
-      });
+      }));
       if (result.count === 0)
         return { status: "not-applicable", reason: "No dialog in scope" };
       return done(result.findings);
@@ -10632,9 +10770,355 @@ var probes7 = [
   }
 ];
 
+// src/probes/pager.ts
+function installPagerCheck() {
+  const names = /^(next|previous|prev|newer|older|(next|previous) (page|slide|item|section|step)|scroll (up|down|left|right|back|forward)|(page|slide) (up|down|\d+))$/i;
+  const buttons = "button, a, [role=button]";
+  const commands = /^(cancel|close|dismiss|ok|okay|done|apply|save|confirm|delete|remove|submit|send|reset|clear|yes|no)\b/i;
+  const arrow = /^[\s‹›«»<>←→↑↓⟨⟩❮❯◀▶▲▼]+$/;
+  const shown = (element) => element.checkVisibility({ visibilityProperty: true });
+  const isPair = (group, { place, plain }) => {
+    if (group.length !== 2)
+      return false;
+    if (group.some((button) => button.matches("[aria-expanded], [aria-haspopup]")))
+      return false;
+    const words = group.map((button) => (button.textContent ?? "").trim());
+    if (words.some((word) => commands.test(word)))
+      return false;
+    const start = place.indexOf(words[0]);
+    const end = place.indexOf(words[1], start + words[0].length);
+    const between = place.slice(start + words[0].length, end).trim();
+    const beside = `${place.slice(0, start)} ${place.slice(end + words[1].length)}`;
+    const count = /\d/.test(between) && between.length <= 24 || /^\D{0,12}\d+\D{1,12}\d+\D{0,12}$/.test(beside.trim());
+    if (!count && /\p{L}|\d/u.test(between + beside))
+      return false;
+    const signs = count || words.every((word) => arrow.test(word)) || group.filter((button) => button.matches(":disabled, [aria-disabled=true]")).length === 1;
+    if (!signs && (!plain || group.some((button) => button.matches("a[href]"))))
+      return false;
+    const [first, second] = group.map((button) => button.getBoundingClientRect());
+    return Math.abs(first.top - second.top) <= 4 || Math.abs(first.left - second.left) <= 4;
+  };
+  const isPager = (region, sure) => {
+    const whole = region === (document.scrollingElement ?? document.documentElement);
+    const around = whole ? document.body : region.parentElement;
+    if (!around)
+      return false;
+    const outside = (element) => whole || !region.contains(element);
+    for (const control of around.querySelectorAll(buttons)) {
+      if (!outside(control))
+        continue;
+      if (region.id !== "" && !control.hasAttribute("aria-expanded") && control.getAttribute("aria-controls") === region.id)
+        return true;
+      if (names.test((control.getAttribute("aria-label") ?? control.textContent ?? "").trim()))
+        return true;
+    }
+    const places = [...around.children].filter((place) => place !== region && !place.contains(region) && shown(place) && (!whole || getComputedStyle(place).position === "fixed"));
+    const loose = places.filter((place) => place.matches(buttons));
+    const edge = region.getBoundingClientRect();
+    const isPlain = (element) => !sure && !whole && element.getBoundingClientRect().bottom > edge.top + 1;
+    const spoken = (elements) => elements.map((element) => (element.textContent ?? "").trim()).join(" ");
+    if (!whole && loose.length === 2 && isPair(loose, { place: spoken(loose), plain: isPlain(loose[0]) }))
+      return true;
+    return places.some((place) => {
+      if (place.matches(`${buttons}, header, [role=banner], form`) || place.querySelector("form, input, textarea, select, [contenteditable]"))
+        return false;
+      const group = [...place.querySelectorAll(buttons)].filter(shown);
+      return isPair(group, {
+        place: place.textContent ?? "",
+        plain: isPlain(place)
+      });
+    });
+  };
+  const hasOwnScrollbar = (region) => [
+    ...region.children,
+    ...(region === document.scrollingElement ? document.body : region.parentElement ?? region).children
+  ].some((child) => child.matches("[role=scrollbar]") || /scroll-?bar([-_ ]|$)|ps__rail/i.test(child.getAttribute("class") ?? "") && /absolute|fixed|sticky/.test(getComputedStyle(child).position));
+  const target = window;
+  target.__loupePager = isPager;
+  target.__loupeScrollbar = hasOwnScrollbar;
+}
+function removePagerCheck() {
+  const target = window;
+  delete target.__loupePager;
+  delete target.__loupeScrollbar;
+}
+
 // src/probes/categories/display.ts
 var done2 = (findings) => findings.length > 0 ? { status: "fail", findings } : { status: "pass" };
 var nextFrames = (page) => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+function installShortWindow(root) {
+  const controls = "a[href], button, input:not([type=hidden]), select, textarea, summary, [role=button], [role=link], [role=checkbox], [role=radio], [role=switch], [role=tab], [role=textbox], [contenteditable=true], [contenteditable='']";
+  const layers = "dialog, [role=dialog], [role=alertdialog], [role=menu], [role=listbox], [role=tooltip], [popover]";
+  const page = document.scrollingElement ?? document.documentElement;
+  let styles = new Map;
+  const styleOf = (element) => {
+    let style = styles.get(element);
+    if (!style)
+      styles.set(element, style = getComputedStyle(element));
+    return style;
+  };
+  const describe = (element) => `${element.tagName.toLowerCase()}${element.id ? `#${element.id}` : ""}${element.getAttribute("class") ? `.${element.getAttribute("class").trim().split(/\s+/).join(".")}` : ""}`;
+  const nameOf = (control) => (control.getAttribute("aria-label") || control.labels?.[0]?.textContent || control.textContent?.trim() || control.getAttribute("placeholder") || control.getAttribute("title") || control.value || control.tagName.toLowerCase()).replace(/\s+/g, " ").trim().slice(0, 40);
+  const windowOwner = () => {
+    const html = styleOf(document.documentElement);
+    return html.overflowX === "visible" && html.overflowY === "visible" ? document.body : document.documentElement;
+  };
+  const usable = 48;
+  const holdsFixed = (style) => style.transform !== "none" || style.translate !== "none" || style.rotate !== "none" || style.scale !== "none" || style.perspective !== "none" || style.filter !== "none" || (style.backdropFilter ?? "none") !== "none" || /transform|perspective|filter/.test(style.willChange) || /paint|layout|strict|content/.test(style.contain);
+  const reachOf = (control, whole) => {
+    if (!control.isConnected || !control.checkVisibility({
+      visibilityProperty: true,
+      opacityProperty: true
+    }) || control.matches(":disabled, [aria-disabled=true]") || control.closest(`[inert], [aria-hidden=true], ${layers}`))
+      return null;
+    const rect = control.getBoundingClientRect();
+    if (rect.width < 4 || rect.height < 4)
+      return null;
+    const owner = windowOwner();
+    const middle = (rect.left + rect.right) / 2;
+    let low = rect.top;
+    let high = rect.top;
+    let needed = whole ? rect.height : Math.min(rect.height, usable);
+    let scrollsSideways = false;
+    let position = "static";
+    let cut = null;
+    const fit = (box, label, top, height, why, canScroll) => {
+      if (canScroll && needed > height && height >= 24)
+        needed = height;
+      const nextLow = Math.max(low, top - (rect.height - needed) - 1);
+      const nextHigh = Math.min(high, top + height - needed + 1);
+      if (nextLow > nextHigh && !cut)
+        cut = { box, label, from: top, to: top + height, why };
+      low = nextLow;
+      high = nextHigh;
+    };
+    for (let element = control;element && element !== document.documentElement; element = element.parentElement) {
+      const style = styleOf(element);
+      if (style.position === "absolute" && (/^rect\(/.test(style.clip) || /^inset\((50|100)%/.test(style.clipPath)))
+        return null;
+      if (element !== control) {
+        const holds = position === "fixed" ? holdsFixed(style) : position === "absolute" ? style.position !== "static" || holdsFixed(style) : true;
+        if (!holds)
+          continue;
+        if (element !== owner && !/^(inline|contents)$/.test(style.display)) {
+          const box = element.getBoundingClientRect();
+          if (style.overflowX === "auto" || style.overflowX === "scroll")
+            scrollsSideways ||= element.scrollWidth > element.clientWidth;
+          else if (style.overflowX !== "visible" && !scrollsSideways && (middle < box.left || middle > box.right))
+            return null;
+          if (style.overflowY !== "visible") {
+            const scrolls = /auto|scroll/.test(style.overflowY);
+            const laidOut = element instanceof HTMLElement ? element.offsetHeight : 0;
+            const drawn = laidOut > 0 ? box.height / laidOut : 1;
+            const scale = Math.abs(drawn - 1) < 0.01 ? 1 : drawn;
+            if (scrolls) {
+              const range = Math.max(0, element.scrollHeight - element.clientHeight);
+              const reversed = element.scrollTop < 0 || /flex/.test(style.display) && style.flexDirection === "column-reverse";
+              const scrolled = reversed ? range + element.scrollTop : element.scrollTop;
+              low -= (range - scrolled) * scale;
+              high += scrolled * scale;
+            }
+            fit(element, describe(element), box.top + element.clientTop * scale, element.clientHeight * scale, scrolls ? "which can't scroll far enough to show it" : `which can't scroll (overflow: ${style.overflowY})`, scrolls);
+          }
+        }
+      }
+      if (element === control || position !== "fixed" || holdsFixed(style))
+        position = style.position;
+    }
+    const fixed = position === "fixed";
+    const windowStyle = styleOf(owner);
+    const locked = /hidden|clip/.test(windowStyle.overflowY);
+    if (!fixed && !locked) {
+      const range = Math.max(0, page.scrollHeight - innerHeight);
+      low -= range - page.scrollTop;
+      high += page.scrollTop;
+    }
+    if (!scrollsSideways && (middle < 0 || middle > innerWidth && (fixed || /hidden|clip/.test(windowStyle.overflowX))))
+      return null;
+    fit(page, "the window", 0, innerHeight, fixed ? "and it is fixed there, so scrolling doesn't move it" : locked ? `and the page can't scroll (overflow: ${windowStyle.overflowY} on ${describe(owner)})` : "and the page can't scroll far enough to show it", !fixed && !locked);
+    return { name: nameOf(control), top: rect.top, bottom: rect.bottom, cut };
+  };
+  const isOpen = window.__loupeIsOpen;
+  const isCovered = (control, box) => {
+    if (document.querySelector("[data-scroll-locked]"))
+      return true;
+    const shown = (element) => isOpen?.(element) ?? false;
+    if ([...document.querySelectorAll("dialog:modal, [aria-modal=true]")].some((modal) => shown(modal) && !modal.contains(control)))
+      return true;
+    if (box === page && [
+      ...document.querySelectorAll("[role=dialog], [role=alertdialog], [role=menu], [role=listbox], [popover]:popover-open")
+    ].some((layer) => shown(layer) && !layer.contains(control)))
+      return true;
+    const area = box === page ? new DOMRect(0, 0, innerWidth, innerHeight) : box.getBoundingClientRect();
+    let covered = 0;
+    for (const x of [0.2, 0.5, 0.8])
+      for (const y of [0.2, 0.5, 0.8]) {
+        let hit = document.elementFromPoint(area.left + area.width * x, area.top + area.height * y);
+        while (hit && styleOf(hit).position !== "fixed")
+          hit = hit.parentElement;
+        if (hit && !hit.contains(control) && !hit.contains(box))
+          covered += 1;
+      }
+    return covered >= 5;
+  };
+  const { __loupePager: isPager, __loupeScrollbar: hasOwnScrollbar } = window;
+  const hasOpener = (box) => {
+    const buttons = [
+      ...(box.parentElement ?? box).querySelectorAll("button, [role=button]")
+    ];
+    const under = box.nextElementSibling;
+    const isUnder = (button) => under === button || under?.children.length === 1 && under.firstElementChild === button;
+    const opens = buttons.some((button) => {
+      if (button.getAttribute("aria-expanded") !== "false")
+        return false;
+      const targets = (button.getAttribute("aria-controls") ?? "").split(/\s+/).map((id) => id ? document.getElementById(id) : null).filter((target) => target !== null);
+      return targets.length === 0 ? isUnder(button) : targets.some((target) => target === box || target.parentElement === box);
+    });
+    const outside = buttons.filter((button) => !box.contains(button));
+    return opens || cropped.has(box) && outside.length === 1 && isUnder(outside[0]);
+  };
+  const movedAnotherWay = (box) => {
+    if (box === page)
+      return false;
+    const style = styleOf(box);
+    if (style.scrollSnapType !== "none")
+      return true;
+    if (/grab|move|all-scroll/.test(style.cursor))
+      return true;
+    if (style.touchAction === "none")
+      return true;
+    if (box.closest("[aria-roledescription], [role=application]"))
+      return true;
+    if (hasOwnScrollbar?.(box))
+      return true;
+    if (box instanceof HTMLElement && isPager?.(box, true))
+      return true;
+    return hasOpener(box);
+  };
+  let current = new Map;
+  let tall = new Map;
+  let heights = new Map;
+  let cropped = new Set;
+  let lost = new Map;
+  let size = "";
+  const measure = (whole) => {
+    styles = new Map;
+    current = new Map;
+    for (const control of root.querySelectorAll(controls)) {
+      const reach = reachOf(control, whole);
+      if (reach)
+        current.set(control, reach);
+    }
+  };
+  return {
+    remember() {
+      measure(true);
+      tall = new Map([...current].filter(([, reach]) => !reach.cut));
+      heights = new Map;
+      cropped = new Set;
+      for (const control of tall.keys())
+        for (let element = control.parentElement;element && !heights.has(element); element = element.parentElement) {
+          heights.set(element, element.clientHeight);
+          if (element.scrollHeight > element.clientHeight + 1)
+            cropped.add(element);
+        }
+      return tall.size;
+    },
+    compare() {
+      measure(false);
+      size = `${innerWidth}x${innerHeight}`;
+      lost = new Map;
+      for (const [control, reach] of current) {
+        if (!reach.cut || !tall.has(control))
+          continue;
+        const { box } = reach.cut;
+        if (box !== page && box.clientHeight >= (heights.get(box) ?? Infinity))
+          continue;
+        if (movedAnotherWay(box) || isCovered(control, box))
+          continue;
+        lost.set(control, reach);
+      }
+      return lost.size;
+    },
+    confirm() {
+      measure(true);
+      const boxes = new Map;
+      for (const [control, reach] of lost) {
+        const again = current.get(control);
+        if (!again || again.cut)
+          continue;
+        const list = boxes.get(reach.cut.box) ?? [];
+        list.push(reach);
+        boxes.set(reach.cut.box, list);
+      }
+      return [...boxes.values()].map((list) => {
+        const [first] = list;
+        const { label, from, to, why } = first.cut;
+        const others = list.slice(1, 4).map((reach) => `"${reach.name}"`);
+        const more = list.length - 1 - others.length;
+        return {
+          message: `at ${size}, "${first.name}" sits at ${Math.round(first.top)} to ${Math.round(first.bottom)}px but ${label} shows only ${Math.round(from)} to ${Math.round(to)}px, ${why}${others.length ? `; it also cuts off ${others.join(", ")}${more > 0 ? ` and ${more} more` : ""}` : ""}`,
+          element: label === "the window" ? "html" : label
+        };
+      });
+    }
+  };
+}
+var shortWindows = [
+  { width: 640, height: 400 },
+  { width: 844, height: 390 }
+];
+var ordinaryHeight = 900;
+var RESIZE_HANDLER_MILLISECONDS = 400;
+var shortWindow = {
+  id: "UI-298",
+  tier: "dom",
+  calibration: {
+    representable: false,
+    reason: "The rule compares what can be reached at an ordinary window height and at a short one; the specimen draws the short window in miniature."
+  },
+  async run({ page, scope }) {
+    const original = page.viewportSize();
+    if (!original)
+      return {
+        status: "not-verified",
+        reason: "No viewport size to restore after the short windows"
+      };
+    const restoreScroll = await rememberScroll(page);
+    await page.evaluate(installPagerCheck);
+    await page.evaluate(installOpenCheck);
+    const recorder = await scope.evaluateHandle(installShortWindow);
+    const findings = [];
+    let seen = 0;
+    try {
+      for (const size of shortWindows) {
+        const ordinary = { width: size.width, height: ordinaryHeight };
+        await resizeAndFinish(page, ordinary);
+        seen += await recorder.evaluate((window2) => window2.remember());
+        await resizeAndFinish(page, size);
+        if (await recorder.evaluate((window2) => window2.compare()) === 0)
+          continue;
+        await resizeAndFinish(page, size, RESIZE_HANDLER_MILLISECONDS);
+        if (await recorder.evaluate((window2) => window2.compare()) === 0)
+          continue;
+        await resizeAndFinish(page, ordinary, RESIZE_HANDLER_MILLISECONDS);
+        findings.push(...await recorder.evaluate((window2) => window2.confirm()));
+      }
+    } finally {
+      await resizeAndFinish(page, original);
+      await restoreScroll();
+      await recorder.dispose();
+      await page.evaluate(removePagerCheck);
+      await page.evaluate(removeOpenCheck);
+    }
+    if (seen === 0)
+      return {
+        status: "not-applicable",
+        reason: "No control in scope is within reach at an ordinary window height."
+      };
+    return done2(findings);
+  }
+};
 var probes8 = [
   {
     id: "UI-214",
@@ -11065,8 +11549,13 @@ var probes8 = [
             const box = stage.getBoundingClientRect();
             if (box.left > 0 || box.top > 0 || box.right < innerWidth || box.bottom < innerHeight)
               return false;
-            return [...stage.querySelectorAll("a[href],button,input,textarea,select,summary,[tabindex],[contenteditable=true]")].some((control) => {
-              if (control.closest("[inert],:disabled,[aria-disabled=true]") || !control.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true }))
+            return [
+              ...stage.querySelectorAll("a[href],button,input,textarea,select,summary,[tabindex],[contenteditable=true]")
+            ].some((control) => {
+              if (control.closest("[inert],:disabled,[aria-disabled=true]") || !control.checkVisibility({
+                checkVisibilityCSS: true,
+                checkOpacity: true
+              }))
                 return false;
               const target = control.getBoundingClientRect();
               return target.width > 0 && target.height > 0 && control.contains(document.elementFromPoint(target.x + target.width / 2, target.y + target.height / 2));
@@ -11421,7 +11910,8 @@ var probes8 = [
         });
       }
     }
-  }
+  },
+  shortWindow
 ];
 
 // src/probes/workspace.ts
@@ -12086,9 +12576,15 @@ var probes9 = [
 `)[0]}).`
         };
       }
-      const confirm = page.locator("[role=alertdialog], dialog[open]").getByRole("button", { name: /^(delete|remove|confirm|yes)/i }).first();
-      if (await confirm.isVisible().catch(() => false))
+      for (const dialog of await page.locator("[role=alertdialog], dialog[open]").all()) {
+        if (!await isLayerOpen(page, dialog))
+          continue;
+        const confirm = dialog.getByRole("button", { name: /^(delete|remove|confirm|yes)/i }).first();
+        if (!await confirm.isVisible().catch(() => false))
+          continue;
         await confirm.click();
+        break;
+      }
       const toast = scope.locator("[role=status], [aria-live]:not([aria-live=off]), [role=alertdialog], [role=alert]").filter({ hasText: /undo/i });
       let appeared = false;
       for (let attempt = 0;attempt < 10 && !appeared; attempt += 1) {
@@ -12338,6 +12834,243 @@ var probes9 = [
   }
 ];
 
+// src/probes/disclosures.ts
+var DESTRUCTIVE = /\b(delete|remove|discard|pay|buy|purchase|order|checkout|check out|subscribe|sign in|log in|sign out|log out|logout|submit|send|publish|archive|confirm|save|add to cart|add to bag)\b/i;
+var COMMAND = new RegExp(`${DESTRUCTIVE.source}|\\b(cancel|unsubscribe)\\b`, "i");
+var QUESTION = /^(?!are you sure|do you (really )?want)(how|what|when|where|why|who|which|can|could|do|does|did|is|are|will|would|should|may|must|has|have|if)\b.*[?？]$/i;
+var outsideContent = 'nav, [role="navigation"], [role="menu"], [role="listbox"], [role="tree"], [role="tablist"], [role="toolbar"], [popover]';
+var notDisclosures = ':disabled, [aria-disabled="true"], [aria-haspopup]:not([aria-haspopup="false"]), [popovertarget], [commandfor], [role]:not([role="button"])';
+function installGuard(element, config) {
+  const isOpen = window.__loupeIsOpen;
+  const command = new RegExp(config.command, "i");
+  const question = new RegExp(config.question, "i");
+  const interactive = "a, button, input, select, textarea, label, summary, video, audio, iframe, object, embed, [role=button], [role=link], [role=checkbox], [role=switch], [role=radio], [role=tab], [role=menuitem], [role=option], [role=combobox], [role=textbox], [role=slider], [contenteditable], [tabindex], [onclick]";
+  const folded = () => {
+    const outer = element.matches("summary") ? element.parentElement?.parentElement : element.parentElement;
+    if (outer?.closest("details:not([open])"))
+      return true;
+    return [
+      ...document.querySelectorAll('[aria-expanded="false"][aria-controls]')
+    ].some((other) => other.getAttribute("aria-controls").split(/\s+/).some((id) => other !== element && document.getElementById(id)?.contains(element)));
+  };
+  const names = () => {
+    const own = element.cloneNode(true);
+    for (const nested of own.querySelectorAll("a, button, input, select, textarea, [role=button], [role=link], script, style"))
+      nested.remove();
+    return [
+      element.getAttribute("aria-label"),
+      (element.getAttribute("aria-labelledby") ?? "").split(/\s+/).filter((id) => id !== "" && id !== element.id).map((id) => document.getElementById(id)?.textContent ?? "").join(" "),
+      own.textContent,
+      element.getAttribute("title"),
+      element instanceof HTMLInputElement ? element.value : "",
+      ...[...own.querySelectorAll("img[alt]")].map((image) => image.getAttribute("alt"))
+    ].map((name) => (name ?? "").replace(/\s+/g, " ").trim()).filter((name) => name !== "");
+  };
+  const refusal = () => {
+    if (!element.isConnected)
+      return "gone or replaced by the time it was pressed";
+    if (!element.checkVisibility({ visibilityProperty: true }))
+      return folded() ? "inside a closed one" : "not-shown";
+    if (element.closest("[inert], [aria-hidden=true]"))
+      return "not-shown";
+    const modal = document.querySelector("dialog:modal") ?? [...document.querySelectorAll('[aria-modal="true"]')].find((candidate) => isOpen?.(candidate));
+    if (modal && !modal.contains(element))
+      return "not-shown";
+    if (element.closest("a[href]"))
+      return "a link";
+    if (!element.matches("summary") && element.matches(config.notDisclosures))
+      return "not-a-disclosure";
+    if (element instanceof HTMLButtonElement && element.form && element.type !== "button" || element.matches("input[type=submit], input[type=image]"))
+      return "a submit button";
+    if (names().some((name) => command.test(name) && !question.test(name)))
+      return "named like a command";
+    if (config.outsideContent && element.closest(config.outsideContent))
+      return "in navigation, a menu or a toolbar";
+    return;
+  };
+  const controlOf = (start) => {
+    let node = start;
+    while (node) {
+      const control = node.closest(interactive);
+      if (control)
+        return control;
+      const top = node.getRootNode();
+      node = top instanceof ShadowRoot ? top.host : null;
+    }
+    return null;
+  };
+  const hitAt = (x, y) => {
+    let hit = document.elementFromPoint(x, y);
+    while (hit?.shadowRoot) {
+      const inner = hit.shadowRoot.elementFromPoint(x, y);
+      if (!inner || inner === hit)
+        break;
+      hit = inner;
+    }
+    return hit;
+  };
+  const isClear = (x, y) => element.isConnected && controlOf(hitAt(x, y)) === element;
+  const hasFocus = () => {
+    let active = document.activeElement;
+    while (active?.shadowRoot?.activeElement)
+      active = active.shadowRoot.activeElement;
+    return active === element;
+  };
+  const events = [
+    "pointerdown",
+    "mousedown",
+    "pointerup",
+    "mouseup",
+    "click",
+    "keydown",
+    "keypress",
+    "keyup"
+  ];
+  const landed = new Set;
+  let stopped;
+  const check = (event) => {
+    if (!event.isTrusted)
+      return;
+    const [target] = event.composedPath();
+    const reason = target instanceof Element && controlOf(target) === element ? refusal() : "gone or replaced by the time it was pressed";
+    if (reason === undefined) {
+      landed.add(event.type);
+      return;
+    }
+    stopped ??= reason;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  };
+  return {
+    refusal,
+    isClear,
+    hasFocus,
+    pick() {
+      const box = element.getBoundingClientRect();
+      for (const down of [0.5, 0.25, 0.75])
+        for (const across of [0.5, 0.25, 0.75, 0.1, 0.9, 0.03, 0.97]) {
+          const x = box.left + box.width * across;
+          const y = box.top + box.height * down;
+          if (isClear(x, y))
+            return { x, y };
+        }
+      return null;
+    },
+    center: () => element.scrollIntoView({ block: "center", behavior: "instant" }),
+    focus() {
+      let taken = false;
+      const take = () => {
+        taken = true;
+      };
+      element.addEventListener("focus", take, true);
+      element.focus();
+      element.removeEventListener("focus", take, true);
+      if (hasFocus())
+        return;
+      return taken ? "passing the focus on to another control" : "unable to take the keyboard focus";
+    },
+    listen() {
+      for (const name of events)
+        addEventListener(name, check, true);
+    },
+    finish(activation) {
+      for (const name of events)
+        removeEventListener(name, check, true);
+      if (landed.has(activation))
+        return;
+      return stopped ?? "gone or replaced by the time it was pressed";
+    }
+  };
+}
+async function guardOf(toggle, options) {
+  await toggle.evaluate(installOpenCheck);
+  const guard = await toggle.evaluateHandle(installGuard, {
+    command: COMMAND.source,
+    question: QUESTION.source,
+    notDisclosures: options.contentOnly ? notDisclosures : ":disabled, [aria-disabled=true], [commandfor]",
+    outsideContent: options.contentOnly ? outsideContent : ""
+  });
+  await toggle.evaluate(removeOpenCheck);
+  return guard;
+}
+async function refusalOf(toggle, options) {
+  const guard = await guardOf(toggle, options);
+  try {
+    return await guard.evaluate((held) => held.refusal());
+  } finally {
+    await guard.dispose().catch(() => {
+      return;
+    });
+  }
+}
+var nextFrames2 = async () => {
+  for (let frame = 0;frame < 2; frame++)
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+};
+async function pressToggle(page, toggle, method, options) {
+  const covered = "covered, or with no clear spot to press";
+  const guard = await guardOf(toggle, options);
+  try {
+    const refusal = () => guard.evaluate((held) => held.refusal());
+    const unsafe = await refusal();
+    if (unsafe)
+      return unsafe;
+    if (method === "Enter") {
+      const unfocused = await guard.evaluate((held) => held.focus());
+      if (unfocused)
+        return unfocused;
+      await page.evaluate(nextFrames2);
+      const changed = await refusal();
+      if (changed)
+        return changed;
+      if (!await guard.evaluate((held) => held.hasFocus()))
+        return "passing the focus on to another control";
+      await options.beforePress?.();
+      await guard.evaluate((held) => held.listen());
+      await page.keyboard.press("Enter");
+      return await guard.evaluate((held) => held.finish("keydown"));
+    }
+    await toggle.scrollIntoViewIfNeeded({ timeout: 1500 }).catch(() => {
+      return;
+    });
+    for (let attempt = 0;attempt < 3; attempt++) {
+      let point = await guard.evaluate((held) => held.pick());
+      if (!point) {
+        await guard.evaluate((held) => held.center());
+        await page.evaluate(nextFrames2);
+        point = await guard.evaluate((held) => held.pick());
+      }
+      if (!point)
+        break;
+      await page.mouse.move(point.x, point.y);
+      await page.evaluate(nextFrames2);
+      const changed = await refusal();
+      if (changed)
+        return changed;
+      if (!await guard.evaluate((held, { x, y }) => held.isClear(x, y), point))
+        continue;
+      await options.beforePress?.();
+      await guard.evaluate((held) => held.listen());
+      await page.mouse.click(point.x, point.y);
+      return await guard.evaluate((held) => held.finish("click"));
+    }
+    return covered;
+  } finally {
+    await guard.evaluate((held) => held.finish("click")).catch(() => {
+      return;
+    });
+    await guard.dispose().catch(() => {
+      return;
+    });
+  }
+}
+function describeSkipped(skipped) {
+  const total = [...skipped.values()].reduce((sum, count) => sum + count, 0);
+  if (total === 0)
+    return;
+  return `${total} ${total === 1 ? "disclosure was" : "disclosures were"} not measured: ${[...skipped].map(([reason, count]) => `${count} ${reason.replaceAll("-", " ")}`).join(", ")}.`;
+}
+
 // src/probes/categories/focus.ts
 var FOCUSABLE = 'a[href], button, input:not([type="hidden"]), select, textarea, summary, [tabindex]:not([tabindex="-1"]), [contenteditable=""], [contenteditable="true"]';
 var advance2 = (page, milliseconds) => page.clock.runFor(milliseconds).catch(() => {
@@ -12383,7 +13116,6 @@ async function quiet2(page, milliseconds, quietFor = 60) {
   }), { cap: milliseconds, quiet: quietFor }).catch(() => page.waitForTimeout(Math.min(milliseconds, 150)));
 }
 var OPENER_SELECTOR = 'button:not([type="submit"]), [role="button"], [aria-haspopup="dialog"], [aria-haspopup="true"], [popovertarget], [commandfor]';
-var DESTRUCTIVE = /\b(delete|remove|discard|pay|buy|purchase|order|checkout|check out|subscribe|sign in|log in|sign out|log out|logout|submit|send|publish|archive|confirm|save|add to cart|add to bag)\b/i;
 async function walkTabStops(page, scope, onStop, limit = 80) {
   const started = await scope.evaluate((root, selector) => {
     for (const element of root.querySelectorAll(selector)) {
@@ -13143,8 +13875,13 @@ var probeList = [
     },
     async run({ page, scope }) {
       const toggles = scope.locator('button[aria-expanded], [role="button"][aria-expanded], button[aria-controls], [role="button"][aria-controls]');
-      const total = Math.min(await toggles.count(), 8);
+      const present = await toggles.count();
+      const total = Math.min(present, 8);
       const findings = [];
+      const skipped = new Map;
+      const skipFor = (reason, count = 1) => skipped.set(reason, (skipped.get(reason) ?? 0) + count);
+      if (present > total)
+        skipFor("past the first 8", present - total);
       let exercised = 0;
       for (let index = 0;index < total; index++) {
         const toggle = toggles.nth(index);
@@ -13153,9 +13890,17 @@ var probeList = [
         const skip = await toggle.evaluate((element) => element.matches('[aria-haspopup]:not([aria-haspopup="false"]), [role="combobox"], [role="tab"], [role="menuitem"]'));
         if (skip)
           continue;
+        const handle = await toggle.elementHandle();
+        const refusal = handle && await refusalOf(handle, { contentOnly: false });
+        if (refusal && !/^not-/.test(refusal)) {
+          skipFor(refusal);
+          continue;
+        }
+        if (!handle)
+          continue;
         exercised++;
         let notDisclosure = false;
-        const read = () => toggle.evaluate((element) => {
+        const read = () => handle.evaluate((element) => {
           const id = element.getAttribute("aria-controls")?.trim() || null;
           const targets = (id ?? "").split(/\s+/).filter(Boolean).map((one) => document.getElementById(one));
           const shown = (target) => {
@@ -13167,24 +13912,37 @@ var probeList = [
             expanded: element.getAttribute("aria-expanded"),
             controls: id,
             targetFound: id ? targets.every(Boolean) : null,
-            visible: targets.some(Boolean) ? targets.some((target) => !!target && shown(target)) : null
+            visible: targets.some(Boolean) ? targets.some((target) => !!target && shown(target)) : null,
+            connected: element.isConnected
           };
         });
         const label = (await toggle.getAttribute("aria-label") ?? await toggle.textContent() ?? "").trim().slice(0, 30);
         for (const method of ["click", "Enter"]) {
-          const before = await read();
-          if (method === "click")
-            await toggle.click({ timeout: 1500 });
-          else {
-            await toggle.focus();
-            await page.keyboard.press("Enter");
+          let before = await read();
+          const resting = before.expanded;
+          const refused = await pressToggle(page, handle, method, {
+            contentOnly: false,
+            beforePress: async () => {
+              before = await read();
+            }
+          });
+          if (refused === "unable to take the keyboard focus") {
+            findings.push({
+              message: `"${label}" can't take the keyboard focus, so Enter never reaches it`
+            });
+            break;
+          }
+          if (refused) {
+            skipFor(refused);
+            notDisclosure = method === "click";
+            break;
           }
           let after = await read();
           const problemsOf = (state) => {
             const problems = [];
             if (state.expanded !== "true" && state.expanded !== "false")
               problems.push(`aria-expanded is ${state.expanded}`);
-            else if (state.expanded === before.expanded)
+            else if (state.expanded === before.expanded && before.expanded === resting)
               problems.push(`aria-expanded stayed "${state.expanded}" after ${method}`);
             if (state.controls && !state.targetFound)
               problems.push(`aria-controls="${state.controls}" matches no element`);
@@ -13196,6 +13954,11 @@ var probeList = [
             await advance2(page, 200);
             await quiet2(page, 200, 60);
             after = await read();
+          }
+          if (!after.connected) {
+            skipFor("gone after one press");
+            notDisclosure = true;
+            break;
           }
           const problems = problemsOf(after);
           if (before.expanded === null && after.expanded === null && before.visible === after.visible) {
@@ -13210,12 +13973,15 @@ var probeList = [
         if (notDisclosure)
           exercised--;
       }
+      if (findings.length > 0)
+        return { status: "fail", findings };
+      const note = describeSkipped(skipped);
       if (exercised === 0)
-        return {
+        return note ? { status: "not-verified", reason: note } : {
           status: "not-applicable",
           reason: "No disclosure toggle in scope."
         };
-      return findings.length > 0 ? { status: "fail", findings } : { status: "pass" };
+      return note ? { status: "pass", note } : { status: "pass" };
     }
   },
   {
@@ -15339,6 +16105,141 @@ async function withVisibleScrollbars(page, work) {
     });
   }
 }
+function checkHiddenOffsets(root) {
+  const findings = [];
+  let seen = 0;
+  const shown = (element) => element.checkVisibility({
+    visibilityProperty: true,
+    opacityProperty: true
+  });
+  const viewport = document.scrollingElement ?? document.documentElement;
+  const htmlStyle = getComputedStyle(document.documentElement);
+  const viewportStyle = htmlStyle.overflowX === "visible" && htmlStyle.overflowY === "visible" ? getComputedStyle(document.body) : htmlStyle;
+  const propagated = viewportStyle !== htmlStyle;
+  const isOpen = window.__loupeIsOpen;
+  const modals = [
+    ...document.querySelectorAll("dialog:modal, [aria-modal=true]")
+  ].filter((layer) => isOpen?.(layer));
+  const lockMarked = document.querySelector("[data-scroll-locked]") !== null;
+  const layerOpen = [
+    ...document.querySelectorAll("[role=dialog], [role=alertdialog], [role=menu], [role=listbox], [popover]:popover-open")
+  ].some((layer) => isOpen?.(layer)) || [...document.querySelectorAll("[aria-expanded=true]")].some(shown);
+  const isLocked = (region) => lockMarked || modals.some((modal) => !modal.contains(region)) || region === viewport && layerOpen;
+  const { __loupePager: isPager, __loupeScrollbar: hasOwnScrollbar } = window;
+  const movedOnPurpose = (region) => {
+    const style = getComputedStyle(region);
+    if (style.scrollSnapType !== "none")
+      return true;
+    if (/grab|move|all-scroll/.test(style.cursor))
+      return true;
+    if (region.closest("[aria-roledescription], [contenteditable]"))
+      return true;
+    if (hasOwnScrollbar?.(region))
+      return true;
+    return isPager?.(region, false) ?? false;
+  };
+  const isStrip = (region) => {
+    const drawn = (element) => [...element.children].filter((child) => child.getClientRects().length > 0);
+    let items = drawn(region);
+    while (items.length === 1)
+      items = drawn(items[0]);
+    const boxes = items.map((item) => item.getBoundingClientRect());
+    return boxes.length > 1 && boxes.every((box) => Math.abs(box.width - boxes[0].width) <= 1 && Math.abs(box.top - boxes[0].top) <= 1);
+  };
+  for (const region of new Set([
+    viewport,
+    ...root === document.body ? [] : [root],
+    ...document.body.querySelectorAll("*"),
+    ...propagated || viewport === document.body ? [] : [document.body]
+  ])) {
+    const whole = region === viewport;
+    if (!whole && region !== document.body && !root.contains(region))
+      continue;
+    if (region.matches("textarea, input, select"))
+      continue;
+    const style = whole ? viewportStyle : getComputedStyle(region);
+    for (const axis of ["y", "x"]) {
+      const overflow = axis === "y" ? style.overflowY : style.overflowX;
+      if (overflow !== "hidden" && overflow !== "clip")
+        continue;
+      const tall = region.clientHeight >= innerHeight / 2;
+      const wide = region.clientWidth >= innerWidth / 2;
+      if (!tall || axis === "x" && !wide || !shown(region))
+        continue;
+      seen++;
+      const offset = axis === "y" ? region.scrollTop : region.scrollLeft;
+      if (Math.abs(offset) < 1)
+        continue;
+      const size = axis === "y" ? region.clientHeight : region.clientWidth;
+      const range = (axis === "y" ? region.scrollHeight : region.scrollWidth) - size;
+      if (range >= size / 2)
+        continue;
+      if (isLocked(region) || movedOnPurpose(region))
+        continue;
+      if (axis === "x" && isStrip(region))
+        continue;
+      const box = region.getBoundingClientRect();
+      const drawn = whole ? 1 : axis === "y" ? box.height / (region.offsetHeight || box.height || 1) : box.width / (region.offsetWidth || box.width || 1);
+      const scale = Math.abs(drawn - 1) < 0.01 ? 1 : drawn;
+      const fromEnd = axis === "x" && style.direction === "rtl";
+      const edge = whole ? fromEnd ? innerWidth : 0 : axis === "y" ? box.top + region.clientTop * scale : fromEnd ? box.left + (region.clientLeft + region.clientWidth) * scale : box.left + region.clientLeft * scale;
+      const hiddenPart = (rect, owner) => {
+        let { top, bottom, left, right } = rect;
+        for (let element = owner;element && element !== region; element = element.parentElement) {
+          const own = getComputedStyle(element);
+          if (/fixed|sticky/.test(own.position))
+            return 0;
+          if (own.overflowX === "visible" && own.overflowY === "visible")
+            continue;
+          const clip = element.getBoundingClientRect();
+          top = Math.max(top, clip.top);
+          bottom = Math.min(bottom, clip.bottom);
+          left = Math.max(left, clip.left);
+          right = Math.min(right, clip.right);
+        }
+        if (bottom - top <= 2 || right - left <= 2)
+          return 0;
+        const past = axis === "y" ? edge - top : fromEnd ? right - edge : edge - left;
+        return past - Math.abs(offset) * scale > 1 ? 0 : past;
+      };
+      let cut = null;
+      const walker = document.createTreeWalker(region, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+      for (let node = walker.nextNode();node && !cut; node = walker.nextNode()) {
+        const control = node instanceof Element ? node : null;
+        const owner = control ?? node.parentElement;
+        if (!owner || !root.contains(owner) || control && !control.matches("button, input, select, textarea"))
+          continue;
+        if (!control && !node.textContent?.trim())
+          continue;
+        if (!shown(owner) || owner.closest("[aria-hidden=true], script, style"))
+          continue;
+        let rects;
+        if (control)
+          rects = [control.getBoundingClientRect()];
+        else {
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          rects = [...range.getClientRects()];
+        }
+        for (const rect of rects) {
+          const past = hiddenPart(rect, owner);
+          if (past <= 1)
+            continue;
+          const text = (owner.textContent || owner.getAttribute("aria-label") || owner.tagName.toLowerCase()).replace(/\s+/g, " ").trim().slice(0, 40);
+          cut = { text, past };
+          break;
+        }
+      }
+      if (!cut)
+        continue;
+      findings.push({
+        message: `overflow is hidden but the region is scrolled ${Math.round(Math.abs(offset))}px ${axis === "y" ? "down" : "sideways"}, which cuts ${Math.round(cut.past)}px off "${cut.text}" at its edge; it has no scrollbar to bring that back`,
+        element: whole ? "html" : `${region.tagName.toLowerCase()}${region.id ? `#${region.id}` : ""}${region.getAttribute("class") ? `.${region.getAttribute("class").trim().split(/\s+/).join(".")}` : ""}`
+      });
+    }
+  }
+  return { findings, seen };
+}
 function verdict8(findings, seen, noun) {
   if (findings.length > 0) {
     return { status: "fail", findings };
@@ -15351,7 +16252,8 @@ var probes14 = [
     tier: "behavior",
     calibration: { representable: true },
     async run({ page, scope }) {
-      const out = await scope.evaluate(async (root) => {
+      const out = await withOpenCheck(page, () => scope.evaluate(async (root) => {
+        const isOpen = window.__loupeIsOpen;
         const findings = [];
         const settle = () => new Promise((resolve) => setTimeout(resolve, 150));
         const opened = [];
@@ -15368,7 +16270,7 @@ var probes14 = [
         }) ?? true;
         const menus = new Set;
         for (const menu of root.querySelectorAll("[role=menu], [role=listbox], [popover]")) {
-          if (visible(menu))
+          if (isOpen?.(menu))
             menus.add(menu);
         }
         for (const element of root.querySelectorAll("*")) {
@@ -15425,7 +16327,7 @@ var probes14 = [
             trigger.click();
         }
         return { findings, seen };
-      });
+      }));
       await page.keyboard.press("Escape");
       return verdict8(out.findings, out.seen, "open menu or dropdown");
     }
@@ -16057,8 +16959,99 @@ var probes14 = [
       }, mode === "page");
       return verdict8(out.findings, out.seen, "scrollable element");
     }
+  },
+  {
+    id: "UI-297",
+    tier: "dom",
+    calibration: {
+      representable: false,
+      reason: "The rule measures a region that fills at least half of the viewport after a script has scrolled it; the specimen draws the result in miniature."
+    },
+    async run({ page, scope }) {
+      await page.evaluate(installPagerCheck);
+      await page.evaluate(installOpenCheck);
+      const out = await scope.evaluate(checkHiddenOffsets).finally(async () => {
+        await page.evaluate(removePagerCheck);
+        await page.evaluate(removeOpenCheck);
+      });
+      return verdict8(out.findings, out.seen, "large region that hides its overflow");
+    }
   }
 ];
+
+// src/verify/page-ready.ts
+var openEnded = new Set(["eventsource", "websocket", "media", "ping"]);
+function watchRequests(page) {
+  const inflight = new Set;
+  let waiters = [];
+  const done = (request) => {
+    inflight.delete(request);
+    if (inflight.size === 0) {
+      const ready = waiters;
+      waiters = [];
+      for (const resolve of ready)
+        resolve();
+    }
+  };
+  const started = (request) => {
+    if (!openEnded.has(request.resourceType()))
+      inflight.add(request);
+  };
+  page.on("request", started);
+  page.on("requestfinished", done);
+  page.on("requestfailed", done);
+  const idle = () => inflight.size === 0 ? Promise.resolve() : new Promise((resolve) => waiters.push(resolve));
+  const paint = () => page.evaluate(async () => {
+    await document.fonts.ready;
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  });
+  const settle = async () => {
+    do {
+      await idle();
+      await paint();
+    } while (inflight.size > 0);
+    return true;
+  };
+  return {
+    settled: () => {
+      let timer;
+      const bound = new Promise((resolve) => {
+        timer = setTimeout(() => resolve(false), 5000);
+      });
+      return Promise.race([settle().catch(() => false), bound]).finally(() => clearTimeout(timer));
+    },
+    stop: () => {
+      page.off("request", started);
+      page.off("requestfinished", done);
+      page.off("requestfailed", done);
+    }
+  };
+}
+async function waitForExpectedState(page, selector) {
+  return page.locator(selector).first().waitFor({ state: "visible", timeout: 5000 }).then(() => true, () => false);
+}
+async function waitForQuietDom(page) {
+  return page.evaluate(() => new Promise((resolve) => {
+    const finish = (settled) => {
+      observer.disconnect();
+      clearTimeout(quiet);
+      clearTimeout(deadline);
+      resolve(settled);
+    };
+    const deadline = setTimeout(() => finish(false), 5000);
+    let quiet = setTimeout(() => finish(true), 500);
+    const observer = new MutationObserver(() => {
+      clearTimeout(quiet);
+      quiet = setTimeout(() => finish(true), 500);
+    });
+    observer.observe(document.documentElement, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      characterData: true
+    });
+  })).catch(() => false);
+}
 
 // src/probes/categories/media.ts
 async function withLaunchedBrowser(page, options, work, beforeLoad) {
@@ -16276,6 +17269,8 @@ var probes15 = [
             if (card && card !== root)
               byKey.set(pathOf(card), card);
           }
+          for (const video of root.querySelectorAll("video[poster]:not([autoplay])"))
+            byKey.set(pathOf(video), video);
         }
         const painted = (value) => value !== "rgba(0, 0, 0, 0)" && value !== "transparent";
         const cards = [];
@@ -16303,40 +17298,91 @@ var probes15 = [
             width: box.width,
             height: box.height,
             broken,
-            bare
+            bare,
+            video: card.matches("video"),
+            tag: card.tagName,
+            sized: ![
+              ...card.matches("video") ? [card] : card.querySelectorAll("video")
+            ].some((video) => video.readyState === HTMLMediaElement.HAVE_NOTHING && video.networkState === HTMLMediaElement.NETWORK_LOADING)
           });
         }
         return cards;
       }, keys);
-      await scope.evaluate((root) => Promise.race([
-        Promise.all([...root.querySelectorAll("img")].map((image) => image.complete ? Promise.resolve() : new Promise((resolve) => {
-          image.addEventListener("load", () => resolve(), {
-            once: true
-          });
-          image.addEventListener("error", () => resolve(), {
-            once: true
-          });
-        }))),
+      const settleImages = () => scope.evaluate((root) => Promise.race([
+        Promise.all([
+          ...[...root.querySelectorAll("video")].map((video) => video.readyState > HTMLMediaElement.HAVE_NOTHING || video.error !== null || video.preload === "none" || video.networkState === HTMLMediaElement.NETWORK_EMPTY ? Promise.resolve() : new Promise((resolve) => {
+            for (const name of ["loadedmetadata", "error"])
+              video.addEventListener(name, () => resolve(), { once: true });
+            video.querySelector("source:last-of-type")?.addEventListener("error", () => resolve(), { once: true });
+          })),
+          ...[...root.querySelectorAll("img")].map((image) => image.complete ? Promise.resolve() : new Promise((resolve) => {
+            image.addEventListener("load", () => resolve(), {
+              once: true
+            });
+            image.addEventListener("error", () => resolve(), {
+              once: true
+            });
+          }))
+        ]),
         new Promise((resolve) => setTimeout(resolve, 1500))
-      ])).catch(() => {
+      ]).then(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))).catch(() => {
         return;
       });
-      const before = await measure(null);
-      if (before.length === 0)
+      await settleImages();
+      const posters = await scope.evaluate((root) => Promise.all([...root.querySelectorAll("video[poster]")].filter((video) => video.poster !== "").map((video) => new Promise((resolve) => {
+        const address = video.poster.slice(0, 200);
+        const image = new Image;
+        image.onload = () => resolve({ address, state: "loaded" });
+        image.onerror = () => resolve({ address, state: "broken" });
+        setTimeout(() => resolve({ address, state: "waiting" }), 1500);
+        image.src = video.poster;
+      }))));
+      const live = await measure(null);
+      if (live.length === 0 && posters.length === 0)
         return {
           status: "not-applicable",
-          reason: "No img elements in scope."
+          reason: "No img elements or video posters in scope."
+        };
+      const addresses = (state) => [
+        ...new Set(posters.filter((poster) => poster.state === state).map((poster) => poster.address))
+      ];
+      const findings = addresses("broken").map((address) => ({
+        message: `the video poster ${address} did not load as an image`,
+        element: "video"
+      }));
+      const unanswered = addresses("waiting");
+      const keys = live.map((card) => card.key);
+      const reloadAndMeasure = async () => {
+        const watch = watchRequests(page);
+        try {
+          await page.reload({ waitUntil: "domcontentloaded" });
+          await watch.settled();
+        } finally {
+          watch.stop();
+        }
+        await settleImages();
+        const cards = await measure(keys);
+        if (cards.length === keys.length)
+          return cards;
+        await waitForQuietDom(page);
+        return measure(keys);
+      };
+      const before = await reloadAndMeasure();
+      const lost = live.filter((card) => !before.some((again) => again.key === card.key && again.tag === card.tag));
+      if (lost.length > 0)
+        return findings.length > 0 ? { status: "fail", findings } : {
+          status: "not-verified",
+          reason: `${lost.length} of ${live.length} image cards and videos did not come back after a plain reload, so the page could not be measured with its images failing.`
         };
       const failImages = (route) => route.request().resourceType() === "image" ? route.fulfill({ status: 404, body: "" }) : route.fallback();
       await page.route("**/*", failImages);
       let after;
       try {
-        await page.reload({ waitUntil: "load" });
-        after = await measure(before.map((card) => card.key));
+        after = await reloadAndMeasure();
       } finally {
         await page.unroute("**/*", failImages);
       }
-      const findings = [];
+      const unsized = new Set;
       for (const card of before) {
         const failed = after.find((candidate) => candidate.key === card.key);
         if (!failed) {
@@ -16345,9 +17391,11 @@ var probes15 = [
           });
           continue;
         }
-        if (Math.abs(failed.width - card.width) > 1 || Math.abs(failed.height - card.height) > 1) {
+        if (!card.sized || !failed.sized)
+          unsized.add(card.key);
+        else if (Math.abs(failed.width - card.width) > 1 || Math.abs(failed.height - card.height) > 1) {
           findings.push({
-            message: `card ${card.key} is ${Math.round(failed.width)}x${Math.round(failed.height)} with failed images, ${Math.round(card.width)}x${Math.round(card.height)} on a normal load; limit 1px`
+            message: `${card.video ? "video" : "card"} ${card.key} is ${Math.round(failed.width)}x${Math.round(failed.height)} with failed images, ${Math.round(card.width)}x${Math.round(card.height)} on a normal load; limit 1px`
           });
         }
         if (failed.bare > 0) {
@@ -16356,6 +17404,16 @@ var probes15 = [
           });
         }
       }
+      if (findings.length === 0 && unsized.size > 0)
+        return {
+          status: "not-verified",
+          reason: `${unsized.size} of ${live.length} image cards and videos hold a video whose size did not arrive within 1.5 seconds, so their size could not be compared.`
+        };
+      if (findings.length === 0 && unanswered.length > 0)
+        return {
+          status: "not-verified",
+          reason: `No answer within 1.5 seconds for the video poster ${unanswered.join(", ")}.`
+        };
       return verdict9(findings);
     }
   },
@@ -16552,6 +17610,14 @@ var probes15 = [
 // src/probes/categories/modals.ts
 function tagModals(root, options) {
   const attribute = "data-loupe-modal";
+  const wasOpen = new Set(options.keepOpen ? document.querySelectorAll(`[${attribute}]`) : []);
+  const isStillOpen = (element) => {
+    const box = element.getBoundingClientRect();
+    return wasOpen.has(element) && element.checkVisibility({
+      opacityProperty: true,
+      visibilityProperty: true
+    }) && !element.closest("[inert], [aria-hidden=true]") && box.height > 0 && box.right > 0 && box.left < innerWidth;
+  };
   for (const old of document.querySelectorAll(`[${attribute}]`))
     old.removeAttribute(attribute);
   const isVisible = (element) => {
@@ -16605,16 +17671,17 @@ function tagModals(root, options) {
     return hasCoveringAncestor(element);
   };
   const selector = 'dialog[open], [role="dialog"], [role="alertdialog"], [aria-modal="true"]';
+  const isOpen = window.__loupeIsOpen;
   const candidates = [
     ...root.matches(selector) ? [root] : [],
     ...root.querySelectorAll(selector)
-  ].filter(isVisible);
+  ].filter((element) => isOpen?.(element) || isStillOpen(element));
   const tagged = candidates.filter((element) => !options.modalOnly || isModal(element));
   if (tagged.length === 0) {
     for (const element of root.querySelectorAll("*")) {
       if (!isVisible(element) || !coversContainer(element))
         continue;
-      if (!isDimmed(element))
+      if (!isDimmed(element) || !isOpen?.(element))
         continue;
       const hasSurface = (child) => {
         const style = getComputedStyle(child);
@@ -16707,7 +17774,7 @@ function tagToasts(root) {
   return toasts.size;
 }
 async function withModals(scope, modalOnly, body) {
-  const count = await scope.evaluate(tagModals, { modalOnly });
+  const count = await withOpenCheck(scope.page(), () => scope.evaluate(tagModals, { modalOnly }));
   if (count === 0) {
     return {
       status: "not-applicable",
@@ -16900,7 +17967,7 @@ var probeList2 = [
         await settle6(page, 400);
         for (let index = 0;index < count; index++) {
           const dialog = modals.nth(index);
-          if (await dialog.isVisible().catch(() => false)) {
+          if (await isLayerOpen(page, dialog)) {
             findings.push({
               message: "dialog is still visible after pressing Escape",
               element: await describeLocator(modals, index).catch(() => "dialog")
@@ -16959,13 +18026,7 @@ var probeList2 = [
           await settle6(page, 300);
           return true;
         };
-        const visibleDialogCount = () => page.evaluate(() => [
-          ...document.querySelectorAll('dialog[open], [role="dialog"], [role="alertdialog"]')
-        ].filter((element) => {
-          const box = element.getBoundingClientRect();
-          const style = getComputedStyle(element);
-          return box.width > 0 && box.height > 0 && style.visibility !== "hidden" && style.display !== "none";
-        }).length);
+        const visibleDialogCount = () => countOpen(page, 'dialog[open], [role="dialog"], [role="alertdialog"]');
         const dialogsBefore = await visibleDialogCount();
         if (!await clickOutside()) {
           return {
@@ -16974,7 +18035,7 @@ var probeList2 = [
           };
         }
         const findings = [];
-        const stillOpen = await dialog.isVisible().catch(() => false);
+        const stillOpen = await isLayerOpen(page, dialog);
         if (stillOpen && await visibleDialogCount() > dialogsBefore) {
           const kept = await read();
           if (kept !== typed) {
@@ -17004,7 +18065,7 @@ var probeList2 = [
             element.textContent = "";
         });
         await clickOutside();
-        if (await dialog.isVisible().catch(() => false)) {
+        if (await isLayerOpen(page, dialog)) {
           findings.push({
             message: "dialog stayed open after a backdrop click on an empty form (limit: closes)"
           });
@@ -17066,7 +18127,8 @@ var probeList2 = [
           reason: "The page has no emulated viewport size to restore."
         };
       }
-      const count = await scope.evaluate(tagModals, { modalOnly: false });
+      const tag = (keepOpen) => withOpenCheck(page, () => scope.evaluate(tagModals, { modalOnly: false, keepOpen }));
+      const count = await tag(false);
       if (count === 0) {
         return { status: "not-applicable", reason: "No open dialog in scope." };
       }
@@ -17078,7 +18140,7 @@ var probeList2 = [
         ]) {
           await page.setViewportSize(size);
           await settle6(page, 200);
-          await scope.evaluate(tagModals, { modalOnly: false });
+          await tag(true);
           const issues = await scope.evaluate((root, viewport) => {
             const out = [];
             const scrollsWithin = (element, dialog) => {
@@ -17932,16 +18994,10 @@ var probes17 = [
       reason: "The specimen stacks two plain divs styled as dialogs with no dialog element, role or aria-modal, and nothing to click; the check counts open modals after driving the page's own triggers."
     },
     async run({ page, scope }) {
-      const countModals = () => page.evaluate(() => {
-        const shown = (el) => {
-          const style = getComputedStyle(el);
-          const rect = el.getBoundingClientRect();
-          return style.display !== "none" && style.visibility !== "hidden" && rect.width > 0 && rect.height > 0 && rect.right > 0 && rect.bottom > 0 && rect.left < innerWidth && rect.top < innerHeight && !el.closest("[inert], [aria-hidden=true]");
-        };
-        return [
-          ...document.querySelectorAll("dialog:modal, [role=dialog][aria-modal=true], [role=alertdialog]")
-        ].filter(shown).length;
-      });
+      const countModals = async () => {
+        await nextFrame2(page);
+        return countOpen(page, "dialog:modal, [role=dialog][aria-modal=true], [role=alertdialog]");
+      };
       const triggerSelector = '[aria-haspopup="dialog"], [aria-controls], [commandfor], [data-bs-toggle="modal"], [data-toggle="modal"]';
       const triggers = scope.locator(triggerSelector);
       const total = Math.min(await triggers.count(), 60);
@@ -18886,7 +19942,7 @@ async function revealed(page, selector, milliseconds) {
 function verdict11(findings) {
   return findings.length > 0 ? { status: "fail", findings } : { status: "pass" };
 }
-async function acrossViewports2(page, mode, sizes, measure) {
+async function acrossViewports2(page, mode, sizes, measure, resizeHandlerMilliseconds = 0) {
   if (mode !== "page")
     return measure("current viewport");
   const original = page.viewportSize() ?? await page.evaluate(() => ({
@@ -18896,15 +19952,17 @@ async function acrossViewports2(page, mode, sizes, measure) {
   const findings = [];
   try {
     for (const size of sizes) {
-      await page.setViewportSize({
+      const target = {
         width: size.width,
         height: size.height ?? original.height
-      });
-      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => resolve())));
+      };
+      const current = page.viewportSize();
+      const same = current?.width === target.width && current.height === target.height;
+      await resizeAndFinish(page, target, same ? 0 : resizeHandlerMilliseconds);
       findings.push(...await measure(`${size.width}px viewport`));
     }
   } finally {
-    await page.setViewportSize(original);
+    await resizeAndFinish(page, original);
   }
   return findings;
 }
@@ -19120,7 +20178,10 @@ var probeList3 = [
             range.selectNodeContents(node);
             const lines = [...range.getClientRects()].filter((rect) => rect.width > 0);
             if (lines.length && lines.some((line) => line.top >= lines[0].bottom - 1)) {
-              findings.push({ element: name(button), message: `Short navigation label “${words.join(" ")}” wraps beside its icon at the original text size. Give the action its intrinsic width.` });
+              findings.push({
+                element: name(button),
+                message: `Short navigation label “${words.join(" ")}” wraps beside its icon at the original text size. Give the action its intrinsic width.`
+              });
               break;
             }
           }
@@ -19950,7 +21011,265 @@ ${"x".repeat(200)}`);
     }
   }
 ];
-var probes18 = probeList3.map(withClock3);
+function installMotionRecorder(scope) {
+  const frames = 24;
+  const frozen = new Set;
+  const looping = new WeakSet;
+  let elsewhere = false;
+  if (!scope.contains(document.body))
+    for (const animation of document.getAnimations()) {
+      const target = animation.effect?.target;
+      if (target && scope.contains(target))
+        continue;
+      looping.add(animation);
+      elsewhere = true;
+    }
+  const page = document.documentElement;
+  const name = (element) => `${element.tagName.toLowerCase()}${element.id ? `#${element.id}` : ""}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
+  const endOf = (animation) => {
+    const timing = animation.effect?.getComputedTiming();
+    if (!timing)
+      return 0;
+    const end = Number(timing.endTime);
+    return Number.isFinite(end) ? end : Number(timing.delay ?? 0) + Number(timing.duration ?? 0);
+  };
+  const timesOf = (batch, end) => {
+    const step = end / frames;
+    const times = new Set;
+    for (let index = 0;index <= frames; index++)
+      times.add(index * step);
+    for (const animation of batch) {
+      const finish = endOf(animation);
+      const start = Math.max(0, Number(animation.effect?.getComputedTiming().delay ?? 0));
+      const length = finish - start;
+      if (length <= 0 || length >= 8 * step)
+        continue;
+      for (let part = 1;part < 8; part++)
+        times.add(start + length * part / 8);
+    }
+    return [...times].sort((one, other) => one - other);
+  };
+  const isEndless = (animation) => !Number.isFinite(Number(animation.effect?.getComputedTiming().endTime));
+  const freeze = () => {
+    for (const animation of document.getAnimations()) {
+      if (animation.playState !== "running" || looping.has(animation) || frozen.has(animation) || !(animation.timeline instanceof DocumentTimeline))
+        continue;
+      animation.pause();
+      frozen.add(animation);
+    }
+  };
+  const scrollers = () => {
+    const own = getComputedStyle(page).overflowX;
+    const viewport = own === "visible" ? getComputedStyle(document.body).overflowX : own;
+    const panels = [...document.querySelectorAll("body *")].filter((element) => /auto|scroll/.test(getComputedStyle(element).overflowX));
+    return /hidden|clip/.test(viewport) ? panels : [page, ...panels];
+  };
+  const excess = (element) => element.scrollWidth - element.clientWidth;
+  let before = new Map;
+  const frame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
+  const observer = new MutationObserver(freeze);
+  observer.observe(document, {
+    attributes: true,
+    childList: true,
+    subtree: true
+  });
+  const recorder = {
+    rest() {
+      before = new Map(scrollers().map((element) => [element, excess(element)]));
+    },
+    async sample({ looping: endless }) {
+      const peaks = new Map;
+      const lowest = new Map;
+      let quiet = 0;
+      const started = performance.now();
+      for (let round = 0;round < 12 && quiet < 8; ) {
+        freeze();
+        const batch = [...frozen];
+        frozen.clear();
+        if (batch.length === 0) {
+          if (endless)
+            break;
+          quiet = performance.now() - started > 150 ? quiet + 1 : 0;
+          await frame();
+          continue;
+        }
+        quiet = 0;
+        round++;
+        const measured = scrollers();
+        const positions = batch.map((animation) => animation.currentTime);
+        const end = Math.max(...batch.map(endOf));
+        for (const time of timesOf(batch, end)) {
+          for (const animation of batch)
+            animation.currentTime = Math.min(time, endOf(animation));
+          for (const element of measured) {
+            const over = excess(element);
+            lowest.set(element, Math.min(lowest.get(element) ?? over, over));
+            const peak = peaks.get(element);
+            if (over <= 1 || peak && over <= peak.width - peak.client)
+              continue;
+            const box = element.getBoundingClientRect();
+            const edge = element === page ? 0 : box.left + element.clientLeft;
+            const rightToLeft = getComputedStyle(element).direction === "rtl";
+            let mover;
+            let furthest = 1;
+            for (const animation of batch) {
+              const target = animation.effect?.target;
+              if (!target || !element.contains(target))
+                continue;
+              const rect = target.getBoundingClientRect();
+              const past = rightToLeft ? edge - rect.left : rect.right - edge - element.clientWidth;
+              if (past > furthest) {
+                furthest = past;
+                mover = target;
+              }
+            }
+            peaks.set(element, {
+              width: element.scrollWidth,
+              client: element.clientWidth,
+              at: Math.round(100 * time / (end || 1)),
+              mover
+            });
+          }
+        }
+        for (const [index, animation] of batch.entries()) {
+          if (isEndless(animation)) {
+            looping.add(animation);
+            animation.currentTime = positions[index] ?? 0;
+            animation.play();
+            continue;
+          }
+          try {
+            animation.finish();
+          } catch {
+            animation.cancel();
+          }
+        }
+        await frame();
+      }
+      const findings = [];
+      for (const [element, peak] of peaks) {
+        const throughout = lowest.get(element) ?? 0;
+        const rest = endless ? throughout : Math.max(before.get(element) ?? 0, excess(element), elsewhere ? throughout : 0);
+        if (rest > 1)
+          continue;
+        findings.push({
+          message: `${element === page ? "the page" : `<${name(element)}>`} scrolls sideways only while ${peak.mover ? `<${name(peak.mover)}>` : "an animation"} moves: scrollWidth ${peak.width} > clientWidth ${peak.client} + 1 at ${peak.at}% of the movement, no overflow at rest`,
+          element: name(peak.mover ?? element)
+        });
+      }
+      return findings;
+    },
+    stop() {
+      observer.disconnect();
+    }
+  };
+  window.__loupeMotion = recorder;
+}
+var recordMotion = (page, call) => page.evaluate(async (which) => {
+  const recorder = window.__loupeMotion;
+  if (which === "rest")
+    recorder?.rest();
+  else if (which === "stop")
+    recorder?.stop();
+  else
+    return await recorder?.sample({ looping: which === "load" }) ?? [];
+  return [];
+}, call);
+var mostDisclosures = 12;
+var RESIZE_HANDLER_MILLISECONDS2 = 250;
+var movingOverflow = {
+  id: "UI-296",
+  tier: "behavior",
+  calibration: {
+    representable: false,
+    reason: "The overflow lasts only while an icon turns and is measured on the document; the specimen draws one frame of it inside a mock."
+  },
+  async run({ page, scope, mode }) {
+    const toggles = scope.locator("summary, button[aria-expanded]:not([aria-haspopup=dialog]), [role=button][aria-expanded]:not([aria-haspopup=dialog])");
+    const width = page.viewportSize()?.width ?? 375;
+    const sizes = width === 375 ? [{ width }] : [{ width }, { width: 375 }];
+    let measured = 0;
+    let animated = false;
+    let skipped = new Map;
+    const findings = await acrossViewports2(page, mode, sizes, async (label) => {
+      const found = [];
+      const skippedHere = new Map;
+      const skipFor = (reason) => skippedHere.set(reason, (skippedHere.get(reason) ?? 0) + 1);
+      await scope.evaluate(installMotionRecorder);
+      try {
+        animated ||= await scope.evaluate((region) => document.getAnimations().some((animation) => {
+          const target = animation.effect?.target;
+          return animation.playState === "running" && (region.contains(document.body) || !!target && region.contains(target));
+        }));
+        found.push(...await recordMotion(page, "load"));
+        const seen = new Set;
+        for (const toggle of await toggles.elementHandles()) {
+          const refusal = await refusalOf(toggle, { contentOnly: true });
+          if (refusal) {
+            if (!/^not-/.test(refusal))
+              skipFor(refusal);
+            continue;
+          }
+          const signature = await toggle.evaluate((element) => {
+            const box = element.getBoundingClientRect();
+            return `${element.tagName} ${element.getAttribute("class")} ${Math.round(box.left)} ${Math.round(box.right)}`;
+          });
+          if (seen.has(signature))
+            continue;
+          seen.add(signature);
+          if (seen.size > mostDisclosures) {
+            skipFor(`past the first ${mostDisclosures}`);
+            continue;
+          }
+          for (const press of ["open", "close"]) {
+            await recordMotion(page, "rest");
+            const refused = await pressToggle(page, toggle, "click", {
+              contentOnly: true
+            });
+            if (refused) {
+              if (press === "close")
+                await page.keyboard.press("Escape");
+              await recordMotion(page, "click");
+              skipFor(press === "open" ? refused : `not closed again (${refused})`);
+              break;
+            }
+            measured++;
+            found.push(...await recordMotion(page, "click"));
+          }
+        }
+      } finally {
+        await recordMotion(page, "stop");
+      }
+      const count = (reasons) => [...reasons.values()].reduce((sum, value) => sum + value, 0);
+      if (count(skippedHere) > count(skipped))
+        skipped = skippedHere;
+      const reported = new Set;
+      return found.filter(({ element = "" }) => {
+        if (reported.has(element))
+          return false;
+        reported.add(element);
+        return true;
+      }).map((finding) => ({
+        ...finding,
+        message: `${finding.message}, at ${label}`
+      }));
+    }, RESIZE_HANDLER_MILLISECONDS2);
+    if (findings.length > 0)
+      return verdict11(findings);
+    const note = describeSkipped(skipped);
+    if (measured === 0) {
+      if (note)
+        return { status: "not-verified", reason: note };
+      if (!animated)
+        return {
+          status: "not-applicable",
+          reason: "Nothing in scope opens or closes, and nothing is moving."
+        };
+    }
+    return note ? { status: "pass", note } : { status: "pass" };
+  }
+};
+var probes18 = [...probeList3.map(withClock3), movingOverflow];
 
 // src/probes/categories/patterns.ts
 function verdict12(findings) {
@@ -20213,11 +21532,12 @@ var probes19 = [
           reason: "The page clock could not be installed."
         };
       }
-      const findings = await scope.evaluate((root, isPage) => {
+      const findings = await withOpenCheck(page, () => scope.evaluate((root, isPage) => {
+        const isOpen = window.__loupeIsOpen;
         const found = [];
         const dialogs = root.querySelectorAll("dialog[open], [role=dialog], [role=alertdialog], [aria-modal=true]");
         for (const dialog of dialogs) {
-          if (!dialog.checkVisibility())
+          if (!isOpen?.(dialog))
             continue;
           found.push({
             message: "a dialog is visible within 10 seconds of arrival, before any interaction",
@@ -20241,7 +21561,7 @@ var probes19 = [
           }
         }
         return found;
-      }, mode === "page");
+      }, mode === "page"));
       return verdict12(findings);
     }
   },
@@ -21196,7 +22516,8 @@ var probes20 = [
         }
         await fresh.clock.fastForward(30000);
         await settle7(fresh);
-        const matches = await fresh.evaluate(() => {
+        const matches = await withOpenCheck(fresh, () => fresh.evaluate(() => {
+          const isOpen = window.__loupeIsOpen;
           const added = window.__loupePrompts ?? [];
           const ask = /enjoying|rate (us|the app|your)|how (are we|was)|\bnps\b|recommend/i;
           const askOrFeedback = /enjoying|rate (us|the app|your)|how (are we|was)|feedback|\bnps\b|recommend/i;
@@ -21209,6 +22530,8 @@ var probes20 = [
             if (style.display === "none" || style.visibility === "hidden" || box.width === 0 || box.height === 0)
               continue;
             const dialog = element.closest('[role="dialog"], [role="alertdialog"], dialog[open]');
+            if (dialog && !isOpen?.(dialog))
+              continue;
             let floating = false;
             for (let current = element;current && current !== document.body; current = current.parentElement) {
               if (["fixed", "sticky"].includes(getComputedStyle(current).position))
@@ -21219,7 +22542,7 @@ var probes20 = [
               seen.push(text.trim().replace(/\s+/g, " ").slice(0, 60));
           }
           return seen;
-        });
+        }));
         return result2(matches.length > 0 ? [
           {
             message: `${matches.length} survey or rating prompt(s) added during the flow (limit 0): "${matches[0]}"`,
@@ -24295,6 +25618,71 @@ async function measureWords(scope, kind) {
       }
       return { findings, seen };
     }
+    const shareOfNoticeRow = (block) => {
+      if (block.closest("a, button, label, summary, table, [role=button], [role=row], [role=cell], [role=gridcell]"))
+        return;
+      let item = block;
+      for (let level = 0;level < 4; level++) {
+        const row = item.parentElement;
+        if (!row || !root.contains(row))
+          return;
+        const box = item.getBoundingClientRect();
+        const neighbors = [...row.children].filter((child) => {
+          if (child === item || !shown(child))
+            return false;
+          const other = child.getBoundingClientRect();
+          return Math.min(other.bottom, box.bottom) - Math.max(other.top, box.top) > 1 && (other.left >= box.right - 1 || other.right <= box.left + 1);
+        });
+        if (neighbors.length === 0) {
+          item = row;
+          continue;
+        }
+        const button = "button, a[href], [role=button]";
+        const isButton = (part) => {
+          if (!part.matches("a[href]:not([role=button])"))
+            return true;
+          const drawn = getComputedStyle(part);
+          return !/^(transparent|rgba\(0, 0, 0, 0\))$/.test(drawn.backgroundColor) || drawn.borderTopStyle !== "none" && parseFloat(drawn.borderTopWidth) > 0;
+        };
+        const short = (neighbor) => (neighbor.textContent ?? "").trim().split(/\s+/).length <= 5 && [
+          neighbor,
+          ...neighbor.querySelectorAll("img, svg, video, canvas, input")
+        ].every((part) => !part.matches("img, svg, video, canvas, input") || part.getBoundingClientRect().width <= 48);
+        if (neighbors.length > 3 || !neighbors.every(short) || !neighbors.some((neighbor) => [neighbor, ...neighbor.querySelectorAll(button)].some((part) => part.matches(button) && isButton(part))))
+          return;
+        const style = getComputedStyle(row);
+        const scale = row instanceof HTMLElement && row.offsetWidth > 0 ? row.getBoundingClientRect().width / row.offsetWidth : 1;
+        const inner = (row.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)) * scale;
+        if (!(inner > 0))
+          return;
+        const taken = [item, ...neighbors].reduce((sum, part) => sum + part.getBoundingClientRect().width, (parseFloat(style.columnGap) || 0) * scale * neighbors.length);
+        if (taken < inner * 0.85)
+          return;
+        if (row instanceof HTMLElement) {
+          const hadStyle = row.hasAttribute("style");
+          const before = row.style.cssText;
+          for (const [property, value] of [
+            ["transition", "none"],
+            ["max-width", "none"],
+            ["flex", "none"],
+            ["box-sizing", "content-box"],
+            ["width", `${inner / scale + 200}px`]
+          ])
+            row.style.setProperty(property, value, "important");
+          const grew = item.getBoundingClientRect().width > box.width + 1;
+          row.style.cssText = before;
+          row.style.setProperty("transition", "none", "important");
+          row.getBoundingClientRect();
+          row.style.cssText = before;
+          if (!hadStyle && row.getAttribute("style") !== null)
+            row.removeAttribute("style");
+          if (!grew)
+            return;
+        }
+        return box.width / inner;
+      }
+      return;
+    };
     for (const block of root.querySelectorAll("*")) {
       if (block.closest("code, kbd, samp, pre, script, style"))
         continue;
@@ -24322,6 +25710,15 @@ async function measureWords(scope, kind) {
           message: `${single} of ${lines.length} lines hold one word in a block ${Math.round(block.getBoundingClientRect().width)}px wide; limit: under 75% of lines once there are 4 or more`,
           element: describe(block)
         });
+      else if (lines.length >= 4) {
+        const count = (block.textContent ?? "").trim().split(/\s+/).length;
+        const share = count >= 8 && count <= lines.length * 3 ? shareOfNoticeRow(block) : undefined;
+        if (share !== undefined && share < 0.5)
+          findings.push({
+            message: `${count} words wrap onto ${lines.length} lines in a block ${Math.round(block.getBoundingClientRect().width)}px wide, ${Math.round(share * 100)}% of the row it shares with a button; limit: more than 3 words a line, or half of the row`,
+            element: describe(block)
+          });
+      }
     }
     return { findings, seen };
   }, kind);
@@ -25781,95 +27178,23 @@ var allProbes = [
   ...probes25
 ].sort((a, b) => a.id.localeCompare(b.id));
 
-// src/verify/page-ready.ts
-var openEnded = new Set(["eventsource", "websocket", "media", "ping"]);
-function watchRequests(page) {
-  const inflight = new Set;
-  let waiters = [];
-  const done = (request) => {
-    inflight.delete(request);
-    if (inflight.size === 0) {
-      const ready = waiters;
-      waiters = [];
-      for (const resolve of ready)
-        resolve();
-    }
-  };
-  const started = (request) => {
-    if (!openEnded.has(request.resourceType()))
-      inflight.add(request);
-  };
-  page.on("request", started);
-  page.on("requestfinished", done);
-  page.on("requestfailed", done);
-  const idle = () => inflight.size === 0 ? Promise.resolve() : new Promise((resolve) => waiters.push(resolve));
-  const paint = () => page.evaluate(async () => {
-    await document.fonts.ready;
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-  });
-  const settle = async () => {
-    do {
-      await idle();
-      await paint();
-    } while (inflight.size > 0);
-    return true;
-  };
-  return {
-    settled: () => {
-      let timer;
-      const bound = new Promise((resolve) => {
-        timer = setTimeout(() => resolve(false), 5000);
-      });
-      return Promise.race([settle().catch(() => false), bound]).finally(() => clearTimeout(timer));
-    },
-    stop: () => {
-      page.off("request", started);
-      page.off("requestfinished", done);
-      page.off("requestfailed", done);
-    }
-  };
-}
-async function waitForExpectedState(page, selector) {
-  return page.locator(selector).first().waitFor({ state: "visible", timeout: 5000 }).then(() => true, () => false);
-}
-async function waitForQuietDom(page) {
-  return page.evaluate(() => new Promise((resolve) => {
-    const finish = (settled) => {
-      observer.disconnect();
-      clearTimeout(quiet);
-      clearTimeout(deadline);
-      resolve(settled);
-    };
-    const deadline = setTimeout(() => finish(false), 5000);
-    let quiet = setTimeout(() => finish(true), 500);
-    const observer = new MutationObserver(() => {
-      clearTimeout(quiet);
-      quiet = setTimeout(() => finish(true), 500);
-    });
-    observer.observe(document.documentElement, {
-      subtree: true,
-      childList: true,
-      attributes: true,
-      characterData: true
-    });
-  })).catch(() => false);
-}
-
 // src/verify/panels.ts
 var triggers = "details > summary:first-of-type, button[aria-expanded]";
 var timeout = 5000;
 var heading = 'h1,h2,h3,h4,h5,h6,[role="heading"]';
 async function closedPanels(root) {
-  return root.locator(triggers).evaluateAll((elements) => {
-    const excluded = 'nav, [role="navigation"], [role="menu"], [role="listbox"], [role="tree"], [role="tablist"], [role="toolbar"], [popover]';
-    const modal = document.querySelector("dialog:modal") ?? [...document.querySelectorAll('[aria-modal="true"]')].find((el) => el.getClientRects().length);
+  const page = root.page();
+  await page.evaluate(installOpenCheck);
+  return root.locator(triggers).evaluateAll((elements, { excluded, notDisclosures }) => {
+    const isOpen = window.__loupeIsOpen;
+    const modal = document.querySelector("dialog:modal") ?? [...document.querySelectorAll('[aria-modal="true"]')].find((layer) => isOpen?.(layer));
     return elements.flatMap((element, index) => {
       if (modal && !modal.contains(element) || element.closest(excluded) || element.closest('[inert], [aria-hidden="true"]') || !element.checkVisibility({ visibilityProperty: true }))
         return [];
       const label = (element.getAttribute("aria-label") || element.textContent || "").trim().replace(/\s+/g, " ");
       if (element.tagName === "SUMMARY")
         return element.parentElement?.hasAttribute("open") ? [] : [{ index, label, kind: "details" }];
-      if (!(element instanceof HTMLButtonElement) || element.getAttribute("aria-expanded") !== "false" || element.matches(':disabled, [aria-disabled="true"], [aria-haspopup]:not([aria-haspopup="false"]), [popovertarget], [commandfor], [role]:not([role="button"])') || element.form && element.type !== "button")
+      if (!(element instanceof HTMLButtonElement) || element.getAttribute("aria-expanded") !== "false" || element.matches(notDisclosures) || element.form && element.type !== "button")
         return [];
       const id = element.getAttribute("aria-controls");
       const target = id && document.getElementById(id);
@@ -25881,7 +27206,20 @@ async function closedPanels(root) {
       }
       return [{ index, label, kind: "button" }];
     });
-  });
+  }, { excluded: outsideContent, notDisclosures }).finally(() => page.evaluate(removeOpenCheck));
+}
+async function openablePanels(root) {
+  const panels = [];
+  const leftClosed = [];
+  for (const panel of await closedPanels(root)) {
+    const handle = await root.locator(triggers).nth(panel.index).elementHandle({ timeout }).catch(() => null);
+    const refusal = handle && await refusalOf(handle, { contentOnly: true });
+    if (refusal)
+      leftClosed.push(`"${panel.label || `panel ${panel.index + 1}`}" stayed closed: ${refusal}`);
+    else
+      panels.push(panel);
+  }
+  return { panels, leftClosed };
 }
 async function expandPanels(page, root, path) {
   const steps = [];
@@ -25896,7 +27234,9 @@ async function expandPanels(page, root, path) {
       const handle = await trigger.elementHandle({ timeout });
       const sibling = await handle.evaluate((button, heading) => button.parentElement?.matches(heading), heading) ? trigger.locator("xpath=../following-sibling::*[1]") : trigger.locator("xpath=following-sibling::*[1]");
       const previous = panel.kind === "button" && await sibling.isVisible() ? await sibling.elementHandle({ timeout }) : null;
-      await handle.click({ timeout });
+      const refusal = await pressToggle(page, handle, "click", { contentOnly: true });
+      if (refusal)
+        throw new Error(`The disclosure was not pressed: ${refusal}.`);
       if (panel.kind === "details") {
         root = trigger.locator("xpath=parent::details[@open]");
       } else {
@@ -26005,9 +27345,13 @@ async function reachState(page, url, options, discover) {
         return "The expanded panel did not settle.";
       if (!await waitForQuietDom(page))
         return "The page kept changing while checking disclosures.";
-      if (discover)
-        for (const child of await closedPanels(root))
+      if (discover) {
+        const { panels, leftClosed } = await openablePanels(root);
+        for (const child of panels)
           discover(child);
+        for (const note of leftClosed)
+          options.leftClosed?.(note);
+      }
     }
     return;
   } finally {
@@ -26055,7 +27399,7 @@ function describe(result) {
   if (result.status === "fail")
     return result.findings.map((finding) => `${finding.element ? `${finding.element}: ` : ""}${finding.message}`).join("; ");
   if (result.status === "pass")
-    return "";
+    return result.note ?? "";
   return result.reason;
 }
 async function runProbe(browser, shared, probe, url, options) {
@@ -26084,11 +27428,19 @@ async function runProbe(browser, shared, probe, url, options) {
       };
     const scope = matches.first();
     const before = refusedResizes.get(page) ?? 0;
-    const result = await probe.run({ page, scope, mode: "page", peers: options.peers, stepped: Boolean(options.steps?.length || options.panels?.length) });
+    const restoreScroll = page === shared ? await rememberScroll(page) : undefined;
+    let result;
+    try {
+      result = await probe.run({ page, scope, mode: "page", peers: options.peers, stepped: Boolean(options.steps?.length || options.panels?.length) });
+    } finally {
+      await restoreScroll?.().catch(() => {
+        return;
+      });
+    }
     if (result.status === "pass" && (refusedResizes.get(page) ?? 0) > before)
       return {
         status: "not-verified",
-        reason: `A canvas board has one width (${options.width} px). This check rotates the viewport, so it could not run.`
+        reason: `A canvas board has one width (${options.width} px). This check rotates the viewport or makes it short, so it could not run.`
       };
     return result;
   } catch (error) {
@@ -26128,23 +27480,43 @@ async function runProbes(browser, url, probes, options, discover) {
   }
   return rows;
 }
-async function runPageProbes(browser, url, probes, options) {
+async function runPageProbes(browser, url, probes, options, onLeftClosed = () => {
+  return;
+}) {
   const paths = [[]];
   const results = [];
+  const closed = new Set;
+  const leftClosed = (note) => {
+    if (closed.has(note))
+      return;
+    closed.add(note);
+    onLeftClosed(note);
+  };
+  const notes = probes.map(() => new Set);
   const severity = { "not-applicable": 0, pass: 1, "not-verified": 2, fail: 3 };
   for (const panels of paths) {
-    const rows = await runProbes(browser, url, probes, { ...options, panels }, (child) => paths.push([...panels, child]));
+    const rows = await runProbes(browser, url, probes, { ...options, panels, leftClosed }, (child) => paths.push([...panels, child]));
     const state = panels.map((panel) => panel.label || `panel ${panel.index + 1}`).join(" / ");
     for (const [index, row] of rows.entries()) {
       const prior = results[index];
-      if (state && severity[row.status] >= 2)
+      if (row.status === "pass" && row.detail) {
+        if (notes[index].has(row.detail))
+          row.detail = "";
+        else
+          notes[index].add(row.detail);
+      }
+      if (state && row.detail && severity[row.status] >= 1)
         row.detail = `${state}: ${row.detail}`;
       if (prior && severity[prior.status] >= 2 && severity[row.status] >= 2) {
         prior.detail += `; ${row.status}: ${row.detail}`;
         if (row.status === "fail")
           prior.status = "fail";
       } else if (!prior || severity[row.status] > severity[prior.status]) {
+        if (prior?.status === "pass" && prior.detail)
+          row.detail = [row.detail, `pass: ${prior.detail}`].filter(Boolean).join("; ");
         results[index] = row;
+      } else if (row.status === "pass" && row.detail) {
+        prior.detail += `${prior.detail ? "; " : ""}${severity[prior.status] >= 2 ? "pass: " : ""}${row.detail}`;
       }
     }
   }
@@ -26216,7 +27588,7 @@ async function main() {
       ...values.ready === undefined ? {} : { readySelector: values.ready },
       width: Number(values.width),
       height: Number(values.height)
-    });
+    }, (note) => console.error(`Not checked: ${note}`));
   } finally {
     await browser.close();
   }

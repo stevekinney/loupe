@@ -412,6 +412,15 @@ describe("a page served from a different folder than the one capture ran in", ()
   });
 });
 
+test("a panel left closed is listed once for its page, whatever the width", () => {
+  const leftClosed = ['"Delete account" stayed closed: named like a command'];
+  const cells = [cell("home@375-light", { leftClosed }), cell("home@1280-light", { leftClosed })];
+  const { notVerified } = assessReadiness(record({ cells }), { verdicts: {}, references: [] });
+  expect(notVerified.filter((item) => item.includes("stayed closed"))).toEqual([
+    `${cells[0]!.page}: ${leftClosed[0]}`,
+  ]);
+});
+
 test("a narrow check names the rules that ran and separates inapplicable rules from passes", () => {
   const capture = record({
     probes: [{

@@ -42,6 +42,8 @@ export type Cell = {
   steps?: StepOutcome[];
   /** The disclosures opened after the scripted steps for this cell. */
   panels?: Panel[];
+  /** The panels that were found and not opened, each with why. */
+  leftClosed?: string[];
   /** A modal was open, so the capture is the viewport and not the full page. */
   viewportOnly?: boolean;
   /** Viewport-height pieces of the capture, present when the page is taller than the viewport. */
@@ -299,6 +301,8 @@ export function assessReadiness(
     for (const row of run.rows)
       if (row.status === "not-verified")
         notVerified.push(`${row.id} on ${run.cell ?? run.page}: ${row.detail}`);
+      else if (row.status === "pass" && row.detail)
+        notVerified.push(`${row.id} on ${run.cell ?? run.page} passed in part: ${row.detail}`);
   for (const [origin, listener] of Object.entries(record.environment.listeners)) {
     if (!listener.checked)
       notVerified.push(`Which checkout serves ${origin}: ${listener.reason}`);
@@ -309,6 +313,14 @@ export function assessReadiness(
           : `${origin} is served from ${listener.directory}, not the folder capture ran in (${record.checkout}), and one of them is not a git checkout, so whether the page shows this code was not compared.`,
       );
   }
+  // Every width finds the same panels, so each one is worth a line per page.
+  notVerified.push(
+    ...new Set(
+      record.cells.flatMap((cell) =>
+        (cell.leftClosed ?? []).map((note) => `${cell.page}: ${note}`),
+      ),
+    ),
+  );
   for (const cell of record.cells) {
     if (cell.unsettled)
       notVerified.push(

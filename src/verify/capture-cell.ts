@@ -5,7 +5,8 @@ import { join } from "node:path";
 import type { Browser, Page } from "playwright";
 import { collectBoxes } from "./boxes";
 import { waitForExpectedState, waitForQuietDom } from "./page-ready";
-import { closedPanels, expandPanels, type Panel } from "./panels";
+import { countOpen } from "../probes/open-layers";
+import { expandPanels, openablePanels, type Panel } from "./panels";
 import { cellId, type Cell, type Column, type Slice, type Theme } from "./record";
 import { type Step, runSteps } from "./steps";
 
@@ -16,17 +17,11 @@ export const sliceOverlap = 100;
 export const maximumSlices = 12;
 
 /**
- * True when a modal covers the viewport: a native dialog opened with showModal(), or a visible aria-modal element.
+ * True when a modal is open: a native dialog opened with showModal(), or an aria-modal element that can be seen.
  * A dialog opened with show() or the open attribute is not modal, and the page around it is still in use.
  */
-export async function isModalOpen(tab: Page): Promise<boolean> {
-  return tab.evaluate(() =>
-    [...document.querySelectorAll('dialog:modal, [aria-modal="true"]')].some((element) => {
-      const rect = element.getBoundingClientRect();
-      return rect.width > 0 && rect.height > 0 && getComputedStyle(element).visibility !== "hidden";
-    }),
-  );
-}
+export const isModalOpen = async (tab: Page): Promise<boolean> =>
+  (await countOpen(tab, 'dialog:modal, [aria-modal="true"]')) > 0;
 
 /**
  * Where to cut a page into viewport-height slices. A model reading a tall full-page image sees it scaled down
@@ -140,8 +135,12 @@ export async function captureCell(
     }
     await tab.evaluate(() => document.fonts.ready.then(() => undefined));
     const settled = await waitForQuietDom(tab);
-    if (discover && readiness?.visible !== false && steps.every((step) => step.ok) && await root.count() === 1)
-      for (const child of await closedPanels(root)) discover(child);
+    let leftClosed: string[] = [];
+    if (discover && readiness?.visible !== false && steps.every((step) => step.ok) && await root.count() === 1) {
+      const found = await openablePanels(root);
+      leftClosed = found.leftClosed;
+      for (const child of found.panels) discover(child);
+    }
     // An open modal belongs to the viewport: a full-page image shows its backdrop ending partway down a page it
     // really covers, and a reviewer reports that as a defect. Capture what a person sees instead.
     const modalOpen = await isModalOpen(tab);
@@ -227,6 +226,7 @@ export async function captureCell(
       ...(readiness === undefined ? {} : { readiness }),
       ...(steps.length ? { steps } : {}),
       ...(panels.length ? { panels } : {}),
+      ...(leftClosed.length ? { leftClosed } : {}),
       ...(modalOpen ? { viewportOnly: true } : {}),
       ...(slices.length ? { slices } : {}),
       ...(tops.length > maximumSlices ? { slicesTruncated: true } : {}),

@@ -1,4 +1,5 @@
 import type { Locator, Page } from "playwright";
+import { rememberScroll } from "../page-state";
 import type { Finding, Probe, ProbeResult } from "../types";
 
 type Raw = { message: string; element?: string };
@@ -284,9 +285,9 @@ export const probes: Probe[] = [
       const viewport = await page.evaluate(() => ({
         width: innerWidth,
         height: innerHeight,
-        x: scrollX,
-        y: scrollY,
       }));
+      // Bringing text into view scrolls every box around it, a clipping frame as well as the window.
+      const restoreScroll = await rememberScroll(page);
       // The image crop changes with the viewport, so a real page is measured at phone, tablet and desktop widths.
       const widths: (number | null)[] =
         mode === "page" ? [375, 768, 1280] : [null];
@@ -323,10 +324,7 @@ export const probes: Probe[] = [
             height: viewport.height,
           });
         }
-        await page.evaluate(
-          ({ x, y }) => scrollTo({ left: x, top: y, behavior: "instant" }),
-          viewport,
-        );
+        await restoreScroll();
       }
       return verdict(
         findings,

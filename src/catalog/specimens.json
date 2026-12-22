@@ -3210,5 +3210,38 @@
       "style": "",
       "html": "<div class=\"ux-col\"><strong>Signal chain</strong><span>Drive → Echo → Reverb</span><button class=\"ux-btn ux-s\">Use this effect order</button><span class=\"ux-sm\">The order changes when you send the sound.</span></div>"
     }
+  },
+  {
+    "id": "UI-296",
+    "defect": {
+      "style": "",
+      "html": "<div class=\"ux-mock\" style=\"width:190px;height:112px;overflow:visible\"><i class=\"ux-sk\" style=\"display:block;width:45%;margin:8px 10px\"></i><div style=\"display:flex;justify-content:space-between;align-items:center;padding:6px 0 6px 10px;border-block:1px solid var(--st-line)\"><b>Shipping</b><span style=\"flex:none;width:28px;height:28px;display:grid;place-items:center;outline:1px dashed var(--st-danger);transform:rotate(45deg)\"><svg class=\"ux-i\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" style=\"font-size:24px\"><path d=\"M6 9l6 6 6-6\"></path></svg></span></div><i class=\"ux-sk\" style=\"display:block;width:75%;margin:8px 10px\"></i><div style=\"position:absolute;bottom:3px;left:4px;right:4px;height:6px;border-radius:3px;background:var(--st-line)\"><div style=\"width:88%;height:100%;border-radius:3px;background:var(--st-muted)\"></div></div></div>"
+    },
+    "fixed": {
+      "style": "",
+      "html": "<div class=\"ux-mock\" style=\"width:190px;height:112px\"><i class=\"ux-sk\" style=\"display:block;width:45%;margin:8px 10px\"></i><div style=\"display:flex;justify-content:space-between;align-items:center;padding:6px 0 6px 10px;border-block:1px solid var(--st-line)\"><b>Shipping</b><span style=\"flex:none;width:28px;height:28px;display:grid;place-items:center;outline:1px dashed var(--st-muted);outline-offset:-1px\"><svg class=\"ux-i\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" style=\"font-size:24px\"><path d=\"M6 9l6 6 6-6\" transform=\"rotate(45 12 12)\"></path></svg></span></div><i class=\"ux-sk\" style=\"display:block;width:75%;margin:8px 10px\"></i></div>"
+    }
+  },
+  {
+    "id": "UI-297",
+    "defect": {
+      "style": "",
+      "html": "<div class=\"ux-mock\" style=\"width:200px;height:148px\"><div style=\"background:var(--st-primary);color:var(--st-primary-fg);padding:6px 10px;font-weight:600;font-size:12px\">Workspace</div><div style=\"overflow:hidden\"><div style=\"margin-top:-13px\"><div style=\"padding:0 10px 4px;font-size:18px;font-weight:700;line-height:24px\">Orders</div><div style=\"padding:4px 10px;border-top:1px solid var(--st-line)\">Order 58</div><div style=\"padding:4px 10px;border-top:1px solid var(--st-line)\">Order 59</div><div style=\"padding:4px 10px;border-top:1px solid var(--st-line)\">Order 60</div></div></div></div>"
+    },
+    "fixed": {
+      "style": "",
+      "html": "<div class=\"ux-mock\" style=\"width:200px;height:148px\"><div style=\"background:var(--st-primary);color:var(--st-primary-fg);padding:6px 10px;font-weight:600;font-size:12px\">Workspace</div><div style=\"padding:4px 10px;font-size:18px;font-weight:700;line-height:24px\">Orders</div><div style=\"padding:4px 10px;border-top:1px solid var(--st-line)\">Order 58</div><div style=\"padding:4px 10px;border-top:1px solid var(--st-line)\">Order 59</div><div style=\"padding:4px 10px;border-top:1px solid var(--st-line)\">Order 60</div></div>"
+    }
+  },
+  {
+    "id": "UI-298",
+    "defect": {
+      "style": "",
+      "html": "<div class=\"ux-mock\" style=\"width:230px;height:132px\"><div style=\"position:relative;z-index:1;background:var(--st-primary);color:var(--st-primary-fg);padding:6px 10px;font-weight:600;font-size:12px\">Support</div><div style=\"margin-top:0px\"><div style=\"padding:8px 10px\">Which order was it?</div><div style=\"padding:8px 10px\">The one from Tuesday.</div><div style=\"border-top:1px solid var(--st-line);padding:8px 10px;display:grid;gap:6px\"><span style=\"font-size:12px\">Message</span><span style=\"height:26px;border:1px solid var(--st-line);border-radius:4px\"></span><button type=\"button\" class=\"ux-btn ux-p\" style=\"justify-self:end\">Send</button></div></div></div>"
+    },
+    "fixed": {
+      "style": "",
+      "html": "<div class=\"ux-mock\" style=\"width:230px;height:132px\"><div style=\"position:relative;z-index:1;background:var(--st-primary);color:var(--st-primary-fg);padding:6px 10px;font-weight:600;font-size:12px\">Support</div><div style=\"margin-top:-72px\"><div style=\"padding:8px 10px\">Which order was it?</div><div style=\"padding:8px 10px\">The one from Tuesday.</div><div style=\"border-top:1px solid var(--st-line);padding:8px 10px;display:grid;gap:6px\"><span style=\"font-size:12px\">Message</span><span style=\"height:26px;border:1px solid var(--st-line);border-radius:4px\"></span><button type=\"button\" class=\"ux-btn ux-p\" style=\"justify-self:end\">Send</button></div></div><div style=\"position:absolute;top:32px;right:3px;bottom:4px;width:6px;border-radius:3px;background:var(--st-line)\"><div style=\"position:absolute;bottom:0;width:100%;height:58%;border-radius:3px;background:var(--st-muted)\"></div></div></div>"
+    }
   }
 ]

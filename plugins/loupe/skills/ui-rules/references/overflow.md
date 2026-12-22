@@ -91,3 +91,10 @@ Content that escapes, gets cut off, or pushes its neighbors around. Each rule na
 - **Fix**: Offer breaks only after separators: put a <wbr> after each slash, dot, hyphen and underscore. Keep overflow-wrap: anywhere as the last resort for one name longer than the line, and drop break-all.
 - **Check** (Human judgment): Narrow where to look with a static grep for `word-break: break-all` and `overflow-wrap: anywhere` on code, kbd, samp and any element that holds a path, URL, command or identifier. View each one at 320px and inside its narrowest container.
 - **Reviewer asks**: Where a path, URL, command or identifier wraps, does every line end right after a slash, dot, hyphen or underscore, and never in the middle of a name that would have fit on one line?
+
+### UI-296 A turning icon makes the page scroll sideways
+
+- **Why it fails**: A square is widest partway through a turn. An icon flush with the edge pokes a few pixels past it, so the page scrolls sideways until the turn ends, and every still looks fine.
+- **Fix**: Turn the drawing inside the icon, not the icon's box: put the transform on the svg's `path` with `transform-box: view-box` and `transform-origin: center`, and the svg clips it. Or leave end padding of at least a quarter of the icon's size.
+- **Check** (Scripted interaction): Open and close up to 12 different disclosures at the page's width and at 375px, once the change of width has settled. Never press a link, a submit button, anything in navigation, a toggle named like a command (delete, order, save) unless its name asks how, what or when, or a control inside the toggle. Hold the element, ask again right before each press, and say how many were left out. Pause every animation the click starts, step it through its frames with `currentTime`, and compare scrollWidth with clientWidth on the page and on each panel that scrolls. Do the same for one turn of anything already moving, such as a spinner.
+- **Passes when**: Wherever scrollWidth <= clientWidth + 1 before and after a movement, it holds at every frame of the movement too.

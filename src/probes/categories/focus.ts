@@ -1,4 +1,10 @@
 import type { Locator, Page } from "playwright";
+import {
+  describeSkipped,
+  DESTRUCTIVE,
+  pressToggle,
+  refusalOf,
+} from "../disclosures";
 import type { Finding, Probe } from "../types";
 
 const FOCUSABLE =
@@ -86,8 +92,6 @@ async function quiet(
 /** Controls that are likely to open something. Destructive-looking names are never pressed. */
 const OPENER_SELECTOR =
   'button:not([type="submit"]), [role="button"], [aria-haspopup="dialog"], [aria-haspopup="true"], [popovertarget], [commandfor]';
-const DESTRUCTIVE =
-  /\b(delete|remove|discard|pay|buy|purchase|order|checkout|check out|subscribe|sign in|log in|sign out|log out|logout|submit|send|publish|archive|confirm|save|add to cart|add to bag)\b/i;
 
 /*
  * "Showing" below means an element that has a box, is not hidden by visibility, display, opacity, the
@@ -1125,8 +1129,13 @@ const probeList: Probe[] = [
       const toggles = scope.locator(
         'button[aria-expanded], [role="button"][aria-expanded], button[aria-controls], [role="button"][aria-controls]',
       );
-      const total = Math.min(await toggles.count(), 8);
+      const present = await toggles.count();
+      const total = Math.min(present, 8);
       const findings: Finding[] = [];
+      const skipped = new Map<string, number>();
+      const skipFor = (reason: string, count = 1) =>
+        skipped.set(reason, (skipped.get(reason) ?? 0) + count);
+      if (present > total) skipFor("past the first 8", present - total);
       let exercised = 0;
       for (let index = 0; index < total; index++) {
         const toggle = toggles.nth(index);
@@ -1138,10 +1147,20 @@ const probeList: Probe[] = [
           ),
         );
         if (skip) continue;
+        const handle = await toggle.elementHandle();
+        const refusal =
+          handle && (await refusalOf(handle, { contentOnly: false }));
+        // What this rule counts as a disclosure is decided by the selectors above.
+        if (refusal && !/^not-/.test(refusal)) {
+          skipFor(refusal);
+          continue;
+        }
+        if (!handle) continue;
         exercised++;
         let notDisclosure = false;
+        // From here on only this element counts. The toggle at this position can be another one after a press.
         const read = () =>
-          toggle.evaluate((element) => {
+          handle.evaluate((element) => {
             // aria-controls is a list of ids.
             const id = element.getAttribute("aria-controls")?.trim() || null;
             const targets = (id ?? "")
@@ -1166,6 +1185,7 @@ const probeList: Probe[] = [
               visible: targets.some(Boolean)
                 ? targets.some((target) => !!target && shown(target))
                 : null,
+              connected: element.isConnected,
             };
           });
         const label = (
@@ -1176,11 +1196,25 @@ const probeList: Probe[] = [
           .trim()
           .slice(0, 30);
         for (const method of ["click", "Enter"] as const) {
-          const before = await read();
-          if (method === "click") await toggle.click({ timeout: 1500 });
-          else {
-            await toggle.focus();
-            await page.keyboard.press("Enter");
+          let before = await read();
+          const resting = before.expanded;
+          const refused = await pressToggle(page, handle, method, {
+            contentOnly: false,
+            beforePress: async () => {
+              before = await read();
+            },
+          });
+          if (refused === "unable to take the keyboard focus") {
+            findings.push({
+              message: `"${label}" can't take the keyboard focus, so Enter never reaches it`,
+            });
+            break;
+          }
+          if (refused) {
+            skipFor(refused);
+            // After a click that was measured, the finding or the pass from it still stands.
+            notDisclosure = method === "click";
+            break;
           }
           // Give a transition time to finish: judge the state once it stops changing, up to a second.
           let after = await read();
@@ -1188,7 +1222,12 @@ const probeList: Probe[] = [
             const problems: string[] = [];
             if (state.expanded !== "true" && state.expanded !== "false")
               problems.push(`aria-expanded is ${state.expanded}`);
-            else if (state.expanded === before.expanded)
+            // Arriving there may have opened it, as a menu that follows the pointer does. A click may then close it or
+            // keep it open, so only a press that found it as it was has to change it.
+            else if (
+              state.expanded === before.expanded &&
+              before.expanded === resting
+            )
               problems.push(
                 `aria-expanded stayed "${state.expanded}" after ${method}`,
               );
@@ -1212,6 +1251,12 @@ const probeList: Probe[] = [
             await quiet(page, 200, 60);
             after = await read();
           }
+          // A "Show more" that takes itself away has nothing left to say whether it is open.
+          if (!after.connected) {
+            skipFor("gone after one press");
+            notDisclosure = true;
+            break;
+          }
           const problems = problemsOf(after);
           // A control with aria-controls but no aria-expanded is a disclosure only if it shows and
           // hides its target; a carousel arrow or a tab that merely names its panel is not one.
@@ -1230,14 +1275,16 @@ const probeList: Probe[] = [
         }
         if (notDisclosure) exercised--;
       }
+      if (findings.length > 0) return { status: "fail", findings };
+      const note = describeSkipped(skipped);
       if (exercised === 0)
-        return {
-          status: "not-applicable",
-          reason: "No disclosure toggle in scope.",
-        };
-      return findings.length > 0
-        ? { status: "fail", findings }
-        : { status: "pass" };
+        return note
+          ? { status: "not-verified", reason: note }
+          : {
+              status: "not-applicable",
+              reason: "No disclosure toggle in scope.",
+            };
+      return note ? { status: "pass", note } : { status: "pass" };
     },
   },
   {

@@ -203,6 +203,116 @@ async function measureWords(
       return { findings, seen };
     }
 
+    /**
+     * How much of its row a sentence gets, when all it shares the row with is a button and short labels such as a
+     * badge or an icon. Undefined for text in any other place: columns of text, a picture beside its caption, a table
+     * row and the label of a control all have reasons to be narrow that stacking would not fix.
+     */
+    const shareOfNoticeRow = (block: Element) => {
+      if (
+        block.closest(
+          "a, button, label, summary, table, [role=button], [role=row], [role=cell], [role=gridcell]",
+        )
+      )
+        return undefined;
+      let item = block;
+      for (let level = 0; level < 4; level++) {
+        const row = item.parentElement;
+        if (!row || !root.contains(row)) return undefined;
+        const box = item.getBoundingClientRect();
+        const neighbors = [...row.children].filter((child) => {
+          if (child === item || !shown(child)) return false;
+          const other = child.getBoundingClientRect();
+          return (
+            Math.min(other.bottom, box.bottom) - Math.max(other.top, box.top) >
+              1 &&
+            (other.left >= box.right - 1 || other.right <= box.left + 1)
+          );
+        });
+        if (neighbors.length === 0) {
+          item = row;
+          continue;
+        }
+        const button = "button, a[href], [role=button]";
+        /** A plain link is a few words of text. One with a fill or a border takes the room a button takes. */
+        const isButton = (part: Element) => {
+          if (!part.matches("a[href]:not([role=button])")) return true;
+          const drawn = getComputedStyle(part);
+          return (
+            !/^(transparent|rgba\(0, 0, 0, 0\))$/.test(drawn.backgroundColor) ||
+            (drawn.borderTopStyle !== "none" &&
+              parseFloat(drawn.borderTopWidth) > 0)
+          );
+        };
+        const short = (neighbor: Element) =>
+          (neighbor.textContent ?? "").trim().split(/\s+/).length <= 5 &&
+          [
+            neighbor,
+            ...neighbor.querySelectorAll("img, svg, video, canvas, input"),
+          ].every(
+            (part) =>
+              !part.matches("img, svg, video, canvas, input") ||
+              part.getBoundingClientRect().width <= 48,
+          );
+        if (
+          neighbors.length > 3 ||
+          !neighbors.every(short) ||
+          !neighbors.some((neighbor) =>
+            [neighbor, ...neighbor.querySelectorAll(button)].some(
+              (part) => part.matches(button) && isButton(part),
+            ),
+          )
+        )
+          return undefined;
+        const style = getComputedStyle(row);
+        // Boxes are measured as drawn, so the row's own numbers are scaled by any transform it sits under.
+        const scale =
+          row instanceof HTMLElement && row.offsetWidth > 0
+            ? row.getBoundingClientRect().width / row.offsetWidth
+            : 1;
+        const inner =
+          (row.clientWidth -
+            parseFloat(style.paddingLeft) -
+            parseFloat(style.paddingRight)) *
+          scale;
+        if (!(inner > 0)) return undefined;
+        const taken = [item, ...neighbors].reduce(
+          (sum, part) => sum + part.getBoundingClientRect().width,
+          (parseFloat(style.columnGap) || 0) * scale * neighbors.length,
+        );
+        // With room to spare in the row the text is narrow by choice, and stacking would not widen it.
+        if (taken < inner * 0.85) return undefined;
+        // A row can be full only because it shrank to fit text of a set width. Give it more room for a moment: text
+        // that the row squeezes takes it.
+        if (row instanceof HTMLElement) {
+          const hadStyle = row.hasAttribute("style");
+          // The declarations as a whole keep their order and priorities. A strict content policy blocks writing the
+          // attribute, but not this.
+          const before = row.style.cssText;
+          for (const [property, value] of [
+            ["transition", "none"],
+            ["max-width", "none"],
+            ["flex", "none"],
+            ["box-sizing", "content-box"],
+            ["width", `${inner / scale + 200}px`],
+          ])
+            row.style.setProperty(property!, value!, "important");
+          const grew = item.getBoundingClientRect().width > box.width + 1;
+          // Lay the row out at its own width before its transition comes back, or it would animate there.
+          row.style.cssText = before;
+          row.style.setProperty("transition", "none", "important");
+          row.getBoundingClientRect();
+          row.style.cssText = before;
+          // Chromium keeps an empty attribute unless the last change was read before it is removed.
+          if (!hadStyle && row.getAttribute("style") !== null)
+            row.removeAttribute("style");
+          if (!grew) return undefined;
+        }
+        return box.width / inner;
+      }
+      return undefined;
+    };
+
     for (const block of root.querySelectorAll<HTMLElement>("*")) {
       if (block.closest("code, kbd, samp, pre, script, style")) continue;
       const style = getComputedStyle(block);
@@ -240,6 +350,17 @@ async function measureWords(
           message: `${single} of ${lines.length} lines hold one word in a block ${Math.round(block.getBoundingClientRect().width)}px wide; limit: under 75% of lines once there are 4 or more`,
           element: describe(block),
         });
+      else if (lines.length >= 4) {
+        const count = (block.textContent ?? "").trim().split(/\s+/).length;
+        const share = count >= 8 && count <= lines.length * 3
+          ? shareOfNoticeRow(block)
+          : undefined;
+        if (share !== undefined && share < 0.5)
+          findings.push({
+            message: `${count} words wrap onto ${lines.length} lines in a block ${Math.round(block.getBoundingClientRect().width)}px wide, ${Math.round(share * 100)}% of the row it shares with a button; limit: more than 3 words a line, or half of the row`,
+            element: describe(block),
+          });
+      }
     }
     return { findings, seen };
   }, kind);

@@ -1,4 +1,5 @@
 import type { Locator } from "playwright";
+import { type OpenCheckWindow, withOpenCheck } from "../open-layers";
 import type { Finding, Probe, ProbeResult } from "../types";
 
 function verdict(findings: Finding[]): ProbeResult {
@@ -325,13 +326,14 @@ export const probes: Probe[] = [
           reason: "The page clock could not be installed.",
         };
       }
-      const findings = await scope.evaluate((root, isPage) => {
+      const findings = await withOpenCheck(page, () => scope.evaluate((root, isPage) => {
+        const isOpen = (window as OpenCheckWindow).__loupeIsOpen;
         const found: { message: string; element: string }[] = [];
         const dialogs = root.querySelectorAll<HTMLElement>(
           "dialog[open], [role=dialog], [role=alertdialog], [aria-modal=true]",
         );
         for (const dialog of dialogs) {
-          if (!dialog.checkVisibility()) continue;
+          if (!isOpen?.(dialog)) continue;
           found.push({
             message:
               "a dialog is visible within 10 seconds of arrival, before any interaction",
@@ -363,7 +365,7 @@ export const probes: Probe[] = [
           }
         }
         return found;
-      }, mode === "page");
+      }, mode === "page"));
       return verdict(findings);
     },
   },

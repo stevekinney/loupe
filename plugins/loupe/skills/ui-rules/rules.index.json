@@ -1919,7 +1919,7 @@
   },
   {
     "id": "UI-275",
-    "title": "A column so narrow it fits one word a line",
+    "title": "A column so narrow it fits a word or two a line",
     "category": "type",
     "tier": "dom",
     "card": "references/type.md"
@@ -2042,5 +2042,26 @@
     "category": "copy",
     "tier": "judgment",
     "card": "references/copy.md"
+  },
+  {
+    "id": "UI-296",
+    "title": "A turning icon makes the page scroll sideways",
+    "category": "overflow",
+    "tier": "behavior",
+    "card": "references/overflow.md"
+  },
+  {
+    "id": "UI-297",
+    "title": "A clipped region that scrolled and can't be scrolled back",
+    "category": "layers",
+    "tier": "dom",
+    "card": "references/layers.md"
+  },
+  {
+    "id": "UI-298",
+    "title": "A short window cuts off the controls at the bottom",
+    "category": "display",
+    "tier": "dom",
+    "card": "references/display.md"
   }
 ]

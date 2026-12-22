@@ -1,4 +1,16 @@
 import type { Locator, Page } from "playwright";
+import {
+  installPagerCheck,
+  type PagerCheck,
+  removePagerCheck,
+  type ScrollbarCheck,
+} from "../pager";
+import {
+  installOpenCheck,
+  type OpenCheckWindow,
+  removeOpenCheck,
+  withOpenCheck,
+} from "../open-layers";
 import type { Finding, Probe, ProbeResult } from "../types";
 
 type Raw = { message: string; element?: string };
@@ -106,6 +118,204 @@ async function withVisibleScrollbars<T>(
   }
 }
 
+/**
+ * Runs in the page. Finds a large region that hides its overflow, was scrolled all the same by a script or by focus,
+ * and now cuts text or a control off at its starting edge. `overflow: hidden` draws no scrollbar and ignores the
+ * wheel, so nobody can bring that content back; `overflow: clip` has no scroll offset and can't get here.
+ */
+function checkHiddenOffsets(root: Element): { findings: Raw[]; seen: number } {
+  const findings: Raw[] = [];
+  let seen = 0;
+  const shown = (element: Element) =>
+    (element as HTMLElement).checkVisibility({
+      visibilityProperty: true,
+      opacityProperty: true,
+    });
+  const viewport = document.scrollingElement ?? document.documentElement;
+  const htmlStyle = getComputedStyle(document.documentElement);
+  const viewportStyle =
+    htmlStyle.overflowX === "visible" && htmlStyle.overflowY === "visible"
+      ? getComputedStyle(document.body)
+      : htmlStyle;
+  const propagated = viewportStyle !== htmlStyle;
+  // An open modal stops what is behind it from scrolling, and gives the scroll back when it closes. A page also locks
+  // its own scroll under an open menu or drawer, which a script can mark in fewer ways.
+  const isOpen = (window as OpenCheckWindow).__loupeIsOpen;
+  const modals = [
+    ...document.querySelectorAll("dialog:modal, [aria-modal=true]"),
+  ].filter((layer) => isOpen?.(layer));
+  const lockMarked = document.querySelector("[data-scroll-locked]") !== null;
+  const layerOpen =
+    [
+      ...document.querySelectorAll(
+        "[role=dialog], [role=alertdialog], [role=menu], [role=listbox], [popover]:popover-open",
+      ),
+    ].some((layer) => isOpen?.(layer)) ||
+    [...document.querySelectorAll("[aria-expanded=true]")].some(shown);
+  const isLocked = (region: Element) =>
+    lockMarked ||
+    modals.some((modal) => !modal.contains(region)) ||
+    (region === viewport && layerOpen);
+  const { __loupePager: isPager, __loupeScrollbar: hasOwnScrollbar } =
+    window as Window & {
+      __loupePager?: PagerCheck;
+      __loupeScrollbar?: ScrollbarCheck;
+    };
+  /** A region that something on the page moves on purpose: a carousel, a pager, a drag surface, a custom scrollbar. */
+  const movedOnPurpose = (region: HTMLElement) => {
+    const style = getComputedStyle(region);
+    if (style.scrollSnapType !== "none") return true;
+    if (/grab|move|all-scroll/.test(style.cursor)) return true;
+    if (region.closest("[aria-roledescription], [contenteditable]"))
+      return true;
+    if (hasOwnScrollbar?.(region)) return true;
+    return isPager?.(region, false) ?? false;
+  };
+  /** Columns of one width side by side are slides or a board, which a script pages through. */
+  const isStrip = (region: Element) => {
+    const drawn = (element: Element) =>
+      [...element.children].filter(
+        (child) => child.getClientRects().length > 0,
+      );
+    let items = drawn(region);
+    while (items.length === 1) items = drawn(items[0]!);
+    const boxes = items.map((item) => item.getBoundingClientRect());
+    return (
+      boxes.length > 1 &&
+      boxes.every(
+        (box) =>
+          Math.abs(box.width - boxes[0]!.width) <= 1 &&
+          Math.abs(box.top - boxes[0]!.top) <= 1,
+      )
+    );
+  };
+  // The scope can be the page's body or a region found again below, and each region is judged once.
+  for (const region of new Set([
+    viewport as HTMLElement,
+    ...(root === document.body ? [] : [root as HTMLElement]),
+    ...document.body.querySelectorAll<HTMLElement>("*"),
+    ...(propagated || viewport === document.body ? [] : [document.body]),
+  ])) {
+    const whole = region === viewport;
+    if (!whole && region !== document.body && !root.contains(region)) continue;
+    if (region.matches("textarea, input, select")) continue;
+    const style = whole ? viewportStyle : getComputedStyle(region);
+    for (const axis of ["y", "x"] as const) {
+      const overflow = axis === "y" ? style.overflowY : style.overflowX;
+      if (overflow !== "hidden" && overflow !== "clip") continue;
+      // A log's tail, a ticker or a tab strip is small. This is about the region that holds the page.
+      const tall = region.clientHeight >= innerHeight / 2;
+      const wide = region.clientWidth >= innerWidth / 2;
+      if (!tall || (axis === "x" && !wide) || !shown(region)) continue;
+      seen++;
+      const offset = axis === "y" ? region.scrollTop : region.scrollLeft;
+      if (Math.abs(offset) < 1) continue;
+      const size = axis === "y" ? region.clientHeight : region.clientWidth;
+      const range =
+        (axis === "y" ? region.scrollHeight : region.scrollWidth) - size;
+      // A list or a pager that a script moves has at least half a view more to show.
+      if (range >= size / 2) continue;
+      if (isLocked(region) || movedOnPurpose(region)) continue;
+      if (axis === "x" && isStrip(region)) continue;
+      const box = region.getBoundingClientRect();
+      // A transform changes the size the region is drawn at, but not its client sizes or its scroll offset.
+      const drawn = whole
+        ? 1
+        : axis === "y"
+          ? box.height / (region.offsetHeight || box.height || 1)
+          : box.width / (region.offsetWidth || box.width || 1);
+      const scale = Math.abs(drawn - 1) < 0.01 ? 1 : drawn;
+      const fromEnd = axis === "x" && style.direction === "rtl";
+      const edge = whole
+        ? fromEnd
+          ? innerWidth
+          : 0
+        : axis === "y"
+          ? box.top + region.clientTop * scale
+          : fromEnd
+            ? box.left + (region.clientLeft + region.clientWidth) * scale
+            : box.left + region.clientLeft * scale;
+      /** How far `rect` sticks out past the starting edge, once every box between it and the region has clipped it. */
+      const hiddenPart = (rect: DOMRect, owner: Element) => {
+        let { top, bottom, left, right } = rect;
+        for (
+          let element: Element | null = owner;
+          element && element !== region;
+          element = element.parentElement
+        ) {
+          const own = getComputedStyle(element);
+          // Pinned content stays put while the region moves.
+          if (/fixed|sticky/.test(own.position)) return 0;
+          if (own.overflowX === "visible" && own.overflowY === "visible")
+            continue;
+          const clip = element.getBoundingClientRect();
+          top = Math.max(top, clip.top);
+          bottom = Math.min(bottom, clip.bottom);
+          left = Math.max(left, clip.left);
+          right = Math.min(right, clip.right);
+        }
+        if (bottom - top <= 2 || right - left <= 2) return 0;
+        const past =
+          axis === "y" ? edge - top : fromEnd ? right - edge : edge - left;
+        // Content placed outside the region on purpose, such as a skip link, was not visible before the scroll either.
+        return past - Math.abs(offset) * scale > 1 ? 0 : past;
+      };
+      let cut: { text: string; past: number } | null = null;
+      const walker = document.createTreeWalker(
+        region,
+        NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT,
+      );
+      for (
+        let node = walker.nextNode();
+        node && !cut;
+        node = walker.nextNode()
+      ) {
+        const control = node instanceof Element ? node : null;
+        const owner = control ?? node.parentElement;
+        if (
+          !owner ||
+          // The page itself is looked at for any scope, but only what the scope lost to it counts.
+          !root.contains(owner) ||
+          (control && !control.matches("button, input, select, textarea"))
+        )
+          continue;
+        if (!control && !node.textContent?.trim()) continue;
+        if (!shown(owner) || owner.closest("[aria-hidden=true], script, style"))
+          continue;
+        let rects: DOMRect[];
+        if (control) rects = [control.getBoundingClientRect()];
+        else {
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          rects = [...range.getClientRects()];
+        }
+        for (const rect of rects) {
+          const past = hiddenPart(rect, owner);
+          if (past <= 1) continue;
+          const text = (
+            owner.textContent ||
+            owner.getAttribute("aria-label") ||
+            owner.tagName.toLowerCase()
+          )
+            .replace(/\s+/g, " ")
+            .trim()
+            .slice(0, 40);
+          cut = { text, past };
+          break;
+        }
+      }
+      if (!cut) continue;
+      findings.push({
+        message: `overflow is hidden but the region is scrolled ${Math.round(Math.abs(offset))}px ${axis === "y" ? "down" : "sideways"}, which cuts ${Math.round(cut.past)}px off "${cut.text}" at its edge; it has no scrollbar to bring that back`,
+        element: whole
+          ? "html"
+          : `${region.tagName.toLowerCase()}${region.id ? `#${region.id}` : ""}${region.getAttribute("class") ? `.${region.getAttribute("class")!.trim().split(/\s+/).join(".")}` : ""}`,
+      });
+    }
+  }
+  return { findings, seen };
+}
+
 function verdict(findings: Raw[], seen: number, noun: string): ProbeResult {
   if (findings.length > 0) {
     return { status: "fail", findings: findings as Finding[] };
@@ -121,106 +331,113 @@ export const probes: Probe[] = [
     tier: "behavior",
     calibration: { representable: true },
     async run({ page, scope }) {
-      const out = await scope.evaluate(async (root) => {
-        const findings: { message: string; element: string }[] = [];
-        const settle = () =>
-          new Promise<void>((resolve) => setTimeout(resolve, 150));
-        // Open the menus the page offers behind a trigger.
-        const opened: HTMLElement[] = [];
-        for (const trigger of root.querySelectorAll<HTMLElement>(
-          "[aria-haspopup]:not([aria-haspopup=false]):not([aria-haspopup=dialog])",
-        )) {
-          if (trigger.getAttribute("aria-expanded") === "true") continue;
-          trigger.click();
-          opened.push(trigger);
-        }
-        if (opened.length > 0) await settle();
-        const visible = (element: Element) =>
-          (element as HTMLElement).checkVisibility?.({
-            checkVisibilityCSS: true,
-          }) ?? true;
-        const menus = new Set<HTMLElement>();
-        for (const menu of root.querySelectorAll<HTMLElement>(
-          "[role=menu], [role=listbox], [popover]",
-        )) {
-          if (visible(menu)) menus.add(menu);
-        }
-        // A menu with no ARIA: a floating, positioned list of two or more sibling items.
-        for (const element of root.querySelectorAll<HTMLElement>("*")) {
-          const position = getComputedStyle(element).position;
-          if (position !== "absolute" && position !== "fixed") continue;
-          if (!visible(element)) continue;
-          const children = [...element.children].filter(
-            (child) => (child.textContent ?? "").trim() !== "",
-          );
-          if (
-            children.length >= 2 &&
-            children.every((child) => child.tagName === children[0]?.tagName) &&
-            children.every(
-              (child) => (child.textContent ?? "").trim().length < 40,
-            )
-          ) {
-            menus.add(element);
+      const out = await withOpenCheck(page, () =>
+        scope.evaluate(async (root) => {
+          const isOpen = (window as OpenCheckWindow).__loupeIsOpen;
+          const findings: { message: string; element: string }[] = [];
+          const settle = () =>
+            new Promise<void>((resolve) => setTimeout(resolve, 150));
+          // Open the menus the page offers behind a trigger.
+          const opened: HTMLElement[] = [];
+          for (const trigger of root.querySelectorAll<HTMLElement>(
+            "[aria-haspopup]:not([aria-haspopup=false]):not([aria-haspopup=dialog])",
+          )) {
+            if (trigger.getAttribute("aria-expanded") === "true") continue;
+            trigger.click();
+            opened.push(trigger);
           }
-        }
-        let seen = 0;
-        for (const menu of menus) {
-          const items = [
-            ...menu.querySelectorAll<HTMLElement>(
-              "[role=menuitem], [role=menuitemcheckbox], [role=menuitemradio], [role=option]",
-            ),
-          ];
-          const targets =
-            items.length > 0 ? items : ([...menu.children] as HTMLElement[]);
-          for (const item of targets) {
-            const rect = item.getBoundingClientRect();
-            if (rect.width === 0 || rect.height === 0) continue;
-            const x = rect.left + rect.width / 2;
-            const y = rect.top + rect.height / 2;
-            if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) continue;
-            // An item cut off by a clipping ancestor is clipped, not layered under something.
-            let clipped = false;
-            for (
-              let ancestor = item.parentElement;
-              ancestor && ancestor !== document.body;
-              ancestor = ancestor.parentElement
-            ) {
-              const ancestorStyle = getComputedStyle(ancestor);
-              if (
-                ancestorStyle.overflowX === "visible" &&
-                ancestorStyle.overflowY === "visible"
+          if (opened.length > 0) await settle();
+          const visible = (element: Element) =>
+            (element as HTMLElement).checkVisibility?.({
+              checkVisibilityCSS: true,
+            }) ?? true;
+          const menus = new Set<HTMLElement>();
+          for (const menu of root.querySelectorAll<HTMLElement>(
+            "[role=menu], [role=listbox], [popover]",
+          )) {
+            if (isOpen?.(menu)) menus.add(menu);
+          }
+          // A menu with no ARIA: a floating, positioned list of two or more sibling items.
+          for (const element of root.querySelectorAll<HTMLElement>("*")) {
+            const position = getComputedStyle(element).position;
+            if (position !== "absolute" && position !== "fixed") continue;
+            if (!visible(element)) continue;
+            const children = [...element.children].filter(
+              (child) => (child.textContent ?? "").trim() !== "",
+            );
+            if (
+              children.length >= 2 &&
+              children.every(
+                (child) => child.tagName === children[0]?.tagName,
+              ) &&
+              children.every(
+                (child) => (child.textContent ?? "").trim().length < 40,
               )
+            ) {
+              menus.add(element);
+            }
+          }
+          let seen = 0;
+          for (const menu of menus) {
+            const items = [
+              ...menu.querySelectorAll<HTMLElement>(
+                "[role=menuitem], [role=menuitemcheckbox], [role=menuitemradio], [role=option]",
+              ),
+            ];
+            const targets =
+              items.length > 0 ? items : ([...menu.children] as HTMLElement[]);
+            for (const item of targets) {
+              const rect = item.getBoundingClientRect();
+              if (rect.width === 0 || rect.height === 0) continue;
+              const x = rect.left + rect.width / 2;
+              const y = rect.top + rect.height / 2;
+              if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight)
                 continue;
-              const box = ancestor.getBoundingClientRect();
-              if (
-                x < box.left ||
-                x > box.right ||
-                y < box.top ||
-                y > box.bottom
+              // An item cut off by a clipping ancestor is clipped, not layered under something.
+              let clipped = false;
+              for (
+                let ancestor = item.parentElement;
+                ancestor && ancestor !== document.body;
+                ancestor = ancestor.parentElement
               ) {
-                clipped = true;
-                break;
+                const ancestorStyle = getComputedStyle(ancestor);
+                if (
+                  ancestorStyle.overflowX === "visible" &&
+                  ancestorStyle.overflowY === "visible"
+                )
+                  continue;
+                const box = ancestor.getBoundingClientRect();
+                if (
+                  x < box.left ||
+                  x > box.right ||
+                  y < box.top ||
+                  y > box.bottom
+                ) {
+                  clipped = true;
+                  break;
+                }
+              }
+              if (clipped) continue;
+              seen++;
+              const hit = document.elementFromPoint(x, y);
+              if (!hit || !menu.contains(hit)) {
+                const name = hit
+                  ? `${hit.tagName.toLowerCase()}${hit.id ? `#${hit.id}` : ""}`
+                  : "nothing";
+                findings.push({
+                  message: `menu item "${(item.textContent ?? "").trim().slice(0, 30)}" center (${Math.round(x)}, ${Math.round(y)}) hit-tests to ${name}, not the menu`,
+                  element: item.tagName.toLowerCase(),
+                });
               }
             }
-            if (clipped) continue;
-            seen++;
-            const hit = document.elementFromPoint(x, y);
-            if (!hit || !menu.contains(hit)) {
-              const name = hit
-                ? `${hit.tagName.toLowerCase()}${hit.id ? `#${hit.id}` : ""}`
-                : "nothing";
-              findings.push({
-                message: `menu item "${(item.textContent ?? "").trim().slice(0, 30)}" center (${Math.round(x)}, ${Math.round(y)}) hit-tests to ${name}, not the menu`,
-                element: item.tagName.toLowerCase(),
-              });
-            }
           }
-        }
-        for (const trigger of opened) {
-          if (trigger.getAttribute("aria-expanded") === "true") trigger.click();
-        }
-        return { findings, seen };
-      });
+          for (const trigger of opened) {
+            if (trigger.getAttribute("aria-expanded") === "true")
+              trigger.click();
+          }
+          return { findings, seen };
+        }),
+      );
       await page.keyboard.press("Escape");
       return verdict(out.findings, out.seen, "open menu or dropdown");
     },
@@ -1074,6 +1291,28 @@ export const probes: Probe[] = [
         return { findings, seen };
       }, mode === "page");
       return verdict(out.findings, out.seen, "scrollable element");
+    },
+  },
+  {
+    id: "UI-297",
+    tier: "dom",
+    calibration: {
+      representable: false,
+      reason:
+        "The rule measures a region that fills at least half of the viewport after a script has scrolled it; the specimen draws the result in miniature.",
+    },
+    async run({ page, scope }) {
+      await page.evaluate(installPagerCheck);
+      await page.evaluate(installOpenCheck);
+      const out = await scope.evaluate(checkHiddenOffsets).finally(async () => {
+        await page.evaluate(removePagerCheck);
+        await page.evaluate(removeOpenCheck);
+      });
+      return verdict(
+        out.findings,
+        out.seen,
+        "large region that hides its overflow",
+      );
     },
   },
 ];

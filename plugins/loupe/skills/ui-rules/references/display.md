@@ -87,3 +87,10 @@ Layouts that break when people zoom, enlarge text, or turn on high contrast. Eac
 - **Fix**: Make the visible state the default, and add the entry animation only inside prefers-reduced-motion: no-preference.
 - **Check** (Rendered measurement): Load the page, let every finite animation finish, and record the opacity of each element that holds text or an image, multiplied through its ancestors. Emulate `prefers-reduced-motion: reduce`, let animations finish again, and read the same elements.
 - **Passes when**: Zero elements whose opacity is above 0 with no motion preference and 0 under `prefers-reduced-motion: reduce`.
+
+### UI-298 A short window cuts off the controls at the bottom
+
+- **Why it fails**: The page stops shrinking at a minimum height and the frame around it clips the rest. On a phone held sideways, or a laptop at 200% zoom, the message box and its Send button are below the edge and nothing scrolls to them.
+- **Fix**: Let the content shrink to the frame, with one list inside that scrolls. Where it has a minimum height, give the frame `overflow: auto` in windows shorter than that.
+- **Check** (Rendered measurement): Load each page at 640x900 and again at 640x400 (a 1280x800 window at 200% zoom), then at 844x900 and 844x390 (a phone on its side). For every visible, enabled control that can be brought fully into view at the taller size, check that scrolling the page or a box with a computed overflow-y of auto or scroll still brings it into view at the shorter one. All of a control up to 48px tall has to fit, and 48px of a taller one, such as a picture that is a link. Skip dialogs (UI-105), menus, the page behind an open modal, carousels, maps, boxes with a scrollbar of their own or a button that expands them, and controls the page removes at that height.
+- **Passes when**: No such control loses more than 1px of that height, at either short size, by the window or by a box whose overflow-y is hidden or clip (WCAG 1.4.4 Resize Text, 200%).
