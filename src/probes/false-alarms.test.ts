@@ -301,8 +301,8 @@ test("UI-013 aligns checkbox and radio indicators with the first label line", as
   await using page = await browser.newPage();
   const measure = fixtureProbe(page, "UI-013");
   const choice = (type: "checkbox" | "radio", extra = "") => `
-    <label style="display:flex;align-items:flex-start;gap:8px;width:180px;${extra}">
-      <input type="${type}" style="width:16px;height:16px;flex:none" />
+    <label style="display:flex;align-items:flex-start;gap:8px;width:180px;font:16px/16px sans-serif;${extra}">
+      <input type="${type}" style="width:16px;height:16px;flex:none;margin:0" />
       <span>First line<br>Second line</span>
     </label>`;
 

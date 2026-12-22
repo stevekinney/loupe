@@ -19,9 +19,9 @@ Edges, gaps, and rhythm that drift because nothing shared a system. Each rule na
 ### UI-013 Labels and fields on ragged edges
 
 - **Why it fails**: Fields start wherever their labels end, especially when a segmented control sits beside shorter labels.
-- **Fix**: Put the labels in a shared column, or stack them above the fields.
-- **Check** (Rendered measurement): Compare stacked controls at phone and desktop widths, including segmented fields and expanded panels. Compare adjacent actions with the actual input or group of choices, excluding its label, even when disabled.
-- **Passes when**: Stacked field edges differ by at most 1px. Actions on the same row align at the top, center or bottom within 2px.
+- **Fix**: Put labels in a shared column or stack them above the fields. Align checkboxes and radios to the first line of text. Enlarge the whole hit area together.
+- **Check** (Rendered measurement): Compare stacked controls at phone and desktop widths, including segmented fields and expanded panels. Compare adjacent actions with the actual input or group of choices, excluding its label, even when disabled. Compare each visible checkbox and radio indicator with its first line of label text, including wrapped labels.
+- **Passes when**: Stacked field edges differ by at most 1px. Actions on the same row align at the top, center or bottom within 2px. Choice indicators and first-line text centers differ by at most 2px.
 
 ### UI-014 Button labels sag below center
 

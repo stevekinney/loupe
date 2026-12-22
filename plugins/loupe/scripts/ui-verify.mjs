@@ -576,8 +576,11 @@ function watchRequests(page) {
     }
   };
 }
+function readyTarget(page, selector) {
+  return page.locator(selector).first().and(page.locator(':visible:not([inert], [inert] *, [aria-busy="true"], [aria-busy="true"] *)'));
+}
 async function waitForExpectedState(page, selector) {
-  return page.locator(selector).first().waitFor({ state: "visible", timeout: 5000 }).then(() => true, () => false);
+  return readyTarget(page, selector).waitFor({ state: "visible", timeout: 5000 }).then(() => true, () => false);
 }
 async function waitForQuietDom(page) {
   return page.evaluate(() => new Promise((resolve) => {
@@ -1241,7 +1244,7 @@ function parseSteps(entries, pageNames) {
 async function runStep(page, step) {
   if (step.kind === "press")
     return page.keyboard.press(step.key);
-  const target = page.locator(step.selector).first();
+  const target = readyTarget(page, step.selector);
   switch (step.kind) {
     case "click":
       return target.click({ timeout: stepTimeout });
@@ -1549,7 +1552,7 @@ var plugin_default = {
   name: "loupe",
   displayName: "Loupe",
   icon: "./assets/icon.png",
-  version: "0.20.0",
+  version: "0.20.1",
   description: "Plan interfaces before building them, check rendered screens against a catalog of known defects, and review screenshots of each state. Every rule includes a fix and a way to verify it.",
   author: {
     name: "Lost Gradient",
@@ -1881,11 +1884,11 @@ var defects_default = [
     category: "alignment",
     title: "Labels and fields on ragged edges",
     why: "Fields start wherever their labels end, especially when a segmented control sits beside shorter labels.",
-    fix: "Put the labels in a shared column, or stack them above the fields.",
+    fix: "Put labels in a shared column or stack them above the fields. Align checkboxes and radios to the first line of text. Enlarge the whole hit area together.",
     detection: {
       tier: "dom",
-      check: "Compare stacked controls at phone and desktop widths, including segmented fields and expanded panels. Compare adjacent actions with the actual input or group of choices, excluding its label, even when disabled.",
-      threshold: "Stacked field edges differ by at most 1px. Actions on the same row align at the top, center or bottom within 2px.",
+      check: "Compare stacked controls at phone and desktop widths, including segmented fields and expanded panels. Compare adjacent actions with the actual input or group of choices, excluding its label, even when disabled. Compare each visible checkbox and radio indicator with its first line of label text, including wrapped labels.",
+      threshold: "Stacked field edges differ by at most 1px. Actions on the same row align at the top, center or bottom within 2px. Choice indicators and first-line text centers differ by at most 2px.",
       question: null,
       alternatives: []
     }
@@ -7311,6 +7314,89 @@ var probes2 = [
               out.push({
                 message: `field left edges span ${spread.toFixed(1)}px (${lefts.map((left) => Math.round(left)).join(", ")}), limit 1px`,
                 element: name(container)
+              });
+            }
+          }
+          const choiceSelector = 'input[type="checkbox"],input[type="radio"],[role="checkbox"],[role="radio"]';
+          const suppressed = (element) => {
+            for (let current = element;current; current = current.parentElement) {
+              if (current.hasAttribute("hidden") || current.hasAttribute("inert") || current.getAttribute("aria-hidden") === "true")
+                return true;
+              const style = getComputedStyle(current);
+              if (style.display === "none" || style.visibility === "hidden" || style.contentVisibility === "hidden")
+                return true;
+            }
+            return false;
+          };
+          const rendered = (element) => {
+            if (suppressed(element))
+              return false;
+            const rect = element.getBoundingClientRect();
+            return rect.width > 1 && rect.height > 1 && element.checkVisibility({ visibilityProperty: true });
+          };
+          const labelsFor = (control) => {
+            if (control instanceof HTMLInputElement) {
+              const labels = [...control.labels ?? []].filter(rendered);
+              if (labels.length)
+                return labels;
+            }
+            const labelledBy = control.getAttribute("aria-labelledby");
+            if (labelledBy) {
+              const labels = labelledBy.split(/\s+/).map((id) => document.getElementById(id)).filter((element) => !!element && rendered(element));
+              if (labels.length)
+                return labels;
+            }
+            const nearest = control.closest("label");
+            return nearest instanceof HTMLLabelElement && rendered(nearest) ? [nearest] : [];
+          };
+          const firstTextLines = (labels, control) => {
+            const lines = [];
+            for (const label of labels) {
+              const fragments = [];
+              const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
+              for (let node = walker.nextNode();node; node = walker.nextNode()) {
+                if (!node.textContent?.trim() || control.contains(node))
+                  continue;
+                const parent = node.parentElement;
+                if (!parent || suppressed(parent) || !parent.checkVisibility({ visibilityProperty: true }))
+                  continue;
+                const range = document.createRange();
+                range.selectNodeContents(node);
+                fragments.push(...[...range.getClientRects()].filter((rect) => rect.width > 0 && rect.height > 0));
+              }
+              const first = fragments.sort((a, b) => a.top - b.top || a.left - b.left)[0];
+              if (first)
+                lines.push(first);
+            }
+            const firstTop = Math.min(...lines.map((line) => line.top));
+            return lines.filter((line) => Math.abs(line.top - firstTop) <= 2);
+          };
+          const indicatorFor = (control, labels) => {
+            if (rendered(control))
+              return control.getBoundingClientRect();
+            const candidates = labels.flatMap((label) => [label, ...label.querySelectorAll("*")]).filter((element) => element !== control && rendered(element)).map((element) => ({ element, rect: element.getBoundingClientRect(), style: getComputedStyle(element) })).filter(({ element, rect, style }) => !element.textContent?.trim() && rect.width <= 48 && rect.height <= 48 && (parseFloat(style.borderWidth) > 0 || style.backgroundColor !== "rgba(0, 0, 0, 0)"));
+            return candidates.sort((a, b) => a.rect.width * a.rect.height - b.rect.width * b.rect.height)[0]?.rect ?? null;
+          };
+          const choices = [root, ...root.querySelectorAll(choiceSelector)].filter((element) => element.matches(choiceSelector));
+          for (const control of choices) {
+            if (suppressed(control))
+              continue;
+            const labels = labelsFor(control);
+            if (!labels.length)
+              continue;
+            const lines = firstTextLines(labels, control);
+            const indicator = indicatorFor(control, labels);
+            if (!lines.length || !indicator)
+              continue;
+            checked++;
+            const indicatorCenter = (indicator.top + indicator.bottom) / 2;
+            const differences = lines.map((line) => Math.abs(indicatorCenter - (line.top + line.bottom) / 2));
+            const difference = Math.max(...differences);
+            const lineCenter = lines[0].top + lines[0].height / 2;
+            if (difference > 2) {
+              out.push({
+                element: name(control),
+                message: `choice indicator center ${indicatorCenter.toFixed(1)}px differs from the first label line center ${lineCenter.toFixed(1)}px by ${difference.toFixed(1)}px > 2px`
               });
             }
           }
