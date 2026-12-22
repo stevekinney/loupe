@@ -1329,25 +1329,29 @@ const probeList: Probe[] = [
               reason: `${present} toast(s) visible, within the limit of 3, but the page has no repeatable control (add, save, copy, sync, retry) to fire ten events with.`,
             };
       }
+      // Re-resolving the first enabled button on each click can silently
+      // switch from Save to Save a copy. Exercise only the original action.
+      const action = await trigger.elementHandle();
+      const name = (button: Element) =>
+        (button.getAttribute("aria-label") || button.textContent || "").trim();
+      const original = await action.evaluate(name);
       let fired = 0;
-      for (let event = 0; event < 10; event++) {
-        try {
-          await trigger.click({ timeout: 1000, noWaitAfter: true });
+      try {
+        for (let event = 0; event < 10; event++) {
+          if (!(await action.isEnabled()) || (await action.evaluate(name)) !== original) break;
+          await action.click({ timeout: 1000, noWaitAfter: true });
           fired += 1;
-        } catch {
-          break;
+          await page.waitForTimeout(40);
         }
-        await page.waitForTimeout(40);
+      } catch {
+        // The action can disappear after an event. Inspect any resulting
+        // pile-up before reporting an incomplete burst.
+      } finally {
+        await action.dispose();
       }
       await settle(page, 150);
       const count = await scope.evaluate(tagToasts);
       await scope.evaluate(untag).catch(() => {});
-      if (fired < 2) {
-        return {
-          status: "not-verified",
-          reason: `The control could be clicked only ${fired} time(s), so a burst of ten events was not produced.`,
-        };
-      }
       if (count > 3) {
         return {
           status: "fail",
@@ -1356,6 +1360,12 @@ const probeList: Probe[] = [
               message: `${count} toasts visible at once after ${fired} quick events (limit 3, or related events collapsed into one toast)`,
             },
           ],
+        };
+      }
+      if (fired < 10) {
+        return {
+          status: "not-verified",
+          reason: `The control could be clicked only ${fired} time(s), so a burst of ten events was not produced.`,
         };
       }
       if (count === 0 && present === 0) {
