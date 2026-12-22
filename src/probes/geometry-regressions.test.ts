@@ -14,6 +14,10 @@ test("UI-001 ignores SVG text metrics while detecting overflowing HTML text", as
     return probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false });
   };
   expect((await run('<svg width="200" height="40"><text x="10" y="20">Chart label</text></svg>')).status).not.toBe("fail");
+  for (const style of ["opacity:0", "visibility:hidden", "clip-path:inset(50%)", "display:none"]) {
+    const chart = `<svg width="40" height="40"><g style="${style}"><text x="30" y="20">Chart label</text></g></svg>`;
+    expect((await run(chart)).status).toBe("not-applicable");
+  }
   expect((await run('<svg width="40" height="40"><text x="30" y="20">Chart label</text></svg>')).status).toBe("fail");
   expect((await run('<div style="width:30px;white-space:nowrap">An overflowing label</div>')).status).toBe("fail");
 });

@@ -22249,9 +22249,11 @@ var probeList3 = [
               if (element.tagName.toLowerCase() !== "text")
                 continue;
               const svg = element.ownerSVGElement;
-              if (!svg)
+              if (!svg || !element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || visuallyHidden(element))
                 continue;
               const ink = element.getBoundingClientRect();
+              if (!ink.width || !ink.height)
+                continue;
               const frame = svg.getBoundingClientRect();
               containers++;
               if (ink.left < frame.left - 1 || ink.right > frame.right + 1)
