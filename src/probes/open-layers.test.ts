@@ -97,7 +97,7 @@ test("a layer counts as open when it can be seen, wherever it is on the page", a
 test("does not treat an ordinary disclosure as a menu or modal", async () => {
   const disclosure = `
     <button id="toggle" aria-expanded="false" aria-controls="panel" onclick="const panel = document.getElementById('panel'); const open = panel.hidden; panel.hidden = !open; this.setAttribute('aria-expanded', String(open))">Details</button>
-    <div id="panel" hidden><button id="close" onclick="document.getElementById('panel').hidden = true">Close details</button></div>
+    <div id="panel" hidden><h2>Details</h2><button id="close" onclick="document.getElementById('panel').hidden = true">Close details</button></div>
   `;
   expect((await run("UI-079", disclosure)).status).toBe("not-applicable");
   expect((await run("UI-171", disclosure)).status).toBe("not-applicable");

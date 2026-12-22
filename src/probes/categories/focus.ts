@@ -307,8 +307,11 @@ async function openWithEnter(
   await settle(page, 250);
   await tagRevealed(page, FOCUSABLE);
   const region = page.locator("[data-loupe-region]");
-  const announced = await opener.evaluateAll(([button]) => button?.getAttribute("aria-haspopup") === "dialog");
-  const revealed = await region.evaluateAll((regions, announced) => {
+  const trigger = await opener.evaluateAll(([button]) => ({
+    dialog: button?.getAttribute("aria-haspopup") === "dialog",
+    disclosure: button?.hasAttribute("aria-expanded") && !button.hasAttribute("aria-haspopup"),
+  }));
+  const revealed = await region.evaluateAll((regions, trigger) => {
     const selector = 'dialog, [role="dialog"], [role="alertdialog"], [aria-modal="true"]';
     let found = false;
     for (const item of regions) {
@@ -320,12 +323,12 @@ async function openWithEnter(
           (control.getAttribute("aria-label") || control.textContent || "").trim(),
         ) && control.checkVisibility({ visibilityProperty: true }),
       );
-      if (item.closest(selector) || item.querySelector(selector) || announced || dismissible ||
-          (overlay && item.querySelector("h1,h2,h3,h4,[role=heading]"))) found = true;
+      if (item.closest(selector) || item.querySelector(selector) || trigger.dialog ||
+          ((overlay || (dismissible && !trigger.disclosure)) && item.querySelector("h1,h2,h3,h4,h5,h6,[role=heading]"))) found = true;
       else item.removeAttribute("data-loupe-region");
     }
     return found;
-  }, announced);
+  }, trigger);
   return { revealed, region };
 }
 
