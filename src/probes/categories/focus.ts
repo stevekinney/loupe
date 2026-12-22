@@ -349,8 +349,16 @@ const probeList: Probe[] = [
           if (document.activeElement !== element) continue;
           const style = getComputedStyle(element);
           const outlineStyle = style.outlineStyle;
+          const outlineColor = style.outlineColor;
+          const transparentOutline =
+            outlineColor === "transparent" ||
+            /rgba\([^)]*,\s*0\s*\)$/i.test(outlineColor);
           let outline = 0;
-          if (outlineStyle !== "none" && outlineStyle !== "hidden") {
+          if (
+            outlineStyle !== "none" &&
+            outlineStyle !== "hidden" &&
+            !transparentOutline
+          ) {
             const width =
               outlineStyle === "auto"
                 ? Math.max(parseFloat(style.outlineWidth), 2)

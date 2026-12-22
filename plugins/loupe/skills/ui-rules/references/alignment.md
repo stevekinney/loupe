@@ -20,7 +20,7 @@ Edges, gaps, and rhythm that drift because nothing shared a system. Each rule na
 
 - **Why it fails**: Fields start wherever their labels end, especially when a segmented control sits beside shorter labels.
 - **Fix**: Put the labels in a shared column, or stack them above the fields.
-- **Check** (Rendered measurement): Compare stacked controls at phone and desktop widths, including segmented fields and expanded panels. Compare adjacent actions with the actual input box, excluding its label, even when disabled.
+- **Check** (Rendered measurement): Compare stacked controls at phone and desktop widths, including segmented fields and expanded panels. Compare adjacent actions with the actual input or group of choices, excluding its label, even when disabled.
 - **Passes when**: Stacked field edges differ by at most 1px. Actions on the same row align at the top, center or bottom within 2px.
 
 ### UI-014 Button labels sag below center
@@ -34,7 +34,7 @@ Edges, gaps, and rhythm that drift because nothing shared a system. Each rule na
 
 - **Why it fails**: Margins set item by item come out unequal, and in normal flow they collapse, so the spacing drifts.
 - **Fix**: Let the parent own spacing with gap.
-- **Check** (Rendered measurement): For each stacked list, compute the gaps between consecutive sibling bounding boxes. As a pre-filter, grep stylesheets for margin rules on list children.
+- **Check** (Rendered measurement): Check that wrapped rows of chips, badges and pills leave visible space between lines. For each stacked list, compute the gaps between consecutive sibling bounding boxes. As a pre-filter, grep stylesheets for margin rules on list children.
 - **Passes when**: Max gap minus min gap <= 1px within each list (1px for sub-pixel rounding).
 
 ### UI-016 Cards of uneven height with drifting buttons

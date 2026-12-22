@@ -890,7 +890,12 @@ export const probes: Probe[] = [
           const tablists = [
             ...root.querySelectorAll<HTMLElement>("[role=tablist]"),
           ].filter((list) => list.getClientRects().length > 0);
-          if (tablists.length === 0) return null;
+          const selectionBars = [
+            ...root.querySelectorAll<HTMLElement>(
+              "[role=radiogroup], [role=tablist], nav, [role=navigation]",
+            ),
+          ].filter((bar) => bar.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true }) && bar.getClientRects().length > 0);
+          if (tablists.length === 0 && selectionBars.length === 0) return null;
           const luminance = (rgb: number[]) => {
             const [r, g, b] = rgb.map((v) => {
               const s = v / 255;
@@ -924,6 +929,14 @@ export const probes: Probe[] = [
             value.match(
               /(?:rgba?|hsla?|color|oklch|oklab|lab|lch|hwb)\([^)]*\)|#[0-9a-f]{3,8}\b/i,
             )?.[0] ?? null;
+          const insetFrame = (shadow: string) => {
+            if (!/\binset\b/.test(shadow)) return false;
+            const values = shadow
+              .replace(/[a-z-]+\([^)]*\)/g, "")
+              .match(/-?[\d.]+px/g)
+              ?.map(parseFloat) ?? [];
+            return (values[3] ?? 0) > 0;
+          };
           const bar = (tab: Element) => {
             for (const pseudo of ["::after", "::before"]) {
               const style = getComputedStyle(tab, pseudo);
@@ -1018,6 +1031,57 @@ export const probes: Probe[] = [
               out.push({
                 message: `${label}: indicator contrast ${ratio.toFixed(2)}:1 against its background, minimum 3:1`,
               });
+          }
+          for (const [index, group] of selectionBars.entries()) {
+            const selector = group.matches("[role=radiogroup]")
+              ? "[role=radio], [aria-pressed], input[type=radio]"
+              : group.matches("[role=tablist]")
+                ? "[role=tab]"
+                : 'a[href], [role=link], [role=tab], [role=radio], button';
+            const options = [...group.querySelectorAll<HTMLElement>(selector)]
+              .filter((option) => option.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true }) && option.getClientRects().length > 0);
+            if (options.length < 2) continue;
+            const selected = options.filter((option) =>
+              option instanceof HTMLInputElement
+                ? option.checked
+                : option.getAttribute("aria-checked") === "true" ||
+                  option.getAttribute("aria-pressed") === "true" ||
+                  option.getAttribute("aria-selected") === "true" ||
+                  (option.hasAttribute("aria-current") && option.getAttribute("aria-current") !== "false"),
+            );
+            if (selected.length !== 1) continue;
+            const choice = selected[0]!;
+            if (choice.matches(":focus-visible")) continue;
+            const track = getComputedStyle(group);
+            const hasTrackFrame =
+              track.boxShadow
+                .split(/,(?![^(]*\))/)
+                .some((shadow) => insetFrame(shadow) && !/transparent|rgba?\([^)]*,\s*0\)/.test(shadow)) ||
+              ["Top", "Right", "Bottom", "Left"].filter((side) => {
+                const record = track as unknown as Record<string, string>;
+                return parseFloat(record[`border${side}Width`] ?? "0") > 0 &&
+                  record[`border${side}Style`] !== "none" &&
+                  (toRgba(record[`border${side}Color`] ?? "")?.alpha ?? 0) > 0;
+              }).length >= 3;
+            if (!hasTrackFrame) continue;
+            const choiceStyle = getComputedStyle(choice);
+            const hasInsetChoiceFrame = choiceStyle.boxShadow
+              .split(/,(?![^(]*\))/)
+              .some((shadow) => insetFrame(shadow) && !/transparent|rgba?\([^)]*,\s*0\)/.test(shadow));
+            if (!hasInsetChoiceFrame) continue;
+            const groupRect = group.getBoundingClientRect();
+            const choiceRect = choice.getBoundingClientRect();
+            const horizontal = track.flexDirection !== "column";
+            const paddingStart = parseFloat(horizontal ? track.paddingLeft : track.paddingTop) || 0;
+            const paddingEnd = parseFloat(horizontal ? track.paddingRight : track.paddingBottom) || 0;
+            const startGap = horizontal ? choiceRect.left - groupRect.left : choiceRect.top - groupRect.top;
+            const endGap = horizontal ? groupRect.right - choiceRect.right : groupRect.bottom - choiceRect.bottom;
+            if ((startGap >= paddingStart && startGap <= paddingStart + 2 && paddingStart > 0 && paddingStart <= 4) ||
+                (endGap >= paddingEnd && endGap <= paddingEnd + 2 && paddingEnd > 0 && paddingEnd <= 4)) {
+              out.push({
+                message: `${group.matches("[role=radiogroup]") ? "radiogroup" : group.matches("[role=tablist]") ? "tablist" : "navigation"} ${index + 1}: selected option has an inset frame inside the framed track, drawing a doubled parallel edge at the group end`,
+              });
+            }
           }
           return out;
         },

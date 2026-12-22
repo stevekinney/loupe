@@ -44,6 +44,27 @@ export function checkDestinations(root: Element): ProbeResult {
       bar.closest('footer, [role="contentinfo"], [role="dialog"], article')
     )
       continue;
+    if (bar.matches('nav, [role="navigation"]') && !bar.matches('[role="tablist"]')) {
+      const label = bar.getAttribute("aria-label") ||
+        (bar.getAttribute("aria-labelledby") ?? "")
+          .split(/\s+/)
+          .map((id) => document.getElementById(id)?.textContent ?? "")
+          .join(" ")
+          .trim();
+      const groups = Array.from(bar.querySelectorAll<HTMLElement>("[role=radiogroup]")).filter(
+        (group) => visible(group) && !group.closest("form"),
+      );
+      const destinations = Array.from(bar.querySelectorAll(actions)).some((choice) =>
+        visible(choice) && choice.matches('a[href], [role="link"], [role="tab"]'),
+      );
+      if (label && groups.length > 0 && !destinations) {
+        tested = true;
+        findings.push({
+          element: "nav",
+          message: `Named navigation "${label.slice(0, 60)}" contains only radio-style choices. Use links or tabs for destinations so the current view and navigation semantics are explicit.`,
+        });
+      }
+    }
     const choices = Array.from(bar.querySelectorAll(actions)).filter(visible);
     if (choices.length < 2) continue;
     tested = true;
@@ -378,7 +399,16 @@ export async function inspectEmptyCollections(scope: Locator) {
         const actions = relevant.filter((control) =>
           local(control) &&
           (!control.closest('[role=toolbar]') || ((filtered || ambiguousResults) && filterRecovery.includes(control))));
-        if (!actions.length)
+        // An editable composer is the local first action for a new conversation.
+        // Send often stays disabled until the author enters the first character.
+        const composer = !filtered && /\b(messages|comments|replies)\b/i.test(text) &&
+          [...panel.querySelectorAll('textarea:enabled:not([readonly]), [contenteditable="true"]')].some((editor) =>
+            local(editor) && !editor.closest('[aria-disabled=true],[aria-readonly=true]') &&
+            [...(editor.closest("form") ?? panel).querySelectorAll<HTMLElement>('button,[role=button],input[type=submit]')]
+              .some((control) => local(control) && /\b(send|post|reply)\b/i.test(
+                control.getAttribute("aria-label") || control.innerText || (control as HTMLInputElement).value || "",
+              )));
+        if (!actions.length && !composer)
           findings.push({ element, message: "Empty results need a usable local action to start or recover. Header actions alone leave the empty area stranded." });
         if (!filtered && searches.length && /\byet\b/i.test(notice.innerText))
           findings.push({ element, message: "Search is visible before the first item exists. Offer creation or import in the empty workspace." });

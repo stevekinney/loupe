@@ -1018,7 +1018,7 @@ var plugin_default = {
   name: "loupe",
   displayName: "Loupe",
   icon: "./assets/icon.png",
-  version: "0.16.0",
+  version: "0.16.2",
   description: "Design guidance, interface rules and visual verification for coding agents: a design step before building, 295 known UI defects each with its fix and check, and screenshots of every state reviewed before the work is called done.",
   author: { name: "Lost Gradient", url: "https://github.com/stevekinney" },
   homepage: "https://github.com/stevekinney/loupe",
@@ -1186,7 +1186,7 @@ var defects_default = [
     fix: "Size buttons with padding and let the label set the width.",
     detection: {
       tier: "dom",
-      check: "Set a 30-character label on each button and set the root font size to 200% (WCAG 1.4.4 Resize Text). For each button, compare the label text range rect with the button rect and its scrollWidth with its clientWidth. The label is the button's visible text: leave out visually hidden words.",
+      check: "Check short labels beside icons in navigation and toolbars for unintended wrapping at the original size. Set a 30-character label on each button and set the root font size to 200% (WCAG 1.4.4 Resize Text). For each button, compare the label text range rect with the button rect and its scrollWidth with its clientWidth. The label is the button's visible text: leave out visually hidden words.",
       threshold: "For every button, scrollWidth <= clientWidth + 1 and the label's Range.getBoundingClientRect() lies fully inside the button's getBoundingClientRect() at 200% text size.",
       question: null,
       alternatives: [
@@ -1350,7 +1350,7 @@ var defects_default = [
     fix: "Put the labels in a shared column, or stack them above the fields.",
     detection: {
       tier: "dom",
-      check: "Compare stacked controls at phone and desktop widths, including segmented fields and expanded panels. Compare adjacent actions with the actual input box, excluding its label, even when disabled.",
+      check: "Compare stacked controls at phone and desktop widths, including segmented fields and expanded panels. Compare adjacent actions with the actual input or group of choices, excluding its label, even when disabled.",
       threshold: "Stacked field edges differ by at most 1px. Actions on the same row align at the top, center or bottom within 2px.",
       question: null,
       alternatives: []
@@ -1378,7 +1378,7 @@ var defects_default = [
     fix: "Let the parent own spacing with gap.",
     detection: {
       tier: "dom",
-      check: "For each stacked list, compute the gaps between consecutive sibling bounding boxes. As a pre-filter, grep stylesheets for margin rules on list children.",
+      check: "Check that wrapped rows of chips, badges and pills leave visible space between lines. For each stacked list, compute the gaps between consecutive sibling bounding boxes. As a pre-filter, grep stylesheets for margin rules on list children.",
       threshold: "Max gap minus min gap <= 1px within each list (1px for sub-pixel rounding).",
       question: null,
       alternatives: []
@@ -2292,13 +2292,13 @@ var defects_default = [
   {
     id: "UI-077",
     category: "navigation",
-    title: "A selected tab you can barely pick out",
-    why: "A faint background shift is the only difference between the selected tab and the rest.",
-    fix: "Give the selected tab a strong indicator that doesn't change its size: color plus an underline or bottom border in space every tab already reserves.",
+    title: "A selected tab or segment you can barely pick out",
+    why: "A faint background shift is the only difference between the selected destination or segment and the rest, or its edge is drawn twice where it meets the track.",
+    fix: "Give the selected tab a strong indicator that doesn't change its size: color plus an underline or bottom border in space every tab already reserves. For a segmented control, use one track edge and keep the selected option from drawing a second inset frame at the track's ends.",
     detection: {
       tier: "dom",
-      check: 'For each [role=tablist], assert exactly one tab has aria-selected="true". Compare computed styles of the selected tab against its siblings and measure the contrast of the selected indicator.',
-      threshold: "Exactly one [role=tab][aria-selected=true] per tablist; selected differs from unselected in >= 1 non-color property (font-weight, border-bottom-width, or text-decoration-line); the indicator (border, underline or fill) has contrast >= 3:1 against adjacent background per WCAG 1.4.11.",
+      check: `For each [role=tablist], assert exactly one tab has aria-selected="true". Compare computed styles of the selected tab against its siblings and measure the contrast of the selected indicator. For each visible [role=radiogroup] segmented control, inspect the selected radio at both ends of the group and compare its inset frame with the track's frame.`,
+      threshold: "Exactly one [role=tab][aria-selected=true] per tablist; selected differs from unselected in >= 1 non-color property (font-weight, border-bottom-width, or text-decoration-line); the indicator (border, underline or fill) has contrast >= 3:1 against adjacent background per WCAG 1.4.11. A framed radiogroup has no selected option with an inset frame sitting inside the track's padded edge, which would draw doubled parallel edges.",
       question: null,
       alternatives: []
     }
@@ -5391,8 +5391,8 @@ var defects_default = [
     fix: "Put peer destinations together. Give a separate link a visible cue at rest and mark the current view where people navigate.",
     detection: {
       tier: "dom",
-      check: "Check navigation at rest, including selection insets and overlap. Compare its edges across states at the same width and theme.",
-      threshold: "Mark destinations among actions. Preserve insets and avoid overlap. Keep shared navigation edges within 1px across views.",
+      check: "Check navigation at rest, including selection insets and overlap. Compare its edges across states at the same width and theme. Flag a visible, named nav or role=navigation whose only destinations are radio-style choices; exclude radiogroups in forms, tabs, and navs that contain links.",
+      threshold: "Mark destinations among actions. Preserve insets and avoid overlap. Keep shared navigation edges within 1px across views. A named navigation region uses links or tabs for destinations rather than only radio-style choices.",
       question: null,
       alternatives: []
     }
@@ -6454,6 +6454,37 @@ var probes2 = [
                 break;
             }
           }
+          for (const group of segmented) {
+            const parent = group.parentElement;
+            if (!parent || ![...parent.children].some((label) => label !== group && label instanceof HTMLElement && visible(label) && label.textContent?.trim() && label.getBoundingClientRect().bottom <= group.getBoundingClientRect().top + 1))
+              continue;
+            const field = group.getBoundingClientRect();
+            const wrapper = parent.getBoundingClientRect();
+            for (let row = parent.parentElement;row && root.contains(row); row = row.parentElement) {
+              const style = getComputedStyle(row);
+              if (row.matches(boundaries) || style.display.includes("grid") && row !== parent.parentElement)
+                break;
+              if (!style.display.includes("flex") || !style.flexDirection.startsWith("row"))
+                continue;
+              for (const action of row.querySelectorAll(actionSelector)) {
+                if (parent.contains(action) || !visible(action) || !caption(action))
+                  continue;
+                const branch = action.closest(boundaries);
+                if (branch && row.contains(branch))
+                  continue;
+                const box = action.getBoundingClientRect();
+                if (box.left < field.right && box.right > field.left)
+                  continue;
+                if (box.bottom <= wrapper.top || box.top >= wrapper.bottom)
+                  continue;
+                checked++;
+                const delta = (box.top + box.bottom - field.top - field.bottom) / 2;
+                if (Math.min(Math.abs(delta), Math.abs(box.bottom - field.bottom), Math.abs(box.top - field.top)) > 2)
+                  out.push({ element: name(action), message: `Action “${caption(action).slice(0, 48)}” sits ${Math.abs(delta).toFixed(1)}px ${delta < 0 ? "above" : "below"} the segmented field center. Align the choices and action, excluding the label.` });
+              }
+              break;
+            }
+          }
           for (const [container, members] of groups) {
             if (members.length < 2)
               continue;
@@ -6572,6 +6603,24 @@ var probes2 = [
         let lists = 0;
         for (const parent of [root, ...root.querySelectorAll("*")]) {
           const semantic = parent.matches("ul,ol,menu,[role=list]");
+          const pills = [...parent.children].filter((child) => /(?:^|[-_\s])(chip|badge|pill)(?:$|[-_\s])/i.test(child.getAttribute("class") ?? "") && child.checkVisibility() && !child.closest("[role=radiogroup],[role=tablist]"));
+          if (pills.length >= 3) {
+            const boxes = pills.map((pill) => pill.getBoundingClientRect()).filter((box) => box.width && box.height);
+            const rows = [];
+            for (const box of boxes) {
+              const last = rows.at(-1);
+              if (!last || box.top >= (last.top + last.bottom) / 2)
+                rows.push({ top: box.top, bottom: box.bottom });
+              else
+                last.bottom = Math.max(last.bottom, box.bottom);
+            }
+            if (rows.length > 1 && rows.length < boxes.length) {
+              lists++;
+              const gap = Math.min(...rows.slice(1).map((row, index) => row.top - rows[index].bottom));
+              if (gap <= 0)
+                findings.push({ element: name(parent), message: `Wrapped chips or badges touch across rows (gap ${gap.toFixed(1)}px). Give the row a block gap.` });
+            }
+          }
           const runs = [];
           let run = [];
           let runKey = "";
@@ -12276,10 +12325,24 @@ var probes8 = [
           const main = document.querySelector('main, [role="main"]');
           const rect = main?.getBoundingClientRect();
           const text = root.innerText ?? "";
+          const fixedStage = !!main && !!rect && (!rect.width || !rect.height) && [...main.querySelectorAll("*")].some((stage) => {
+            if (getComputedStyle(stage).position !== "fixed")
+              return false;
+            const box = stage.getBoundingClientRect();
+            if (box.left > 0 || box.top > 0 || box.right < innerWidth || box.bottom < innerHeight)
+              return false;
+            return [...stage.querySelectorAll("a[href],button,input,textarea,select,summary,[tabindex],[contenteditable=true]")].some((control) => {
+              if (control.closest("[inert],:disabled,[aria-disabled=true]") || !control.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true }))
+                return false;
+              const target = control.getBoundingClientRect();
+              return target.width > 0 && target.height > 0 && control.contains(document.elementFromPoint(target.x + target.width / 2, target.y + target.height / 2));
+            });
+          });
           return {
             hasMain: !!main,
             mainWidth: rect?.width ?? 0,
             mainHeight: rect?.height ?? 0,
+            fixedStage,
             text,
             length: text.replace(/\s+/g, " ").trim().length
           };
@@ -12291,7 +12354,7 @@ var probes8 = [
         await page.setViewportSize({ width: 812, height: 375 });
         const landscape = await measure();
         const findings = [];
-        if (landscape.hasMain && (landscape.mainWidth <= 0 || landscape.mainHeight <= 0)) {
+        if (landscape.hasMain && !landscape.fixedStage && (landscape.mainWidth <= 0 || landscape.mainHeight <= 0)) {
           findings.push({
             message: `main landmark is ${Math.round(landscape.mainWidth)}x${Math.round(landscape.mainHeight)} at 812x375`,
             element: "main"
@@ -12646,6 +12709,18 @@ function checkDestinations(root) {
   for (const bar of bars) {
     if (!visible(bar) || bar.closest('footer, [role="contentinfo"], [role="dialog"], article'))
       continue;
+    if (bar.matches('nav, [role="navigation"]') && !bar.matches('[role="tablist"]')) {
+      const label = bar.getAttribute("aria-label") || (bar.getAttribute("aria-labelledby") ?? "").split(/\s+/).map((id) => document.getElementById(id)?.textContent ?? "").join(" ").trim();
+      const groups = Array.from(bar.querySelectorAll("[role=radiogroup]")).filter((group) => visible(group) && !group.closest("form"));
+      const destinations = Array.from(bar.querySelectorAll(actions)).some((choice) => visible(choice) && choice.matches('a[href], [role="link"], [role="tab"]'));
+      if (label && groups.length > 0 && !destinations) {
+        tested = true;
+        findings.push({
+          element: "nav",
+          message: `Named navigation "${label.slice(0, 60)}" contains only radio-style choices. Use links or tabs for destinations so the current view and navigation semantics are explicit.`
+        });
+      }
+    }
     const choices = Array.from(bar.querySelectorAll(actions)).filter(visible);
     if (choices.length < 2)
       continue;
@@ -12894,7 +12969,8 @@ async function inspectEmptyCollections(scope) {
         checked++;
         const element = text.slice(0, 60);
         const actions = relevant.filter((control) => local(control) && (!control.closest("[role=toolbar]") || (filtered || ambiguousResults) && filterRecovery.includes(control)));
-        if (!actions.length)
+        const composer = !filtered && /\b(messages|comments|replies)\b/i.test(text) && [...panel.querySelectorAll('textarea:enabled:not([readonly]), [contenteditable="true"]')].some((editor) => local(editor) && !editor.closest("[aria-disabled=true],[aria-readonly=true]") && [...(editor.closest("form") ?? panel).querySelectorAll("button,[role=button],input[type=submit]")].some((control) => local(control) && /\b(send|post|reply)\b/i.test(control.getAttribute("aria-label") || control.innerText || control.value || "")));
+        if (!actions.length && !composer)
           findings.push({ element, message: "Empty results need a usable local action to start or recover. Header actions alone leave the empty area stranded." });
         if (!filtered && searches.length && /\byet\b/i.test(notice.innerText))
           findings.push({ element, message: "Search is visible before the first item exists. Offer creation or import in the empty workspace." });
@@ -12984,9 +13060,9 @@ var probes9 = [
             if (leaf.closest("button, a, label, option, [role=button]"))
               continue;
             const text = (words(leaf, true).join(" ").split(/(?<=[.!?])\s/)[0] ?? "").trim();
-            if (!emptyText.test(text))
-              continue;
             const structural = leaf.closest(containerSelector);
+            if (!emptyText.test(text) || structural && !/\b(yet|found|available|to show|here|no data|empty|nothing|there (?:are|is))\b/i.test(text) && !/^no\s+(?:matching\b|[\w ’'-]*s\b)/i.test(text))
+              continue;
             if (structural) {
               containers.add(structural);
               continue;
@@ -13877,8 +13953,10 @@ var probeList = [
             continue;
           const style = getComputedStyle(element);
           const outlineStyle = style.outlineStyle;
+          const outlineColor = style.outlineColor;
+          const transparentOutline = outlineColor === "transparent" || /rgba\([^)]*,\s*0\s*\)$/i.test(outlineColor);
           let outline = 0;
-          if (outlineStyle !== "none" && outlineStyle !== "hidden") {
+          if (outlineStyle !== "none" && outlineStyle !== "hidden" && !transparentOutline) {
             const width = outlineStyle === "auto" ? Math.max(parseFloat(style.outlineWidth), 2) : parseFloat(style.outlineWidth);
             outline = width + parseFloat(style.outlineOffset || "0");
           }
@@ -19671,7 +19749,10 @@ var probes17 = [
         const tablists = [
           ...root.querySelectorAll("[role=tablist]")
         ].filter((list) => list.getClientRects().length > 0);
-        if (tablists.length === 0)
+        const selectionBars = [
+          ...root.querySelectorAll("[role=radiogroup], [role=tablist], nav, [role=navigation]")
+        ].filter((bar) => bar.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true }) && bar.getClientRects().length > 0);
+        if (tablists.length === 0 && selectionBars.length === 0)
           return null;
         const luminance = (rgb) => {
           const [r, g, b] = rgb.map((v) => {
@@ -19694,6 +19775,12 @@ var probes17 = [
           return [255, 255, 255];
         };
         const firstColor = (value) => value.match(/(?:rgba?|hsla?|color|oklch|oklab|lab|lch|hwb)\([^)]*\)|#[0-9a-f]{3,8}\b/i)?.[0] ?? null;
+        const insetFrame = (shadow) => {
+          if (!/\binset\b/.test(shadow))
+            return false;
+          const values = shadow.replace(/[a-z-]+\([^)]*\)/g, "").match(/-?[\d.]+px/g)?.map(parseFloat) ?? [];
+          return (values[3] ?? 0) > 0;
+        };
         const bar = (tab) => {
           for (const pseudo of ["::after", "::before"]) {
             const style = getComputedStyle(tab, pseudo);
@@ -19762,6 +19849,41 @@ var probes17 = [
             out.push({
               message: `${label}: indicator contrast ${ratio.toFixed(2)}:1 against its background, minimum 3:1`
             });
+        }
+        for (const [index, group] of selectionBars.entries()) {
+          const selector = group.matches("[role=radiogroup]") ? "[role=radio], [aria-pressed], input[type=radio]" : group.matches("[role=tablist]") ? "[role=tab]" : "a[href], [role=link], [role=tab], [role=radio], button";
+          const options = [...group.querySelectorAll(selector)].filter((option) => option.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true }) && option.getClientRects().length > 0);
+          if (options.length < 2)
+            continue;
+          const selected = options.filter((option) => option instanceof HTMLInputElement ? option.checked : option.getAttribute("aria-checked") === "true" || option.getAttribute("aria-pressed") === "true" || option.getAttribute("aria-selected") === "true" || option.hasAttribute("aria-current") && option.getAttribute("aria-current") !== "false");
+          if (selected.length !== 1)
+            continue;
+          const choice = selected[0];
+          if (choice.matches(":focus-visible"))
+            continue;
+          const track = getComputedStyle(group);
+          const hasTrackFrame = track.boxShadow.split(/,(?![^(]*\))/).some((shadow) => insetFrame(shadow) && !/transparent|rgba?\([^)]*,\s*0\)/.test(shadow)) || ["Top", "Right", "Bottom", "Left"].filter((side) => {
+            const record = track;
+            return parseFloat(record[`border${side}Width`] ?? "0") > 0 && record[`border${side}Style`] !== "none" && (toRgba(record[`border${side}Color`] ?? "")?.alpha ?? 0) > 0;
+          }).length >= 3;
+          if (!hasTrackFrame)
+            continue;
+          const choiceStyle = getComputedStyle(choice);
+          const hasInsetChoiceFrame = choiceStyle.boxShadow.split(/,(?![^(]*\))/).some((shadow) => insetFrame(shadow) && !/transparent|rgba?\([^)]*,\s*0\)/.test(shadow));
+          if (!hasInsetChoiceFrame)
+            continue;
+          const groupRect = group.getBoundingClientRect();
+          const choiceRect = choice.getBoundingClientRect();
+          const horizontal = track.flexDirection !== "column";
+          const paddingStart = parseFloat(horizontal ? track.paddingLeft : track.paddingTop) || 0;
+          const paddingEnd = parseFloat(horizontal ? track.paddingRight : track.paddingBottom) || 0;
+          const startGap = horizontal ? choiceRect.left - groupRect.left : choiceRect.top - groupRect.top;
+          const endGap = horizontal ? groupRect.right - choiceRect.right : groupRect.bottom - choiceRect.bottom;
+          if (startGap >= paddingStart && startGap <= paddingStart + 2 && paddingStart > 0 && paddingStart <= 4 || endGap >= paddingEnd && endGap <= paddingEnd + 2 && paddingEnd > 0 && paddingEnd <= 4) {
+            out.push({
+              message: `${group.matches("[role=radiogroup]") ? "radiogroup" : group.matches("[role=tablist]") ? "tablist" : "navigation"} ${index + 1}: selected option has an inset frame inside the framed track, drawing a doubled parallel edge at the group end`
+            });
+          }
         }
         return out;
       }, (css) => {
@@ -20603,6 +20725,25 @@ var probeList3 = [
             });
           }
         };
+        for (const button of buttons) {
+          if (!button.closest("nav,header,[role=navigation],[role=toolbar]") || !button.querySelector("svg,img") || button.querySelector("br"))
+            continue;
+          const words = button.innerText.trim().split(/\s+/);
+          if (words.length < 2 || words.length > 3)
+            continue;
+          const walker = document.createTreeWalker(button, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode();node; node = walker.nextNode()) {
+            if (!node.textContent?.trim() || visuallyHidden(node.parentElement) || node.parentElement?.closest("svg"))
+              continue;
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            const lines = [...range.getClientRects()].filter((rect) => rect.width > 0);
+            if (lines.length && lines.some((line) => line.top >= lines[0].bottom - 1)) {
+              findings.push({ element: name(button), message: `Short navigation label “${words.join(" ")}” wraps beside its icon at the original text size. Give the action its intrinsic width.` });
+              break;
+            }
+          }
+        }
         documentElement.style.fontSize = "200%";
         try {
           for (const button of buttons) {

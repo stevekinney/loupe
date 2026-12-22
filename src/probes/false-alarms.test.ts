@@ -134,6 +134,31 @@ test("UI-061 still fails a visible table with headers and no rows", async () => 
   expect(result.status).toBe("fail");
 });
 
+test("UI-061 does not mistake a static singular list item for an empty state", async () => {
+  expect(
+    await runProbe("<ul><li>No router.</li><li>Settings</li></ul>", false, "UI-061"),
+  ).toEqual({ status: "not-applicable", reason: "No empty list or collection in scope." });
+});
+
+test("UI-220 allows reachable content inside a full-window fixed stage", async () => {
+  const fixed = `<main style="width:0;height:0"><div style="position:fixed;inset:0"><button style="position:absolute;left:8px;top:8px">Continue</button></div></main>`;
+  expect(await runProbe(fixed, false, "UI-220")).toEqual({ status: "pass" });
+});
+
+test("UI-220 still fails a zero-sized main whose fixed descendant is not reachable", async () => {
+  const broken = `<main style="width:0;height:0"><div style="position:fixed;inset:0" inert><button>Continue</button></div></main>`;
+  expect((await runProbe(broken, false, "UI-220")).status).toBe("fail");
+});
+
+test("UI-169 ignores transparent outlines but catches visible rings clipped by a wrapper", async () => {
+  const transparent = `<div style="width:100px;height:40px;overflow:hidden"><button style="width:100px;height:40px;outline:3px solid transparent">Continue</button></div>`;
+  expect((await runProbe(transparent, false, "UI-169")).status).toBe("not-applicable");
+  const visible = transparent.replace("transparent", "#175cd3");
+  expect((await runProbe(visible, false, "UI-169")).status).toBe("fail");
+  const shadow = `<style>button:focus { box-shadow: 0 0 0 3px #175cd3; }</style><div style="width:100px;height:40px;overflow:hidden"><button style="width:100px;height:40px;outline:3px solid transparent">Continue</button></div>`;
+  expect((await runProbe(shadow, false, "UI-169")).status).toBe("fail");
+});
+
 // UI-264 reads a field's own border and fill. A borderless input inside a wrapper that draws the box (a search field
 // beside its icon) has a clear edge, and must not fail for the input's own invisible one.
 const wrappedField = (wrapperBorder: string) => `<!doctype html><title>Search</title>
@@ -1334,6 +1359,25 @@ test("UI-013 measures a native radio segment once at its group edge", async () =
   expect((await runProbe(fixture(0), false, "UI-013")).status).toBe("pass");
 });
 
+test("UI-013 compares a labeled segmented group with actions nested in simple flex wrappers", async () => {
+  const fixture = (offset: string) => `<!doctype html><title>Review</title>
+    <form style="font:14px sans-serif;width:520px"><div style="display:flex;align-items:end;gap:8px">
+      <div><span>Decision</span><div role="radiogroup" aria-label="Decision"><button role="radio">Approve</button><button role="radio">Reject</button></div></div>
+      <div><div style="transform:translateY(${offset})"><button type="button">Save review</button></div></div>
+    </div></form>`;
+  expect(await runProbe(fixture("0px"), false, "UI-013")).toEqual({ status: "pass" });
+  expect((await runProbe(fixture("10px"), false, "UI-013")).status).toBe("fail");
+});
+
+test("UI-013 does not compare a segmented group with actions in a separate column", async () => {
+  const fixture = `<!doctype html><title>Review</title>
+    <form style="font:14px sans-serif;display:grid;grid-template-columns:1fr 1fr;width:520px">
+      <div><span>Decision</span><div role="radiogroup" aria-label="Decision"><button role="radio">Approve</button><button role="radio">Reject</button></div></div>
+      <aside><button type="button">Save review</button></aside>
+    </form>`;
+  expect((await runProbe(fixture, false, "UI-013")).status).toBe("not-applicable");
+});
+
 test("UI-290 finds a lone text destination among outlined actions before hover", async () => {
   const screen = (action: string) => `<header><strong>Projects</strong>
     <div role="toolbar">${action}<button>Import</button><button>New project</button></div></header>
@@ -1568,6 +1612,21 @@ test("UI-293 expects relevant actions inside an empty collection and keeps activ
   }
 });
 
+test("UI-293 accepts a local editable composer whose Send enables after typing", async () => {
+  const page = await browser.newPage();
+  const probe = allProbes.find((candidate) => candidate.id === "UI-293")!;
+  try {
+    await page.setContent(`<main><section><p>No messages yet.</p><form><textarea aria-label="Message"></textarea><button type="submit" disabled>Send</button></form></section></main>`);
+    expect((await probe.run({ page, scope: page.locator("body"), mode: "fixture" })).status).toBe("pass");
+    await page.setContent(`<main><section><p>No messages yet.</p><button disabled>Send</button></section></main>`);
+    expect((await probe.run({ page, scope: page.locator("body"), mode: "fixture" })).status).toBe("fail");
+    await page.setContent(`<main><section><p>No messages yet.</p><form><textarea aria-label="Message"></textarea><button type="submit" disabled>Send</button></form></section><section><p>No projects yet.</p></section></main>`);
+    expect((await probe.run({ page, scope: page.locator("body"), mode: "fixture" })).status).toBe("fail");
+  } finally {
+    await page.close();
+  }
+});
+
 test("UI-167 keeps announced internal navigation in the same tab but allows external reference documents", async () => {
   const probe = allProbes.find((probe) => probe.id === "UI-167")!;
   const page = await browser.newPage();
@@ -1705,7 +1764,66 @@ test("UI-290 distinguishes page and panel scrolling from moving fixed, sticky or
   } finally { await page.close(); }
 });
 
-test("UI-290 keeps a primary radio navigation stable when secondary controls appear in one view", async () => {
+test("UI-077 catches doubled end edges on a segmented radiogroup but keeps clean segments", async () => {
+  const track = (selectedStyle: string) => `<!doctype html><style>
+    [role=radiogroup] { display:flex; gap:0; padding:1px; box-shadow:inset 0 0 0 1px #8892a0; }
+    [role=radio] { padding:8px 12px; border:0; background:#fff; }
+  </style><div role="radiogroup" aria-label="Billing period">
+    <button type="button" role="radio" aria-checked="true" style="${selectedStyle}">Monthly</button>
+    <button type="button" role="radio" aria-checked="false">Annual</button>
+  </div>`;
+  expect((await runProbe(track("box-shadow:inset 0 0 0 1px #1769aa, 0 1px 2px rgb(0 0 0 / .2)"), false, "UI-077")).status).toBe("fail");
+  expect(await runProbe(track("background:#e8f1ff"), false, "UI-077")).toEqual({ status: "pass" });
+});
+
+test("UI-077 leaves a legitimate tab focus ring alone", async () => {
+  const probe = allProbes.find((candidate) => candidate.id === "UI-077")!;
+  const page = await browser.newPage();
+  try {
+    await page.setContent(`<!doctype html><style>
+      [role=tablist] { display:flex; }
+      [role=tab][aria-selected=true] { border:0; border-bottom:2px solid #1769aa; }
+      [role=tab]:focus-visible { outline:2px solid #1769aa; box-shadow:0 0 0 3px rgb(23 105 170 / .25); }
+    </style><nav role="tablist"><button role="tab" aria-selected="true">Overview</button><button role="tab" aria-selected="false">Details</button></nav>`);
+    await page.locator('[role=tab][aria-selected=true]').focus();
+    expect(await probe.run({ page, scope: page.locator("body"), mode: "fixture" })).toEqual({ status: "pass" });
+  } finally {
+    await page.close();
+  }
+});
+
+test("UI-077 catches doubled edges on selected navigation links and tabs, but ignores large intentional padding", async () => {
+  const control = (tag: "nav" | "div", option: string, role = "") => `<!doctype html><style>
+    ${tag}[data-track] { display:flex; padding:1px; box-shadow:inset 0 0 0 1px #8892a0; }
+    ${option} { padding:8px 12px; border:0; background:#fff; }
+  </style><${tag} data-track ${role ? `role="${role}"` : ""} aria-label="Workspace">
+    <${option} ${tag === "nav" ? 'href="/overview" aria-current="page"' : 'role="tab" aria-selected="true"'} style="box-shadow:inset 0 0 0 1px #1769aa">Overview</${option}>
+    <${option} ${tag === "nav" ? 'href="/settings"' : 'role="tab" aria-selected="false"'}>Settings</${option}>
+  </${tag}>`;
+  expect((await runProbe(control("nav", "a"), false, "UI-077")).status).toBe("fail");
+  expect((await runProbe(control("div", "button", "tablist"), false, "UI-077")).status).toBe("fail");
+  const padded = control("nav", "a").replace("padding:1px", "padding:30px");
+  expect(await runProbe(padded, false, "UI-077")).toEqual({ status: "pass" });
+  const underline = control("div", "button", "tablist").replace("inset 0 0 0 1px", "inset 0 -2px 0 0");
+  expect(await runProbe(underline, false, "UI-077")).toEqual({ status: "pass" });
+  expect((await runProbe(control("nav", "a").replace("<nav", '<nav style="visibility:hidden"'), false, "UI-077")).status).toBe("not-applicable");
+  const transparentBorder = `<!doctype html><style>
+    nav { display:flex; padding:1px; border:1px solid transparent; }
+    a { padding:8px 12px; box-shadow:inset 0 0 0 1px #1769aa; }
+  </style><nav aria-label="Workspace"><a href="/overview" aria-current="page">Overview</a><a href="/settings">Settings</a></nav>`;
+  expect(await runProbe(transparentBorder, false, "UI-077")).toEqual({ status: "pass" });
+});
+
+test("UI-290 warns on named radio-only navigation but leaves forms, tabs and linked navigation alone", async () => {
+  const radio = `<div role="radiogroup" aria-label="Workspace"><button role="radio" aria-checked="true">Overview</button><button role="radio" aria-checked="false">Settings</button></div>`;
+  expect((await runProbe(`<nav aria-label="Workspace navigation">${radio}</nav>`, false, "UI-290")).status).toBe("fail");
+  expect((await runProbe(`<form aria-label="Workspace settings">${radio}</form>`, false, "UI-290")).status).toBe("not-applicable");
+  expect((await runProbe(`<nav role="tablist" aria-label="Workspace"><button role="tab" aria-selected="true">Overview</button><button role="tab" aria-selected="false">Settings</button></nav>`, false, "UI-290")).status).toBe("pass");
+  expect((await runProbe(`<nav aria-label="Workspace navigation"><a href="/overview">Overview</a>${radio}</nav>`, false, "UI-290")).status).toBe("pass");
+  expect((await runProbe(`<nav aria-label="Workspace navigation"><form>${radio}</form></nav>`, false, "UI-290")).status).toBe("pass");
+});
+
+test("UI-290 warns on radio-only navigation while still checking geometry across views", async () => {
   const navigation = (secondary: boolean, offset: number) => `<nav aria-label="Workspace" style="display:flex;align-items:center;height:44px">
     <div role="radiogroup" style="transform:translateY(${offset}px)"><button role="radio" aria-checked="${!secondary}">Overview</button><button role="radio" aria-checked="${secondary}">Controls</button></div>
     ${secondary ? '<div role="radiogroup" aria-label="Mode"><button role="radio" aria-checked="true">Manual</button><button role="radio" aria-checked="false">Automatic</button></div>' : ''}</nav>`;
@@ -1716,7 +1834,7 @@ test("UI-290 keeps a primary radio navigation stable when secondary controls app
     await page.setContent(navigation(false, 0));
     const peer = await scope.evaluate(observeControls);
     await page.setContent(navigation(true, 0));
-    expect((await probe.run({ page, scope, mode: "fixture", peers: [peer] })).status).toBe("pass");
+    expect((await probe.run({ page, scope, mode: "fixture", peers: [peer] })).status).toBe("fail");
     for (const selected of [false, true]) {
       await page.setContent('<div style="height:80px"></div>' + navigation(selected, 0));
       expect((await probe.run({ page, scope, mode: "fixture", peers: [peer] })).status).toBe("fail");
@@ -2506,3 +2624,23 @@ test("UI-145 does not pass a poster that never answered", async () => {
     await page.close();
   }
 }, 20_000);
+
+test("UI-015 distinguishes wrapped pills that touch from spaced rows and joined segments", async () => {
+  const tags = (gap: number) => `<div style="display:flex;flex-wrap:wrap;width:150px;gap:${gap}px">
+    <span class="chip" style="width:70px">One</span><span class="chip" style="width:70px">Two</span>
+    <span class="chip" style="width:70px">Three</span></div>`;
+  expect((await runProbe(tags(0), false, "UI-015")).status).toBe("fail");
+  const longFirst = tags(0).replace("width:70px", "width:130px");
+  expect((await runProbe(longFirst, false, "UI-015")).status).toBe("fail");
+  expect((await runProbe(tags(6), false, "UI-015")).status).toBe("pass");
+  expect((await runProbe(tags(0).replace("<div", '<div role="radiogroup"'), false, "UI-015")).status).toBe("not-applicable");
+});
+
+test("UI-002 checks short navigation labels before stressing the text", async () => {
+  const bar = (width: number) => `<nav><button style="display:flex;align-items:center;width:${width}px;font:14px sans-serif">
+    <svg width="16" height="16"></svg><span>Search projects</span></button></nav>`;
+  const narrow = await runProbe(bar(95), false, "UI-002");
+  expect(narrow.status).toBe("fail");
+  expect(JSON.stringify(narrow)).toContain("Short navigation label");
+  expect((await runProbe(bar(240), false, "UI-002")).status).toBe("pass");
+});

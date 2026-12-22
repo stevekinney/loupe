@@ -14,7 +14,7 @@ Content that escapes, gets cut off, or pushes its neighbors around. Each rule na
 
 - **Why it fails**: A hard-coded width fits the label in the mockup and nothing else: longer copy, translations, or bigger text.
 - **Fix**: Size buttons with padding and let the label set the width.
-- **Check** (Rendered measurement): Set a 30-character label on each button and set the root font size to 200% (WCAG 1.4.4 Resize Text). For each button, compare the label text range rect with the button rect and its scrollWidth with its clientWidth. The label is the button's visible text: leave out visually hidden words.
+- **Check** (Rendered measurement): Check short labels beside icons in navigation and toolbars for unintended wrapping at the original size. Set a 30-character label on each button and set the root font size to 200% (WCAG 1.4.4 Resize Text). For each button, compare the label text range rect with the button rect and its scrollWidth with its clientWidth. The label is the button's visible text: leave out visually hidden words.
 - **Passes when**: For every button, scrollWidth <= clientWidth + 1 and the label's Range.getBoundingClientRect() lies fully inside the button's getBoundingClientRect() at 200% text size.
 - **Also**: stylelint: declaration-property-value-disallowed-list (ban fixed px width on button selectors)
 

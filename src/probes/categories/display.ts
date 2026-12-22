@@ -981,10 +981,27 @@ export const probes: Probe[] = [
           );
           const rect = main?.getBoundingClientRect();
           const text = (root as HTMLElement).innerText ?? "";
+          // A fixed full-screen panel can leave its main landmark with no flow height.
+          // Only count it when a visible, enabled control inside can actually be reached.
+          const fixedStage = !!main && !!rect && (!rect.width || !rect.height) &&
+            [...main.querySelectorAll<HTMLElement>("*")].some((stage) => {
+              if (getComputedStyle(stage).position !== "fixed") return false;
+              const box = stage.getBoundingClientRect();
+              if (box.left > 0 || box.top > 0 || box.right < innerWidth || box.bottom < innerHeight) return false;
+              return [...stage.querySelectorAll<HTMLElement>('a[href],button,input,textarea,select,summary,[tabindex],[contenteditable=true]')]
+                .some((control) => {
+                  if (control.closest('[inert],:disabled,[aria-disabled=true]') ||
+                    !control.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true })) return false;
+                  const target = control.getBoundingClientRect();
+                  return target.width > 0 && target.height > 0 &&
+                    control.contains(document.elementFromPoint(target.x + target.width / 2, target.y + target.height / 2));
+                });
+            });
           return {
             hasMain: !!main,
             mainWidth: rect?.width ?? 0,
             mainHeight: rect?.height ?? 0,
+            fixedStage,
             text,
             length: text.replace(/\s+/g, " ").trim().length,
           };
@@ -998,6 +1015,7 @@ export const probes: Probe[] = [
         const findings: Finding[] = [];
         if (
           landscape.hasMain &&
+          !landscape.fixedStage &&
           (landscape.mainWidth <= 0 || landscape.mainHeight <= 0)
         ) {
           findings.push({
