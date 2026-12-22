@@ -231,3 +231,11 @@ test("UI-171 observes focus after a detached dialog closes", async () => {
   expect((await run("UI-171", page(true))).status).toBe("pass");
   expect((await run("UI-171", page(false))).status).toBe("fail");
 });
+
+test("announcing a dialog without revealing one cannot prove focus handling", async () => {
+  const page = (move: boolean) => `<button id="show" aria-haspopup="dialog" onclick="const panel = document.getElementById('plain');panel.hidden=false;${move ? "panel.querySelector('button').focus()" : ""}">Show details</button>
+    <div hidden id="plain"><button onclick="this.parentElement.hidden=true;document.getElementById('show').focus()">Close</button></div>`;
+  expect((await run("UI-171", page(true))).status).toBe("not-verified");
+  expect((await run("UI-173", page(true))).status).toBe("not-verified");
+  expect((await run("UI-173", page(false))).status).toBe("fail");
+});
