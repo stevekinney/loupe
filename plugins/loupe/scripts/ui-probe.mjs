@@ -5522,9 +5522,27 @@ var probes2 = [
           for (let node = walker.nextNode();node; node = walker.nextNode()) {
             if (!node.textContent?.trim())
               continue;
+            const parent = node.parentElement;
+            let boxed = parent;
+            while (boxed !== button && boxed.parentElement && getComputedStyle(boxed).display === "contents")
+              boxed = boxed.parentElement;
+            if (getComputedStyle(parent).visibility !== "visible" || !boxed.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
+              continue;
+            let clipped = false;
+            for (let part = parent;part && part !== button; part = part.parentElement) {
+              const rect = part.getBoundingClientRect();
+              if (rect.width > 1 || rect.height > 1)
+                continue;
+              if (["hidden", "clip"].includes(getComputedStyle(part).overflow)) {
+                clipped = true;
+                break;
+              }
+            }
+            if (clipped)
+              continue;
             const range = document.createRange();
             range.selectNodeContents(node);
-            const lineHeight = parseFloat(getComputedStyle(node.parentElement).lineHeight);
+            const lineHeight = parseFloat(getComputedStyle(parent).lineHeight);
             for (const line of range.getClientRects()) {
               if (line.width === 0)
                 continue;
@@ -11455,21 +11473,30 @@ var probes8 = [
           if ((node.textContent ?? "").trim() && parent && !parent.closest("script, style, noscript") && parent.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
             runs.push(node);
         }
-        const onScreen = (box, node) => {
+        const visiblePart = (box, node) => {
+          let { left, right, top, bottom } = box;
           for (let ancestor = node.parentElement;ancestor && ancestor !== root.parentElement; ancestor = ancestor.parentElement) {
             const style = getComputedStyle(ancestor);
             if (style.overflowX === "visible" && style.overflowY === "visible")
               continue;
             const bounds = ancestor.getBoundingClientRect();
-            if (box.right <= bounds.left || box.left >= bounds.right || box.bottom <= bounds.top || box.top >= bounds.bottom)
-              return false;
+            if (style.overflowX !== "visible") {
+              left = Math.max(left, bounds.left);
+              right = Math.min(right, bounds.right);
+            }
+            if (style.overflowY !== "visible") {
+              top = Math.max(top, bounds.top);
+              bottom = Math.min(bottom, bounds.bottom);
+            }
+            if (left >= right || top >= bottom)
+              break;
           }
-          return true;
+          return { left, right, top, bottom };
         };
         const lineBoxes = (node) => {
           const range = document.createRange();
           range.selectNodeContents(node);
-          return Array.from(range.getClientRects()).filter((box) => box.width > 0 && box.height > 0 && onScreen(box, node));
+          return Array.from(range.getClientRects(), (box) => visiblePart(box, node)).filter((box) => box.right > box.left && box.bottom > box.top);
         };
         const overlapping = () => {
           const result = new Map;
@@ -11479,7 +11506,9 @@ var probes8 = [
             for (const first of previous) {
               const hit = current.find((second) => Math.min(first.right, second.right) - Math.max(first.left, second.left) > 2 && Math.min(first.bottom, second.bottom) - Math.max(first.top, second.top) > 2);
               if (hit) {
-                result.set(index, `${Math.round(hit.width)}x${Math.round(hit.height)}`);
+                const width = Math.min(first.right, hit.right) - Math.max(first.left, hit.left);
+                const height = Math.min(first.bottom, hit.bottom) - Math.max(first.top, hit.top);
+                result.set(index, `${Math.round(width)}x${Math.round(height)}`);
                 break;
               }
             }
