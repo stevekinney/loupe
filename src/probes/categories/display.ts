@@ -525,7 +525,7 @@ export const probes: Probe[] = [
             const scrollsY = /auto|scroll/.test(style.overflowY);
             const fixedScrollY = scrollsY && /^[\d.]+px$/.test(declaredHeight(bar));
             // Empty padding can overflow without hiding anything. Measure in-flow text and controls instead.
-            const clipsY = /hidden|clip/.test(style.overflowY);
+            const clipsY = fixedScrollY || /hidden|clip/.test(style.overflowY);
             // With visible horizontal overflow the limit is the viewport, not
             // the bar's own width. A wider title can still be fully readable.
             const clipsX = /hidden|clip/.test(style.overflowX);

@@ -42,6 +42,12 @@ test("UI-214 checks clipping on each axis without treating scrollable content as
   expect((await measure("UI-214", tall("auto"))).status).toBe("fail");
   expect((await measure("UI-214", `<nav style="max-height:40px;overflow-y:auto"><div style="height:80px;padding-top:50px">Reachable</div></nav>`)).status).toBe("pass");
   expect((await measure("UI-214", `<header style="height:40px;overflow-y:auto"><span>Title</span><div style="height:80px"></div></header>`)).status).toBe("pass");
+  // Scrolling the bar to the end must not turn the same clipped rows into a pass.
+  for (const position of [0, 20]) {
+    const bar = (height: string) => `<header style="${height}:40px;overflow-y:auto"><div style="height:30px">First row</div><div style="height:30px">Second row</div></header><script>document.querySelector("header").scrollTop=${position}</script>`;
+    expect((await measure("UI-214", bar("height"))).status).toBe("fail");
+    expect((await measure("UI-214", bar("max-height"))).status).toBe("pass");
+  }
   const inline = '<header style="height:24px;overflow:hidden"><span style="font-size:40px;overflow:hidden">Title</span></header>';
   expect((await measure("UI-214", inline)).status).toBe("fail");
   const ellipsis = '<header><span style="display:block;width:120px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">' + "A long title ".repeat(20) + '</span></header>';
