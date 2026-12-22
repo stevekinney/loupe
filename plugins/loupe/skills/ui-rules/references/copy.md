@@ -102,7 +102,7 @@ Words in the interface that confuse, blame, or say nothing. Each rule names the 
 
 ### UI-295 An action makes sense only after you try it
 
-- **Why it fails**: “Add order to sound” leaves a first-time user guessing whether it changes a draft, saves it or applies it to a device.
-- **Fix**: Name the change in everyday language. Pair “Use this effect order” with a preview of the sequence and say when it takes effect. Give the reverse action its own outcome, such as “Keep pedal order”.
-- **Check** (Human judgment): Before opening help, quote the visible action and predict which item changes, what changes and when. Check the preview, the result and the reverse action in a safe test state. Flag unexplained abbreviations and plausible alternate interpretations. Do not perform irreversible or external actions to verify wording.
+- **Why it fails**: “Show all controls” could reveal advanced settings or show the same settings for more items. “Use this order” leaves people guessing when it takes effect.
+- **Fix**: Name the scope and the consequence. For a view choice, show both alternatives together, such as “All tracks” and “Vocals only”. For a deferred change, say when it takes effect and show the pending result.
+- **Check** (Human judgment): Before opening help, quote the visible action and predict which item changes, what changes and when. For all, more or selected, name the set that grows and what stays the same. Compare visible items before and after. Check the preview, the result and the reverse action in a safe test state. Flag unexplained abbreviations and plausible alternate interpretations. Do not perform irreversible or external actions to verify wording.
 - **Reviewer asks**: Can a first-time user tell what changes, where and when, and distinguish a draft edit from saving or applying it without opening help?

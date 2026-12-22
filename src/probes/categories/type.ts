@@ -39,7 +39,7 @@ async function atWidths<T>(
  * no lowercase-to-uppercase step, outside code, kbd, samp and pre, so URLs, paths and identifiers are left alone.
  * Scripts written without spaces between words (Chinese, Japanese, Korean, Thai and the like) are left alone too:
  * there a line may break between any two characters, so a run of them on two lines is not a split word.
- * `label` reports a label in a label-and-value row whose word is split across lines; `prose` reports a block of
+ * `label` reports a label or text control whose word is split across lines; `prose` reports a block of
  * running text where most lines hold a single word. Both find their elements themselves.
  */
 async function measureWords(
@@ -167,7 +167,7 @@ async function measureWords(
     if (which === "label") {
       const labels = new Set<Element>(
         root.querySelectorAll(
-          "dt, th, label, legend, [role=rowheader], [role=columnheader], [role=term]",
+          "dt, th, label, legend, [role=rowheader], [role=columnheader], [role=term], button, a[href], summary, [role=button], [role=tab], [role=link], [role=menuitem], [role=checkbox], [role=radio], [role=switch], [role=option]",
         ),
       );
       // A row of exactly two cells, side by side, with a short piece of text on the left: a label and its value.
@@ -196,7 +196,7 @@ async function measureWords(
         for (const { word, spans } of found)
           if (spans > 1)
             findings.push({
-              message: `the word "${word}" breaks across ${spans} lines in a label ${Math.round(label.getBoundingClientRect().width)}px wide; limit: every ordinary word on one line`,
+              message: `the word "${word}" breaks across ${spans} lines in a label or control ${Math.round(label.getBoundingClientRect().width)}px wide; limit: every ordinary word on one line`,
               element: describe(label),
             });
       }
@@ -845,7 +845,7 @@ export const probes: Probe[] = [
       if (out.seen === 0)
         return {
           status: "not-applicable",
-          reason: "No label in a label-and-value row in scope.",
+          reason: "No ordinary text in a label or control in scope.",
         };
       return result(out.findings);
     },

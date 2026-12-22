@@ -82,10 +82,10 @@ Text that is harder to read than it needs to be. Each rule names the defect, the
 
 ### UI-274 A label that breaks in the middle of a word
 
-- **Why it fails**: The label column is narrower than its longest word, so “Organization” is cut partway and finishes on the next line.
-- **Fix**: Size the label column to its longest word (max-content, or a wider minimum), or stack the label above the value. Keep overflow-wrap: anywhere off labels.
-- **Check** (Rendered measurement): For each label in a label-and-value row (dt, th, label, legend, or the left cell of a two-cell row), take every ordinary word, read its Range client rects, and count the rendered lines they fall on. Skip text in code, kbd, samp and pre, any word that is not all letters or has a lowercase-to-uppercase step, and scripts written without spaces between words (Chinese, Japanese, Korean, Thai).
-- **Passes when**: Every ordinary word in a label sits on one rendered line. Text hyphenated on purpose (`hyphens: auto`, or a soft hyphen in the word) is exempt.
+- **Why it fails**: A narrow column or an icon can squeeze the last letter of a control label onto a second line. The box grows, so an overflow check still passes.
+- **Fix**: Give ordinary words their intrinsic width. Let phrases wrap between words. Shrink decorative artwork or stack the label above the value before space runs out.
+- **Check** (Rendered measurement): For labels, two-cell rows, buttons, links, disclosures and semantic controls including tabs and options, take every ordinary word, read its Range client rects, and count the rendered lines they fall on. Skip text in code, kbd, samp and pre, any word that is not all letters or has a lowercase-to-uppercase step, and scripts written without spaces between words (Chinese, Japanese, Korean, Thai).
+- **Passes when**: Every ordinary word in a label or control sits on one rendered line. Text hyphenated on purpose (`hyphens: auto`, or a soft hyphen in the word) is exempt.
 
 ### UI-275 A column so narrow it fits one word a line
 
