@@ -1055,8 +1055,8 @@ var defects_default = [
     fix: "Mark the current item with weight, color, and an indicator.",
     detection: {
       tier: "behavior",
-      check: 'Navigate to each primary section in Playwright and inspect the nav links. Assert exactly one carries aria-current="page" and that its computed style differs from its siblings in at least one non-color property.',
-      threshold: 'Per section: nav [aria-current="page"] count === 1, and for that link at least one of font-weight, text-decoration-line, border-bottom-width, or background-color differs from the non-current links (WCAG 1.4.1: not color alone).',
+      check: "Visit each primary section and compare its current navigation link with its peers.",
+      threshold: 'Exactly one nav [aria-current="page"] per section. Its weight, underline or border width must differ too. Color alone fails WCAG 1.4.1.',
       question: null,
       alternatives: []
     }
@@ -1069,8 +1069,8 @@ var defects_default = [
     fix: "Show primary links when they fit; collapse only on narrow screens.",
     detection: {
       tier: "dom",
-      check: "Set the viewport to 1440x900, load the page, and inspect the primary navigation. Assert the primary links are visible and the menu toggle button is not displayed.",
-      threshold: "At 1440px width: all primary nav a elements have non-zero getBoundingClientRect() size and computed visibility visible, and the menu toggle (button[aria-expanded] inside nav) has display none or zero size, when the links fit in one row.",
+      check: "At 1440x900 inspect the primary navigation and its menu toggle.",
+      threshold: "When the links fit in a row, every primary link is visible and has a nonzero rectangle. The menu toggle is absent, display:none or zero-sized.",
       question: null,
       alternatives: []
     }
@@ -1137,12 +1137,12 @@ var defects_default = [
     id: "UI-077",
     category: "navigation",
     title: "A selected tab or segment you can barely pick out",
-    why: "A faint background shift is the only difference between the selected destination or segment and the rest, or its edge is drawn twice where it meets the track.",
-    fix: "Give the selected tab a strong indicator that doesn't change its size: color plus an underline or bottom border in space every tab already reserves. For a segmented control, use one track edge and keep the selected option from drawing a second inset frame at the track's ends.",
+    why: "A faint tint can hide the selection. A second frame doubles the edge of a selected end segment.",
+    fix: "Reserve space for an underline or border on every tab. Use one track edge for segments.",
     detection: {
       tier: "dom",
-      check: `For each [role=tablist], assert exactly one tab has aria-selected="true". Compare computed styles of the selected tab against its siblings and measure the contrast of the selected indicator. For each visible [role=radiogroup] segmented control, inspect the selected radio at both ends of the group and compare its inset frame with the track's frame.`,
-      threshold: "Exactly one [role=tab][aria-selected=true] per tablist; selected differs from unselected in >= 1 non-color property (font-weight, border-bottom-width, or text-decoration-line); the indicator (border, underline or fill) has contrast >= 3:1 against adjacent background per WCAG 1.4.11. A framed radiogroup has no selected option with an inset frame sitting inside the track's padded edge, which would draw doubled parallel edges.",
+      check: "Compare the selected tab with its peers and measure indicator contrast. Inspect the first and last radios selected in a framed segmented control.",
+      threshold: "One [role=tab][aria-selected=true] per tablist. Vary weight, underline or border width and give the indicator 3:1 contrast against its background (WCAG 1.4.11). No second inset edge inside the radiogroup track.",
       question: null,
       alternatives: []
     }

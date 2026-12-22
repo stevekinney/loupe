@@ -6,15 +6,15 @@ Wayfinding and page chrome that get in the way. Each rule names the defect, the 
 
 - **Why it fails**: Every nav item looks the same, so the current page has to be guessed from the content.
 - **Fix**: Mark the current item with weight, color, and an indicator.
-- **Check** (Scripted interaction): Navigate to each primary section in Playwright and inspect the nav links. Assert exactly one carries aria-current="page" and that its computed style differs from its siblings in at least one non-color property.
-- **Passes when**: Per section: nav [aria-current="page"] count === 1, and for that link at least one of font-weight, text-decoration-line, border-bottom-width, or background-color differs from the non-current links (WCAG 1.4.1: not color alone).
+- **Check** (Scripted interaction): Visit each primary section and compare its current navigation link with its peers.
+- **Passes when**: Exactly one nav [aria-current="page"] per section. Its weight, underline or border width must differ too. Color alone fails WCAG 1.4.1.
 
 ### UI-072 A hamburger menu on a wide screen
 
 - **Why it fails**: Four links hide behind a menu icon even though there's room to show them.
 - **Fix**: Show primary links when they fit; collapse only on narrow screens.
-- **Check** (Rendered measurement): Set the viewport to 1440x900, load the page, and inspect the primary navigation. Assert the primary links are visible and the menu toggle button is not displayed.
-- **Passes when**: At 1440px width: all primary nav a elements have non-zero getBoundingClientRect() size and computed visibility visible, and the menu toggle (button[aria-expanded] inside nav) has display none or zero size, when the links fit in one row.
+- **Check** (Rendered measurement): At 1440x900 inspect the primary navigation and its menu toggle.
+- **Passes when**: When the links fit in a row, every primary link is visible and has a nonzero rectangle. The menu toggle is absent, display:none or zero-sized.
 
 ### UI-073 Navigation labels that say nothing
 
@@ -47,10 +47,10 @@ Wayfinding and page chrome that get in the way. Each rule names the defect, the 
 
 ### UI-077 A selected tab or segment you can barely pick out
 
-- **Why it fails**: A faint background shift is the only difference between the selected destination or segment and the rest, or its edge is drawn twice where it meets the track.
-- **Fix**: Give the selected tab a strong indicator that doesn't change its size: color plus an underline or bottom border in space every tab already reserves. For a segmented control, use one track edge and keep the selected option from drawing a second inset frame at the track's ends.
-- **Check** (Rendered measurement): For each [role=tablist], assert exactly one tab has aria-selected="true". Compare computed styles of the selected tab against its siblings and measure the contrast of the selected indicator. For each visible [role=radiogroup] segmented control, inspect the selected radio at both ends of the group and compare its inset frame with the track's frame.
-- **Passes when**: Exactly one [role=tab][aria-selected=true] per tablist; selected differs from unselected in >= 1 non-color property (font-weight, border-bottom-width, or text-decoration-line); the indicator (border, underline or fill) has contrast >= 3:1 against adjacent background per WCAG 1.4.11. A framed radiogroup has no selected option with an inset frame sitting inside the track's padded edge, which would draw doubled parallel edges.
+- **Why it fails**: A faint tint can hide the selection. A second frame doubles the edge of a selected end segment.
+- **Fix**: Reserve space for an underline or border on every tab. Use one track edge for segments.
+- **Check** (Rendered measurement): Compare the selected tab with its peers and measure indicator contrast. Inspect the first and last radios selected in a framed segmented control.
+- **Passes when**: One [role=tab][aria-selected=true] per tablist. Vary weight, underline or border width and give the indicator 3:1 contrast against its background (WCAG 1.4.11). No second inset edge inside the radiogroup track.
 
 ### UI-078 Infinite scroll that hides the footer
 
