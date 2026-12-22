@@ -45,6 +45,23 @@ async function tagResults(
     (root, args) => {
       for (const old of root.querySelectorAll("[data-loupe-result]"))
         old.removeAttribute("data-loupe-result");
+      // A search can target a set of links or buttons in a navigation region.
+      // Article instructions nearby are not results, even if their list is longer.
+      const search = [...root.querySelectorAll<HTMLElement>(args.search)]
+        .find((box) => box.checkVisibility({ visibilityProperty: true }));
+      const id = search?.getAttribute("aria-controls");
+      const linked = id && document.getElementById(id);
+      if (linked && root.contains(linked) && !linked.matches('[role="listbox"], [role="menu"]')) {
+        const rows = [...linked.children].filter((item) =>
+          item.matches(args.items + ', button, a[href], [role="button"], [role="link"]') &&
+          item.checkVisibility({ visibilityProperty: true }) && item.getClientRects().length > 0,
+        );
+        if (rows.length || linked.hasAttribute("data-loupe-results-parent")) {
+          linked.setAttribute("data-loupe-results-parent", "");
+          for (const row of rows) row.setAttribute("data-loupe-result", "");
+          return rows.length;
+        }
+      }
       const candidates = [
         ...root.querySelectorAll<HTMLElement>(args.items),
       ].filter((element) => {
@@ -123,7 +140,7 @@ async function tagResults(
       for (const element of best) element.setAttribute("data-loupe-result", "");
       return best.length;
     },
-    { items: ITEM_SELECTOR, chrome: CHROME_ANCESTORS, words },
+    { items: ITEM_SELECTOR, chrome: CHROME_ANCESTORS, search: SEARCH_BOX, words },
   );
 }
 
@@ -1229,6 +1246,7 @@ const probesWithoutCleanup: Probe[] = [
         // A feed that renders its whole list again replaces the item being read; the same item is then the one
         // with the same text.
         const readingText = (element.textContent ?? "").trim();
+        const initialIndex = [...list.children].indexOf(element);
         const pendingPattern =
           /\b\d+\+?\s+(new|more|unread)\b|\bnew (posts?|items?|messages?|updates?|results?)\b/i;
         let added = 0;
@@ -1239,21 +1257,27 @@ const probesWithoutCleanup: Probe[] = [
           arrived = resolve;
         });
         const observer = new MutationObserver((records) => {
-          if (records.length > 0) arrived();
-          for (const record of records)
+          for (const record of records) {
+            if (record.target !== list) continue;
             for (const node of record.addedNodes) {
+              if (!(node instanceof HTMLElement)) continue;
+              const control = node.matches("button, a, [role='button']")
+                ? node : node.querySelector("button, a, [role='button']");
+              if (control && pendingPattern.test(control.textContent ?? "") &&
+                  node.textContent?.trim() === control.textContent?.trim()) continue;
               added++;
-              // A node that is the "N new" control itself is not a new item in the feed.
-              if (!(
-                node instanceof HTMLElement &&
-                (pendingPattern.test(node.textContent ?? "") ||
-                  node.querySelector("button, a, [role='button']")) &&
-                (node.textContent ?? "").trim().length < 40
-              ))
-                inserted++;
+              inserted++;
+              arrived();
             }
+          }
+          // Virtualized feeds can shift the same story into a recycled row.
+          if (list.children[initialIndex]?.textContent?.trim() !== readingText &&
+              [...list.children].some((row) => row.textContent?.trim() === readingText)) {
+            added++;
+            arrived();
+          }
         });
-        observer.observe(list, { childList: true });
+        observer.observe(list, { childList: true, characterData: true, subtree: true });
         // A feed that holds updates behind a control changes that control (its text, its presence or its visibility)
         // rather than the list, so a change to such a control shows that an update arrived. A change elsewhere on the
         // page (a clock, a cursor) does not: the wait goes on for the feed's own update.
@@ -1293,15 +1317,13 @@ const probesWithoutCleanup: Probe[] = [
           ...document.querySelectorAll<HTMLElement>(
             "button, a, [role='button']",
           ),
-        ].find((control) => pendingPattern.test(control.textContent ?? ""));
+        ].find((control) => control.checkVisibility({ visibilityProperty: true }) && pendingPattern.test(control.textContent ?? ""));
+        const reading = element.isConnected && element.textContent?.trim() === readingText
+          ? element : [...list.children].find((row) => row.textContent?.trim() === readingText);
+        if (reading && reading !== element && !inserted &&
+            [...list.children].indexOf(reading) !== initialIndex) inserted++;
         return {
-          moved:
-            (element.isConnected
-              ? element
-              : ([...list.children].find(
-                  (child) => (child.textContent ?? "").trim() === readingText,
-                ) ?? element)
-            ).getBoundingClientRect().top - startTop,
+          moved: (reading ?? element).getBoundingClientRect().top - startTop,
           added,
           activity,
           inserted,

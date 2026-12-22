@@ -1,3 +1,4 @@
+import { missingPageProblems } from "../probes/not-found";
 import { observeControls, type Observations } from "../probes/observations";
 import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
@@ -7,7 +8,7 @@ import { collectBoxes } from "./boxes";
 import { waitForExpectedState, waitForQuietDom } from "./page-ready";
 import { countOpen } from "../probes/open-layers";
 import { expandPanels, openablePanels, type Panel } from "./panels";
-import { cellId, type Cell, type Column, type Slice, type Theme } from "./record";
+import { cellId, expected404Problems, type Cell, type Column, type Slice, type Theme } from "./record";
 import { type Step, runSteps } from "./steps";
 
 export const captureHeight = 900;
@@ -80,6 +81,7 @@ type CapturePage = {
   name: string;
   url: string;
   readySelector?: string;
+  expect404?: boolean;
   steps?: { action: string; step: Step }[];
   scope?: string;
 };
@@ -116,9 +118,20 @@ export async function captureCell(
   tab.on("pageerror", (error) =>
     pageErrors.push(error.message.split("\n")[0] ?? ""),
   );
+  let documentError: number | undefined;
+  let documents = 0;
+  if (page.expect404) tab.on("response", response => {
+    if (response.request().isNavigationRequest() && response.frame() === tab.mainFrame()) documents++;
+  });
   tab.on("console", (message) => {
-    if (message.type() === "error")
-      pageErrors.push(`console: ${message.text().split("\n")[0]}`);
+    if (message.type() !== "error") return;
+    // Chromium logs a failed document as a network diagnostic. A script logging
+    // identical text has arguments. Asset errors have their own URL.
+    if (page.expect404 && documentError === undefined && message.args().length === 0 &&
+        message.location().url === new URL(page.url).href.split("#")[0] &&
+        /^Failed to load resource: the server responded with a status of 404(?: \((?:Not Found)?\))?$/.test(message.text()))
+      documentError = pageErrors.length;
+    pageErrors.push(`console: ${message.text().split("\n")[0]}`);
   });
   try {
     const response = await tab.goto(page.url, { waitUntil: "load" });
@@ -205,8 +218,19 @@ export async function captureCell(
       ].some(visible);
       return !hasText && !hasMedia;
     });
+    const expected404 = page.expect404 ? {
+      responseUrl: response?.url() ?? null,
+      capturedUrl: tab.url(),
+      redirected: documents !== 1 || !!response?.request().redirectedFrom(),
+      problems: await missingPageProblems(tab),
+      ...(response?.status() === 404 && documentError !== undefined
+        ? { diagnostic: pageErrors.splice(documentError, 1)[0] } : {}),
+    } : undefined;
+    const documentReady = expected404
+      ? expected404Problems(page.url, response?.status() ?? null, expected404).length === 0
+      : !response || response.ok();
     if (page.observe && !blank && settled && !modalOpen && !pageErrors.length &&
-        (!response || response.ok()) && readiness?.visible !== false && steps.every((step) => step.ok) &&
+        documentReady && readiness?.visible !== false && steps.every((step) => step.ok) &&
         await root.count() === 1)
       page.observe(id, await root.evaluate(observeControls));
     const column = await tab.evaluate(measureColumn);
@@ -223,6 +247,7 @@ export async function captureCell(
       status:
         response && page.url.startsWith("http") ? response.status() : null,
       blank,
+      ...(expected404 ? { expected404 } : {}),
       pageErrors,
       unsettled: !settled,
       ...(readiness === undefined ? {} : { readiness }),

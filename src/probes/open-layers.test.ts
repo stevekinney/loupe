@@ -94,6 +94,78 @@ test("a layer counts as open when it can be seen, wherever it is on the page", a
   }
 });
 
+test("does not treat an ordinary disclosure as a menu or modal", async () => {
+  const disclosure = `
+    <button id="toggle" aria-expanded="false" aria-controls="panel" onclick="const panel = document.getElementById('panel'); const open = panel.hidden; panel.hidden = !open; this.setAttribute('aria-expanded', String(open))">Details</button>
+    <div id="panel" hidden><h2>Details</h2><button id="close" onclick="document.getElementById('panel').hidden = true">Close details</button></div>
+  `;
+  expect((await run("UI-079", disclosure)).status).toBe("not-applicable");
+  expect((await run("UI-171", disclosure)).status).toBe("not-applicable");
+  expect((await run("UI-173", disclosure)).status).toBe("not-applicable");
+});
+
+test("UI-079 only activates announced menus and preserves an already-open one", async () => {
+  const disclosure = `<button aria-expanded="false" aria-controls="details" onclick="window.disclosureClicks=(window.disclosureClicks||0)+1">Details</button><div id="details" hidden>Details</div>`;
+  const ignored = await run("UI-079", disclosure);
+  expect(ignored.status).toBe("not-applicable");
+  expect(ignored.presses).toEqual([]);
+
+  const obscured = `<button aria-haspopup="menu" aria-controls="menu">Open menu</button><div id="menu" role="menu" style="position:fixed;inset:20px;background:white"><button role="menuitem">Item</button></div><div style="position:fixed;inset:20px;background:black;z-index:2"></div>`;
+  const covered = await run("UI-079", obscured);
+  expect(covered.status).toBe("fail");
+  expect(covered.presses).toEqual([]);
+});
+
+for (const [state, style] of Object.entries(closed)) {
+  test(`UI-079 opens a mounted menu that is ${state} before sampling it`, async () => {
+    const menu = (action: string) => `<button aria-haspopup="menu" aria-controls="popup" onclick="${action}">Options</button>
+      <div id="popup" role="menu" style="${style}"><button role="menuitem">Item</button></div>`;
+    const opened = await run("UI-079", menu("document.getElementById('popup').style.cssText='position:fixed;inset:60px'"));
+    expect(opened.presses).toEqual(["Options"]);
+    expect(opened.status).toBe("pass");
+    const stuck = await run("UI-079", menu(""));
+    expect(stuck.presses).toEqual(["Options"]);
+    expect(stuck.status).toBe("not-verified");
+  });
+}
+
+test("UI-079 finds portal-mounted and custom announced menus after activation", async () => {
+  const portal = `<button aria-haspopup="menu" aria-controls="portal-menu" onclick="const menu=document.createElement('div');menu.id='portal-menu';menu.style='position:fixed;top:20px;left:20px;width:180px;height:120px;background:white';menu.innerHTML='<button>Item</button>';document.body.append(menu)">Open portal menu</button>`;
+  expect((await run("UI-079", portal)).status).toBe("pass");
+
+  const custom = `<button aria-haspopup="menu" aria-controls="custom-menu" onclick="document.getElementById('custom-menu').hidden=false">Open custom menu</button><div id="custom-menu" hidden style="position:fixed;top:20px;left:20px;width:180px;height:120px;background:white">Custom menu</div>`;
+  expect((await run("UI-079", custom)).status).toBe("pass");
+});
+
+test("requires a real skip link to focus the main landmark", async () => {
+  const good = `<a href="#main" style="position:absolute;left:-10000px" onfocus="this.style.left='0'" onclick="event.preventDefault();document.getElementById('main').focus()">Skip to content</a><button>First action</button><main id="main" tabindex="-1">Content</main>`;
+  expect((await run("UI-120", good)).status).toBe("pass");
+
+  const missing = `<button>First action</button><main id="main" tabindex="-1">Content</main>`;
+  expect((await run("UI-120", missing)).status).toBe("fail");
+});
+
+test("keeps real hidden-focus failures while ignoring visible content", async () => {
+  const hidden = `<div aria-hidden="true"><button>Hidden action</button></div><button>Visible action</button>`;
+  expect((await run("UI-170", hidden)).status).toBe("fail");
+  expect((await run("UI-170", `<button>Visible action</button>`)).status).toBe(
+    "pass",
+  );
+});
+
+test("does not spend 30 seconds trying to focus an inert opener", async () => {
+  const started = Date.now();
+  const result = await run(
+    "UI-173",
+    `<div inert><button>Open dialog</button></div><div role="dialog" hidden><button>Confirm</button></div>`,
+  );
+  expect(Date.now() - started).toBeLessThan(5000);
+  expect(result.status).toBe("not-applicable");
+
+  const modal = `<button onclick="const dialog = document.getElementById('dialog'); dialog.hidden = false; dialog.querySelector('button').focus()">Open dialog</button><div id="dialog" role="dialog" hidden><button>Confirm</button></div>`;
+  expect((await run("UI-173", modal)).status).toBe("pass");
+});
+
 // Each of these rules looks for an open dialog. A closed one gave it a false alarm, or hid a real defect.
 describe("a dialog that is closed but still in the page", () => {
   const away = closed["off the left"];
@@ -164,4 +236,19 @@ describe("a dialog that was open before the window shrank", () => {
       expect({ close, status: (await run("UI-105", style + drawer(low, "<button>Accept</button>"))).status }).toEqual({ close, status: "pass" });
     }
   });
+});
+
+test("UI-171 observes focus after a detached dialog closes", async () => {
+  const page = (restore: boolean) => `<main><button id="opener" onclick="const modal=document.getElementById('panel');modal.hidden=false;modal.querySelector('button').focus()">Display settings</button></main>
+    <section role="dialog" id="panel" hidden><button onclick="this.parentElement.hidden=true;${restore ? "document.getElementById('opener').focus()" : ""}">Close</button></section>`;
+  expect((await run("UI-171", page(true))).status).toBe("pass");
+  expect((await run("UI-171", page(false))).status).toBe("fail");
+});
+
+test("announcing a dialog without revealing one cannot prove focus handling", async () => {
+  const page = (move: boolean) => `<button id="show" aria-haspopup="dialog" onclick="const panel = document.getElementById('plain');panel.hidden=false;${move ? "panel.querySelector('button').focus()" : ""}">Show details</button>
+    <div hidden id="plain"><button onclick="this.parentElement.hidden=true;document.getElementById('show').focus()">Close</button></div>`;
+  expect((await run("UI-171", page(true))).status).toBe("not-verified");
+  expect((await run("UI-173", page(true))).status).toBe("not-verified");
+  expect((await run("UI-173", page(false))).status).toBe("fail");
 });

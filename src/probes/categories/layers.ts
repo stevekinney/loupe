@@ -1083,7 +1083,14 @@ export const probes: Probe[] = [
                 ),
               ]
             : [];
-          const trigger = triggers[0];
+          // Some tooltips repeat an icon button's accessible name and only
+          // attach an ARIA relationship when opened. Check the actual tooltip
+          // after hovering the unique matching sibling, never an arbitrary icon.
+          const siblings = [...(tooltip.parentElement?.children ?? [])].filter(
+            (item) => item.matches('button, a[href], [role="button"], [tabindex]') &&
+              item.getAttribute("aria-label")?.trim() === tooltip.textContent?.trim(),
+          );
+          const trigger = triggers[0] ?? (siblings.length === 1 ? siblings[0] : null);
           if (trigger) trigger.setAttribute("data-loupe-tip", String(index));
           tooltip.setAttribute("data-loupe-tipbox", String(index));
           index++;
@@ -1148,16 +1155,35 @@ export const probes: Probe[] = [
             hittable.textContent =
               "[data-loupe-tipbox], [data-loupe-tipbox] * { pointer-events: auto !important; }";
             document.head.append(hittable);
+            // The painted diagonal starts at r * (1 - 1/√2). Keep square
+            // corners at 2px, and check the straight edges as well as the arcs.
+            const style = getComputedStyle(tooltip);
+            const corner = (radius: string, right: boolean, bottom: boolean): [number, number, string] => {
+              const [horizontal, vertical = horizontal] = radius.split(" ");
+              const inset = (raw: string | undefined, size: number) => {
+                const value = parseFloat(raw ?? "0") * (raw?.endsWith("%") ? size / 100 : 1);
+                return Math.min(size / 2, Math.max(2, Math.ceil(value * (1 - Math.SQRT1_2))));
+              };
+              const x = inset(horizontal, rect.width);
+              const y = inset(vertical, rect.height);
+              return [
+                right ? rect.right - x : rect.left + x,
+                bottom ? rect.bottom - y : rect.top + y,
+                (bottom ? "bottom" : "top") + (right ? "-right" : "-left") + " corner",
+              ];
+            };
+            const cx = rect.left + rect.width / 2;
+            const cy = rect.top + rect.height / 2;
             const points: [number, number, string][] = [
-              [
-                rect.left + rect.width / 2,
-                rect.top + rect.height / 2,
-                "center",
-              ],
-              [rect.left + 2, rect.top + 2, "top-left corner"],
-              [rect.right - 2, rect.top + 2, "top-right corner"],
-              [rect.left + 2, rect.bottom - 2, "bottom-left corner"],
-              [rect.right - 2, rect.bottom - 2, "bottom-right corner"],
+              [cx, cy, "center"],
+              [cx, rect.top + 2, "top edge"],
+              [cx, rect.bottom - 2, "bottom edge"],
+              [rect.left + 2, cy, "left edge"],
+              [rect.right - 2, cy, "right edge"],
+              corner(style.borderTopLeftRadius, false, false),
+              corner(style.borderTopRightRadius, true, false),
+              corner(style.borderBottomLeftRadius, false, true),
+              corner(style.borderBottomRightRadius, true, true),
             ];
             const bad: string[] = [];
             let checked = 0;
@@ -1175,7 +1201,7 @@ export const probes: Probe[] = [
             hittable.remove();
             return { bad, checked };
           }, index);
-          if (!result) continue;
+          if (!result || !result.checked) continue;
           measured++;
           if (result.bad.length > 0) {
             findings.push({

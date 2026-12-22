@@ -1,3 +1,4 @@
+import { missingPageProblems } from "../not-found";
 import { inspectEmptyCollections } from "../workspace";
 import type { Page, Route } from "playwright";
 import { isLayerOpen } from "../open-layers";
@@ -731,60 +732,9 @@ export const probes: Probe[] = [
       await page
         .waitForLoadState("networkidle", { timeout: 3000 })
         .catch(() => undefined);
-      const page404 = await page.evaluate(() => {
-        const content =
-          document.querySelector<HTMLElement>("main, [role=main]") ??
-          document.body;
-        const heading = [
-          ...content.querySelectorAll<HTMLElement>(
-            "h1, h2, h3, [role=heading]",
-          ),
-        ].find(
-          (element) => element.checkVisibility() && element.textContent?.trim(),
-        );
-        // The explanation is prose in the main content: not the site's navigation or footer, which every page has
-        // and which would let a bare "404" pass, and not link or button labels.
-        const clone = content.cloneNode(true) as HTMLElement;
-        clone
-          .querySelectorAll(
-            "nav, header, footer, aside, [role=navigation], [role=banner], [role=contentinfo], a, button, form, script, style, h1, h2, h3, [role=heading]",
-          )
-          .forEach((node) => node.remove());
-        const words = (clone.textContent ?? "")
-          .trim()
-          .split(/\s+/)
-          .filter(Boolean);
-        const home = [
-          ...document.querySelectorAll<HTMLAnchorElement>("a[href]"),
-        ].some(
-          (anchor) =>
-            anchor.checkVisibility() &&
-            new URL(anchor.href).origin === location.origin &&
-            (new URL(anchor.href).pathname === "/" ||
-              /\b(home|homepage|back to (the )?(site|start))\b/i.test(
-                anchor.textContent ?? "",
-              )),
-        );
-        const search = !!document.querySelector(
-          "input[type=search], [role=search], input[name=q], input[name=search], input[name=query]",
-        );
-        return {
-          heading: heading?.textContent?.trim() ?? null,
-          words: words.length,
-          home,
-          search,
-        };
-      });
-      if (!page404.heading)
-        findings.push({ message: "no visible heading on the 404 page" });
-      if (page404.words < 6)
-        findings.push({
-          message: `only ${page404.words} word(s) of explanation in the main content beside the heading, outside links and navigation (need >= 6, a sentence)`,
-        });
-      if (!page404.home)
-        findings.push({ message: "no visible link to the home page" });
-      if (!page404.search)
-        findings.push({ message: "no search input or [role=search]" });
+      if (response?.request().redirectedFrom() || page.url() !== missing.href)
+        findings.push({ message: "the missing address redirected or changed" });
+      for (const message of await missingPageProblems(page)) findings.push({ message });
       return verdict(findings);
     },
   },

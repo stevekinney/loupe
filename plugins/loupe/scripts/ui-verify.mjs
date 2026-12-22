@@ -1,3 +1,74 @@
+// src/verify/report.ts
+function environmentLine(record) {
+  const { environment, commit } = record;
+  const revision = commit ? `${commit.sha.slice(0, 12)}${commit.dirty ? " with uncommitted changes" : ""}` : "no git commit";
+  const served = Object.entries(environment.listeners).map(([origin, listener]) => listener.checked ? `${origin} served from ${listener.directory}` : `${origin} (serving checkout not verified)`).join("; ");
+  return `${revision}; ${environment.platform} ${environment.architecture}; ${environment.runtime}; ${environment.browser}; ${served}; ${record.tier} tier`;
+}
+function renderReport(record, readiness, ledger, comparisons = []) {
+  const results = record.probes.flatMap((run) => run.rows);
+  const rules = [...new Set(results.map((row) => row.id))].sort();
+  const passed = new Set(results.filter((row) => row.status === "pass").map((row) => row.id));
+  const inactive = rules.filter((id) => results.every((row) => row.id !== id || row.status === "not-applicable"));
+  const lines = [
+    `# UI verification: ${readiness.ready ? "ready for the recorded scope" : "not ready"}`,
+    "",
+    rules.length ? `${passed.size} of ${rules.length} ${rules.length === 1 ? "rule" : "rules"} passed on at least one capture. Rules run: ${rules.join(", ")}.` : "No automated probe results were recorded.",
+    ...inactive.length ? [`Inapplicable on every capture: ${inactive.join(", ")}.`] : [],
+    "",
+    `Environment: ${environmentLine(record)}`,
+    "",
+    "## Captures",
+    "",
+    "| Cell | Verdict | Note | Capture |",
+    "| --- | --- | --- | --- |",
+    ...record.cells.map((cell) => {
+      const verdict = ledger.verdicts[cell.id];
+      const slices = cell.slices?.length ? `, ${cell.slices.length} slices` : "";
+      return `| ${cell.id} | ${verdict?.result ?? "unjudged"} | ${(verdict?.note ?? "").replaceAll("|", "\\|")} | ${cell.capture} (sha256 ${cell.sha256.slice(0, 12)}${slices}) |`;
+    }),
+    ""
+  ];
+  for (const cell of record.cells)
+    if (cell.expected404)
+      lines.push(`- ${cell.id} expected HTTP 404 at ${cell.url} and received ${cell.status ?? "no response"}.`, "");
+  const stepped = record.cells.filter((cell) => cell.steps?.length);
+  if (stepped.length) {
+    lines.push("## Steps", "");
+    for (const cell of stepped)
+      lines.push(`- ${cell.id}: ${(cell.steps ?? []).map((step) => `\`${step.action}\`${step.ok ? "" : " (failed)"}`).join(", then ")}`);
+    lines.push("");
+  }
+  if (Object.keys(record.requiredProbes ?? {}).length) {
+    lines.push("## Required probes", "");
+    for (const [page, ids] of Object.entries(record.requiredProbes ?? {}))
+      lines.push(`- ${page}: ${ids.join(", ")} must pass at every captured width and theme.`);
+    lines.push("");
+  }
+  if (record.probes.length) {
+    lines.push("## Probes", "");
+    for (const run of record.probes) {
+      const panels = record.cells.find((cell) => cell.id === run.cell)?.panels;
+      const state = panels?.map((panel) => panel.label || `panel ${panel.index + 1}`).join(" / ");
+      const counts = new Map;
+      for (const row of run.rows)
+        counts.set(row.status, (counts.get(row.status) ?? 0) + 1);
+      lines.push(`- ${run.page}${state ? ` / ${state}` : ""} at ${run.width} px${run.theme ? ` (${run.theme})` : ""}: exit ${run.exitCode}, ${[...counts].map(([status, count]) => `${count} ${status}`).join(", ")}${run.scope ? `; scope: \`${run.scope}\`` : ""}`);
+    }
+    lines.push("");
+  }
+  if (comparisons.length)
+    lines.push("## Against the base", "", ...comparisons, "");
+  lines.push("## Blockers", "");
+  lines.push(...readiness.blockers.length ? readiness.blockers.map((blocker) => `- ${blocker}`) : ["None."], "");
+  if (readiness.warmVerdicts.length)
+    lines.push("## Verdicts written after a reference was opened", "", ...readiness.warmVerdicts.map((id) => `- ${id}`), "");
+  lines.push("## Not verified", "");
+  lines.push(...readiness.notVerified.length ? readiness.notVerified.map((item) => `- ${item}`) : ["None."], "");
+  return lines.join(`
+`);
+}
+
 // src/cli/ui-verify.ts
 import { spawnSync } from "node:child_process";
 import { createHash as createHash2 } from "node:crypto";
@@ -5,6 +76,40 @@ import { existsSync as existsSync2, mkdirSync, readdirSync, readFileSync as read
 import { arch, platform, release } from "node:os";
 import { join as join4, relative, resolve as resolve2 } from "node:path";
 import { parseArgs } from "node:util";
+
+// src/probes/not-found.ts
+async function missingPageProblems(page) {
+  return page.evaluate(() => {
+    const content = document.querySelector("main, [role=main]") ?? document.body;
+    const visible = (element) => element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && element.getClientRects().length > 0;
+    const heading = [...content.querySelectorAll("h1, h2, h3, [role=heading]")].some((element) => visible(element) && element.innerText.trim());
+    const explanation = [];
+    const text = document.createTreeWalker(content, NodeFilter.SHOW_TEXT);
+    for (let node = text.nextNode();node; node = text.nextNode()) {
+      const parent = node.parentElement;
+      if (!parent || parent.closest("nav, header, footer, aside, [role=navigation], [role=banner], [role=contentinfo], a, button, form, script, style, h1, h2, h3, [role=heading]"))
+        continue;
+      if (visible(parent) && node.textContent?.trim())
+        explanation.push(node.textContent.trim());
+    }
+    const words = explanation.join(" ").split(/\s+/).filter(Boolean).length;
+    const home = [...document.querySelectorAll("a[href]")].some((anchor) => {
+      const url = URL.parse(anchor.href);
+      return visible(anchor) && url?.origin === location.origin && (url.pathname === "/" || /\b(home|homepage|back to (the )?(site|start))\b/i.test(anchor.innerText));
+    });
+    const search = [...document.querySelectorAll("input[type=search], input[name=q], input[name=search], input[name=query], [role=searchbox], [role=search] input, search input")].some((field) => visible(field) && !field.closest("[inert], [aria-disabled=true]") && !field.matches(":disabled, [readonly], input[type=hidden]") && field.matches("input:is([type=search], [type=text], :not([type])), textarea, [contenteditable=true]"));
+    const problems = [];
+    if (!heading)
+      problems.push("no visible heading on the 404 page");
+    if (words < 6)
+      problems.push(`only ${words} word(s) of explanation in the main content beside the heading, outside links and navigation (need >= 6, a sentence)`);
+    if (!home)
+      problems.push("no visible link to the home page");
+    if (!search)
+      problems.push("no visible, enabled search field");
+    return problems;
+  });
+}
 
 // src/probes/observations.ts
 function observeControls(root) {
@@ -850,6 +955,17 @@ function servedFromElsewhere(record, listener) {
     return "blocker";
   return "unverified";
 }
+function expected404Problems(url, status, evidence) {
+  const problems = [];
+  if (status !== 404)
+    problems.push(`expected HTTP 404, received ${status ?? "no response"}`);
+  if (evidence.redirected)
+    problems.push("the missing address redirected");
+  const address = new URL(url).href.split("#")[0];
+  if (address !== evidence.responseUrl || address !== evidence.capturedUrl.split("#")[0])
+    problems.push("the response or capture changed the missing address");
+  return [...problems, ...evidence.problems];
+}
 function assessReadiness(record, ledger) {
   const blockers = [];
   if (!record.cells.length)
@@ -862,7 +978,10 @@ function assessReadiness(record, ledger) {
     for (const step of cell.steps ?? [])
       if (!step.ok)
         blockers.push(`${cell.id}: step "${step.action}" failed, so the capture is not the named state: ${step.error ?? "no detail"}`);
-    if (cell.status !== null && (cell.status < 200 || cell.status >= 400))
+    if (cell.expected404) {
+      for (const problem of expected404Problems(cell.url, cell.status, cell.expected404))
+        blockers.push(`${cell.id}: ${problem}.`);
+    } else if (cell.status !== null && (cell.status < 200 || cell.status >= 400))
       blockers.push(`${cell.id}: the page answered HTTP ${cell.status}.`);
     for (const error of cell.pageErrors)
       blockers.push(`${cell.id}: page error: ${error}`);
@@ -977,72 +1096,6 @@ function frameDifferences(record) {
       lines.push(`At ${view}, the pages place their main column at ${edges.size} different edges (${[...edges].map(([edge, pages]) => `${edge}: ${pages.join(", ")}`).join("; ")}). If they should share one frame, capture them with --same-frame.`);
   }
   return lines;
-}
-function environmentLine(record) {
-  const { environment, commit } = record;
-  const revision = commit ? `${commit.sha.slice(0, 12)}${commit.dirty ? " with uncommitted changes" : ""}` : "no git commit";
-  const served = Object.entries(environment.listeners).map(([origin, listener]) => listener.checked ? `${origin} served from ${listener.directory}` : `${origin} (serving checkout not verified)`).join("; ");
-  return `${revision}; ${environment.platform} ${environment.architecture}; ${environment.runtime}; ${environment.browser}; ${served}; ${record.tier} tier`;
-}
-function renderReport(record, readiness, ledger, comparisons = []) {
-  const results = record.probes.flatMap((run) => run.rows);
-  const rules = [...new Set(results.map((row) => row.id))].sort();
-  const passed = new Set(results.filter((row) => row.status === "pass").map((row) => row.id));
-  const inactive = rules.filter((id) => results.every((row) => row.id !== id || row.status === "not-applicable"));
-  const lines = [
-    `# UI verification: ${readiness.ready ? "ready for the recorded scope" : "not ready"}`,
-    "",
-    rules.length ? `${passed.size} of ${rules.length} ${rules.length === 1 ? "rule" : "rules"} passed on at least one capture. Rules run: ${rules.join(", ")}.` : "No automated probe results were recorded.",
-    ...inactive.length ? [`Inapplicable on every capture: ${inactive.join(", ")}.`] : [],
-    "",
-    `Environment: ${environmentLine(record)}`,
-    "",
-    "## Captures",
-    "",
-    "| Cell | Verdict | Note | Capture |",
-    "| --- | --- | --- | --- |",
-    ...record.cells.map((cell) => {
-      const verdict = ledger.verdicts[cell.id];
-      const slices = cell.slices?.length ? `, ${cell.slices.length} slices` : "";
-      return `| ${cell.id} | ${verdict?.result ?? "unjudged"} | ${(verdict?.note ?? "").replaceAll("|", "\\|")} | ${cell.capture} (sha256 ${cell.sha256.slice(0, 12)}${slices}) |`;
-    }),
-    ""
-  ];
-  const stepped = record.cells.filter((cell) => cell.steps?.length);
-  if (stepped.length) {
-    lines.push("## Steps", "");
-    for (const cell of stepped)
-      lines.push(`- ${cell.id}: ${(cell.steps ?? []).map((step) => `\`${step.action}\`${step.ok ? "" : " (failed)"}`).join(", then ")}`);
-    lines.push("");
-  }
-  if (Object.keys(record.requiredProbes ?? {}).length) {
-    lines.push("## Required probes", "");
-    for (const [page, ids] of Object.entries(record.requiredProbes ?? {}))
-      lines.push(`- ${page}: ${ids.join(", ")} must pass at every captured width and theme.`);
-    lines.push("");
-  }
-  if (record.probes.length) {
-    lines.push("## Probes", "");
-    for (const run of record.probes) {
-      const panels = record.cells.find((cell) => cell.id === run.cell)?.panels;
-      const state = panels?.map((panel) => panel.label || `panel ${panel.index + 1}`).join(" / ");
-      const counts = new Map;
-      for (const row of run.rows)
-        counts.set(row.status, (counts.get(row.status) ?? 0) + 1);
-      lines.push(`- ${run.page}${state ? ` / ${state}` : ""} at ${run.width} px${run.theme ? ` (${run.theme})` : ""}: exit ${run.exitCode}, ${[...counts].map(([status, count]) => `${count} ${status}`).join(", ")}${run.scope ? `; scope: \`${run.scope}\`` : ""}`);
-    }
-    lines.push("");
-  }
-  if (comparisons.length)
-    lines.push("## Against the base", "", ...comparisons, "");
-  lines.push("## Blockers", "");
-  lines.push(...readiness.blockers.length ? readiness.blockers.map((blocker) => `- ${blocker}`) : ["None."], "");
-  if (readiness.warmVerdicts.length)
-    lines.push("## Verdicts written after a reference was opened", "", ...readiness.warmVerdicts.map((id) => `- ${id}`), "");
-  lines.push("## Not verified", "");
-  lines.push(...readiness.notVerified.length ? readiness.notVerified.map((item) => `- ${item}`) : ["None."], "");
-  return lines.join(`
-`);
 }
 
 // src/verify/steps.ts
@@ -1212,9 +1265,19 @@ async function captureCell(browser, folder, page, width, theme, panels = [], dis
   const pageErrors = [];
   tab.on("pageerror", (error) => pageErrors.push(error.message.split(`
 `)[0] ?? ""));
+  let documentError;
+  let documents = 0;
+  if (page.expect404)
+    tab.on("response", (response) => {
+      if (response.request().isNavigationRequest() && response.frame() === tab.mainFrame())
+        documents++;
+    });
   tab.on("console", (message) => {
-    if (message.type() === "error")
-      pageErrors.push(`console: ${message.text().split(`
+    if (message.type() !== "error")
+      return;
+    if (page.expect404 && documentError === undefined && message.args().length === 0 && message.location().url === new URL(page.url).href.split("#")[0] && /^Failed to load resource: the server responded with a status of 404(?: \((?:Not Found)?\))?$/.test(message.text()))
+      documentError = pageErrors.length;
+    pageErrors.push(`console: ${message.text().split(`
 `)[0]}`);
   });
   try {
@@ -1292,7 +1355,15 @@ async function captureCell(browser, folder, page, width, theme, panels = [], dis
       ].some(visible);
       return !hasText && !hasMedia;
     });
-    if (page.observe && !blank && settled && !modalOpen && !pageErrors.length && (!response || response.ok()) && readiness?.visible !== false && steps.every((step) => step.ok) && await root.count() === 1)
+    const expected404 = page.expect404 ? {
+      responseUrl: response?.url() ?? null,
+      capturedUrl: tab.url(),
+      redirected: documents !== 1 || !!response?.request().redirectedFrom(),
+      problems: await missingPageProblems(tab),
+      ...response?.status() === 404 && documentError !== undefined ? { diagnostic: pageErrors.splice(documentError, 1)[0] } : {}
+    } : undefined;
+    const documentReady = expected404 ? expected404Problems(page.url, response?.status() ?? null, expected404).length === 0 : !response || response.ok();
+    if (page.observe && !blank && settled && !modalOpen && !pageErrors.length && documentReady && readiness?.visible !== false && steps.every((step) => step.ok) && await root.count() === 1)
       page.observe(id, await root.evaluate(observeControls));
     const column = await tab.evaluate(measureColumn);
     const { boxes, truncated } = await tab.evaluate(collectBoxes, 5000);
@@ -1308,6 +1379,7 @@ async function captureCell(browser, folder, page, width, theme, panels = [], dis
       sha256: createHash("sha256").update(image).digest("hex"),
       status: response && page.url.startsWith("http") ? response.status() : null,
       blank,
+      ...expected404 ? { expected404 } : {},
       pageErrors,
       unsettled: !settled,
       ...readiness === undefined ? {} : { readiness },
@@ -1396,7 +1468,7 @@ var plugin_default = {
   name: "loupe",
   displayName: "Loupe",
   icon: "./assets/icon.png",
-  version: "0.18.3",
+  version: "0.18.4",
   description: "Plan interfaces before building them, check rendered screens against a catalog of known defects, and review screenshots of each state. Every rule includes a fix and a way to verify it.",
   author: {
     name: "Lost Gradient",
@@ -5942,15 +6014,19 @@ var defects = defects_default;
 function verdict(findings) {
   return findings.length > 0 ? { status: "fail", findings } : { status: "pass" };
 }
-async function startTabbingAt(page, root) {
+async function startTabbingAt(root) {
   await root.evaluate((element) => {
-    document.activeElement?.blur?.();
-    const selection = getSelection();
-    selection?.removeAllRanges();
-    const range = document.createRange();
-    range.setStart(element, 0);
-    range.collapse(true);
-    selection?.addRange(range);
+    if (!(element instanceof HTMLElement))
+      return;
+    const temporary = !element.hasAttribute("tabindex");
+    if (temporary)
+      element.setAttribute("tabindex", "-1");
+    try {
+      element.focus({ preventScroll: true });
+    } finally {
+      if (temporary)
+        element.removeAttribute("tabindex");
+    }
   });
 }
 var tabbableSelector = 'a[href],button:not([disabled]),input:not([type=hidden]):not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex^="-"])';
@@ -6150,13 +6226,12 @@ var probes = [
     },
     async run({ page, scope }) {
       const regionSelector = "[role=status],[role=alert],[aria-live]:not([aria-live=off]),output";
-      const trigger = scope.locator("button, input[type=submit], [role=button]").filter({ hasText: /^\s*(save|save changes|update|apply)\b/i }).first();
-      if (await trigger.count() === 0) {
-        return {
-          status: "not-applicable",
-          reason: "No save action found in scope."
-        };
-      }
+      const candidates = scope.getByRole("button", { name: /^\s*(save|update|apply)\b/i }).filter({ visible: true });
+      if (!await candidates.count())
+        return { status: "not-applicable", reason: "No visible save action found in scope." };
+      const trigger = candidates.and(scope.getByRole("button", { disabled: false })).first();
+      if (!await trigger.count())
+        return { status: "not-verified", reason: "All visible save actions are disabled. Supply a valid edit before checking announcements." };
       const regions = scope.locator(regionSelector);
       if (await regions.count() === 0) {
         return {
@@ -6170,6 +6245,8 @@ var probes = [
       }
       const readRegions = () => regions.evaluateAll((elements) => elements.map((element) => element.textContent?.trim() ?? ""));
       const before = await readRegions();
+      const dialogs = page.locator('dialog[open], [role="dialog"], [role="alertdialog"]').filter({ visible: true });
+      const openBefore = await dialogs.count();
       await trigger.focus();
       await page.evaluate(() => {
         window.__loupeFocused = document.activeElement;
@@ -6198,11 +6275,17 @@ var probes = [
             status: "not-verified",
             reason: "Activating the save control loaded a new page, so the live region before and after could not be compared."
           };
+        if (!state.kept && await dialogs.count() > openBefore) {
+          const pending = dialogs.filter({ has: page.locator(":focus") });
+          if (await pending.count() === 1 && await pending.getByRole("button").count() >= 2 && await pending.getByRole("button", { name: /^(cancel|go back|no)$/i }).and(page.locator(":focus")).count())
+            return { status: "not-verified", reason: "The action opened a confirmation with focus on Cancel. No save was confirmed, so its announcement is still unverified." };
+        }
         focusKept = state.kept;
-      } catch {
+      } catch (error) {
         return {
           status: "not-verified",
-          reason: "The page navigated or closed while the save control was activated, so the live region could not be read."
+          reason: `Could not observe the save action and its live region (${error.message.split(`
+`)[0]}).`
         };
       }
       const findings = [];
@@ -6418,13 +6501,10 @@ var probes = [
         await field.fill(`loupe draft ${index + 1}`);
         typed.set(index, await field.inputValue());
       }
-      const readDrafts = async () => {
-        const total = await fields.count();
-        return Promise.all([...typed].map(async ([index, value]) => ({
-          value,
-          current: index < total ? await fields.nth(index).inputValue({ timeout: 1000 }).catch(() => null) : null
-        })));
-      };
+      const readDrafts = () => fields.evaluateAll((nodes, drafts) => drafts.map(([index, value]) => ({
+        value,
+        current: nodes[index]?.value ?? null
+      })), [...typed]);
       const dialogSelector = "[role=dialog],[role=alertdialog],dialog[open]";
       const extend = /extend|stay|keep|renew|refresh|prolong|resume|continue|more time|add time|still (here|working)/i;
       const sessionText = /session|expir|time[sd]? ?out|inactiv|idle|sign(ed)? ?out|log(ged)? ?out|still (here|working|there)/i;
@@ -6436,18 +6516,24 @@ var probes = [
         try {
           if (page.url() !== startUrl)
             return `the page moved to ${page.url()}`;
-          if (typed.size > 0 && (await readDrafts()).some((entry) => entry.current !== entry.value))
+          const [drafts, text] = await Promise.all([
+            typed.size ? readDrafts() : [],
+            alreadyEnded ? "" : readText()
+          ]);
+          if (drafts.some((entry) => entry.current !== entry.value))
             return "the draft field was cleared or removed";
-          if (!alreadyEnded && endedText.test(await readText()))
+          if (!alreadyEnded && endedText.test(text))
             return "the page now says the session has ended";
         } catch {
           return page.url() !== startUrl ? "the page navigated away" : null;
         }
         return null;
       };
+      let clockFailed = false;
       const tick = () => page.clock.runFor(1e4).catch(() => {
-        return;
+        clockFailed = true;
       });
+      const clockError = { status: "not-verified", reason: "The simulated clock failed to advance reliably. The session timing could not be verified." };
       for (let step = 1;step <= 180; step += 1) {
         await tick();
         const minute = Math.round(step * 10 / 6) / 10;
@@ -6519,8 +6605,12 @@ var probes = [
           }
           break;
         }
+        if (clockFailed && !findings.length)
+          return clockError;
         return verdict(findings);
       }
+      if (clockFailed)
+        return clockError;
       return {
         status: "not-verified",
         reason: "No timeout warning appeared within 30 simulated minutes; the page's configured session expiry cannot be read from the page."
@@ -6541,7 +6631,7 @@ var probes = [
           status: "not-applicable",
           reason: "No keyboard-focusable elements in scope."
         };
-      await startTabbingAt(page, scope);
+      await startTabbingAt(scope);
       await page.keyboard.press("Tab");
       const measureFirst = () => scope.evaluate((root) => {
         const active = document.activeElement;
@@ -9987,7 +10077,12 @@ var probes4 = [
           for (const element of root.querySelectorAll("*")) {
             if (element.matches("img, video, canvas, svg, picture") || element.closest("svg"))
               continue;
-            if (!element.checkVisibility())
+            if (!element.checkVisibility({ checkOpacity: true, visibilityProperty: true }))
+              continue;
+            const bounds = element.getBoundingClientRect();
+            if (!bounds.width || !bounds.height)
+              continue;
+            if (/^inset\(50%\)$/.test(getComputedStyle(element).clipPath))
               continue;
             const own = parse(getComputedStyle(element).backgroundColor);
             if (!own || own.alpha < 0.99)
@@ -10259,6 +10354,49 @@ var probes4 = [
             box = wrapper;
             ratios = [...ratios, ...edges(box, backdrop(box.parentElement))];
           }
+          if (field.matches('input[type="number"][id]') && getComputedStyle(field).pointerEvents === "none") {
+            const slider = root.querySelector(`[role="slider"][aria-controls~="${CSS.escape(field.id)}"]`);
+            if (slider && shown(slider) && !off(slider)) {
+              const cx = fieldRect.left + fieldRect.width / 2;
+              const cy = fieldRect.top + fieldRect.height / 2;
+              for (const dial of [slider, ...slider.querySelectorAll("*")]) {
+                if (!shown(dial))
+                  continue;
+                const rect = dial.getBoundingClientRect();
+                if (Math.abs(rect.left + rect.width / 2 - cx) > 1 || Math.abs(rect.top + rect.height / 2 - cy) > 1 || rect.width < fieldRect.height || rect.height < fieldRect.height || rect.width > fieldRect.width * 2 || rect.height > fieldRect.width * 2)
+                  continue;
+                ratios.push(...edges(dial, backdrop(dial.parentElement)));
+              }
+            }
+          }
+          const group = field.parentElement;
+          if (field.matches('button[role="radio"][aria-checked]') && group?.matches('[role="radiogroup"]')) {
+            const options = [...group.children].filter((item) => item.getClientRects().length);
+            const rings = options.map((option) => {
+              if (!option.matches('button[role="radio"][aria-checked]') || !option.textContent?.trim())
+                return;
+              const row = option.getBoundingClientRect();
+              return [...option.querySelectorAll(':scope > [aria-hidden="true"], :scope > [aria-hidden="true"] > *')].find((part) => {
+                const rect = part.getBoundingClientRect();
+                const marker = part.closest('[aria-hidden="true"]').getBoundingClientRect();
+                const radius = getComputedStyle(part).borderRadius;
+                return part.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && !part.textContent?.trim() && rect.width >= 10 && rect.width <= row.height && Math.abs(rect.width - rect.height) <= 1 && rect.left >= row.left && rect.right <= row.right && rect.left >= marker.left && rect.right <= marker.right && Math.min(rect.left - row.left, row.right - rect.right) <= rect.width && Math.abs(rect.top + rect.height / 2 - row.top - row.height / 2) <= 2 && (radius === "50%" || radius.endsWith("px") && parseFloat(radius) >= rect.width / 2);
+              });
+            });
+            const ring = rings[options.indexOf(field)];
+            const on = options.findIndex((item) => item.getAttribute("aria-checked") === "true");
+            if (ring && options.length > 1 && on >= 0 && rings[on] && options.filter((item) => item.getAttribute("aria-checked") === "true").length === 1 && rings.every((part, index) => part && Math.abs(part.getBoundingClientRect().left - ring.getBoundingClientRect().left) <= 1 && Math.abs(part.getBoundingClientRect().width - ring.getBoundingClientRect().width) <= 1 && (index === on || contrast(backdrop(part), backdrop(rings[on])) >= 3)))
+              ratios.push(...edges(ring, backdrop(ring.parentElement)));
+          }
+          if (field.matches('button[role="radio"][aria-checked="false"]') && group?.matches('[role="radiogroup"]')) {
+            const options = [...group.children].filter((item) => item.getClientRects().length);
+            const selected = options.filter((item) => item.matches('[aria-checked="true"]'));
+            const bounds = group.getBoundingClientRect();
+            const rectangles = options.map((item) => item.getBoundingClientRect()).sort((a, b) => a.left - b.left);
+            const tight = options.length > 1 && options.every((item) => item.matches('button[role="radio"]') && item.textContent?.trim()) && rectangles.every((r, index) => Math.abs(r.top - bounds.top) <= 2 && Math.abs(r.bottom - bounds.bottom) <= 2 && Math.abs(r.left - (rectangles[index - 1]?.right ?? bounds.left)) <= 2) && Math.abs(bounds.right - rectangles.at(-1).right) <= 2;
+            if (tight && selected.length === 1 && Math.max(0, ...edges(selected[0], backdrop(group))) >= 3)
+              ratios.push(...edges(group, backdrop(group.parentElement)));
+          }
           const best = Math.max(0, ...ratios);
           if (best < 3)
             findings.push({
@@ -10367,6 +10505,7 @@ var probes5 = [
             return `${s.backgroundColor}|${s.color}|${s.boxShadow}|${s.textDecorationLine}`;
           }).join(";");
           return {
+            slider: target.getAttribute("role") === "slider",
             cursor: getComputedStyle(target).cursor,
             snapshot: snapshot()
           };
@@ -10375,7 +10514,8 @@ var probes5 = [
           continue;
         tested += 1;
         const label = await control.evaluate((element) => `${element.tagName.toLowerCase()}${element.getAttribute("role") ? `[role=${element.getAttribute("role")}]` : ""} "${(element.textContent ?? "").trim().slice(0, 30)}"`);
-        if (rest.cursor !== "pointer")
+        const dragCursor = rest.slider && /^(?:ns-resize|ew-resize|grab|grabbing)$/.test(rest.cursor);
+        if (rest.cursor !== "pointer" && !dragCursor)
           findings.push({
             message: `computed cursor "${rest.cursor}" is not "pointer"`,
             element: label
@@ -11318,9 +11458,10 @@ var probes6 = [
         let messages = 0;
         for (const block of blocks) {
           const text = (block.textContent ?? "").replace(/\s+/g, " ").trim();
+          const failed = failure.test(text.replaceAll("’", "'"));
           const isVague = vague.test(text);
-          const isPartial = failure.test(text) && noun.test(text) && partial.test(text);
-          const isCounted = failure.test(text) && noun.test(text) && /\d/.test(text);
+          const isPartial = failed && noun.test(text) && partial.test(text);
+          const isCounted = failed && noun.test(text) && /\d/.test(text);
           if (!isVague && !isPartial && !isCounted)
             continue;
           messages++;
@@ -12985,12 +13126,14 @@ var probes8 = [
           status: "not-applicable",
           reason: "No checkbox or radio in scope"
         };
+      if (await controls.evaluateAll((nodes) => nodes.every((node) => node.closest(':disabled, [aria-disabled="true"], [inert]'))))
+        return { status: "not-verified", reason: "All checkbox and radio controls are disabled. Enable them before comparing checkmarks." };
       await page.emulateMedia({ forcedColors: "active" });
       try {
         const findings = [];
         let tested = 0;
         const shotMark = "data-loupe-forced-colors-shot";
-        for (let index = 0;index < Math.min(count, 6); index += 1) {
+        for (let index = 0;index < count && tested < 6; index += 1) {
           const control = controls.nth(index);
           const info = await control.evaluate((element, mark) => {
             element.scrollIntoView({
@@ -14537,35 +14680,10 @@ var probes9 = [
       await page.waitForLoadState("networkidle", { timeout: 3000 }).catch(() => {
         return;
       });
-      const page404 = await page.evaluate(() => {
-        const content = document.querySelector("main, [role=main]") ?? document.body;
-        const heading = [
-          ...content.querySelectorAll("h1, h2, h3, [role=heading]")
-        ].find((element) => element.checkVisibility() && element.textContent?.trim());
-        const clone = content.cloneNode(true);
-        clone.querySelectorAll("nav, header, footer, aside, [role=navigation], [role=banner], [role=contentinfo], a, button, form, script, style, h1, h2, h3, [role=heading]").forEach((node) => node.remove());
-        const words = (clone.textContent ?? "").trim().split(/\s+/).filter(Boolean);
-        const home = [
-          ...document.querySelectorAll("a[href]")
-        ].some((anchor) => anchor.checkVisibility() && new URL(anchor.href).origin === location.origin && (new URL(anchor.href).pathname === "/" || /\b(home|homepage|back to (the )?(site|start))\b/i.test(anchor.textContent ?? "")));
-        const search = !!document.querySelector("input[type=search], [role=search], input[name=q], input[name=search], input[name=query]");
-        return {
-          heading: heading?.textContent?.trim() ?? null,
-          words: words.length,
-          home,
-          search
-        };
-      });
-      if (!page404.heading)
-        findings.push({ message: "no visible heading on the 404 page" });
-      if (page404.words < 6)
-        findings.push({
-          message: `only ${page404.words} word(s) of explanation in the main content beside the heading, outside links and navigation (need >= 6, a sentence)`
-        });
-      if (!page404.home)
-        findings.push({ message: "no visible link to the home page" });
-      if (!page404.search)
-        findings.push({ message: "no search input or [role=search]" });
+      if (response?.request().redirectedFrom() || page.url() !== missing.href)
+        findings.push({ message: "the missing address redirected or changed" });
+      for (const message of await missingPageProblems(page))
+        findings.push({ message });
       return verdict6(findings);
     }
   },
@@ -14810,7 +14928,7 @@ async function openerIndexes(scope) {
       const name = (element.getAttribute("aria-label") || element.textContent || "").trim();
       const controlled = element.getAttribute("aria-controls") ? document.getElementById(element.getAttribute("aria-controls") ?? "") : null;
       const declaresDialog = element.getAttribute("aria-haspopup") === "dialog" || element.hasAttribute("popovertarget") || element.hasAttribute("commandfor") || Boolean(controlled?.matches('dialog, [role="dialog"], [role="alertdialog"]'));
-      if (box.width > 0 && box.height > 0 && !element.disabled && (declaresDialog || !pattern.test(name)))
+      if (box.width > 0 && box.height > 0 && !element.disabled && !element.closest('[inert],[aria-disabled="true"]') && (declaresDialog || !pattern.test(name)))
         indexes.push(index);
     });
     return indexes.slice(0, 10);
@@ -14818,11 +14936,42 @@ async function openerIndexes(scope) {
 }
 async function openWithEnter(page, opener) {
   await snapshotVisible(page);
-  await opener.focus();
+  const focused = await opener.evaluateAll(([element]) => {
+    if (!(element instanceof HTMLElement) || element.closest("[inert], :disabled, [aria-disabled=true]"))
+      return false;
+    element.focus();
+    return element.contains(document.activeElement);
+  });
+  if (!focused)
+    return { revealed: false, region: page.locator("[data-loupe-region]") };
   await page.keyboard.press("Enter");
   await settle3(page, 250);
-  const count = await tagRevealed(page, FOCUSABLE);
-  return { revealed: count > 0, region: page.locator("[data-loupe-region]") };
+  await tagRevealed(page, FOCUSABLE);
+  const region = page.locator("[data-loupe-region]");
+  const trigger = await opener.evaluateAll(([button]) => ({
+    dialog: button?.getAttribute("aria-haspopup") === "dialog",
+    disclosure: button?.hasAttribute("aria-expanded") && !button.hasAttribute("aria-haspopup")
+  }));
+  const evidence = await region.evaluateAll((regions, trigger) => {
+    const selector = 'dialog, [role="dialog"], [role="alertdialog"], [aria-modal="true"]';
+    let found = false;
+    let promisedOnly = false;
+    for (const item of regions) {
+      let overlay = false;
+      for (let node = item;node && node !== document.body; node = node.parentElement)
+        if (getComputedStyle(node).position === "fixed")
+          overlay = true;
+      const dismissible = [...item.querySelectorAll('button, [role="button"]')].some((control) => /^(?:close|cancel|dismiss|done|×|✕)\b|^[×✕]$/i.test((control.getAttribute("aria-label") || control.textContent || "").trim()) && control.checkVisibility({ visibilityProperty: true }));
+      if (item.closest(selector) || item.querySelector(selector) || (overlay || dismissible && !trigger.disclosure) && item.querySelector("h1,h2,h3,h4,h5,h6,[role=heading]"))
+        found = true;
+      else if (trigger.dialog)
+        promisedOnly = true;
+      else
+        item.removeAttribute("data-loupe-region");
+    }
+    return { revealed: found || promisedOnly, uncertain: promisedOnly && !found };
+  }, trigger);
+  return { ...evidence, region };
 }
 var withClock = (probe) => ({
   ...probe,
@@ -14983,7 +15132,7 @@ var probeList = [
             if (right - left <= 0 || bottom - top <= 0)
               reason = `is clipped to nothing by an overflow:${style.overflowX !== "visible" ? style.overflowX : style.overflowY} ancestor`;
           }
-          if (!reason && (right <= 0 || bottom <= 0))
+          if (!reason && (right + (pinned ? 0 : window.scrollX) <= 0 || bottom + (pinned ? 0 : window.scrollY) <= 0))
             reason = "sits entirely off the left or top of the page";
           if (!reason && pinned && (box.left >= window.innerWidth || box.top >= window.innerHeight))
             reason = "is pinned off the right or bottom edge of the viewport";
@@ -15019,7 +15168,10 @@ var probeList = [
       const findings = [];
       let opened = false;
       let closedOnce = false;
-      const stillOpen = (region) => region.first().evaluate((element) => {
+      let uncertain = false;
+      const stillOpen = (region) => region.first().evaluateAll(([element]) => {
+        if (!element)
+          return false;
         const box = element.getBoundingClientRect();
         if (box.width <= 0 || box.height <= 0)
           return false;
@@ -15035,7 +15187,10 @@ var probeList = [
       try {
         for (const index of indexes) {
           const opener = openers.nth(index);
-          let { revealed, region } = await openWithEnter(page, opener);
+          const opening = await openWithEnter(page, opener);
+          let { revealed, region } = opening;
+          if (opening.uncertain)
+            uncertain = true;
           if (!revealed) {
             await clearRevealMarks(page);
             continue;
@@ -15056,7 +15211,10 @@ var probeList = [
                 message: `after closing with Escape, focus is not on the opener "${label}" (activeElement is ${await describeFocus()}); it must be the opener`
               });
             await clearRevealMarks(page);
-            ({ revealed, region } = await openWithEnter(page, opener));
+            const reopening = await openWithEnter(page, opener);
+            ({ revealed, region } = reopening);
+            if (reopening.uncertain)
+              uncertain = true;
             if (!revealed) {
               await clearRevealMarks(page);
               continue;
@@ -15082,6 +15240,8 @@ var probeList = [
           status: "not-applicable",
           reason: "No control in scope opens a dialog or panel."
         };
+      if (uncertain && findings.length === 0)
+        return { status: "not-verified", reason: "The opener announced a dialog, but only an unmarked region appeared. Focus return alone cannot verify a dialog close." };
       if (!closedOnce && findings.length === 0)
         return {
           status: "not-verified",
@@ -15177,10 +15337,13 @@ var probeList = [
       const openers = scope.locator(OPENER_SELECTOR);
       const findings = [];
       let exercised = false;
+      let uncertain = false;
       try {
         for (const index of indexes) {
           const opener = openers.nth(index);
-          const { revealed } = await openWithEnter(page, opener);
+          const { revealed, uncertain: promisedOnly } = await openWithEnter(page, opener);
+          if (promisedOnly)
+            uncertain = true;
           if (!revealed) {
             await clearRevealMarks(page);
             continue;
@@ -15234,6 +15397,8 @@ var probeList = [
       } finally {
         await clearRevealMarks(page);
       }
+      if (uncertain && findings.length === 0)
+        return { status: "not-verified", reason: "The opener announced a dialog, but focus in an unmarked region cannot verify the dialog opened." };
       if (!exercised)
         return {
           status: "not-applicable",
@@ -18402,7 +18567,8 @@ var probes14 = [
           const triggers = tooltip.id ? [
             ...document.querySelectorAll(`[aria-describedby~="${CSS.escape(tooltip.id)}"]`)
           ] : [];
-          const trigger = triggers[0];
+          const siblings = [...tooltip.parentElement?.children ?? []].filter((item) => item.matches('button, a[href], [role="button"], [tabindex]') && item.getAttribute("aria-label")?.trim() === tooltip.textContent?.trim());
+          const trigger = triggers[0] ?? (siblings.length === 1 ? siblings[0] : null);
           if (trigger)
             trigger.setAttribute("data-loupe-tip", String(index));
           tooltip.setAttribute("data-loupe-tipbox", String(index));
@@ -18451,16 +18617,33 @@ var probes14 = [
             const hittable = document.createElement("style");
             hittable.textContent = "[data-loupe-tipbox], [data-loupe-tipbox] * { pointer-events: auto !important; }";
             document.head.append(hittable);
+            const style = getComputedStyle(tooltip);
+            const corner = (radius, right, bottom) => {
+              const [horizontal, vertical = horizontal] = radius.split(" ");
+              const inset = (raw, size) => {
+                const value = parseFloat(raw ?? "0") * (raw?.endsWith("%") ? size / 100 : 1);
+                return Math.min(size / 2, Math.max(2, Math.ceil(value * (1 - Math.SQRT1_2))));
+              };
+              const x = inset(horizontal, rect.width);
+              const y = inset(vertical, rect.height);
+              return [
+                right ? rect.right - x : rect.left + x,
+                bottom ? rect.bottom - y : rect.top + y,
+                (bottom ? "bottom" : "top") + (right ? "-right" : "-left") + " corner"
+              ];
+            };
+            const cx = rect.left + rect.width / 2;
+            const cy = rect.top + rect.height / 2;
             const points = [
-              [
-                rect.left + rect.width / 2,
-                rect.top + rect.height / 2,
-                "center"
-              ],
-              [rect.left + 2, rect.top + 2, "top-left corner"],
-              [rect.right - 2, rect.top + 2, "top-right corner"],
-              [rect.left + 2, rect.bottom - 2, "bottom-left corner"],
-              [rect.right - 2, rect.bottom - 2, "bottom-right corner"]
+              [cx, cy, "center"],
+              [cx, rect.top + 2, "top edge"],
+              [cx, rect.bottom - 2, "bottom edge"],
+              [rect.left + 2, cy, "left edge"],
+              [rect.right - 2, cy, "right edge"],
+              corner(style.borderTopLeftRadius, false, false),
+              corner(style.borderTopRightRadius, true, false),
+              corner(style.borderBottomLeftRadius, false, true),
+              corner(style.borderBottomRightRadius, true, true)
             ];
             const bad = [];
             let checked = 0;
@@ -18476,7 +18659,7 @@ var probes14 = [
             hittable.remove();
             return { bad, checked };
           }, index);
-          if (!result)
+          if (!result || !result.checked)
             continue;
           measured++;
           if (result.bad.length > 0) {
@@ -20052,11 +20235,14 @@ var probeList2 = [
           ]
         };
       }
-      const trigger = scope.getByRole("button", {
+      const candidates = scope.getByRole("button", {
         name: /^(add|save|copy|like|favorite|bookmark|sync|refresh|retry|notify|ping|test|trigger|simulate)\b/i
       }).filter({ visible: true }).filter({
         hasNotText: /delete|remove|pay|buy|purchase|order|checkout|sign|log ?out|cancel/i
-      }).first();
+      });
+      const trigger = candidates.and(scope.getByRole("button", { disabled: false })).first();
+      if (!await trigger.count() && await candidates.count())
+        return { status: "not-verified", reason: "The repeatable actions are disabled. No burst was sent." };
       if (await trigger.count() === 0) {
         return present === 0 ? {
           status: "not-applicable",
@@ -20066,25 +20252,24 @@ var probeList2 = [
           reason: `${present} toast(s) visible, within the limit of 3, but the page has no repeatable control (add, save, copy, sync, retry) to fire ten events with.`
         };
       }
+      const action = await trigger.elementHandle();
+      const name = (button) => (button.getAttribute("aria-label") || button.textContent || "").trim();
+      const original = await action.evaluate(name);
       let fired = 0;
-      for (let event = 0;event < 10; event++) {
-        try {
-          await trigger.click({ timeout: 1000, noWaitAfter: true });
+      try {
+        for (let event = 0;event < 10; event++) {
+          if (!await action.isEnabled() || await action.evaluate(name) !== original)
+            break;
+          await action.click({ timeout: 1000, noWaitAfter: true });
           fired += 1;
-        } catch {
-          break;
+          await page.waitForTimeout(40);
         }
-        await page.waitForTimeout(40);
+      } catch {} finally {
+        await action.dispose();
       }
       await settle6(page, 150);
       const count = await scope.evaluate(tagToasts);
       await scope.evaluate(untag).catch(() => {});
-      if (fired < 2) {
-        return {
-          status: "not-verified",
-          reason: `The control could be clicked only ${fired} time(s), so a burst of ten events was not produced.`
-        };
-      }
       if (count > 3) {
         return {
           status: "fail",
@@ -20093,6 +20278,12 @@ var probeList2 = [
               message: `${count} toasts visible at once after ${fired} quick events (limit 3, or related events collapsed into one toast)`
             }
           ]
+        };
+      }
+      if (fired < 10) {
+        return {
+          status: "not-verified",
+          reason: `The control could be clicked only ${fired} time(s), so a burst of ten events was not produced.`
         };
       }
       if (count === 0 && present === 0) {
@@ -20978,23 +21169,39 @@ var probes17 = [
       reason: "The specimen's menu is always-open static markup (a span list inside a positioned div, with no role=menu, aria-haspopup or trigger), so there is no open action to drive before sampling points."
     },
     async run({ page, scope }) {
-      const triggerSelector = '[aria-haspopup]:not([aria-haspopup="false"]):not([aria-haspopup="dialog"]), [aria-expanded][aria-controls]';
-      const total = await scope.locator(triggerSelector).count();
+      const triggers = await scope.locator('[aria-haspopup]:not([aria-haspopup="false"]):not([aria-haspopup="dialog"]), [aria-expanded][aria-controls]').elementHandles();
       const findings = [];
       let tested = 0;
-      for (let index = 0;index < Math.min(total, 6); index += 1) {
-        const trigger = scope.locator(triggerSelector).nth(index);
-        const menuHandle = await trigger.evaluateHandle((el) => {
-          const id = el.getAttribute("aria-controls");
-          return (id ? document.getElementById(id) : null) ?? el.parentElement?.querySelector("[role=menu], [role=listbox], [popover]") ?? null;
+      let candidates = 0;
+      for (const trigger of triggers) {
+        const target = await trigger.evaluate((button) => {
+          if (!(button instanceof Element) || !button.isConnected || !button.checkVisibility())
+            return null;
+          const id = button.getAttribute("aria-controls");
+          const menu = id ? document.getElementById(id) : null;
+          const announced = /^(true|menu|listbox|tree|grid)$/.test(button.getAttribute("aria-haspopup") ?? "");
+          if (!announced && !menu?.matches('[role="menu"], [role="listbox"], [popover]'))
+            return null;
+          return { id };
         });
-        try {
-          await trigger.click({ timeout: 1500 });
-        } catch {
+        if (!target)
           continue;
+        if (candidates >= 6)
+          break;
+        const index = candidates++;
+        const popup = async () => (await trigger.evaluateHandle((button, id) => id ? document.getElementById(id) : button.parentElement?.querySelector('[role="menu"], [role="listbox"], [popover]') ?? null, target.id)).asElement();
+        const initial = await popup();
+        const alreadyOpen = initial && await isLayerOpen(page, initial);
+        if (!alreadyOpen) {
+          try {
+            await trigger.click({ timeout: 1500 });
+            await quiet5(page, 500, 80);
+          } catch {
+            continue;
+          }
         }
-        const element = menuHandle.asElement();
-        if (element) {
+        const element = alreadyOpen ? initial : await popup();
+        if (element && (alreadyOpen || await isLayerOpen(page, element))) {
           const outcome = await element.evaluate((menu, label) => {
             const rect = menu.getBoundingClientRect();
             const style = getComputedStyle(menu);
@@ -21018,14 +21225,16 @@ var probes17 = [
               [rect.right - inset, rect.bottom - inset]
             ];
             const misses = [];
+            let sampled = false;
             for (const [x, y] of points) {
               if (x < 0 || y < 0 || x > innerWidth || y > innerHeight)
                 continue;
+              sampled = true;
               const hit = document.elementFromPoint(x, y);
               if (!hit || !menu.contains(hit))
                 misses.push(`${label}: elementFromPoint at (${Math.round(x)}, ${Math.round(y)}) returned ${hit ? hit.tagName.toLowerCase() : "nothing"}, which is outside the menu (corner inset ${inset.toFixed(1)}px for a ${Math.round(radius)}px radius)`);
             }
-            return misses;
+            return sampled ? misses : null;
           }, `menu ${index + 1}`);
           if (outcome) {
             tested += 1;
@@ -21033,12 +21242,13 @@ var probes17 = [
               findings.push({ message });
           }
         }
-        await page.keyboard.press("Escape");
+        if (!alreadyOpen)
+          await page.keyboard.press("Escape");
       }
-      if (tested === 0)
+      if (!findings.length && (!candidates || tested !== candidates))
         return {
-          status: "not-applicable",
-          reason: "No menu trigger in scope opened a visible menu."
+          status: candidates ? "not-verified" : "not-applicable",
+          reason: candidates ? "Could not observe the announced menu." : "No menu trigger in scope."
         };
       return verdict10(findings);
     }
@@ -24469,6 +24679,52 @@ var probes20 = [
   }
 ];
 
+// src/probes/reorder.ts
+function reorderSnapshot([control]) {
+  if (!(control instanceof HTMLElement))
+    return null;
+  const controlled = control.getAttribute("aria-controls");
+  const group = controlled ? document.getElementById(controlled) : null;
+  const action = control.getAttribute("aria-label") || control.innerText;
+  const matching = [...(group ?? document).querySelectorAll('[aria-pressed="true"], [aria-selected="true"]')].filter((item) => {
+    if (!item.checkVisibility({ visibilityProperty: true }))
+      return false;
+    if (group)
+      return true;
+    const name = (item.getAttribute("aria-label") || item.innerText).replace(/^\s*(?:\d+|[A-Z])[.)]?\s+/, "").trim();
+    return name && action.toLowerCase().includes(name.toLowerCase());
+  });
+  const selected = matching.length === 1 ? matching[0] : undefined;
+  const rowSelector = 'li, [role="listitem"], [role="row"], [role="option"], tr';
+  const anchor = group || !control.closest(rowSelector) ? selected ?? control : control;
+  const label = (row) => {
+    const clone = row.cloneNode(true);
+    const toggleSelector = "[aria-pressed], [aria-selected]";
+    const ownName = clone.getAttribute("aria-label")?.trim();
+    if (clone.matches(toggleSelector) && ownName)
+      return ownName;
+    const toggles = clone.querySelectorAll(toggleSelector);
+    for (const child of clone.querySelectorAll("button, svg, [aria-hidden='true'], [role='button']"))
+      child.remove();
+    const title = (clone.textContent ?? "").replace(/[⠿⋮≡☰↑↓]/g, "").replace(/\s+/g, " ").trim();
+    if (title || ownName)
+      return title || ownName;
+    const toggle = toggles.length === 1 ? toggles[0] : undefined;
+    return (toggle?.getAttribute("aria-label") || toggle?.textContent || "").trim();
+  };
+  for (let row = anchor.closest(rowSelector) ?? anchor;row?.parentElement; row = row.parentElement) {
+    const rows = [...row.parentElement.children].filter((item) => (row.matches(rowSelector) ? item.matches(rowSelector) : item.tagName === row.tagName) && item.getAttribute("aria-hidden") !== "true" && item.checkVisibility({ visibilityProperty: true }));
+    if (rows.length < 2 || !rows.includes(row))
+      continue;
+    const names = rows.map(label);
+    const index = rows.indexOf(row);
+    if (!names[index] || names.some((name) => !name))
+      continue;
+    return { index, names, reachable: control.tabIndex >= 0 };
+  }
+  return null;
+}
+
 // src/probes/categories/rich.ts
 var result3 = (findings) => findings.length > 0 ? { status: "fail", findings } : { status: "pass" };
 var settle8 = (page, milliseconds = 150) => page.waitForTimeout(milliseconds);
@@ -24477,11 +24733,17 @@ var notApplicable2 = (reason) => ({
   status: "not-applicable",
   reason
 });
-var SIZE_PATTERN = /(\d+(?:\.\d+)?)\s*(KB|MB|GB)\b/i;
+var SIZE_PATTERN = /(?<![\d,])((?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?)(?![\d,])\s*(bytes?|B|KiB|MiB|GiB|KB|MB|GB)\b/i;
 var UNIT_BYTES = {
+  B: 1,
+  BYTE: 1,
+  BYTES: 1,
   KB: 1024,
+  KIB: 1024,
   MB: 1024 * 1024,
-  GB: 1024 * 1024 * 1024
+  MIB: 1024 * 1024,
+  GB: 1024 * 1024 * 1024,
+  GIB: 1024 * 1024 * 1024
 };
 var EXTENSION_MIME = {
   png: "image/png",
@@ -24756,13 +25018,14 @@ var probes21 = [
           status: "fail",
           findings: [
             {
-              message: "no size limit (a number with KB, MB or GB) in the control's label or nearby text before a file is chosen",
+              message: "no size limit (a number with bytes, KB, KiB, MB, MiB, GB or GiB) in the control's label or nearby text before a file is chosen",
               element: await describeElement(input)
             }
           ]
         };
       }
-      const limit = Math.round(Number.parseFloat(match[1] ?? "0") * (UNIT_BYTES[(match[2] ?? "").toUpperCase()] ?? 1));
+      const unit = (match[2] ?? "").toUpperCase();
+      const limit = Math.round(Number.parseFloat((match[1] ?? "0").replaceAll(",", "")) * (UNIT_BYTES[unit] ?? 1));
       if (limit >= 50 * 1024 * 1024) {
         return {
           status: "not-verified",
@@ -24869,49 +25132,19 @@ var probes21 = [
           ]
         };
       }
-      const tag = () => handle.evaluate((button) => {
-        for (const old of document.querySelectorAll("[data-loupe-list]"))
-          old.removeAttribute("data-loupe-list");
-        const strip = (row) => {
-          const clone = row.cloneNode(true);
-          for (const control of clone.querySelectorAll("button, svg, [aria-hidden='true'], [role='button']"))
-            control.remove();
-          return (clone.textContent ?? "").replace(/[⠿⋮≡☰↑↓]/g, "").replace(/\s+/g, " ").trim();
-        };
-        let row = button.closest('li, [role="listitem"], [role="row"], [role="option"], tr');
-        if (!row) {
-          for (let ancestor = button.parentElement;ancestor?.parentElement; ancestor = ancestor.parentElement) {
-            const siblings = [...ancestor.parentElement.children].filter((sibling) => sibling.tagName === ancestor.tagName);
-            if (siblings.length >= 2 && strip(ancestor) !== "") {
-              row = ancestor;
-              break;
-            }
-          }
-        }
-        if (!row?.parentElement)
-          return null;
-        row.parentElement.setAttribute("data-loupe-list", "");
-        return [...row.parentElement.children].indexOf(row);
-      });
-      const rowsText = () => scope.locator("[data-loupe-list]").evaluate((list) => [...list.children].map((row) => {
-        const clone = row.cloneNode(true);
-        for (const control of clone.querySelectorAll("button, svg, [aria-hidden='true'], [role='button']"))
-          control.remove();
-        return (clone.textContent ?? "").replace(/[⠿⋮≡☰↑↓]/g, "").replace(/\s+/g, " ").trim();
-      }), undefined, { timeout: 2000 });
+      const snapshot = () => handle.evaluateAll(reorderSnapshot);
       const liveText = () => page.evaluate(() => [
         ...document.querySelectorAll('[aria-live]:not([aria-live="off"]), [role="status"], [role="alert"]')
       ].map((element) => element.innerText.trim()).filter(Boolean));
       try {
-        const index = await tag();
-        if (index === null) {
+        const initial = await snapshot();
+        if (!initial || new Set(initial.names).size !== initial.names.length || initial.index + 1 >= initial.names.length) {
           return {
             status: "not-verified",
-            reason: "Could not identify the list row that holds the first move-down control."
+            reason: "Could not identify distinct rows and a following position for the move control."
           };
         }
-        const reachable = await handle.evaluate((button) => button.tabIndex >= 0);
-        const before = await rowsText();
+        const { index, names: before, reachable } = initial;
         const liveBefore = await liveText();
         await page.evaluate(() => {
           const live = '[aria-live]:not([aria-live="off"]), [role="status"], [role="alert"]';
@@ -24949,13 +25182,12 @@ var probes21 = [
         } else
           await page.keyboard.press("Enter");
         await settle8(page, 300);
-        const after = await rowsText().catch(() => null);
-        if (after === null) {
+        const after = (await snapshot())?.names;
+        if (!after)
           return {
             status: "not-verified",
-            reason: "The list was re-rendered into a new container, so its order could not be read back after activation."
+            reason: "The list could not be identified after the keyboard action."
           };
-        }
         const liveAfter = await liveText();
         const heard = await page.evaluate(() => {
           const holder = window.__loupeHeard;
@@ -24991,11 +25223,12 @@ var probes21 = [
         }
         return result3(findings);
       } finally {
-        await scope.evaluate(() => {
-          for (const element of document.querySelectorAll("[data-loupe-list], [data-loupe-handle]")) {
-            element.removeAttribute("data-loupe-list");
+        await page.evaluate(() => {
+          const state = window;
+          state.__loupeHeard?.observer.disconnect();
+          delete state.__loupeHeard;
+          for (const element of document.querySelectorAll("[data-loupe-handle]"))
             element.removeAttribute("data-loupe-handle");
-          }
         }).catch(() => {});
       }
     }
@@ -25527,6 +25760,18 @@ async function tagResults(scope, words = []) {
   return scope.evaluate((root, args) => {
     for (const old of root.querySelectorAll("[data-loupe-result]"))
       old.removeAttribute("data-loupe-result");
+    const search = [...root.querySelectorAll(args.search)].find((box) => box.checkVisibility({ visibilityProperty: true }));
+    const id = search?.getAttribute("aria-controls");
+    const linked = id && document.getElementById(id);
+    if (linked && root.contains(linked) && !linked.matches('[role="listbox"], [role="menu"]')) {
+      const rows = [...linked.children].filter((item) => item.matches(args.items + ', button, a[href], [role="button"], [role="link"]') && item.checkVisibility({ visibilityProperty: true }) && item.getClientRects().length > 0);
+      if (rows.length || linked.hasAttribute("data-loupe-results-parent")) {
+        linked.setAttribute("data-loupe-results-parent", "");
+        for (const row of rows)
+          row.setAttribute("data-loupe-result", "");
+        return rows.length;
+      }
+    }
     const candidates = [
       ...root.querySelectorAll(args.items)
     ].filter((element) => {
@@ -25577,7 +25822,7 @@ async function tagResults(scope, words = []) {
     for (const element of best)
       element.setAttribute("data-loupe-result", "");
     return best.length;
-  }, { items: ITEM_SELECTOR, chrome: CHROME_ANCESTORS, words });
+  }, { items: ITEM_SELECTOR, chrome: CHROME_ANCESTORS, search: SEARCH_BOX, words });
 }
 async function resetResults(scope) {
   await scope.evaluate((root) => {
@@ -26344,6 +26589,7 @@ var probesWithoutCleanup = [
           return null;
         const startTop = element.getBoundingClientRect().top;
         const readingText = (element.textContent ?? "").trim();
+        const initialIndex = [...list.children].indexOf(element);
         const pendingPattern = /\b\d+\+?\s+(new|more|unread)\b|\bnew (posts?|items?|messages?|updates?|results?)\b/i;
         let added = 0;
         let inserted = 0;
@@ -26353,16 +26599,26 @@ var probesWithoutCleanup = [
           arrived = resolve;
         });
         const observer = new MutationObserver((records) => {
-          if (records.length > 0)
-            arrived();
-          for (const record of records)
+          for (const record of records) {
+            if (record.target !== list)
+              continue;
             for (const node of record.addedNodes) {
+              if (!(node instanceof HTMLElement))
+                continue;
+              const control = node.matches("button, a, [role='button']") ? node : node.querySelector("button, a, [role='button']");
+              if (control && pendingPattern.test(control.textContent ?? "") && node.textContent?.trim() === control.textContent?.trim())
+                continue;
               added++;
-              if (!(node instanceof HTMLElement && (pendingPattern.test(node.textContent ?? "") || node.querySelector("button, a, [role='button']")) && (node.textContent ?? "").trim().length < 40))
-                inserted++;
+              inserted++;
+              arrived();
             }
+          }
+          if (list.children[initialIndex]?.textContent?.trim() !== readingText && [...list.children].some((row) => row.textContent?.trim() === readingText)) {
+            added++;
+            arrived();
+          }
         });
-        observer.observe(list, { childList: true });
+        observer.observe(list, { childList: true, characterData: true, subtree: true });
         const controlState = () => [
           ...document.querySelectorAll("button, a, [role='button']")
         ].filter((control) => pendingPattern.test(control.textContent ?? "")).map((control) => `${(control.textContent ?? "").trim()}|${control.checkVisibility()}`).join(`
@@ -26389,9 +26645,12 @@ var probesWithoutCleanup = [
         pageObserver.disconnect();
         const pendingControl = [
           ...document.querySelectorAll("button, a, [role='button']")
-        ].find((control) => pendingPattern.test(control.textContent ?? ""));
+        ].find((control) => control.checkVisibility({ visibilityProperty: true }) && pendingPattern.test(control.textContent ?? ""));
+        const reading = element.isConnected && element.textContent?.trim() === readingText ? element : [...list.children].find((row) => row.textContent?.trim() === readingText);
+        if (reading && reading !== element && !inserted && [...list.children].indexOf(reading) !== initialIndex)
+          inserted++;
         return {
-          moved: (element.isConnected ? element : [...list.children].find((child) => (child.textContent ?? "").trim() === readingText) ?? element).getBoundingClientRect().top - startTop,
+          moved: (reading ?? element).getBoundingClientRect().top - startTop,
           added,
           activity,
           inserted,
@@ -29187,6 +29446,7 @@ Commands:
              [--widths 375,1280] [--themes light,dark] [--category <keys>] [--rules <ids>]
              (with neither, every rendered-measurement probe runs)
              [--step <page>=<action>] (repeat; a page's steps run in order before its capture)
+             [--expect-404 <page>] (repeat for named HTTP pages that must return 404 directly)
              [--ready <page>=<selector>] [--probe-scope <page>=<selector>]
              [--require-probe <page>=<ids>] (repeat per page)
              [--same-frame <page>,<page>,...] (repeat per group of pages that must share a main column)
@@ -29302,6 +29562,13 @@ function parseRequiredProbes(entries, names) {
 }
 async function capture(values) {
   const pages = parsePages(values.page ?? []);
+  const expected404 = new Set;
+  for (const name of values["expect-404"] ?? []) {
+    const page = pages.find((page) => page.name === name);
+    if (!page || expected404.has(name) || !/^https?:\/\//.test(page.url) || !URL.canParse(page.url))
+      throw new Error(`--expect-404 needs a named HTTP or HTTPS page once, got "${name}"`);
+    expected404.add(name);
+  }
   const boards = parseBoards(values.board ?? []);
   if (pages.length === 0 && boards.length === 0) {
     console.error("capture needs at least one --page <name>=<url> or --board <file>.dc.html@<width>.");
@@ -29415,6 +29682,7 @@ async function capture(values) {
         for (const width of boardWidths.get(page.name) ?? widths) {
           const states = await captureStates(browser, folder, {
             ...page,
+            expect404: expected404.has(page.name),
             readySelector: ready.get(page.name),
             steps: steps.get(page.name),
             scope: probeScopes.get(page.name),
@@ -29666,6 +29934,7 @@ async function main() {
       ready: { type: "string", multiple: true },
       step: { type: "string", multiple: true },
       "probe-scope": { type: "string", multiple: true },
+      "expect-404": { type: "string", multiple: true },
       "require-probe": { type: "string", multiple: true },
       "same-frame": { type: "string", multiple: true },
       base: { type: "string" },
@@ -29684,6 +29953,8 @@ async function main() {
     console.log(usage);
     return command || values.help ? 0 : 2;
   }
+  if (command !== "capture" && values["expect-404"])
+    throw new Error("--expect-404 is only valid during capture.");
   switch (command) {
     case "capture":
       return capture(values);
