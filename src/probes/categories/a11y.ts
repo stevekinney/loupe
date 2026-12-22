@@ -165,19 +165,18 @@ export const probes: Probe[] = [
           // sibling switch. Accept that relationship only when the caption is
           // explicitly named by exactly one enabled, reachable button[role=switch]
           // with aria-checked. Nearby text or a shared click handler is not enough.
-          if (element.id && ["presentation", "none"].includes(role)) {
-            const owners = [...root.querySelectorAll<HTMLElement>('button[role="switch"][aria-labelledby]')]
-              .filter((owner) =>
-                owner.getAttribute("aria-labelledby")?.split(/\s+/).includes(element.id) &&
-                owner.parentElement === element.parentElement &&
-                owner.hasAttribute("aria-checked") &&
-                !(owner instanceof HTMLButtonElement && owner.disabled) &&
-                owner.getAttribute("aria-disabled") !== "true" &&
-                owner.tabIndex >= 0 &&
-                owner.checkVisibility({ visibilityProperty: true }) &&
-                !owner.closest('[inert],[hidden],[aria-hidden="true"]'),
-              );
-            if (owners.length === 1) continue;
+          if (parent && element.id && ["presentation", "none"].includes(role) &&
+              !element.hasAttribute("tabindex") && element.innerText.trim() &&
+              !element.querySelector('button,input,select,textarea,a[href],[role],[tabindex]')) {
+            const owners = [...parent.children].filter((sibling) =>
+              sibling.getAttribute("aria-labelledby")?.split(/\s+/).includes(element.id),
+            );
+            const owner = owners[0];
+            if (owners.length === 1 && owner instanceof HTMLButtonElement &&
+                owner.matches('button:enabled[role="switch"]:is([aria-checked="true"],[aria-checked="false"])') &&
+                owner.tabIndex >= 0 && owner.checkVisibility({ visibilityProperty: true, opacityProperty: true }) &&
+                !owner.closest('[inert],[hidden],[aria-disabled="true"],[aria-hidden="true"]') &&
+                document.querySelectorAll(`#${CSS.escape(element.id)}`).length === 1) continue;
           }
           // A styled indicator can wrap the only control and inherit its pointer target.
           if (!role && !element.hasAttribute("tabindex") && !element.innerText.trim()) {

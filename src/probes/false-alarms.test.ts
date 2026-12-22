@@ -3692,6 +3692,14 @@ test("UI-112 accepts one explicitly labelled presentation caption for a reachabl
   const control = (attributes = "") => `<div><button id="toggle" role="switch" aria-checked="false" aria-labelledby="caption" ${attributes}></button><span id="caption" role="presentation" style="cursor:pointer">Favorite</span></div>`;
   expect((await runProbe(control(), false, "UI-112")).status).toBe("pass");
   for (const broken of [
+    control('style="display:none"'),
+    control().replace('aria-checked="false"', 'aria-checked="mixed"'),
+    control().replace('<div>', '<div aria-disabled="true">'),
+    control().replace('<div>', '<fieldset disabled>').replace('</div>', '</fieldset>'),
+    control().replace('<div>', '<div><span id="caption">Other</span>'),
+    control().replace('<span id="caption"', '<span tabindex="0" id="caption"'),
+    control().replace('Favorite', '<button>Delete</button>'),
+    control().replace('<span id="caption"', '<button disabled aria-labelledby="caption"></button><span id="caption"'),
     control('disabled'),
     control('aria-disabled="true"'),
     control('tabindex="-1"'),
