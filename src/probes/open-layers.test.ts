@@ -36,6 +36,13 @@ test("UI-105 requires enough scroll travel for dialog links and buttons", async 
   expect(JSON.stringify(result)).toContain("Footer");
   const nested = drawer("position:fixed;top:0;height:240px;width:280px", '<div style="height:200px;overflow:auto;scroll-behavior:smooth"><div style="height:300px"></div><a href="#">Footer</a><button>Accept</button></div>');
   expect((await run("UI-105", nested)).status).toBe("pass");
+  const wrapped = (display: string) => drawer(
+    "position:fixed;top:0;height:240px;width:280px",
+    '<span style="display:' + display + ';height:1px;overflow:hidden"><button>Accept</button></span>',
+  );
+  expect((await run("UI-105", wrapped("inline"))).status).toBe("pass");
+  expect((await run("UI-105", wrapped("contents"))).status).toBe("pass");
+  expect((await run("UI-105", wrapped("block"))).status).toBe("fail");
 });
 
 /** Runs one rule on a page with an address, so it can reload, and returns what the rule and the page say. */

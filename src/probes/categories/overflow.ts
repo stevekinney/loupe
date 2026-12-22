@@ -263,7 +263,9 @@ const probeList: Probe[] = [
               const parentRight = element.getBoundingClientRect().left + element.clientLeft + element.clientWidth;
               let scrollportRight = window.innerWidth;
               for (let ancestor: Element | null = element.parentElement; ancestor; ancestor = ancestor.parentElement) {
-                if (["hidden", "clip", "auto", "scroll"].includes(getComputedStyle(ancestor).overflowX)) {
+                const style = getComputedStyle(ancestor);
+                if (style.display === "inline" || style.display === "contents") continue;
+                if (["hidden", "clip", "auto", "scroll"].includes(style.overflowX)) {
                   const box = ancestor.getBoundingClientRect();
                   scrollportRight = Math.min(scrollportRight, box.left + ancestor.clientLeft + ancestor.clientWidth);
                 }

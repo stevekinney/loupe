@@ -786,6 +786,7 @@ const probeList: Probe[] = [
               try {
                 for (let current = element.parentElement; current && current !== document.body; current = current.parentElement) {
                   const style = getComputedStyle(current);
+                  if (style.display === "inline" || style.display === "contents") continue;
                   if (!["auto", "scroll"].includes(style.overflowY)) continue;
                   saved.push({ element: current, top: current.scrollTop });
                   const clip = current.getBoundingClientRect(), target = element.getBoundingClientRect();
@@ -799,7 +800,9 @@ const probeList: Probe[] = [
                 const target = element.getBoundingClientRect();
                 let top = 0, bottom = innerHeight;
                 for (let current = element.parentElement; current && current !== document.body; current = current.parentElement) {
-                  if (!["auto", "scroll", "hidden", "clip"].includes(getComputedStyle(current).overflowY)) continue;
+                  const style = getComputedStyle(current);
+                  if (style.display === "inline" || style.display === "contents") continue;
+                  if (!["auto", "scroll", "hidden", "clip"].includes(style.overflowY)) continue;
                   const clip = current.getBoundingClientRect();
                   top = Math.max(top, clip.top + current.clientTop);
                   bottom = Math.min(bottom, clip.top + current.clientTop + current.clientHeight);

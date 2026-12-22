@@ -19018,6 +19018,8 @@ var probeList2 = [
               try {
                 for (let current = element.parentElement;current && current !== document.body; current = current.parentElement) {
                   const style = getComputedStyle(current);
+                  if (style.display === "inline" || style.display === "contents")
+                    continue;
                   if (!["auto", "scroll"].includes(style.overflowY))
                     continue;
                   saved.push({ element: current, top: current.scrollTop });
@@ -19032,7 +19034,10 @@ var probeList2 = [
                 const target = element.getBoundingClientRect();
                 let top = 0, bottom = innerHeight;
                 for (let current = element.parentElement;current && current !== document.body; current = current.parentElement) {
-                  if (!["auto", "scroll", "hidden", "clip"].includes(getComputedStyle(current).overflowY))
+                  const style = getComputedStyle(current);
+                  if (style.display === "inline" || style.display === "contents")
+                    continue;
+                  if (!["auto", "scroll", "hidden", "clip"].includes(style.overflowY))
                     continue;
                   const clip = current.getBoundingClientRect();
                   top = Math.max(top, clip.top + current.clientTop);
@@ -21005,7 +21010,10 @@ var probeList3 = [
             const parentRight = element.getBoundingClientRect().left + element.clientLeft + element.clientWidth;
             let scrollportRight = window.innerWidth;
             for (let ancestor = element.parentElement;ancestor; ancestor = ancestor.parentElement) {
-              if (["hidden", "clip", "auto", "scroll"].includes(getComputedStyle(ancestor).overflowX)) {
+              const style = getComputedStyle(ancestor);
+              if (style.display === "inline" || style.display === "contents")
+                continue;
+              if (["hidden", "clip", "auto", "scroll"].includes(style.overflowX)) {
                 const box = ancestor.getBoundingClientRect();
                 scrollportRight = Math.min(scrollportRight, box.left + ancestor.clientLeft + ancestor.clientWidth);
               }
