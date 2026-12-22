@@ -16,13 +16,14 @@ async function measure(id: string, html: string) {
   } finally { await page.close(); }
 }
 
-test("UI-060 distinguishes choices and filter dismissal from destructive actions", async () => {
+test("UI-060 distinguishes choices from destructive actions without assuming a filter is disposable", async () => {
   const row = (button: string) => `<div style="display:flex">${button}<button>Keep</button></div>`;
   for (const choice of [
     '<button role="radio" aria-checked="true">Delete after</button>',
-    '<button aria-label="Remove filter: Status: Open">×</button>',
+    '<button role="option" aria-selected="false">Remove after a week</button>',
   ]) expect((await measure("UI-060", row(choice))).status).toBe("not-applicable");
   for (const action of [
+    '<button aria-label="Remove filter: Saved billing query">×</button>',
     '<button>Permanently delete</button>',
     '<button>Edit or remove project</button>',
     '<button aria-label="Remove step 1">×</button>',

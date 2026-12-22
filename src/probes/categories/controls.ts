@@ -776,8 +776,6 @@ export const probes: Probe[] = [
         const deletes = all.filter((element) => {
           if (element.matches('[role="radio"], [role="checkbox"], [role="switch"], [role="option"]')) return false;
           const name = nameOf(element);
-          // A labelled filter-chip dismissal changes the current view, not the underlying records.
-          if (/^remove filter\s*:/i.test(name)) return false;
           return /delete|remove/i.test(name);
         });
         const findings: { message: string; element: string }[] = [];
