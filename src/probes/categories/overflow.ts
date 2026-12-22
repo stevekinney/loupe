@@ -281,7 +281,44 @@ const probeList: Probe[] = [
                 )
                   return;
                 const rect = node.getBoundingClientRect();
-                if (rect.width > 0) max = Math.max(max, rect.right);
+                let right = rect.right;
+                // A transparent scroller can reserve padding for focus rings and
+                // hand that room back with a negative margin. Only discount it
+                // when no visible content or decoration reaches that strip.
+                const margin = parseFloat(style.marginRight);
+                const padding = parseFloat(style.paddingRight);
+                if (node instanceof HTMLElement && style.overflowX !== "visible" &&
+                    margin < 0 && padding >= -margin && style.backgroundColor === "rgba(0, 0, 0, 0)" &&
+                    style.backgroundImage === "none" && style.boxShadow === "none" &&
+                    parseFloat(style.outlineWidth) === 0 &&
+                    [style.borderTopWidth, style.borderRightWidth, style.borderBottomWidth, style.borderLeftWidth].every((width) => parseFloat(width) === 0)) {
+                  const edge = rect.right + margin;
+                  let painted = false;
+                  const elements = [node, ...node.querySelectorAll("*")];
+                  for (const part of elements) {
+                    const appearance = getComputedStyle(part);
+                    const box = part.getBoundingClientRect();
+                    const graphic = part.matches("svg,img,canvas,video");
+                    const decoration = appearance.backgroundColor !== "rgba(0, 0, 0, 0)" ||
+                      appearance.backgroundImage !== "none" || appearance.boxShadow !== "none" ||
+                      parseFloat(appearance.outlineWidth) > 0 ||
+                      [appearance.borderTopWidth, appearance.borderRightWidth, appearance.borderBottomWidth, appearance.borderLeftWidth].some((width) => parseFloat(width) > 0);
+                    if (part !== node && box.right > edge && (graphic || decoration)) painted = true;
+                    for (const pseudo of ["::before", "::after"]) {
+                      const content = getComputedStyle(part, pseudo).content;
+                      if (content !== "none" && content !== "normal") painted = true;
+                    }
+                  }
+                  const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+                  for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+                    if (!text.textContent?.trim()) continue;
+                    const range = document.createRange();
+                    range.selectNodeContents(text);
+                    if ([...range.getClientRects()].some((line) => line.width > 0 && line.right > edge)) painted = true;
+                  }
+                  if (!painted) right = edge;
+                }
+                if (rect.width > 0) max = Math.max(max, right);
                 // A child that clips or scrolls its own overflow contains it.
                 if (style.overflowX !== "visible") return;
                 for (const child of node.childNodes) visit(child);
@@ -446,7 +483,17 @@ const probeList: Probe[] = [
               continue;
             const range = document.createRange();
             range.selectNodeContents(node);
-            rects.push(...range.getClientRects());
+            for (const rect of range.getClientRects()) {
+              let left = rect.left, right = rect.right;
+              for (let ancestor = node.parentElement; ancestor && ancestor !== button; ancestor = ancestor.parentElement) {
+                const style = getComputedStyle(ancestor);
+                if (style.textOverflow !== "ellipsis" || !["hidden", "clip"].includes(style.overflowX)) continue;
+                const clip = ancestor.getBoundingClientRect();
+                left = Math.max(left, clip.left);
+                right = Math.min(right, clip.right);
+              }
+              if (right > left) rects.push(new DOMRect(left, rect.top, right - left, rect.height));
+            }
           }
           const drawn = rects.filter((rect) => rect.width > 0);
           if (drawn.length === 0) return null;

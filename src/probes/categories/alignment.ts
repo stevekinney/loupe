@@ -1359,9 +1359,19 @@ export const probes: Probe[] = [
             else lines.push([control]);
           }
           for (const line of lines) {
+            const style = getComputedStyle(parent);
+            const framed = [style.borderTopWidth, style.borderRightWidth, style.borderBottomWidth, style.borderLeftWidth]
+              .filter((width) => parseFloat(width) > 0).length >= 3;
+            const field = line.filter((control) => control.matches('input:not([type="button"]):not([type="submit"]),select,textarea,[role="combobox"],[role="textbox"],[role="searchbox"]'));
+            const actions = line.filter((control) => control.matches('button,[role="button"]'));
+            const composite = framed && field.length === 1 && actions.length > 0 &&
+              line.length === field.length + actions.length &&
+              [...parent.children].every((part) => line.some((control) => part === control || part.contains(control)) ||
+                part.matches('svg,img') || !part.textContent?.trim());
             // An inset action belongs to the field it overlays, not to a row
             // of independently sized controls beside that field.
             const independent = line.filter((control) => {
+              if (composite && actions.includes(control)) return false;
               const box = control.getBoundingClientRect();
               return !line.some((other) => {
                 if (other === control) return false;
@@ -1558,6 +1568,14 @@ export const probes: Probe[] = [
           // A frame around a single field that fills its height is the field's own edge, however tall the field.
           const fields = element.querySelectorAll(field);
           if (fields.length === 1) {
+            // A field frame can also contain its icon and an inset clear or close action.
+            // Those siblings are parts of the same control, not a second nested card.
+            const fieldElement = fields[0]!;
+            const parts = [...element.children];
+            const fieldPart = parts.find((part) => part === fieldElement || part.contains(fieldElement));
+            if (fieldPart && parts.some((part) => part.matches('button,[role="button"]')) && parts.every((part) => part === fieldPart ||
+              part.matches('svg,img,button,[role="button"]') ||
+              (!part.textContent?.trim() && !part.querySelector(field)))) return false;
             const inner =
               rect.height -
               parseFloat(style.borderTopWidth) -

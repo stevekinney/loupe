@@ -38,6 +38,8 @@ test("UI-162 compares independent controls, not inset actions", async () => {
   };
   expect((await run(40)).status).toBe("pass");
   expect((await run(30)).status).toBe("fail");
+  await page.setContent('<div style="display:flex;border:1px solid"><input style="height:40px"><button style="height:24px">Clear</button></div>');
+  expect((await probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false })).status).not.toBe("fail");
 });
 
 test("UI-015 compares gaps within groups separated by a divider", async () => {
@@ -71,4 +73,37 @@ test("UI-012 compares first-line insets for hanging indentation", async () => {
   };
   expect((await run(20)).status).toBe("pass");
   expect((await run(10)).status).toBe("fail");
+});
+
+test("UI-002 distinguishes an ellipsis from a silently clipped label", async () => {
+  await using page = await browser.newPage();
+  const probe = allProbes.find((candidate) => candidate.id === "UI-002")!;
+  const run = async (ellipsis: boolean) => {
+    await page.setContent(`<button style="width:100px;height:50px"><span style="display:block;overflow:hidden;white-space:nowrap;${ellipsis ? "text-overflow:ellipsis" : ""}">A very long button label</span></button>`);
+    return probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false });
+  };
+  expect((await run(true)).status).toBe("pass");
+  expect((await run(false)).status).toBe("fail");
+});
+
+test("UI-277 distinguishes a composite field frame from a nested card", async () => {
+  await using page = await browser.newPage();
+  const probe = allProbes.find((candidate) => candidate.id === "UI-277")!;
+  const run = async (content: string) => {
+    await page.setContent(`<div style="border:1px solid;padding:8px;width:300px"><div style="border:1px solid;padding:4px">${content}</div></div>`);
+    return probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false });
+  };
+  expect((await run('<input><button>Clear</button>')).status).not.toBe("fail");
+  expect((await run('<p>Card content</p><input>')).status).toBe("fail");
+});
+
+test("UI-001 discounts empty handed-back scroller padding but detects painted overflow", async () => {
+  await using page = await browser.newPage();
+  const probe = allProbes.find((candidate) => candidate.id === "UI-001")!;
+  const run = async (painted: boolean) => {
+    await page.setContent(`<div style="width:100px"><div style="overflow:auto;margin-right:-3px;padding-right:3px"><div style="${painted ? "margin-right:-3px;background:red" : ""}">Hello</div></div></div>`);
+    return probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false });
+  };
+  expect((await run(false)).status).toBe("pass");
+  expect((await run(true)).status).toBe("fail");
 });
