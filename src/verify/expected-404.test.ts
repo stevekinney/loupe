@@ -1,10 +1,11 @@
+import { renderReport } from "./report";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium, type Browser } from "playwright";
 import { captureCell } from "./capture-cell";
-import { assessReadiness, renderReport } from "./record";
+import { assessReadiness } from "./record";
 
 const folder = mkdtempSync(join(tmpdir(), "loupe-missing-"));
 let browser: Browser;

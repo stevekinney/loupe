@@ -1,6 +1,6 @@
 # Capture reference
 
-Every option of `ui-verify.mjs` beyond the ones the skill shows. `node "<Loupe plugin root>/scripts/ui-verify.mjs" --help` prints the same list.
+See `ui-verify.mjs --help` for all options.
 
 ## Widths and themes
 
@@ -10,6 +10,10 @@ Every option of `ui-verify.mjs` beyond the ones the skill shows. `node "<Loupe p
 - **Past the widest breakpoint**: when the change touches layout, include one width wider than the project's widest layout breakpoint, such as 1600 px. Neither tier's 1280 reaches a rule written for wide screens, and the full tier's 1920 runs only off this machine.
 
 The initial view of each page at each width and theme is one cell, named `<page>@<width>-<theme>`, such as `settings@375-light`. Widths and themes you didn't capture are listed under Not verified.
+
+## Missing pages
+
+Pair `--page lost=https://example.org/missing` with `--expect-404 lost` during capture. Repeat for each intentional missing page. Every capture must show a direct HTTP 404 at that address with a heading, explanation, home link and usable search field. Other errors still block.
 
 ## Expanded panels
 
@@ -21,7 +25,7 @@ Check that each relevant panel appears in the record. For custom controls outsid
 
 ## Canvas boards
 
-A Claude Design canvas board is a `.dc.html` Design Component. The canvas host serves it, so it has no URL to give `--page`. Capture boards before the prototype is published:
+Capture local Claude Design boards before publication:
 
 ```bash
 node "<Loupe plugin root>/scripts/ui-verify.mjs" capture \

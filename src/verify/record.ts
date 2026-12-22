@@ -30,6 +30,13 @@ export type Cell = {
   sha256: string;
   /** HTTP status of the main document, or null for file URLs. */
   status: number | null;
+  expected404?: {
+    responseUrl: string | null;
+    capturedUrl: string;
+    redirected: boolean;
+    problems: string[];
+    diagnostic?: string;
+  };
   /** No visible text and no visible image, SVG, canvas or video. */
   blank: boolean;
   /** Uncaught exceptions and console errors seen while loading. */
@@ -244,7 +251,17 @@ export function assessReadiness(
     for (const step of cell.steps ?? [])
       if (!step.ok)
         blockers.push(`${cell.id}: step "${step.action}" failed, so the capture is not the named state: ${step.error ?? "no detail"}`);
-    if (cell.status !== null && (cell.status < 200 || cell.status >= 400))
+    if (cell.expected404) {
+      const evidence = cell.expected404;
+      if (cell.status !== 404)
+        blockers.push(`${cell.id}: expected HTTP 404, received ${cell.status ?? "no response"}.`);
+      if (evidence.redirected)
+        blockers.push(`${cell.id}: the missing address redirected.`);
+      const address = new URL(cell.url).href.split("#")[0];
+      if (address !== evidence.responseUrl || address !== evidence.capturedUrl.split("#")[0])
+        blockers.push(`${cell.id}: the response or capture changed the missing address.`);
+      for (const problem of evidence.problems) blockers.push(`${cell.id}: ${problem}.`);
+    } else if (cell.status !== null && (cell.status < 200 || cell.status >= 400))
       blockers.push(`${cell.id}: the page answered HTTP ${cell.status}.`);
     for (const error of cell.pageErrors)
       blockers.push(`${cell.id}: page error: ${error}`);
@@ -394,108 +411,4 @@ export function frameDifferences(record: VerificationRecord): string[] {
       lines.push(`At ${view}, the pages place their main column at ${edges.size} different edges (${[...edges].map(([edge, pages]) => `${edge}: ${pages.join(", ")}`).join("; ")}). If they should share one frame, capture them with --same-frame.`);
   }
   return lines;
-}
-
-export function environmentLine(record: VerificationRecord): string {
-  const { environment, commit } = record;
-  const revision = commit
-    ? `${commit.sha.slice(0, 12)}${commit.dirty ? " with uncommitted changes" : ""}`
-    : "no git commit";
-  const served = Object.entries(environment.listeners)
-    .map(([origin, listener]) =>
-      listener.checked
-        ? `${origin} served from ${listener.directory}`
-        : `${origin} (serving checkout not verified)`,
-    )
-    .join("; ");
-  return `${revision}; ${environment.platform} ${environment.architecture}; ${environment.runtime}; ${environment.browser}; ${served}; ${record.tier} tier`;
-}
-
-/** The Markdown report `check` prints and saves. */
-export function renderReport(
-  record: VerificationRecord,
-  readiness: Readiness,
-  ledger: Ledger,
-  comparisons: string[] = [],
-): string {
-  const results = record.probes.flatMap((run) => run.rows);
-  const rules = [...new Set(results.map((row) => row.id))].sort();
-  const passed = new Set(results.filter((row) => row.status === "pass").map((row) => row.id));
-  const inactive = rules.filter((id) =>
-    results.every((row) => row.id !== id || row.status === "not-applicable"),
-  );
-  const lines = [
-    `# UI verification: ${readiness.ready ? "ready for the recorded scope" : "not ready"}`,
-    "",
-    rules.length
-      ? `${passed.size} of ${rules.length} ${rules.length === 1 ? "rule" : "rules"} passed on at least one capture. Rules run: ${rules.join(", ")}.`
-      : "No automated probe results were recorded.",
-    ...(inactive.length ? [`Inapplicable on every capture: ${inactive.join(", ")}.`] : []),
-    "",
-    `Environment: ${environmentLine(record)}`,
-    "",
-    "## Captures",
-    "",
-    "| Cell | Verdict | Note | Capture |",
-    "| --- | --- | --- | --- |",
-    ...record.cells.map((cell) => {
-      const verdict = ledger.verdicts[cell.id];
-      const slices = cell.slices?.length ? `, ${cell.slices.length} slices` : "";
-      return `| ${cell.id} | ${verdict?.result ?? "unjudged"} | ${(verdict?.note ?? "").replaceAll("|", "\\|")} | ${cell.capture} (sha256 ${cell.sha256.slice(0, 12)}${slices}) |`;
-    }),
-    "",
-  ];
-  const stepped = record.cells.filter((cell) => cell.steps?.length);
-  if (stepped.length) {
-    lines.push("## Steps", "");
-    for (const cell of stepped)
-      lines.push(
-        `- ${cell.id}: ${(cell.steps ?? []).map((step) => `\`${step.action}\`${step.ok ? "" : " (failed)"}`).join(", then ")}`,
-      );
-    lines.push("");
-  }
-  if (Object.keys(record.requiredProbes ?? {}).length) {
-    lines.push("## Required probes", "");
-    for (const [page, ids] of Object.entries(record.requiredProbes ?? {}))
-      lines.push(`- ${page}: ${ids.join(", ")} must pass at every captured width and theme.`);
-    lines.push("");
-  }
-  if (record.probes.length) {
-    lines.push("## Probes", "");
-    for (const run of record.probes) {
-      const panels = record.cells.find((cell) => cell.id === run.cell)?.panels;
-      const state = panels?.map((panel) => panel.label || `panel ${panel.index + 1}`).join(" / ");
-      const counts = new Map<string, number>();
-      for (const row of run.rows)
-        counts.set(row.status, (counts.get(row.status) ?? 0) + 1);
-      lines.push(
-        `- ${run.page}${state ? ` / ${state}` : ""} at ${run.width} px${run.theme ? ` (${run.theme})` : ""}: exit ${run.exitCode}, ${[...counts].map(([status, count]) => `${count} ${status}`).join(", ")}${run.scope ? `; scope: \`${run.scope}\`` : ""}`,
-      );
-    }
-    lines.push("");
-  }
-  if (comparisons.length)
-    lines.push("## Against the base", "", ...comparisons, "");
-  lines.push("## Blockers", "");
-  lines.push(
-    ...(readiness.blockers.length
-      ? readiness.blockers.map((blocker) => `- ${blocker}`)
-      : ["None."]),
-    "",
-  );
-  if (readiness.warmVerdicts.length)
-    lines.push(
-      "## Verdicts written after a reference was opened",
-      "",
-      ...readiness.warmVerdicts.map((id) => `- ${id}`),
-      "",
-    );
-  lines.push("## Not verified", "");
-  lines.push(
-    ...(readiness.notVerified.length
-      ? readiness.notVerified.map((item) => `- ${item}`)
-      : ["None."]),
-    "",
-  );
-  return lines.join("\n");
 }
