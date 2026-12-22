@@ -1,4 +1,4 @@
-import type { Locator, Page } from "playwright";
+import type { Locator, Page, Request } from "playwright";
 import type { Finding, Probe, ProbeResult } from "../types";
 
 const result = (findings: Finding[]): ProbeResult =>
@@ -84,6 +84,16 @@ function acceptedFile(accept: string | null): {
   return { name: "loupe-upload.bin", mimeType: "application/octet-stream" };
 }
 
+// Exclude unrelated writes such as telemetry. A raw File may have a MIME type before
+// Playwright exposes its byte count, and multipart bodies need not include file bytes.
+function carriesFile(request: Request, size: number, mimeType: string) {
+  if (!/^(POST|PUT|PATCH)$/.test(request.method())) return false;
+  const type = request.headers()["content-type"] ?? "";
+  return (request.postDataBuffer()?.length ?? 0) >= size / 2 ||
+    /multipart\/form-data|application\/octet-stream|^(image|video|audio)\//i.test(type) ||
+    (type !== "" && type === mimeType);
+}
+
 const describeElement = (element: Locator) =>
   element.evaluate((node) => {
     const label = node.getAttribute("aria-label") ?? node.getAttribute("name");
@@ -104,7 +114,14 @@ export const probes: Probe[] = [
       if ((await input.count()) === 0) {
         return notApplicable("No file input in scope.");
       }
+      const file = acceptedFile(await input.getAttribute("accept"));
+      const size = 2 * 1024 * 1024;
+      let uploading = false;
+      const onRequest = (request: Request) => {
+        if (carriesFile(request, size, file.mimeType)) uploading = true;
+      };
       const session = await page.context().newCDPSession(page);
+      page.on("request", onRequest);
       try {
         await session.send("Network.enable");
         await session.send("Network.emulateNetworkConditions", {
@@ -114,10 +131,10 @@ export const probes: Probe[] = [
           uploadThroughput: 50 * 1024,
         });
         await input.setInputFiles({
-          ...acceptedFile(await input.getAttribute("accept")),
+          ...file,
           // Large enough to take far longer than the whole check at 50 KB/s (40 seconds), small enough that handing it
           // to the browser costs little of the budget.
-          buffer: Buffer.alloc(2 * 1024 * 1024, 1),
+          buffer: Buffer.alloc(size, 1),
         });
         const form = input.locator("xpath=ancestor::form[1]");
         let submit: Locator | null = null;
@@ -130,14 +147,14 @@ export const probes: Probe[] = [
             .first();
           if ((await candidate.count()) > 0) submit = candidate;
         }
-        if (!submit) {
+        if (!submit && !uploading) {
           // An upload control outside a form, or in one without a submit button: the nearest visible button that
           // says it uploads or sends.
           for (let depth = 1; depth <= 3 && !submit; depth++) {
             const candidate = input
               .locator(`xpath=ancestor::*[${depth}]`)
               .getByRole("button", {
-                name: /upload|send|submit|start|save|attach|import|post/i,
+                name: /upload|attach|send (?:the )?files?/i,
               })
               .filter({ visible: true })
               .filter({
@@ -148,7 +165,7 @@ export const probes: Probe[] = [
             if ((await candidate.count()) > 0) submit = candidate;
           }
         }
-        if (submit)
+        if (submit && !uploading)
           await submit
             .click({ noWaitAfter: true, timeout: 2000 })
             .catch(() => {});
@@ -269,6 +286,13 @@ export const probes: Probe[] = [
             )
             .catch(() => {});
         }
+        if (!uploading) {
+          if (submit || first) return {
+            status: "not-verified",
+            reason: "The control suggested an upload but no request carrying the file was observed.",
+          };
+          return notApplicable("File selection produced no network upload or upload action.");
+        }
         const second = await sample();
         const findings: Finding[] = [];
         if (!first) {
@@ -297,6 +321,7 @@ export const probes: Probe[] = [
         }
         return result(findings);
       } finally {
+        page.off("request", onRequest);
         await session
           .send("Network.emulateNetworkConditions", {
             offline: false,
@@ -366,24 +391,8 @@ export const probes: Probe[] = [
       }
       const uploaded = acceptedFile(await input.getAttribute("accept"));
       const writes: string[] = [];
-      const onRequest = (request: {
-        method(): string;
-        url(): string;
-        headers(): Record<string, string>;
-        postDataBuffer(): Buffer | null;
-      }) => {
-        if (!/^(POST|PUT|PATCH)$/.test(request.method())) return;
-        // Analytics beacons are also POSTs. An upload carries a body about the size of the file, or says by its
-        // content type that it holds file data (a raw File body reports no size until the request finishes).
-        const size = request.postDataBuffer()?.length ?? 0;
-        const type = request.headers()["content-type"] ?? "";
-        if (
-          size >= limit / 2 ||
-          /multipart\/form-data|application\/octet-stream|^(image|video|audio)\//i.test(
-            type,
-          ) ||
-          (type !== "" && type === uploaded.mimeType)
-        )
+      const onRequest = (request: Request) => {
+        if (carriesFile(request, limit, uploaded.mimeType))
           writes.push(`${request.method()} ${request.url()}`);
       };
       page.on("request", onRequest);

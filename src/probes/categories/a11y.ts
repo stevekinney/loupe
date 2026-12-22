@@ -161,6 +161,16 @@ export const probes: Probe[] = [
               element.hasAttribute("tabindex") &&
               rovingRoles.has(role));
           if (interactiveRoles.has(role) && focusable) continue;
+          // A drop target can delegate browsing to its own keyboard-accessible file picker.
+          if (role === "group" && element.querySelector('input[type="file"]:enabled')) {
+            const picker = [...element.querySelectorAll<HTMLElement>('button, input[type="file"], [role="button"]')].some((control) =>
+              control.tabIndex >= 0 && control.checkVisibility({ visibilityProperty: true }) &&
+              !control.closest(':disabled, [inert], [aria-disabled="true"], [aria-hidden="true"]') &&
+              (control.matches('input[type="file"]') || /\b(browse|choose|select|open|pick|add|import|upload)\b/i.test(
+                control.getAttribute("aria-label") || control.innerText,
+              )));
+            if (picker) continue;
+          }
           // A combobox can keep DOM focus and move the active descendant through
           // the listbox. Verify the entire relationship, including the active row.
           if (role === "option" && element.id) {

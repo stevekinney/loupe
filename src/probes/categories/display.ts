@@ -656,6 +656,7 @@ export const probes: Probe[] = [
             const rect = target.getBoundingClientRect();
             target.setAttribute(mark, "");
             return {
+              interior: !hidden && rect.width >= 10 && rect.height >= 10 && rect.width <= rect.height * 2,
               usable:
                 rect.width > 0 &&
                 rect.height > 0 &&
@@ -733,10 +734,26 @@ export const probes: Probe[] = [
             });
             if (toggled === info.checked) continue;
             tested += 1;
-            if (first.equals(second))
+            // A border or focus ring can change even when the checkmark disappeared.
+            const unchanged = first.equals(second) || (info.interior && await page.evaluate(async (images) => {
+              const read = async (bytes: number[]) => {
+                const bitmap = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: "image/png" }));
+                const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+                const context = canvas.getContext("2d")!;
+                const inset = Math.ceil(Math.min(bitmap.width, bitmap.height) / 5);
+                context.drawImage(bitmap, 0, 0);
+                bitmap.close();
+                return context.getImageData(inset, inset, canvas.width - 2 * inset, canvas.height - 2 * inset).data;
+              };
+              const before = await read(images.before);
+              const after = await read(images.after);
+              return before.length === after.length && before.every((value, i) => value === after[i]);
+            }, { before: [...first], after: [...second] }));
+            if (unchanged)
               findings.push({
-                message:
-                  "checked and unchecked screenshots are byte-identical under forced-colors: active",
+                message: first.equals(second)
+                  ? "checked and unchecked screenshots are byte-identical under forced-colors: active"
+                  : "the checked mark is missing under forced-colors: active, only the outside edge changed",
                 element: info.label,
               });
             if (!info.radio) await marked.first().click({ timeout: 2000 });
@@ -1089,12 +1106,34 @@ export const probes: Probe[] = [
           };
         });
       };
+      // Keep values inside this page. Only the number of lost edits enters the report.
+      const edits = await scope.evaluateHandle((root) => {
+        const fields = () => [...root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
+          'textarea,input:not([type]),input[type=text],input[type=search],input[type=number],input[type=email],input[type=tel],input[type=url]',
+        )].filter(field => field.checkVisibility({ visibilityProperty: true }) && !field.closest("[inert],:disabled") && !field.readOnly);
+        const identity = (field: HTMLInputElement | HTMLTextAreaElement) =>
+          field.getAttribute("aria-label") || field.labels?.[0]?.innerText || field.name || field.id;
+        const original = fields().filter(field => field.value !== field.defaultValue).map(field =>
+          ({ field, name: identity(field), value: field.value }));
+        return () => {
+          const candidates = fields();
+          return original.filter(({ field, name, value }) => {
+            const index = candidates.findIndex(item => item.value === value && (field === item || (name && identity(item) === name)));
+            if (index < 0) return true;
+            candidates.splice(index, 1);
+            return false;
+          }).length;
+        };
+      });
       try {
         await page.setViewportSize({ width: 375, height: 812 });
         const portrait = await measure();
+        const portraitLoss = await edits.evaluate(check => check());
         await page.setViewportSize({ width: 812, height: 375 });
         const landscape = await measure();
+        const lost = Math.max(portraitLoss, await edits.evaluate(check => check()));
         const findings: Finding[] = [];
+        if (lost) findings.push({ message: `${lost} edited field(s) lost their value or became unavailable on rotation` });
         if (
           landscape.hasMain &&
           !landscape.fixedStage &&
@@ -1123,6 +1162,7 @@ export const probes: Probe[] = [
             });
         }
         if (
+          !lost &&
           portrait.length === 0 &&
           landscape.length === 0 &&
           !landscape.hasMain
@@ -1133,6 +1173,7 @@ export const probes: Probe[] = [
           };
         return done(findings);
       } finally {
+        await edits.dispose();
         await page.setViewportSize(original);
       }
     },
