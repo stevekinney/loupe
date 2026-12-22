@@ -610,6 +610,80 @@ export const probes: Probe[] = [
                 });
               }
             }
+            // Choice indicators belong to the first line of their label. Measuring the
+            // whole label box misses the common wrapped-label defect: the indicator is
+            // centered against all lines while the visible square sits beside line one.
+            // Do this here rather than in the field-edge pass because the indicator and
+            // its label are one control, not two stacked fields.
+            const choiceSelector = 'input[type="checkbox"],input[type="radio"],[role="checkbox"],[role="radio"]';
+            const suppressed = (element: Element) => {
+              for (let current: Element | null = element; current; current = current.parentElement) {
+                if (current.hasAttribute("hidden") || current.hasAttribute("inert") || current.getAttribute("aria-hidden") === "true") return true;
+                const style = getComputedStyle(current);
+                if (style.display === "none" || style.visibility === "hidden" || style.contentVisibility === "hidden") return true;
+              }
+              return false;
+            };
+            const rendered = (element: Element) => {
+              if (suppressed(element)) return false;
+              const rect = element.getBoundingClientRect();
+              return rect.width > 1 && rect.height > 1 && element.checkVisibility({ visibilityProperty: true });
+            };
+            const labelFor = (control: Element): Element | null => {
+              if (control instanceof HTMLInputElement) {
+                const label = [...(control.labels ?? [])].find(rendered);
+                if (label) return label;
+              }
+              const labelledBy = control.getAttribute("aria-labelledby");
+              if (labelledBy) {
+                const label = labelledBy.split(/\s+/).map((id) => document.getElementById(id)).find((element) => !!element && rendered(element));
+                if (label) return label;
+              }
+              const nearest = control.closest("label");
+              return nearest instanceof HTMLLabelElement && rendered(nearest) ? nearest : null;
+            };
+            const firstTextLine = (label: Element, control: Element) => {
+              const lines: DOMRect[] = [];
+              const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
+              for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+                if (!node.textContent?.trim() || control.contains(node)) continue;
+                const parent = node.parentElement;
+                if (!parent || suppressed(parent) || !parent.checkVisibility({ visibilityProperty: true })) continue;
+                const range = document.createRange();
+                range.selectNodeContents(node);
+                lines.push(...[...range.getClientRects()].filter((rect) => rect.width > 0 && rect.height > 0));
+              }
+              return lines.sort((a, b) => a.top - b.top || a.left - b.left)[0] ?? null;
+            };
+            const indicatorFor = (control: Element, label: Element) => {
+              if (rendered(control)) return control.getBoundingClientRect();
+              // A custom control may keep its semantic element visually hidden while
+              // drawing the indicator in a small child. Do not use the whole label as
+              // a proxy: it would turn a missing indicator into a false pass.
+              const candidates = [label, ...label.querySelectorAll<HTMLElement>("*")]
+                .filter((element) => element !== control && rendered(element))
+                .map((element) => ({ element, rect: element.getBoundingClientRect(), style: getComputedStyle(element) }))
+                .filter(({ element, rect, style }) => !element.textContent?.trim() && rect.width <= 48 && rect.height <= 48 && (parseFloat(style.borderWidth) > 0 || style.backgroundColor !== "rgba(0, 0, 0, 0)"));
+              return candidates.sort((a, b) => a.rect.width * a.rect.height - b.rect.width * b.rect.height)[0]?.rect ?? null;
+            };
+            for (const control of root.querySelectorAll<Element>(choiceSelector)) {
+              if (suppressed(control)) continue;
+              const label = labelFor(control);
+              if (!label) continue;
+              const line = firstTextLine(label, control);
+              const indicator = indicatorFor(control, label);
+              if (!line || !indicator) continue;
+              checked++;
+              const indicatorCenter = (indicator.top + indicator.bottom) / 2;
+              const lineCenter = (line.top + line.bottom) / 2;
+              const difference = Math.abs(indicatorCenter - lineCenter);
+              if (difference > 2) {
+                out.push({
+                  element: name(control),
+                  message: `choice indicator center ${indicatorCenter.toFixed(1)}px differs from the first label line center ${lineCenter.toFixed(1)}px by ${difference.toFixed(1)}px > 2px`,
+                });
+              }
+            }
             return { checked, findings: out };
           }, mode === "page");
           if (outcome.checked > 0) applicable = true;

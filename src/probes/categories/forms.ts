@@ -28,6 +28,7 @@ export const probes: Probe[] = [
           "image",
         ]);
         const visible = (element: Element) => {
+          if (element.closest('[hidden],[inert],[aria-hidden="true"]')) return false;
           const rect = element.getBoundingClientRect();
           return (
             rect.width > 1 &&

@@ -496,15 +496,29 @@ const probeList: Probe[] = [
         };
         const check = (button: HTMLElement, condition: string) => {
           const box = button.getBoundingClientRect();
-          if (button.scrollWidth > button.clientWidth + 1) {
+          if (button instanceof HTMLInputElement) {
+            if (button.scrollWidth > button.clientWidth + 1) {
+              findings.push({
+                message: `scrollWidth ${button.scrollWidth} > clientWidth ${button.clientWidth} + 1 ${condition}`,
+                element: name(button),
+              });
+            }
+            return;
+          }
+          const label = labelRect(button);
+          // A control can have a scrollable internal box (notably a compact title
+          // with padding) while its painted label still fits. The visible label is
+          // the contract this rule measures, so only report scroll overflow when it
+          // also pushes that label outside the control.
+          if (button.scrollWidth > button.clientWidth + 1 && (!label ||
+            label.left < box.left - 1 || label.right > box.right + 1 ||
+            label.top < box.top - 1 || label.bottom > box.bottom + 1)) {
             findings.push({
               message: `scrollWidth ${button.scrollWidth} > clientWidth ${button.clientWidth} + 1 ${condition}`,
               element: name(button),
             });
             return;
           }
-          if (button instanceof HTMLInputElement) return;
-          const label = labelRect(button);
           if (
             label &&
             (label.left < box.left - 1 ||
