@@ -1111,24 +1111,41 @@ export const probes: Probe[] = [
         const fields = (current: Element) => [...current.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
           'textarea,input:not([type]),input[type=text],input[type=search],input[type=number],input[type=email],input[type=tel],input[type=url]',
         )].filter(field => field.checkVisibility({ visibilityProperty: true }) && !field.closest("[inert],:disabled") && !field.readOnly);
-        const label = (field: HTMLInputElement | HTMLTextAreaElement) =>
-          field.getAttribute("aria-label") || field.labels?.[0]?.innerText;
+        const snapshot = (current: Element) => fields(current).map(field => ({
+          field, id: field.id, name: field.name, value: field.value,
+          caption: field.getAttribute("aria-label") || field.labels?.[0]?.innerText,
+        }));
         const edited = (window as Window & { __loupeEditedFields?: WeakSet<Element> }).__loupeEditedFields;
-        const original = fields(root).filter(field => edited?.has(field) || field.value !== field.defaultValue)
-          .map(field => ({ field, id: field.id, name: field.name, caption: label(field), value: field.value }));
+        const original = snapshot(root);
+        const drafts = original.filter(({ field }) => edited?.has(field) || field.value !== field.defaultValue);
         return (current: Element) => {
-          const candidates = fields(current);
-          return original.filter(({ field, id, name, caption, value }) => {
-            // Responsive forms can change captions or regenerate IDs. A matching
-            // label alone must not substitute a different named field.
-            const index = candidates.findIndex(item => item.value === value && (
-              field === item || (id && item.id === id) || (name && item.name === name) ||
-              (!name && !item.name && caption && label(item) === caption)
-            ));
-            if (index < 0) return true;
-            candidates.splice(index, 1);
-            return false;
-          }).length;
+          if (!drafts.length) return 0;
+          const candidates = snapshot(current);
+          // Resolve identity before comparing values. Reserve surviving nodes
+          // and unique IDs first, including those of unedited siblings. Never
+          // pair repeated inputs by their shared name or by their position.
+          type Entry = typeof original[number];
+          const matches = new Map<Entry, Entry>();
+          const used = new Set<Entry>();
+          for (const key of ["field", "id", "name", "caption"] as const) {
+            const unique = (entries: Entry[]) => {
+              const index = new Map<Entry[typeof key], Entry | null>();
+              for (const entry of entries) {
+                const value = entry[key];
+                if (value) index.set(value, index.has(value) ? null : entry);
+              }
+              return index;
+            };
+            const targets = unique(candidates);
+            for (const [value, source] of unique(original)) {
+              const target = targets.get(value);
+              if (!source || !target || matches.has(source) || used.has(target)) continue;
+              if (key === "caption" && source.name !== target.name) continue;
+              matches.set(source, target);
+              used.add(target);
+            }
+          }
+          return drafts.filter(source => matches.get(source)?.value !== source.value).length;
         };
       });
       // Re-resolve the locator each time. Responsive layouts may replace the

@@ -13255,18 +13255,44 @@ var probes8 = [
       };
       const edits = await scope.evaluateHandle((root) => {
         const fields = (current) => [...current.querySelectorAll("textarea,input:not([type]),input[type=text],input[type=search],input[type=number],input[type=email],input[type=tel],input[type=url]")].filter((field) => field.checkVisibility({ visibilityProperty: true }) && !field.closest("[inert],:disabled") && !field.readOnly);
-        const label = (field) => field.getAttribute("aria-label") || field.labels?.[0]?.innerText;
+        const snapshot = (current) => fields(current).map((field) => ({
+          field,
+          id: field.id,
+          name: field.name,
+          value: field.value,
+          caption: field.getAttribute("aria-label") || field.labels?.[0]?.innerText
+        }));
         const edited = window.__loupeEditedFields;
-        const original = fields(root).filter((field) => edited?.has(field) || field.value !== field.defaultValue).map((field) => ({ field, id: field.id, name: field.name, caption: label(field), value: field.value }));
+        const original = snapshot(root);
+        const drafts = original.filter(({ field }) => edited?.has(field) || field.value !== field.defaultValue);
         return (current) => {
-          const candidates = fields(current);
-          return original.filter(({ field, id, name, caption, value }) => {
-            const index = candidates.findIndex((item) => item.value === value && (field === item || id && item.id === id || name && item.name === name || !name && !item.name && caption && label(item) === caption));
-            if (index < 0)
-              return true;
-            candidates.splice(index, 1);
-            return false;
-          }).length;
+          if (!drafts.length)
+            return 0;
+          const candidates = snapshot(current);
+          const matches = new Map;
+          const used = new Set;
+          for (const key of ["field", "id", "name", "caption"]) {
+            const unique = (entries) => {
+              const index = new Map;
+              for (const entry of entries) {
+                const value = entry[key];
+                if (value)
+                  index.set(value, index.has(value) ? null : entry);
+              }
+              return index;
+            };
+            const targets = unique(candidates);
+            for (const [value, source] of unique(original)) {
+              const target = targets.get(value);
+              if (!source || !target || matches.has(source) || used.has(target))
+                continue;
+              if (key === "caption" && source.name !== target.name)
+                continue;
+              matches.set(source, target);
+              used.add(target);
+            }
+          }
+          return drafts.filter((source) => matches.get(source)?.value !== source.value).length;
         };
       });
       const losses = () => scope.evaluate((root, check) => check(root), edits);
