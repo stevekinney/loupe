@@ -673,7 +673,9 @@ export const probes: Probe[] = [
               const box = element.getBoundingClientRect();
               if (
                 element.matches('span[aria-hidden="true"]:empty') &&
-                !element.closest('button, a[href], input, select, textarea, [role="button"], [tabindex]') &&
+                !element.matches('[role="button"], [tabindex]') &&
+                (element.parentElement?.matches('[role="img"][aria-label]') ||
+                  !element.closest('button, a[href], input, select, textarea, [role="button"], [tabindex]')) &&
                 box.width > 0 && box.width === box.height && box.width <= parseFloat(style.fontSize) &&
                 [style.borderTopLeftRadius, style.borderTopRightRadius, style.borderBottomLeftRadius, style.borderBottomRightRadius]
                   .every(radius => radius.endsWith("%") ? parseFloat(radius) >= 50 : parseFloat(radius) >= box.width / 2)

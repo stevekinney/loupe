@@ -67,6 +67,9 @@ const insetList = (rows: string) => `<!doctype html><ul style="margin:0;padding:
 test("UI-024 counts rendered text but excludes clipped and invisible ancestors", async () => {
   const base = Array.from({ length: 6 }, (_, index) => `<span style="font-size:${12 + index}px">Visible</span>`).join("");
   const hidden = '<span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);font-size:30px">Hidden</span>';
+  const menu = '<aside><nav style="font-size:30px">Menu</nav></aside>';
+  expect((await runProbe(menu + '<main>' + base + '</main>', false, "UI-024")).status).toBe("pass");
+  expect((await runProbe('<main>' + menu + base + '</main>', false, "UI-024")).status).toBe("fail");
   const scrolled = '<div style="height:14px;overflow:auto"><div style="margin-top:70px;font-size:30px">Reachable</div></div>';
   expect((await runProbe(base + scrolled, false, "UI-024")).status).toBe("fail");
   expect((await runProbe(base + hidden, false, "UI-024")).status).toBe("pass");
@@ -80,6 +83,8 @@ test("UI-038 distinguishes decorative status markers from widgets", async () => 
   const style = 'style="display:inline-block;width:12px;height:12px;border-radius:50%;background:white"';
   expect((await runProbe(frame(`<span aria-hidden="true" ${style}></span>`), false, "UI-038")).status).toBe("pass");
   expect((await runProbe(frame(`<span aria-hidden="true" ${style.replaceAll("12px","120px")}></span>`), false, "UI-038")).status).toBe("fail");
+  const status = `<a href="#"><span role="img" aria-label="Offline"><span aria-hidden="true" ${style}></span></span>Account</a>`;
+  expect((await runProbe(frame(status), false, "UI-038")).status).toBe("pass");
   expect((await runProbe(frame(`<span ${style}></span>`), false, "UI-038")).status).toBe("fail");
   expect((await runProbe(frame(`<button><span aria-hidden="true" ${style}></span></button>`), false, "UI-038")).status).toBe("fail");
   expect((await runProbe(frame(`<span aria-hidden="true" ${style}>Text</span>`), false, "UI-038")).status).toBe("fail");

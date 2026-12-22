@@ -550,7 +550,26 @@ export const probes: Probe[] = [
                 if (node.nodeType !== Node.TEXT_NODE || !node.textContent?.trim()) continue;
                 const range = document.createRange();
                 range.selectNodeContents(node);
-                boxes.push(...range.getClientRects());
+                for (const text of range.getClientRects()) {
+                  let { left, right, top, bottom } = text;
+                  // A text range includes the unpainted tail of an ellipsis.
+                  // Only the bar itself is under test, so clip at inner boxes first.
+                  for (let inner: HTMLElement | null = child; inner && inner !== bar; inner = inner.parentElement) {
+                    const css = getComputedStyle(inner);
+                    if (css.display === "contents") continue;
+                    const frame = inner.getBoundingClientRect();
+                    if (css.overflowX !== "visible") {
+                      left = Math.max(left, frame.left + inner.clientLeft);
+                      right = Math.min(right, frame.left + inner.clientLeft + inner.clientWidth);
+                    }
+                    if (css.overflowY !== "visible") {
+                      top = Math.max(top, frame.top + inner.clientTop);
+                      bottom = Math.min(bottom, frame.top + inner.clientTop + inner.clientHeight);
+                    }
+                  }
+                  if (right > left && bottom > top)
+                    boxes.push(new DOMRect(left, top, right - left, bottom - top));
+                }
               }
               if (child.matches('button, input, select, textarea, img, svg, canvas, video, [role="button"]'))
                 boxes.push(child.getBoundingClientRect());

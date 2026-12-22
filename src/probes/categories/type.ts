@@ -624,7 +624,13 @@ export const probes: Probe[] = [
           if (![...element.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim())) continue;
           const style = getComputedStyle(element);
           const chrome = element.closest('header, nav, footer, [role=banner], [role=navigation], [role=contentinfo]');
-          const nested = chrome?.closest('main, article, section, aside, dialog, [role=main], [role=region], [role=dialog]');
+          // A site's navigation can be in its own sidebar beside main. A
+          // navigation landmark inside an article or the page is still content.
+          const sidebar = chrome?.closest("aside");
+          const main = sidebar?.parentElement?.querySelector('main, [role=main]');
+          const shellNavigation = main && !sidebar?.contains(main) && chrome?.matches('nav, [role=navigation]');
+          const nested = chrome?.closest('main, article, section, dialog, [role=main], [role=region], [role=dialog]') ||
+            (sidebar && !shellNavigation);
           const pairs = chrome && !nested ? shell : content;
           pairs.add(`${style.fontSize} / ${style.fontWeight}`);
         }
