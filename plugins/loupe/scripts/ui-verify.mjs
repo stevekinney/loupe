@@ -1567,7 +1567,7 @@ var plugin_default = {
   name: "loupe",
   displayName: "Loupe",
   icon: "./assets/icon.png",
-  version: "0.20.3",
+  version: "0.20.4",
   description: "Plan interfaces before building them, check rendered screens against a catalog of known defects, and review screenshots of each state. Every rule includes a fix and a way to verify it.",
   author: {
     name: "Lost Gradient",
@@ -7390,7 +7390,9 @@ var probes2 = [
                 return labels;
             }
             const nearest = control.closest("label");
-            return nearest instanceof HTMLLabelElement && rendered(nearest) ? [nearest] : [];
+            if (nearest instanceof HTMLLabelElement && rendered(nearest))
+              return [nearest];
+            return control instanceof HTMLInputElement ? [] : [control];
           };
           const firstTextLine = (labels) => {
             const fragments = [];
