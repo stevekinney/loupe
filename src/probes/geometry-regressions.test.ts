@@ -124,6 +124,30 @@ test("UI-001 discounts empty handed-back scroller padding but detects painted ov
   expect((await nested('<div style="margin-right:-3px;background:rgba(255,0,0,0)">Text</div>')).status).toBe("pass");
 });
 
+test("UI-001 measures a negative-margin action by its visible glyph", async () => {
+  await using page = await browser.newPage();
+  const probe = allProbes.find((candidate) => candidate.id === "UI-001")!;
+  const run = async (size: number) => {
+    await page.setContent(`<div style="width:100px;display:flex;justify-content:flex-end"><time>Now</time><span style="display:inline-flex;margin-right:-7px"><button aria-label="Copy" style="width:24px;height:24px;border:0;padding:0;background:transparent;display:flex;align-items:center;justify-content:center"><svg width="${size}" height="10"><rect width="100%" height="100%"/></svg></button></span></div>`);
+    return probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false });
+  };
+  expect((await run(10)).status).toBe("pass");
+  expect((await run(16)).status).toBe("fail");
+});
+
+test("UI-001 permits an aligned symmetric code panel only inside its padded card", async () => {
+  await using page = await browser.newPage();
+  const probe = allProbes.find((candidate) => candidate.id === "UI-001")!;
+  const run = async (bleed: number, inset: number, extra = "") => {
+    await page.setContent(`<section style="box-sizing:border-box;width:140px;padding:12px;border:1px solid"><dl style="margin:0"><div><dd style="margin:0 -${bleed}px"><div style="background:#ddd;${extra}"><pre style="margin:0;padding:${inset}px;white-space:pre-wrap">command</pre></div></dd></div></dl></section>`);
+    return probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false });
+  };
+  expect((await run(6, 6)).status).toBe("pass");
+  expect((await run(6, 0)).status).toBe("fail");
+  expect((await run(16, 16)).status).toBe("fail");
+  expect((await run(6, 6, "position:relative;left:20px")).status).toBe("fail");
+});
+
 test("UI-010 measures painted flex overflow rather than empty focus room", async () => {
   await using page = await browser.newPage();
   const probe = allProbes.find((candidate) => candidate.id === "UI-010")!;
