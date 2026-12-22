@@ -583,9 +583,10 @@ export const probes: Probe[] = [
           getComputedStyle(root).overflowY !== "visible"
             ? getComputedStyle(root).overflowY
             : getComputedStyle(document.body).overflowY;
-        if (viewportOverflow === "hidden" || viewportOverflow === "clip") {
-          const ancestors: HTMLElement[] = [];
-          for (let ancestor = main.parentElement; ancestor && ancestor !== root; ancestor = ancestor.parentElement) ancestors.push(ancestor);
+        const ancestors: HTMLElement[] = [];
+        for (let ancestor = main.parentElement; ancestor && ancestor !== root; ancestor = ancestor.parentElement) ancestors.push(ancestor);
+        const lockedShell = root.scrollHeight <= root.clientHeight + 1 && ancestors.some((ancestor) => ["hidden", "clip"].includes(getComputedStyle(ancestor).overflowY) && ancestor.getBoundingClientRect().height > 0);
+        if (viewportOverflow === "hidden" || viewportOverflow === "clip" || lockedShell) {
           const containers = [main, ...main.querySelectorAll<HTMLElement>("*"), ...ancestors].filter((element) => {
             const overflow = getComputedStyle(element).overflowY;
             return element.checkVisibility() && (overflow === "scroll" || overflow === "auto");
@@ -603,7 +604,13 @@ export const probes: Probe[] = [
             if (container.scrollHeight <= container.clientHeight) {
               const height = container.clientHeight;
               const growth = document.createElement("div");
-              growth.style.cssText = `display:block;visibility:hidden;pointer-events:none;width:1px;height:${height + 1}px;min-height:${height + 1}px;flex:0 0 auto`;
+              const horizontal = style.display === "flex" && style.flexDirection.startsWith("row") && style.flexWrap === "nowrap";
+              const sample = container.firstElementChild;
+              if (horizontal && !sample) { unreadable = true; continue; }
+              const sampleBox = sample?.getBoundingClientRect();
+              growth.style.cssText = horizontal && sampleBox
+                ? `display:block;visibility:hidden;pointer-events:none;width:${sampleBox.width}px;height:${sampleBox.height}px;flex:${getComputedStyle(sample!).flex}`
+                : `display:block;visibility:hidden;pointer-events:none;width:1px;height:${height + 1}px;min-height:${height + 1}px;flex:0 0 auto`;
               container.append(growth);
               let constrained: boolean;
               try { constrained = Math.abs(container.clientHeight - height) <= 1 && container.scrollHeight > container.clientHeight; }

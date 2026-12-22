@@ -138,6 +138,10 @@ test("UI-226 measures every visible child and ignores unconstrained auto contain
     expect((await run()).status).toBe("pass");
     await page.setContent('<style>html,body{overflow:hidden;height:100%;margin:0}main{overflow:auto}</style><main><div>Unconstrained</div></main>');
     expect((await run()).status).toBe("not-applicable");
+    await page.setContent('<style>html{scrollbar-gutter:stable}html,body{margin:0;height:100%}.shell{height:100vh;overflow:hidden}.shell-inner{height:100%;overflow:clip}main{height:100%;overflow:auto}article{height:2000px}</style><div class="shell"><div class="shell-inner"><main><article>Content</article></main></div></div>');
+    expect((await run()).status).toBe("fail");
+    await page.setContent('<style>html,body{overflow:hidden;height:100%;margin:0}main{height:100%}.horizontal{display:flex;overflow:auto;width:150px;height:55px}.horizontal>*{flex:none;width:100px;height:40px}</style><main><div class="horizontal"><div>One</div><div>Two</div></div></main>');
+    expect((await run()).status).toBe("not-applicable");
   } finally { await classic.close(); }
 });
 
@@ -173,6 +177,9 @@ test("UI-015 distinguishes a flex auto margin from uneven fixed gaps", async () 
   expect((await runProbe(list("auto"), false, "UI-015")).status).toBe("pass");
   expect((await runProbe(list("50px"), false, "UI-015")).status).toBe("fail");
   expect((await runProbe(list("auto").replace("<li>Second", '<li style="margin-top:12px">Second'), false, "UI-015")).status).toBe("fail");
+  const flexChild = (margin: string) => `<nav style="height:300px;display:flex;flex-direction:column">${list(margin).replace('height:300px;', 'flex:1 1 0%;margin:0;')}</nav>`;
+  expect((await runProbe(flexChild("auto"), false, "UI-015")).status).toBe("pass");
+  expect((await runProbe(flexChild("50px"), false, "UI-015")).status).toBe("fail");
   await using page = await browser.newPage();
   await page.setContent(list("auto").replace("height:300px", "height:300px !important"));
   const before = await page.locator("ul").getAttribute("style");
