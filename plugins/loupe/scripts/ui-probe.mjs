@@ -8575,6 +8575,7 @@ var probes4 = [
           };
           const findings = [];
           let seen = 0;
+          let indicators = 0;
           for (const animation of document.getAnimations()) {
             try {
               animation.finish();
@@ -8585,7 +8586,8 @@ var probes4 = [
               continue;
             if (!element.checkVisibility())
               continue;
-            const own = parse(getComputedStyle(element).backgroundColor);
+            const style = getComputedStyle(element);
+            const own = parse(style.backgroundColor);
             if (!own || own.alpha < 0.99)
               continue;
             seen++;
@@ -8593,14 +8595,21 @@ var probes4 = [
               continue;
             const surround = opaqueSurface(element.parentElement);
             if (surround !== null && surround < 0.18) {
+              const box = element.getBoundingClientRect();
+              if (element.matches('span[aria-hidden="true"]:empty') && !element.closest('button, a[href], input, select, textarea, [role="button"], [tabindex]') && box.width > 0 && box.width === box.height && box.width <= parseFloat(style.fontSize) && [style.borderTopLeftRadius, style.borderTopRightRadius, style.borderBottomLeftRadius, style.borderBottomRightRadius].every((radius) => radius.endsWith("%") ? parseFloat(radius) >= 50 : parseFloat(radius) >= box.width / 2)) {
+                indicators++;
+                continue;
+              }
               findings.push({
                 message: `opaque background luminance ${own.luminance.toFixed(2)} >= 0.5 sits on a dark surface of luminance ${surround.toFixed(3)} < 0.18`,
                 element: `${element.tagName.toLowerCase()}${element.className && typeof element.className === "string" ? `.${element.className.split(" ").filter(Boolean).join(".")}` : ""}`
               });
             }
           }
-          return { findings, seen };
+          return { findings, seen, indicators };
         });
+        if (!out.findings.length && out.indicators)
+          return { status: "pass", note: "Measured bright decorative status dots on dark surfaces (" + out.indicators + ")." };
         return verdict3(out.findings, out.seen, "element with an opaque background");
       } finally {
         if (mode === "page")
@@ -27030,7 +27039,26 @@ var probes24 = [
     },
     async run({ scope, typeHierarchyLimit }) {
       const out = await scope.evaluate((root) => {
-        const shown = (element) => getComputedStyle(element).visibility !== "hidden" && (getComputedStyle(element).display === "contents" || element.getClientRects().length > 0);
+        const shown = (element) => {
+          const own = getComputedStyle(element);
+          if (own.visibility !== "visible" || own.display !== "contents" && !element.getClientRects().length)
+            return false;
+          for (let node = element;node; node = node.parentElement) {
+            const style = getComputedStyle(node);
+            if (style.display === "contents")
+              continue;
+            if (Number(style.opacity) === 0)
+              return false;
+            if (/^inset\((50|100)%\)$/.test(style.clipPath))
+              return false;
+            if (/absolute|fixed/.test(style.position) && style.clip.startsWith("rect(")) {
+              const [top, right, bottom, left] = style.clip.slice(5, -1).split(/[\s,]+/).map(parseFloat);
+              if (top === bottom || left === right)
+                return false;
+            }
+          }
+          return true;
+        };
         const shell = new Set;
         const content = new Set;
         for (const element of [root, ...root.querySelectorAll("*")]) {
