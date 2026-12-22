@@ -152,7 +152,7 @@ Each item was styled on its own, so the text starts at a different edge in each 
 
 ### UI-013 Labels and fields on ragged edges
 
-Fields start wherever their labels end, especially when a segmented control sits beside shorter labels. The fix: Put labels in a shared column or stack them above the fields. Align checkboxes and radios to the first line of text. Enlarge the whole hit area together. Checked by: rendered measurement.
+Fields start wherever their labels end, especially when a segmented control sits beside shorter labels. The fix: Align labels or stack fields. Center checkboxes and radios on the first line. Checked by: rendered measurement.
 
 ![Labels and fields on ragged edges: the defect on the left, the fix on the right](fixtures/catalog/UI-013.png)
 
