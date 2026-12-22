@@ -1305,7 +1305,7 @@ const probeList: Probe[] = [
       }
       // Fire the burst through the page's own UI with a harmless, repeatable control such as "Add to cart" or
       // "Save". A control that spends money, deletes or leaves the page is never clicked.
-      const trigger = scope
+      const candidates = scope
         .getByRole("button", {
           name: /^(add|save|copy|like|favorite|bookmark|sync|refresh|retry|notify|ping|test|trigger|simulate)\b/i,
         })
@@ -1313,8 +1313,10 @@ const probeList: Probe[] = [
         .filter({
           hasNotText:
             /delete|remove|pay|buy|purchase|order|checkout|sign|log ?out|cancel/i,
-        })
-        .first();
+        });
+      const trigger = candidates.and(scope.getByRole("button", { disabled: false })).first();
+      if (!(await trigger.count()) && await candidates.count())
+        return { status: "not-verified", reason: "The repeatable actions are disabled. No burst was sent." };
       if ((await trigger.count()) === 0) {
         return present === 0
           ? {

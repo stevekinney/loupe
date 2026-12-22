@@ -645,7 +645,11 @@ export const probes: Probe[] = [
               element.closest("svg")
             )
               continue;
-            if (!element.checkVisibility()) continue;
+            if (!element.checkVisibility({checkOpacity:true,visibilityProperty:true})) continue;
+            // A fully inset clip paints no pixels. Partial clips and focused links still count.
+            const bounds = element.getBoundingClientRect();
+            if (!bounds.width || !bounds.height) continue;
+            if (/^inset\(50%\)$/.test(getComputedStyle(element).clipPath)) continue;
             const own = parse(getComputedStyle(element).backgroundColor);
             if (!own || own.alpha < 0.99) continue;
             seen++;

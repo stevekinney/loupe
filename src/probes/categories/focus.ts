@@ -279,6 +279,7 @@ async function openerIndexes(scope: Locator): Promise<number[]> {
             box.width > 0 &&
             box.height > 0 &&
             !(element as HTMLButtonElement).disabled &&
+            !element.closest('[inert],[aria-disabled="true"]') &&
             (declaresDialog || !pattern.test(name))
           )
             indexes.push(index);
@@ -295,11 +296,32 @@ async function openWithEnter(
   opener: Locator,
 ): Promise<{ revealed: boolean; region: Locator }> {
   await snapshotVisible(page);
-  await opener.focus();
+  // Earlier actions can remove a later opener. Never send Enter to the previous control.
+  const focused = await opener.evaluateAll(([element]) => {
+    if (!(element instanceof HTMLElement) || element.closest("[inert], :disabled, [aria-disabled=true]")) return false;
+    element.focus();
+    return element.contains(document.activeElement);
+  });
+  if (!focused) return { revealed: false, region: page.locator("[data-loupe-region]") };
   await page.keyboard.press("Enter");
   await settle(page, 250);
-  const count = await tagRevealed(page, FOCUSABLE);
-  return { revealed: count > 0, region: page.locator("[data-loupe-region]") };
+  await tagRevealed(page, FOCUSABLE);
+  const region = page.locator("[data-loupe-region]");
+  const announced = await opener.evaluateAll(([button]) => button?.getAttribute("aria-haspopup") === "dialog");
+  const revealed = await region.evaluateAll((regions, announced) => {
+    const selector = 'dialog, [role="dialog"], [role="alertdialog"], [aria-modal="true"]';
+    let found = false;
+    for (const item of regions) {
+      let overlay = false;
+      for (let node: Element | null = item; node && node !== document.body; node = node.parentElement)
+        if (getComputedStyle(node).position === "fixed") overlay = true;
+      if (item.closest(selector) || item.querySelector(selector) || announced ||
+          (overlay && item.querySelector("h1,h2,h3,h4,[role=heading]"))) found = true;
+      else item.removeAttribute("data-loupe-region");
+    }
+    return found;
+  }, announced);
+  return { revealed, region };
 }
 
 /** Installs the page's fake clock before the probe acts, so every timer the page sets afterwards can be advanced. */
@@ -496,7 +518,8 @@ const probeList: Probe[] = [
             if (right - left <= 0 || bottom - top <= 0)
               reason = `is clipped to nothing by an overflow:${style.overflowX !== "visible" ? style.overflowX : style.overflowY} ancestor`;
           }
-          if (!reason && (right <= 0 || bottom <= 0))
+          // Bounding boxes are viewport-relative, including while a smooth scroll is still moving.
+          if (!reason && (right + (pinned ? 0 : window.scrollX) <= 0 || bottom + (pinned ? 0 : window.scrollY) <= 0))
             reason = "sits entirely off the left or top of the page";
           if (
             !reason &&
@@ -541,7 +564,8 @@ const probeList: Probe[] = [
       const stillOpen = (region: Locator) =>
         region
           .first()
-          .evaluate((element) => {
+          .evaluateAll(([element]) => {
+            if (!element) return false;
             const box = element.getBoundingClientRect();
             if (box.width <= 0 || box.height <= 0) return false;
             if (element.closest("[hidden], [inert]")) return false;

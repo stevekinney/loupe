@@ -104,6 +104,26 @@ test("does not treat an ordinary disclosure as a menu or modal", async () => {
   expect((await run("UI-173", disclosure)).status).toBe("not-applicable");
 });
 
+test("UI-079 only activates announced menus and preserves an already-open one", async () => {
+  const disclosure = `<button aria-expanded="false" aria-controls="details" onclick="window.disclosureClicks=(window.disclosureClicks||0)+1">Details</button><div id="details" hidden>Details</div>`;
+  const ignored = await run("UI-079", disclosure);
+  expect(ignored.status).toBe("not-applicable");
+  expect(ignored.presses).toEqual([]);
+
+  const obscured = `<button aria-haspopup="menu" aria-controls="menu">Open menu</button><div id="menu" role="menu" style="position:fixed;inset:20px;background:white"><button role="menuitem">Item</button></div><div style="position:fixed;inset:20px;background:black;z-index:2"></div>`;
+  const covered = await run("UI-079", obscured);
+  expect(covered.status).toBe("fail");
+  expect(covered.presses).toEqual([]);
+});
+
+test("UI-079 finds portal-mounted and custom announced menus after activation", async () => {
+  const portal = `<button aria-haspopup="menu" aria-controls="portal-menu" onclick="const menu=document.createElement('div');menu.id='portal-menu';menu.style='position:fixed;top:20px;left:20px;width:180px;height:120px;background:white';menu.innerHTML='<button>Item</button>';document.body.append(menu)">Open portal menu</button>`;
+  expect((await run("UI-079", portal)).status).toBe("pass");
+
+  const custom = `<button aria-haspopup="menu" aria-controls="custom-menu" onclick="document.getElementById('custom-menu').hidden=false">Open custom menu</button><div id="custom-menu" hidden style="position:fixed;top:20px;left:20px;width:180px;height:120px;background:white">Custom menu</div>`;
+  expect((await run("UI-079", custom)).status).toBe("pass");
+});
+
 test("requires a real skip link to focus the main landmark", async () => {
   const good = `<a href="#main" style="position:absolute;left:-10000px" onfocus="this.style.left='0'" onclick="event.preventDefault();document.getElementById('main').focus()">Skip to content</a><button>First action</button><main id="main" tabindex="-1">Content</main>`;
   expect((await run("UI-120", good)).status).toBe("pass");

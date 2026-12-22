@@ -48,7 +48,10 @@ test("UI-235 accepts byte and MiB guidance but rejects an unmeasurable limit", a
   ).toBe("pass");
   expect(
     (
-      await runProbe("UI-235", sizeFixture("Files up to 0.03 MiB are checked before upload.", 31457))
+      await runProbe(
+        "UI-235",
+        sizeFixture("Files up to 0.03 MiB are checked before upload.", 31457),
+      )
     ).status,
   ).toBe("pass");
   expect(
@@ -103,48 +106,87 @@ test("UI-250 requires live updates to stay behind a counted control", async () =
 });
 
 test("UI-038 checks visible light widgets and ignores a fully clipped surface only while clipped", async () => {
-  const card = (clip: string) => `<main style="background:black"><a style="display:block;background:white;${clip}">Skip to content</a></main>`;
-  expect((await runProbe("UI-038", card("clip-path:inset(50%)"))).status).toBe("pass");
-  expect((await runProbe("UI-038", card("clip-path:inset(5%)"))).status).toBe("fail");
+  const card = (clip: string) =>
+    `<main style="background:black"><a style="display:block;background:white;${clip}">Skip to content</a></main>`;
+  expect((await runProbe("UI-038", card("clip-path:inset(50%)"))).status).toBe(
+    "pass",
+  );
+  expect((await runProbe("UI-038", card("clip-path:inset(5%)"))).status).toBe(
+    "fail",
+  );
   expect((await runProbe("UI-038", card(""))).status).toBe("fail");
 });
 
 test("UI-053 requires hover and a drag cursor or pointer on a slider", async () => {
-  const slider = (cursor: string, hover: string) => `<style>div:hover{color:${hover}}</style><div tabindex="0" role="slider" aria-label="Pan" style="cursor:${cursor};margin:60px">Pan</div>`;
-  expect((await runProbe("UI-053", slider("ns-resize","blue"))).status).toBe("pass");
-  expect((await runProbe("UI-053", slider("ns-resize","black"))).status).toBe("fail");
-  expect((await runProbe("UI-053", slider("default","blue"))).status).toBe("fail");
-  expect((await runProbe("UI-053", slider("ns-resize","blue").replace("slider","button"))).status).toBe("fail");
+  const slider = (cursor: string, hover: string) =>
+    `<style>div:hover{color:${hover}}</style><div tabindex="0" role="slider" aria-label="Pan" style="cursor:${cursor};margin:60px">Pan</div>`;
+  expect((await runProbe("UI-053", slider("ns-resize", "blue"))).status).toBe(
+    "pass",
+  );
+  expect((await runProbe("UI-053", slider("ns-resize", "black"))).status).toBe(
+    "fail",
+  );
+  expect((await runProbe("UI-053", slider("default", "blue"))).status).toBe(
+    "fail",
+  );
+  expect(
+    (
+      await runProbe(
+        "UI-053",
+        slider("ns-resize", "blue").replace("slider", "button"),
+      )
+    ).status,
+  ).toBe("fail");
 });
 
 test("UI-114 reports inaccessible actions accurately and checks the enabled save", async () => {
   const disabled = '<button disabled>Save</button><p role="status"></p>';
-  const result = await runProbe("UI-114",disabled);
+  const result = await runProbe("UI-114", disabled);
   expect(result.status).toBe("not-verified");
   expect(JSON.stringify(result)).toContain("disabled");
-  const action = '<button onclick="document.querySelector(\'p\').textContent=\'Saved\'">Update profile</button>';
-  expect((await runProbe("UI-114",disabled+action)).status).toBe("pass");
-  expect((await runProbe("UI-114",action)).status).toBe("fail");
+  const action =
+    "<button onclick=\"document.querySelector('p').textContent='Saved'\">Update profile</button>";
+  expect((await runProbe("UI-114", disabled + action)).status).toBe("pass");
+  expect((await runProbe("UI-114", action)).status).toBe("fail");
 });
 
 test("UI-249 uses search-linked result actions even when an article has more list items", async () => {
-  const page = (match: string) => `<nav><input type="search" aria-controls="topics" value="phaser">
+  const page = (
+    match: string,
+  ) => `<nav><input type="search" aria-controls="topics" value="phaser">
     <div id="topics"><button>Effects ${match}</button><button>Sync <mark>Phaser</mark></button></div></nav>
     <article><ol><li>Press both switches</li><li>Turn left</li><li>Exit</li></ol></article>`;
-  expect((await runProbe("UI-249",page("<mark>Phaser</mark>"))).status).toBe("pass");
-  expect((await runProbe("UI-249",page("Phaser"))).status).toBe("fail");
-  expect((await runProbe("UI-249",page("Noise"))).status).toBe("fail");
+  expect((await runProbe("UI-249", page("<mark>Phaser</mark>"))).status).toBe(
+    "pass",
+  );
+  expect((await runProbe("UI-249", page("Phaser"))).status).toBe("fail");
+  expect((await runProbe("UI-249", page("Noise"))).status).toBe("fail");
 });
 
 test("UI-170 distinguishes a scroll offset from a pinned or unreachable control", async () => {
-  const frame = (style: string) => `<button style="${style}">Open</button><main style="height:4000px"></main><script>document.documentElement.style.scrollBehavior="smooth";window.scrollTo({top:2000,behavior:"instant"})</script>`;
-  expect((await runProbe("UI-170",frame(""))).status).toBe("pass");
-  for(const style of ["position:fixed;top:-80px","position:absolute;top:-80px"]) {
-    expect((await runProbe("UI-170",frame(style))).status).toBe("fail");
+  const frame = (style: string) =>
+    `<button style="${style}">Open</button><main style="height:4000px"></main><script>document.documentElement.style.scrollBehavior="smooth";window.scrollTo({top:2000,behavior:"instant"})</script>`;
+  expect((await runProbe("UI-170", frame(""))).status).toBe("pass");
+  for (const style of [
+    "position:fixed;top:-80px",
+    "position:absolute;top:-80px",
+  ]) {
+    expect((await runProbe("UI-170", frame(style))).status).toBe("fail");
   }
 });
 
-test("UI-250 rejects a different-looking new row and observes a held count",async()=>{
-  const html=feedFixture(false).replace('<li role="article">New post', '<li class="new" role="article">New post');
-  expect((await runProbe("UI-250",html)).status).toBe("fail");
+test("UI-250 rejects a different-looking new row and observes a held count", async () => {
+  const html = feedFixture(false).replace(
+    '<li role="article">New post',
+    '<li class="new" role="article">New post',
+  );
+  expect((await runProbe("UI-250", html)).status).toBe("fail");
+});
+
+test("UI-250 detects a feed that recycles its visible rows", async () => {
+  const html = feedFixture(false).replace(
+    /document.querySelector\('#feed'\).insertAdjacentHTML[^;]+;/,
+    "document.querySelectorAll('li').forEach((row, i) => row.textContent = ['New', 'One', 'Reading item'][i]);",
+  );
+  expect((await runProbe("UI-250", html)).status).toBe("fail");
 });

@@ -9,17 +9,17 @@ function verdict(findings: Finding[]): ProbeResult {
 }
 
 /** Moves the sequential focus starting point to the start of `root` so the next Tab lands on its first stop. */
-async function startTabbingAt(page: Page, root: ReturnType<Page["locator"]>) {
+async function startTabbingAt(root: Locator) {
   await root.evaluate((element) => {
-    (document.activeElement as HTMLElement | null)?.blur?.();
-    const selection = getSelection();
-    selection?.removeAllRanges();
-    const range = document.createRange();
-    range.setStart(element, 0);
-    range.collapse(true);
-    selection?.addRange(range);
+    if (!(element instanceof HTMLElement)) return;
+    const temporary = !element.hasAttribute("tabindex");
+    if (temporary) element.setAttribute("tabindex", "-1");
+    try {
+      element.focus({ preventScroll: true });
+    } finally {
+      if (temporary) element.removeAttribute("tabindex");
+    }
   });
-  void page;
 }
 
 const tabbableSelector =
@@ -271,16 +271,12 @@ export const probes: Probe[] = [
     async run({ page, scope }) {
       const regionSelector =
         "[role=status],[role=alert],[aria-live]:not([aria-live=off]),output";
-      const trigger = scope
-        .locator("button, input[type=submit], [role=button]")
-        .filter({ hasText: /^\s*(save|save changes|update|apply)\b/i })
-        .first();
-      if ((await trigger.count()) === 0) {
-        return {
-          status: "not-applicable",
-          reason: "No save action found in scope.",
-        };
-      }
+      const candidates = scope.getByRole("button", { name: /^\s*(save|update|apply)\b/i }).filter({ visible: true });
+      if (!(await candidates.count()))
+        return { status: "not-applicable", reason: "No visible save action found in scope." };
+      const trigger = candidates.and(scope.getByRole("button", { disabled: false })).first();
+      if (!(await trigger.count()))
+        return { status: "not-verified", reason: "All visible save actions are disabled. Supply a valid edit before checking announcements." };
       const regions = scope.locator(regionSelector);
       if ((await regions.count()) === 0) {
         return {
@@ -333,11 +329,10 @@ export const probes: Probe[] = [
               "Activating the save control loaded a new page, so the live region before and after could not be compared.",
           };
         focusKept = state.kept;
-      } catch {
+      } catch (error) {
         return {
           status: "not-verified",
-          reason:
-            "The page navigated or closed while the save control was activated, so the live region could not be read.",
+          reason: `Could not observe the save action and its live region (${(error as Error).message.split("\n")[0]}).`,
         };
       }
       const findings: Finding[] = [];
@@ -678,8 +673,10 @@ export const probes: Probe[] = [
         }
         return null;
       };
-      // A timer callback that throws makes runFor throw too; that is the page's own error, not a reason to stop looking.
-      const tick = () => page.clock.runFor(10_000).catch(() => undefined);
+      // Keep looking for definite expiry failures. A broken clock cannot prove a successful extension.
+      let clockFailed = false;
+      const tick = () => page.clock.runFor(10_000).catch(() => { clockFailed = true; });
+      const clockError = { status: "not-verified", reason: "The simulated clock failed to advance reliably. The session timing could not be verified." } as const;
       // Ten-second steps, so a warning shown for the last 20 seconds (WCAG 2.2.1) is never stepped over.
       for (let step = 1; step <= 180; step += 1) {
         await tick();
@@ -775,8 +772,10 @@ export const probes: Probe[] = [
           }
           break;
         }
+        if (clockFailed && !findings.length) return clockError;
         return verdict(findings);
       }
+      if (clockFailed) return clockError;
       return {
         status: "not-verified",
         reason:
@@ -804,7 +803,7 @@ export const probes: Probe[] = [
           status: "not-applicable",
           reason: "No keyboard-focusable elements in scope.",
         };
-      await startTabbingAt(page, scope);
+      await startTabbingAt(scope);
       await page.keyboard.press("Tab");
       const measureFirst = () =>
         scope.evaluate((root) => {

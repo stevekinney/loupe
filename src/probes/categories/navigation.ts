@@ -1205,29 +1205,47 @@ export const probes: Probe[] = [
         "The specimen's menu is always-open static markup (a span list inside a positioned div, with no role=menu, aria-haspopup or trigger), so there is no open action to drive before sampling points.",
     },
     async run({ page, scope }) {
-      const triggerSelector =
-        '[aria-haspopup]:not([aria-haspopup="false"]):not([aria-haspopup="dialog"]), [aria-expanded][aria-controls]';
-      const total = await scope.locator(triggerSelector).count();
+      const triggers = await scope.locator(
+        '[aria-haspopup]:not([aria-haspopup="false"]):not([aria-haspopup="dialog"]), [aria-expanded][aria-controls]',
+      ).elementHandles();
       const findings: Finding[] = [];
       let tested = 0;
-      for (let index = 0; index < Math.min(total, 6); index += 1) {
-        const trigger = scope.locator(triggerSelector).nth(index);
-        const menuHandle = await trigger.evaluateHandle((el) => {
-          const id = el.getAttribute("aria-controls");
-          return (
-            (id ? document.getElementById(id) : null) ??
-            el.parentElement?.querySelector<HTMLElement>(
-              "[role=menu], [role=listbox], [popover]",
-            ) ??
-            null
+      let candidates = 0;
+      for (const trigger of triggers) {
+        const target = await trigger.evaluate((button) => {
+          if (!(button instanceof Element) || !button.isConnected || !button.checkVisibility()) return null;
+          const id = button.getAttribute("aria-controls");
+          const menu = id ? document.getElementById(id) : null;
+          const announced = /^(true|menu|listbox|tree|grid)$/.test(
+            button.getAttribute("aria-haspopup") ?? "",
           );
+          if (!announced && !menu?.matches('[role="menu"], [role="listbox"], [popover]'))
+            return null;
+          const container = menu ?? (!id && button.parentElement?.querySelector(
+            '[role="menu"], [role="listbox"], [popover]',
+          ));
+          return { id, alreadyOpen: !!container && container.checkVisibility({ visibilityProperty: true }) };
         });
-        try {
-          await trigger.click({ timeout: 1500 });
-        } catch {
-          continue;
+        if (!target) continue;
+        if (candidates >= 6) break;
+        const index = candidates++;
+        const { alreadyOpen, id } = target;
+        if (!alreadyOpen) {
+          try {
+            await trigger.click({ timeout: 1500 });
+            await quiet(page, 500, 80);
+          } catch {
+            continue;
+          }
         }
-        const element = menuHandle.asElement();
+        // Resolve the associated popup after activation. Portals can mount outside
+        // the scope, and an unrelated menu elsewhere is never a substitute.
+        const handle = await trigger.evaluateHandle((button, id) =>
+          id ? document.getElementById(id) :
+          button.parentElement?.querySelector('[role="menu"], [role="listbox"], [popover]') ?? null,
+          id,
+        );
+        const element = handle.asElement();
         if (element) {
           // Chromium hit-tests rounded corners, so the 2px corner inset the catalog names would land outside any
           // menu with a border radius. The inset grows by 30% of the radius, which is where a corner curve
@@ -1287,12 +1305,12 @@ export const probes: Probe[] = [
             for (const message of outcome) findings.push({ message });
           }
         }
-        await page.keyboard.press("Escape");
+        if (!alreadyOpen) await page.keyboard.press("Escape");
       }
       if (tested === 0)
         return {
-          status: "not-applicable",
-          reason: "No menu trigger in scope opened a visible menu.",
+          status: candidates ? "not-verified" : "not-applicable",
+          reason: candidates ? "Could not observe the announced menu." : "No menu trigger in scope.",
         };
       return verdict(findings);
     },

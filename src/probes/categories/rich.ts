@@ -22,11 +22,17 @@ const notApplicable = (reason: string): ProbeResult => ({
   reason,
 });
 
-const SIZE_PATTERN = /(\d+(?:\.\d+)?)\s*(KB|MB|GB)\b/i;
+const SIZE_PATTERN = /(?<![\d,])((?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?)(?![\d,])\s*(bytes?|B|KiB|MiB|GiB|KB|MB|GB)\b/i;
 const UNIT_BYTES: Record<string, number> = {
+  B: 1,
+  BYTE: 1,
+  BYTES: 1,
   KB: 1024,
+  KIB: 1024,
   MB: 1024 * 1024,
+  MIB: 1024 * 1024,
   GB: 1024 * 1024 * 1024,
+  GIB: 1024 * 1024 * 1024,
 };
 
 const EXTENSION_MIME: Record<string, string> = {
@@ -384,15 +390,16 @@ export const probes: Probe[] = [
           findings: [
             {
               message:
-                "no size limit (a number with KB, MB or GB) in the control's label or nearby text before a file is chosen",
+                "no size limit (a number with bytes, KB, KiB, MB, MiB, GB or GiB) in the control's label or nearby text before a file is chosen",
               element: await describeElement(input),
             },
           ],
         };
       }
+      const unit = (match[2] ?? "").toUpperCase();
       const limit = Math.round(
-        Number.parseFloat(match[1] ?? "0") *
-          (UNIT_BYTES[(match[2] ?? "").toUpperCase()] ?? 1),
+        Number.parseFloat((match[1] ?? "0").replaceAll(",", "")) *
+          (UNIT_BYTES[unit] ?? 1),
       );
       // Playwright refuses in-memory file payloads over 50 MB.
       if (limit >= 50 * 1024 * 1024) {
@@ -473,14 +480,70 @@ export const probes: Probe[] = [
         "The fixed specimen has move buttons but no script behind them, so activating one never reorders the list and the live region never speaks.",
     },
     async run({ page, scope }) {
-      const moveDown = scope
+      const genericMoveDown = scope
         .getByRole("button", {
           name: /\bmove\b.*\b(down|later|lower|forward)\b|^\s*(down|↓|⬇|▼)\s*$/i,
           disabled: false,
         })
         .filter({ visible: true })
         .first();
-      const hasButton = (await moveDown.count()) > 0;
+      const selectedItem = scope
+        .locator('[aria-pressed="true"]')
+        .filter({ visible: true })
+        .first();
+      const selectedName =
+        (await selectedItem.count()) > 0
+          ? await selectedItem.evaluate((element) => {
+              const named =
+                element.getAttribute("aria-label") ??
+                element.textContent ??
+                "";
+              return named
+                .replace(/^\s*\d+[.)]?\s*/, "")
+                .replace(/\b(?:selected|active|current)\b/gi, "")
+                .replace(/\s+/g, " ")
+                .trim();
+            })
+          : "";
+      let associatedMove: Locator | null = null;
+      const selectedId =
+        (await selectedItem.count()) > 0
+          ? await selectedItem.getAttribute("id")
+          : null;
+      if (selectedId) {
+        const controls = scope
+          .locator("button[aria-controls]")
+          .filter({ visible: true });
+        for (let index = 0; index < (await controls.count()); index++) {
+          const candidate = controls.nth(index);
+          if ((await candidate.getAttribute("aria-controls")) !== selectedId)
+            continue;
+          const name =
+            (await candidate.getAttribute("aria-label")) ??
+            (await candidate.innerText());
+          if (
+            /\b(move|later|down|forward|lower)\b/i.test(name) &&
+            (!selectedName || name.toLowerCase().includes(selectedName.toLowerCase()))
+          ) {
+            associatedMove = candidate;
+            break;
+          }
+        }
+      }
+      const detachedMove = selectedName
+        ? scope
+            .getByRole("button", {
+              name: new RegExp(
+                `^\\s*Move\\s+${selectedName.replace(/[.*+?^${}()|[\\]\\]/g, "\\$&")}\\s+(?:later|down|forward|lower)\\s*$`,
+                "i",
+              ),
+              disabled: false,
+            })
+            .filter({ visible: true })
+            .first()
+        : genericMoveDown;
+      const hasButton = associatedMove !== null || (await detachedMove.count()) > 0;
+      const moveDown = associatedMove ?? (hasButton ? detachedMove : genericMoveDown);
       // Drag-only reordering shows up as the same handle or draggable marker repeated across three or more sibling
       // rows. A single slider or resize handle is not a list.
       const reorderable = await scope.evaluate((root) => {
@@ -537,6 +600,10 @@ export const probes: Probe[] = [
       const handle = keyboardHandle
         ? scope.locator("[data-loupe-handle]").first()
         : moveDown;
+      const rowAnchor =
+        !keyboardHandle && (await selectedItem.count()) > 0
+          ? selectedItem
+          : handle;
       if (!hasButton && !keyboardHandle) {
         return {
           status: "fail",
@@ -550,21 +617,31 @@ export const probes: Probe[] = [
       }
       // Marks the list that holds the row with the move-down control and returns that row's index.
       const tag = () =>
-        handle.evaluate((button) => {
+        rowAnchor.evaluate((button) => {
           for (const old of document.querySelectorAll("[data-loupe-list]"))
             old.removeAttribute("data-loupe-list");
+          for (const old of document.querySelectorAll("[data-loupe-row]"))
+            old.removeAttribute("data-loupe-row");
           const strip = (row: Element) => {
             const clone = row.cloneNode(true) as Element;
+            const item = clone.querySelector<HTMLElement>(
+              '[aria-pressed="true"], [data-chroma-module] > button',
+            );
+            const itemLabel =
+              item?.getAttribute("aria-label") ?? item?.textContent ?? "";
             for (const control of clone.querySelectorAll(
               "button, svg, [aria-hidden='true'], [role='button']",
             ))
               control.remove();
-            return (clone.textContent ?? "")
+            return (itemLabel || clone.textContent || "")
               .replace(/[⠿⋮≡☰↑↓]/g, "")
               .replace(/\s+/g, " ")
               .trim();
           };
           let row: Element | null = button.closest(
+            '[data-chroma-module], [aria-pressed="true"]',
+          );
+          if (!row) row = button.closest(
             'li, [role="listitem"], [role="row"], [role="option"], tr',
           );
           if (!row) {
@@ -583,19 +660,39 @@ export const probes: Probe[] = [
             }
           }
           if (!row?.parentElement) return null;
-          row.parentElement.setAttribute("data-loupe-list", "");
-          return [...row.parentElement.children].indexOf(row);
+          const parent = row.parentElement;
+          const siblings = [...parent.children].filter((candidate) => {
+            if (candidate.tagName !== row?.tagName) return false;
+            return (
+              candidate.hasAttribute("draggable") ||
+              candidate.hasAttribute("data-chroma-module") ||
+              candidate.querySelector(
+                'button, [role="button"], [data-loupe-handle], [aria-roledescription="sortable"]',
+              ) !== null
+            );
+          });
+          if (siblings.length < 2 || !siblings.includes(row)) return null;
+          parent.setAttribute("data-loupe-list", "");
+          siblings.forEach((candidate) =>
+            candidate.setAttribute("data-loupe-row", ""),
+          );
+          return siblings.indexOf(row);
         });
       const rowsText = () =>
         scope.locator("[data-loupe-list]").evaluate(
           (list) =>
-            [...list.children].map((row) => {
+            [...list.querySelectorAll<HTMLElement>(":scope > [data-loupe-row]")].map((row) => {
               const clone = row.cloneNode(true) as Element;
+              const item = clone.querySelector<HTMLElement>(
+                '[aria-pressed="true"], [data-chroma-module] > button',
+              );
+              const itemLabel =
+                item?.getAttribute("aria-label") ?? item?.textContent ?? "";
               for (const control of clone.querySelectorAll(
                 "button, svg, [aria-hidden='true'], [role='button']",
               ))
                 control.remove();
-              return (clone.textContent ?? "")
+              return (itemLabel || clone.textContent || "")
                 .replace(/[⠿⋮≡☰↑↓]/g, "")
                 .replace(/\s+/g, " ")
                 .trim();
@@ -622,7 +719,7 @@ export const probes: Probe[] = [
               "Could not identify the list row that holds the first move-down control.",
           };
         }
-        const reachable = await handle.evaluate(
+        const reachable = await moveDown.evaluate(
           (button) => (button as HTMLElement).tabIndex >= 0,
         );
         const before = await rowsText();
@@ -656,7 +753,7 @@ export const probes: Probe[] = [
             observer,
           };
         });
-        await handle.focus();
+        await moveDown.focus();
         if (keyboardHandle) {
           for (const key of ["Space", "ArrowDown", "Space"]) {
             await page.keyboard.press(key);
@@ -664,6 +761,8 @@ export const probes: Probe[] = [
           }
         } else await page.keyboard.press("Enter");
         await settle(page, 300);
+        // Re-tag after activation because a reactive list may recreate every tile and discard probe markers.
+        await tag();
         const after = await rowsText().catch(() => null);
         if (after === null) {
           return {
@@ -717,9 +816,10 @@ export const probes: Probe[] = [
         await scope
           .evaluate(() => {
             for (const element of document.querySelectorAll(
-              "[data-loupe-list], [data-loupe-handle]",
+              "[data-loupe-list], [data-loupe-row], [data-loupe-handle]",
             )) {
               element.removeAttribute("data-loupe-list");
+              element.removeAttribute("data-loupe-row");
               element.removeAttribute("data-loupe-handle");
             }
           })

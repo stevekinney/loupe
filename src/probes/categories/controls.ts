@@ -144,6 +144,7 @@ export const probes: Probe[] = [
               })
               .join(";");
           return {
+            slider: target.getAttribute("role") === "slider",
             cursor: getComputedStyle(target).cursor,
             snapshot: snapshot(),
           };
@@ -154,7 +155,8 @@ export const probes: Probe[] = [
           (element) =>
             `${element.tagName.toLowerCase()}${element.getAttribute("role") ? `[role=${element.getAttribute("role")}]` : ""} "${(element.textContent ?? "").trim().slice(0, 30)}"`,
         );
-        if (rest.cursor !== "pointer")
+        const dragCursor = rest.slider && /^(?:ns-resize|ew-resize|grab|grabbing)$/.test(rest.cursor);
+        if (rest.cursor !== "pointer" && !dragCursor)
           findings.push({
             message: `computed cursor "${rest.cursor}" is not "pointer"`,
             element: label,
