@@ -196,14 +196,19 @@ const probeList: Probe[] = [
             // Chromium resolves lengths to pixels but keeps percentages relative to
             // the mask box. A transparent interval may return to opaque before the line.
             let fade = 0;
-            if (vertical) {
-              const height = ancestor.clientHeight;
+            const fullBox = (style.maskSize === "auto" || style.maskSize === "100% 100%") &&
+              style.maskPosition === "0% 0%" && style.maskOrigin === "border-box" &&
+              style.maskClip === "border-box" && style.maskMode !== "luminance";
+            if (vertical && !fullBox) unknownMask = true;
+            if (vertical && fullBox) {
+              // The gradient fills the border box. Overflow clips at the client box.
+              const height = rect.height / scale;
               const stops = mask.slice(mask.indexOf("(") + 1, -1).split(/,\s*(?![^(]*\))/);
               if (direction) stops.shift();
               // The first and last stop colors extend to the edges of the box.
               const covered = (from: number, to: number) => {
-                const start = degrees === 0 ? bottom - to : top + from;
-                const end = degrees === 0 ? bottom - from : top + to;
+                const start = degrees === 0 ? rect.bottom - to : rect.top + from;
+                const end = degrees === 0 ? rect.bottom - from : rect.top + to;
                 if (Math.min(line.bottom, end) <= Math.max(line.top, start) + 1) return false;
                 fade = bottom - start;
                 return true;
@@ -234,7 +239,7 @@ const probeList: Probe[] = [
         return { findings, seen, unknownMask };
       });
       if (out.findings.length) return verdict(out.findings);
-      if (out.unknownMask) return { status: "not-verified", reason: "Could not resolve the output mask stops." };
+      if (out.unknownMask) return { status: "not-verified", reason: "Could not resolve the output mask geometry or stops." };
       return out.seen ? { status: "pass" } : { status: "not-applicable", reason: "No visible first output line in a clipped or scrollable region." };
     },
   },

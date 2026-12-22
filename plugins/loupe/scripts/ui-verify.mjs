@@ -21232,14 +21232,17 @@ var probeList3 = [
             const degrees = (angle % 360 + 360) % 360;
             const vertical = mask.startsWith("linear-gradient(") && (degrees === 0 || degrees === 180) && !/\)\s*,\s*(?:[\w-]*gradient|url|image-set)\(/i.test(mask);
             let fade = 0;
-            if (vertical) {
-              const height = ancestor.clientHeight;
+            const fullBox = (style.maskSize === "auto" || style.maskSize === "100% 100%") && style.maskPosition === "0% 0%" && style.maskOrigin === "border-box" && style.maskClip === "border-box" && style.maskMode !== "luminance";
+            if (vertical && !fullBox)
+              unknownMask = true;
+            if (vertical && fullBox) {
+              const height = rect.height / scale;
               const stops = mask.slice(mask.indexOf("(") + 1, -1).split(/,\s*(?![^(]*\))/);
               if (direction)
                 stops.shift();
               const covered = (from, to) => {
-                const start = degrees === 0 ? bottom - to : top + from;
-                const end = degrees === 0 ? bottom - from : top + to;
+                const start = degrees === 0 ? rect.bottom - to : rect.top + from;
+                const end = degrees === 0 ? rect.bottom - from : rect.top + to;
                 if (Math.min(line.bottom, end) <= Math.max(line.top, start) + 1)
                   return false;
                 fade = bottom - start;
@@ -21279,7 +21282,7 @@ var probeList3 = [
       if (out.findings.length)
         return verdict11(out.findings);
       if (out.unknownMask)
-        return { status: "not-verified", reason: "Could not resolve the output mask stops." };
+        return { status: "not-verified", reason: "Could not resolve the output mask geometry or stops." };
       return out.seen ? { status: "pass" } : { status: "not-applicable", reason: "No visible first output line in a clipped or scrollable region." };
     }
   },
