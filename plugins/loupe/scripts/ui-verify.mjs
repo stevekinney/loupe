@@ -9585,8 +9585,10 @@ var probes4 = [
         let seen = 0;
         let unknownPaint = false;
         const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
-        if (!canvas)
+        const strokes = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+        if (!canvas || !strokes)
           return { findings, seen, unknownPaint: true };
+        strokes.canvas.width = strokes.canvas.height = canvas.canvas.width = canvas.canvas.height = 1;
         const color = (value) => {
           canvas.clearRect(0, 0, 1, 1);
           canvas.fillStyle = "transparent";
@@ -9629,12 +9631,17 @@ var probes4 = [
           return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
         };
         const shadowEdge = (element) => {
+          strokes.clearRect(0, 0, 1, 1);
+          strokes.globalCompositeOperation = "destination-over";
           for (const layer of ["::after", "::before", null]) {
             const style = getComputedStyle(element, layer);
             if (!style.boxShadow.includes("inset"))
               continue;
             if (layer && (style.content === "none" || style.content === "normal" || style.display === "none" || style.visibility !== "visible" || Number(style.opacity) === 0 || style.position !== "absolute" || [style.left, style.right, style.top, style.bottom].some((edge) => !Number.isFinite(parseFloat(edge)) || Math.abs(parseFloat(edge)) > 2)))
               continue;
+            canvas.save();
+            canvas.clearRect(0, 0, 1, 1);
+            canvas.globalCompositeOperation = "destination-over";
             for (const shadow of style.boxShadow.split(/,\s*(?![^(]*\))/)) {
               if (!shadow.includes("inset"))
                 continue;
@@ -9644,13 +9651,15 @@ var probes4 = [
               const lengths = shadow.replace(match[0], "").match(/-?[\d.]+px/g)?.map(parseFloat) ?? [];
               if (lengths.length < 4 || lengths[0] !== 0 || lengths[1] !== 0 || lengths[2] !== 0 || (lengths[3] ?? 0) < 1)
                 continue;
-              const ink = color(match[0]);
-              ink[3] = (ink[3] ?? 0) * (layer ? Number(style.opacity) : 1);
-              if (ink[3] > 0)
-                return ink;
+              canvas.fillStyle = match[0];
+              canvas.fillRect(0, 0, 1, 1);
             }
+            canvas.restore();
+            strokes.globalAlpha = layer ? Number(style.opacity) : 1;
+            strokes.drawImage(canvas.canvas, 0, 0);
           }
-          return null;
+          const ink = [...strokes.getImageData(0, 0, 1, 1).data];
+          return ink[3] ? ink : null;
         };
         const hasEdge = (element) => {
           const style = getComputedStyle(element);
@@ -9668,7 +9677,9 @@ var probes4 = [
         for (const pre of root.matches("pre") ? [root] : root.querySelectorAll("pre")) {
           if (!pre.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || !pre.textContent?.trim())
             continue;
-          let panel = pre;
+          const child = pre.querySelector(":scope > code:only-child");
+          const surface = child && child.textContent?.trim() === pre.textContent?.trim() && child.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && ["block", "flow-root", "grid", "flex"].includes(getComputedStyle(child).display) && (getComputedStyle(child).backgroundImage !== "none" || color(getComputedStyle(child).backgroundColor)[3] !== 0 || hasEdge(child)) ? child : pre;
+          let panel = surface;
           while (panel.parentElement && panel.parentElement !== document.body && getComputedStyle(panel).backgroundImage === "none" && color(getComputedStyle(panel).backgroundColor)[3] === 0 && !hasEdge(panel) && owns(panel.parentElement, panel, pre))
             panel = panel.parentElement;
           if (!panel.parentElement)
@@ -9699,7 +9710,7 @@ var probes4 = [
           if (box.width <= 1 || box.height <= 1)
             continue;
           const outside = backdrop(panel.parentElement);
-          const inside = backdrop(pre);
+          const inside = backdrop(surface);
           if (!inside || !outside) {
             unknownPaint = true;
             continue;

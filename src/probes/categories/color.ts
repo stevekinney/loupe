@@ -283,7 +283,9 @@ export const probes: Probe[] = [
         let seen = 0;
         let unknownPaint = false;
         const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
-        if (!canvas) return { findings, seen, unknownPaint: true };
+        const strokes = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+        if (!canvas || !strokes) return { findings, seen, unknownPaint: true };
+        strokes.canvas.width = strokes.canvas.height = canvas.canvas.width = canvas.canvas.height = 1;
         const color = (value: string) => {
           canvas.clearRect(0, 0, 1, 1);
           canvas.fillStyle = "transparent";
@@ -331,6 +333,8 @@ export const probes: Probe[] = [
         const shadowEdge = (element: Element): number[] | null => {
           // Check the same continuous stroke whether the box or a full-size
           // pseudo-element paints it. Ancestor opacity is applied by backdrop.
+          strokes.clearRect(0, 0, 1, 1);
+          strokes.globalCompositeOperation = "destination-over";
           for (const layer of ["::after", "::before", null]) {
             const style = getComputedStyle(element, layer);
             if (!style.boxShadow.includes("inset")) continue;
@@ -338,18 +342,24 @@ export const probes: Probe[] = [
               style.display === "none" || style.visibility !== "visible" ||
               Number(style.opacity) === 0 || style.position !== "absolute" ||
               [style.left, style.right, style.top, style.bottom].some((edge) => !Number.isFinite(parseFloat(edge)) || Math.abs(parseFloat(edge)) > 2))) continue;
+            canvas.save();
+            canvas.clearRect(0, 0, 1, 1);
+            canvas.globalCompositeOperation = "destination-over";
             for (const shadow of style.boxShadow.split(/,\s*(?![^(]*\))/)) {
               if (!shadow.includes("inset")) continue;
               const match = shadow.match(/(?:rgba?|color|oklch|oklab|lab|lch|hsl|hwb)\([^)]*\)/i);
               if (!match) continue;
               const lengths = shadow.replace(match[0], "").match(/-?[\d.]+px/g)?.map(parseFloat) ?? [];
               if (lengths.length < 4 || lengths[0] !== 0 || lengths[1] !== 0 || lengths[2] !== 0 || (lengths[3] ?? 0) < 1) continue;
-              const ink = color(match[0]);
-              ink[3] = (ink[3] ?? 0) * (layer ? Number(style.opacity) : 1);
-              if (ink[3] > 0) return ink;
+              canvas.fillStyle = match[0];
+              canvas.fillRect(0, 0, 1, 1);
             }
+            canvas.restore();
+            strokes.globalAlpha = layer ? Number(style.opacity) : 1;
+            strokes.drawImage(canvas.canvas, 0, 0);
           }
-          return null;
+          const ink = [...strokes.getImageData(0, 0, 1, 1).data];
+          return ink[3] ? ink : null;
         };
         const hasEdge = (element: Element) => {
           const style = getComputedStyle(element);
@@ -367,7 +377,15 @@ export const probes: Probe[] = [
         // Scope selects the code. Its painted frame and backdrop can be outside it.
         for (const pre of root.matches("pre") ? [root] : root.querySelectorAll("pre")) {
           if (!pre.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || !pre.textContent?.trim()) continue;
-          let panel: Element = pre;
+          // Only a block containing the whole sample can own the output surface.
+          // Inline syntax highlighting is part of its content.
+          const child = pre.querySelector(":scope > code:only-child");
+          const surface = child && child.textContent?.trim() === pre.textContent?.trim() &&
+            child.checkVisibility({ visibilityProperty: true, opacityProperty: true }) &&
+            ["block", "flow-root", "grid", "flex"].includes(getComputedStyle(child).display) &&
+            (getComputedStyle(child).backgroundImage !== "none" || color(getComputedStyle(child).backgroundColor)[3] !== 0 || hasEdge(child))
+            ? child : pre;
+          let panel: Element = surface;
           while (panel.parentElement && panel.parentElement !== document.body && getComputedStyle(panel).backgroundImage === "none" && color(getComputedStyle(panel).backgroundColor)[3] === 0 && !hasEdge(panel) && owns(panel.parentElement, panel, pre)) panel = panel.parentElement;
           if (!panel.parentElement) continue;
           if (getComputedStyle(panel).backgroundImage === "none" && color(getComputedStyle(panel).backgroundColor)[3] === 0 && !hasEdge(panel)) continue;
@@ -387,7 +405,7 @@ export const probes: Probe[] = [
           const box = panel.getBoundingClientRect();
           if (box.width <= 1 || box.height <= 1) continue;
           const outside = backdrop(panel.parentElement);
-          const inside = backdrop(pre);
+          const inside = backdrop(surface);
           if (!inside || !outside) { unknownPaint = true; continue; }
           const style = getComputedStyle(panel);
           const border = ["Top", "Right", "Bottom", "Left"].map((side) => {
