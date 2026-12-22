@@ -1283,6 +1283,35 @@ export const probes: Probe[] = [
           let box: Element = field;
           let ratios = edges(box, backdrop(box.parentElement));
           const fieldRect = field.getBoundingClientRect();
+          const spinFrame = (wrapper: Element, rect: DOMRect) => {
+            if (!field.matches('input[type="number"], [role="spinbutton"]') ||
+                Math.abs(rect.top - fieldRect.top) > 2 || Math.abs(rect.bottom - fieldRect.bottom) > 2)
+              return false;
+            const buttons = [...wrapper.querySelectorAll<HTMLElement>('button, [role="button"]')]
+              .filter(shown).map(button => button.getBoundingClientRect()).sort((a, b) => a.left - b.left);
+            if (buttons.length !== 2) return false;
+            const [first, last] = buttons as [DOMRect, DOMRect];
+            if (Math.abs(first.right - last.left) > 2 ||
+                buttons.some(b => b.top < rect.top || b.bottom > rect.bottom)) return false;
+            // A unit suffix may fill the space between the input and its two steppers.
+            return (Math.abs(fieldRect.left - rect.left) <= 2 && fieldRect.right <= first.left &&
+                Math.abs(last.right - rect.right) <= 2) ||
+              (Math.abs(fieldRect.right - rect.right) <= 2 && last.right <= fieldRect.left &&
+                Math.abs(first.left - rect.left) <= 2);
+          };
+          // Plain text editors can stack a transparent textarea over syntax highlighting.
+          // Traversing coincident layers does not leave the editor's footprint.
+          if (field.matches("textarea")) {
+            while (box.parentElement && box.parentElement !== root) {
+              const wrapper = box.parentElement;
+              const rect = wrapper.getBoundingClientRect();
+              if (rect.left !== fieldRect.left || rect.top !== fieldRect.top ||
+                  rect.right !== fieldRect.right || rect.bottom !== fieldRect.bottom ||
+                  wrapper.querySelectorAll(fieldSelector).length !== 1) break;
+              box = wrapper;
+              ratios.push(...edges(box, backdrop(box.parentElement)));
+            }
+          }
           const nestedEditor = field.matches('[role="textbox"]');
           for (let depth = 0; Math.max(0, ...ratios) < 3 && depth < (nestedEditor ? 6 : 3); depth++) {
             const wrapper: Element | null = box.parentElement;
@@ -1291,7 +1320,7 @@ export const probes: Probe[] = [
             if (
               wrapper.querySelectorAll(fieldSelector).length !== 1 ||
               (!nestedEditor && rect.height > fieldRect.height + 24) ||
-              (!nestedEditor && rect.width > fieldRect.width * 2) ||
+              (!nestedEditor && rect.width > fieldRect.width * 2 && !spinFrame(wrapper, rect)) ||
               (nestedEditor && (rect.width > innerWidth || rect.height > innerHeight))
             )
               break;
