@@ -170,12 +170,15 @@ const probeList: Probe[] = [
             // Only a line that actually intersects this viewport is measured: scrolled-away content is normal.
             if (line.bottom <= top || line.top >= bottom) { offscreen = true; break; }
             const mask = style.maskImage;
-            const end = mask.match(/calc\(100% - ([\d.]+)px\)\s*,\s*(?:transparent|rgba\([^)]*,\s*0\))/i);
+            // CSS's omitted direction means downward. Do not interpret a horizontal, angled,
+            // upward, radial, or layered mask as the transcript's bottom fade.
+            const downward = /^linear-gradient\(\s*(?:to bottom\s*,|(?!(?:to\s|[-+\d.]+(?:deg|rad|grad|turn)\b)))/i.test(mask) && !/\)\s*,\s*(?:linear|radial|conic)-gradient\(/i.test(mask);
+            const end = downward ? mask.match(/calc\(100% - ([\d.]+)px\)\s*,\s*(?:transparent|rgba\([^)]*,\s*0\))/i) : null;
             const fade = end ? Number(end[1]) : 0;
             if (!fade && ancestor.scrollTop > 0) { offscreen = true; break; }
             measured = true;
-            if (line.bottom > bottom + 1 || (fade > 0 && line.bottom > bottom - fade + 1)) {
-              pending.push({ element: "pre", message: `first output line ends at ${line.bottom.toFixed(1)}px; visible edge ${bottom.toFixed(1)}px and bottom fade begins at ${(bottom - fade).toFixed(1)}px` });
+            if (line.top < top - 1 || line.bottom > bottom + 1 || (fade > 0 && line.bottom > bottom - fade + 1)) {
+              pending.push({ element: "pre", message: `first output line spans ${line.top.toFixed(1)}–${line.bottom.toFixed(1)}px; visible region ${top.toFixed(1)}–${bottom.toFixed(1)}px and bottom fade begins at ${(bottom - fade).toFixed(1)}px` });
             }
           }
           if (!offscreen && measured) { seen++; findings.push(...pending); }

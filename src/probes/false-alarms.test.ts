@@ -95,6 +95,12 @@ test("UI-301 measures a disclosure's own masked output viewport", async () => {
   expect((await runProbe(output(0), false, "UI-301")).status).toBe("pass");
   const nested = `<button aria-expanded="true" aria-controls="outer">Output</button><div id="outer" style="height:60px;overflow:auto;mask-image:linear-gradient(black calc(100% - 24px),transparent)"><div style="height:45px"></div><pre style="margin:0;height:30px;overflow:auto;mask-image:linear-gradient(black calc(100% - 4px),transparent)">output</pre></div>`;
   expect((await runProbe(nested, false, "UI-301")).status).toBe("fail");
+  const gradient = (mask: string) => `<button aria-expanded="true" aria-controls="frame">Output</button><div id="frame" style="height:60px;overflow:hidden;mask-image:${mask}"><div style="height:40px"></div><pre style="margin:0">output</pre></div>`;
+  for (const mask of ["linear-gradient(to right, black calc(100% - 24px), transparent)", "linear-gradient(45deg, black calc(100% - 24px), transparent)", "linear-gradient(to top, black calc(100% - 24px), transparent)", "radial-gradient(black calc(100% - 24px), transparent)"])
+    expect((await runProbe(gradient(mask), false, "UI-301")).status).toBe("pass");
+  expect((await runProbe(gradient("linear-gradient(to bottom, black 0px, transparent 0px, black 16px, black calc(100% - 24px), transparent)"), false, "UI-301")).status).toBe("fail");
+  const clippedTop = `<button aria-expanded="true" aria-controls="frame">Output</button><div id="frame" style="height:60px;overflow:hidden"><pre style="margin:-6px 0 0">output</pre></div>`;
+  expect((await runProbe(clippedTop, false, "UI-301")).status).toBe("fail");
 });
 
 test("UI-301 finds a first line under a mask without moving the scroll position", async () => {
