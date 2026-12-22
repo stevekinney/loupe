@@ -3049,8 +3049,8 @@
     "fix": "Join the number and unit with a non-breaking space, or wrap the pair in white-space: nowrap.",
     "detection": {
       "tier": "dom",
-      "check": "At viewport widths of 320px and 200% text zoom, find text nodes matching a number (or a clock time such as 9:00), whitespace and a unit word (including AM and PM), and use `Range.getClientRects` on the last character of the number and the first character of the unit. Fail each pair whose rects sit on different lines.",
-      "threshold": "For every number-unit pair, the tops of the two character rects differ by less than half the line height (same line) at 320 CSS px width; a pair joined by U+00A0 or inside `white-space: nowrap` cannot fail.",
+      "check": "At the captured width and at 320 CSS pixels with normal and doubled text, find a number or clock time followed by whitespace and a unit, including h, d, AM and PM, and use `Range.getClientRects` on the last character of the number and the first character of the unit. Fail each pair whose rects sit on different lines.",
+      "threshold": "For every number-unit pair, the tops of both character rects differ by less than half a line height at each measured size. A pair joined by U+00A0 or inside `white-space: nowrap` cannot fail.",
       "question": null,
       "alternatives": []
     }

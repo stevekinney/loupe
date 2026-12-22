@@ -1295,6 +1295,22 @@ test("UI-206 fails a clock time whose AM or PM breaks onto the next line", async
   }
 });
 
+test("UI-206 reads short hour and day units without matching prefixes of other words", async () => {
+  for (const unit of ["h", "d"]) {
+    expect((await runProbe(narrowTime("1204 " + unit, 40), false, "UI-206")).status).toBe("fail");
+    expect((await runProbe(narrowTime("1204&nbsp;" + unit, 40), false, "UI-206")).status).toBe("pass");
+  }
+  expect((await runProbe(narrowTime("12 hosts, 10 disks", 20), false, "UI-206")).status).toBe("not-applicable");
+});
+
+test("UI-206 checks the captured width even when a narrower layout keeps the pair together", async () => {
+  await using page = await browser.newPage({ viewport: { width: 375, height: 800 } });
+  await page.setContent(narrowTime("120 minutes", 40) + "<style>@media(max-width:320px){p{white-space:nowrap}}</style>");
+  const result = await selectProbes("UI-206")[0]!.run({ page, scope: page.locator("body"), mode: "page" });
+  expect(page.viewportSize()).toEqual({ width: 375, height: 800 });
+  expect(result.status).toBe("fail");
+});
+
 test("UI-206 passes a clock time kept on one line", async () => {
   const cases: [string, number][] = [
     ["9:00&nbsp;AM", 20],
