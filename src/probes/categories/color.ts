@@ -660,9 +660,16 @@ export const probes: Probe[] = [
             )
               continue;
             if (!element.checkVisibility()) continue;
-            const own = parse(getComputedStyle(element).backgroundColor);
+            const style = getComputedStyle(element);
+            const box = element.getBoundingClientRect();
+            const radius = style.borderTopLeftRadius;
+            const round = radius.endsWith("%") ? parseFloat(radius) >= 50 : parseFloat(radius) >= Math.min(box.width, box.height) / 2;
+            const marker = element.matches('span[aria-hidden="true"]') && !element.childNodes.length && round && box.width > 0 && box.height > 0 &&
+              !element.closest('button, a[href], input, select, textarea, [role="button"], [tabindex]');
+            const own = parse(style.backgroundColor);
             if (!own || own.alpha < 0.99) continue;
             seen++;
+            if (marker) continue;
             if (own.luminance < 0.5) continue;
             const surround = opaqueSurface(element.parentElement);
             if (surround !== null && surround < 0.18) {

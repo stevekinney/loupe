@@ -64,6 +64,24 @@ async function runProbe(html: string, submitFirst: boolean, id = "UI-050", scope
 
 const insetList = (rows: string) => `<!doctype html><ul style="margin:0;padding:0;list-style:none">${rows}</ul>`;
 
+test("UI-024 counts rendered text but excludes clipped and invisible ancestors", async () => {
+  const base = Array.from({ length: 6 }, (_, index) => `<span style="font-size:${12 + index}px">Visible</span>`).join("");
+  const hidden = '<span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);font-size:30px">Hidden</span>';
+  expect((await runProbe(base + hidden, false, "UI-024")).status).toBe("pass");
+  expect((await runProbe(base + '<span style="opacity:0"><span style="font-size:30px">Hidden</span></span>', false, "UI-024")).status).toBe("pass");
+  expect((await runProbe(base + '<span aria-hidden="true" style="display:contents;font-size:30px">Visible</span>', false, "UI-024")).status).toBe("fail");
+  expect((await runProbe(base + '<span style="font-size:30px">Visible</span>', false, "UI-024")).status).toBe("fail");
+});
+
+test("UI-038 distinguishes decorative status markers from widgets", async () => {
+  const frame = (content: string) => `<main style="background:#111;padding:20px">${content}</main>`;
+  const style = 'style="display:inline-block;width:12px;height:12px;border-radius:50%;background:white"';
+  expect((await runProbe(frame(`<span aria-hidden="true" ${style}></span>`), false, "UI-038")).status).toBe("pass");
+  expect((await runProbe(frame(`<span ${style}></span>`), false, "UI-038")).status).toBe("fail");
+  expect((await runProbe(frame(`<button><span aria-hidden="true" ${style}></span></button>`), false, "UI-038")).status).toBe("fail");
+  expect((await runProbe(frame(`<span aria-hidden="true" ${style}>Text</span>`), false, "UI-038")).status).toBe("fail");
+});
+
 test("UI-125 measures coarse pointer styles and restores pointer state", async () => {
   for (const hasTouch of [false, true]) {
     const context = await browser.newContext({ hasTouch });

@@ -469,10 +469,31 @@ export const probes: Probe[] = [
       const out = await scope.evaluate((root) => {
         const findings: { message: string; element: string }[] = [];
         let seen = 0;
-        const shown = (element: Element) =>
-          getComputedStyle(element).visibility !== "hidden" &&
-          (getComputedStyle(element).display === "contents" ||
-            element.getClientRects().length > 0);
+        const shown = (element: Element) => {
+          for (const node of element.childNodes) {
+            if (node.nodeType !== Node.TEXT_NODE || !node.textContent?.trim()) continue;
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            for (const rect of range.getClientRects()) {
+              let left = rect.left, right = rect.right, top = rect.top, bottom = rect.bottom;
+              for (let ancestor: Element | null = element; ancestor; ancestor = ancestor.parentElement) {
+                const style = getComputedStyle(ancestor);
+                if (style.display === "none" || style.visibility !== "visible" || Number(style.opacity) === 0) { right = left; break; }
+                if (style.display === "contents") continue;
+                const box = ancestor.getBoundingClientRect();
+                if (["hidden", "clip", "auto", "scroll"].includes(style.overflowX)) { left = Math.max(left, box.left + ancestor.clientLeft); right = Math.min(right, box.left + ancestor.clientLeft + ancestor.clientWidth); }
+                if (["hidden", "clip", "auto", "scroll"].includes(style.overflowY)) { top = Math.max(top, box.top + ancestor.clientTop); bottom = Math.min(bottom, box.top + ancestor.clientTop + ancestor.clientHeight); }
+                if ((style.position === "absolute" || style.position === "fixed") && style.clip.startsWith("rect(")) {
+                  const edges = style.clip.slice(5, -1).split(/[\s,]+/).map(parseFloat);
+                  if (edges.length === 4 && edges.every(Number.isFinite)) { top = Math.max(top, box.top + edges[0]!); right = Math.min(right, box.left + edges[1]!); bottom = Math.min(bottom, box.top + edges[2]!); left = Math.max(left, box.left + edges[3]!); }
+                }
+                if (/inset\(\s*(50|100)%/.test(style.clipPath)) { right = left; break; }
+              }
+              if (right - left > 1 && bottom - top > 1) return true;
+            }
+          }
+          return false;
+        };
         for (const block of root.querySelectorAll<HTMLElement>(
           "p, li, blockquote, dd, div, td",
         )) {
