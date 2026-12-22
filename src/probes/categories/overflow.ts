@@ -136,6 +136,114 @@ const fixtureViewportReason =
 
 const probeList: Probe[] = [
   {
+    id: "UI-301",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const out = await scope.evaluate((root) => {
+        const findings: { message: string; element: string }[] = [];
+        let seen = 0;
+        let unknownMask = false;
+        const panels = new Set<Element>();
+        for (const control of document.querySelectorAll('[aria-expanded="true"][aria-controls]')) {
+          for (const id of (control.getAttribute("aria-controls") ?? "").split(/\s+/)) {
+            const panel = id && document.getElementById(id);
+            if (panel) panels.add(panel);
+          }
+        }
+        for (const pre of root.matches("pre") ? [root] : root.querySelectorAll("pre")) {
+          if (!pre.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+          let disclosure: Element | null = pre;
+          while (disclosure && !disclosure.matches("details[open]") && !panels.has(disclosure)) disclosure = disclosure.parentElement;
+          if (!disclosure) continue;
+          const walker = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT);
+          let line: DOMRect | undefined;
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            if (!node.textContent?.trim()) continue;
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            line = [...range.getClientRects()].find((rect) => rect.width > 0 && rect.height > 0);
+            if (line) break;
+          }
+          if (!line) continue;
+          let measured = false;
+          let offscreen = false;
+          const pending: { message: string; element: string }[] = [];
+          // Scope selects the output. The visible part still depends on the boxes around it.
+          for (let ancestor: Element | null = pre; ancestor; ancestor = ancestor.parentElement) {
+            const style = getComputedStyle(ancestor);
+            if (!["auto", "scroll", "hidden", "clip"].includes(style.overflowY) && style.maskImage === "none") continue;
+            const rect = ancestor.getBoundingClientRect();
+            const drawn = ancestor instanceof HTMLElement && ancestor.offsetHeight ? rect.height / ancestor.offsetHeight : 1;
+            const scale = Math.abs(drawn - 1) < 0.01 ? 1 : drawn;
+            const top = rect.top + ancestor.clientTop * scale, bottom = top + ancestor.clientHeight * scale;
+            // Content outside a scrollable history can be read by scrolling. An initial
+            // line wholly outside a fixed clip, however, can never be reached that way.
+            if (disclosure.contains(ancestor) && ancestor.scrollTop > 0) { offscreen = true; break; }
+            if (line.bottom <= top || line.top >= bottom) {
+              const fixedClip = style.overflowY === "hidden" || style.overflowY === "clip";
+              if (!fixedClip || ancestor.scrollTop !== 0) { offscreen = true; break; }
+            }
+            const mask = style.maskImage;
+            // Project both CSS directions onto the same vertical viewport. A stop
+            // measured from the bottom is equivalent to its reverse from the top.
+            const direction = /^linear-gradient\((to [\w ]+|[-+\d.]+(?:deg|rad|grad|turn))\s*,/i.exec(mask)?.[1];
+            const angle = !direction || direction === "to bottom" ? 180 : direction === "to top" ? 0
+              : parseFloat(direction) * (direction.endsWith("turn") ? 360 : direction.endsWith("grad") ? 0.9 : direction.endsWith("rad") ? 180 / Math.PI : 1);
+            const degrees = ((angle % 360) + 360) % 360;
+            const vertical = mask.startsWith("linear-gradient(") && (degrees === 0 || degrees === 180) &&
+              !/\)\s*,\s*(?:[\w-]*gradient|url|image-set)\(/i.test(mask);
+            // Chromium resolves lengths to pixels but keeps percentages relative to
+            // the mask box. A transparent interval may return to opaque before the line.
+            let fade = 0;
+            const fullBox = (style.maskSize === "auto" || style.maskSize === "100% 100%") &&
+              style.maskPosition === "0% 0%" && style.maskOrigin === "border-box" &&
+              style.maskClip === "border-box" && style.maskMode !== "luminance";
+            if (vertical && !fullBox) unknownMask = true;
+            if (vertical && fullBox) {
+              // The gradient fills the border box. Overflow clips at the client box.
+              const height = rect.height / scale;
+              const stops = mask.slice(mask.indexOf("(") + 1, -1).split(/,\s*(?![^(]*\))/);
+              if (direction) stops.shift();
+              // The first and last stop colors extend to the edges of the box.
+              const covered = (from: number, to: number) => {
+                const start = degrees === 0 ? rect.bottom - to : rect.top + from;
+                const end = degrees === 0 ? rect.bottom - from : rect.top + to;
+                if (Math.min(line.bottom, end) <= Math.max(line.top, start) + 1) return false;
+                fade = bottom - start;
+                return true;
+              };
+              let previous: { y: number; translucent: boolean } | undefined;
+              for (const [index, stop] of stops.entries()) {
+                const match = /^rgba?\([^)]+\)(?: (.+))?$/.exec(stop);
+                const position = match?.[1] ?? (index === 0 ? "0%" : index === stops.length - 1 ? "100%" : "");
+                const calc = /^calc\(([-\d.]+)% ([+-]) ([\d.]+)px\)$/.exec(position);
+                const offset = calc ? Number(calc[1]) * height / 100 + (calc[2] === "-" ? -1 : 1) * Number(calc[3])
+                  : /^[-\d.]+%$/.test(position) ? parseFloat(position) * height / 100
+                  : /^[-\d.]+px$/.test(position) ? parseFloat(position) : NaN;
+                if (!match || !Number.isFinite(offset)) { unknownMask = true; break; }
+                const y = Math.max(previous?.y ?? -Infinity, offset * scale);
+                const translucent = stop.startsWith("rgba(");
+                if ((previous?.translucent || translucent) && covered(previous?.y ?? 0, y)) break;
+                previous = { y, translucent };
+                if (index === stops.length - 1 && translucent) covered(y, height * scale);
+              }
+            }
+            measured = true;
+            if (line.top < top - 1 || line.bottom > bottom + 1 || (fade > 0 && line.bottom > bottom - fade + 1)) {
+              pending.push({ element: "pre", message: `first output line spans ${line.top.toFixed(1)}–${line.bottom.toFixed(1)}px; visible region ${top.toFixed(1)}–${bottom.toFixed(1)}px and bottom fade begins at ${(bottom - fade).toFixed(1)}px` });
+            }
+          }
+          if (!offscreen && measured) { seen++; findings.push(...pending); }
+        }
+        return { findings, seen, unknownMask };
+      });
+      if (out.findings.length) return verdict(out.findings);
+      if (out.unknownMask) return { status: "not-verified", reason: "Could not resolve the output mask geometry or stops." };
+      return out.seen ? { status: "pass" } : { status: "not-applicable", reason: "No visible first output line in a clipped or scrollable region." };
+    },
+  },
+  {
     id: "UI-001",
     tier: "dom",
     calibration: { representable: true },

@@ -12,7 +12,7 @@ An agent that builds an interface fails in three ways. It writes a known defect,
 
 ```mermaid
 flowchart TD
-  catalog[Catalog: 295 defects] --> generator[Generator]
+  catalog[Defect catalog] --> generator[Generator]
   generator --> cards[Rule cards]
   generator --> specimens[Specimen page]
   generator --> catalogPage[CATALOG.md]
@@ -31,7 +31,7 @@ flowchart TD
 
 ## The catalog
 
-`src/catalog/defects.json` is the single source for every rule. Each of the 295 entries has a stable ID such as `UI-034`, an area, a title, why it fails, the fix, and one check. [CATALOG.md](../CATALOG.md) shows them all with a picture of each.
+`src/catalog/defects.json` is the single source for every rule. Each entry has a stable ID such as `UI-034`, an area, a title, why it fails, the fix, and one check. [CATALOG.md](../CATALOG.md) shows them all with a picture of each.
 
 A check has one of five tiers, which says how it runs:
 

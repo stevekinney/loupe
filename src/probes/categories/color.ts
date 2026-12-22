@@ -276,6 +276,179 @@ async function measureTextOverImage(
 
 export const probes: Probe[] = [
   {
+    id: "UI-300",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const out = await scope.evaluate((root) => {
+        const findings: { message: string; element: string }[] = [];
+        let seen = 0;
+        let unknownPaint = false;
+        const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+        const strokes = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+        if (!canvas || !strokes) return { findings, seen, unknownPaint: true };
+        strokes.canvas.width = strokes.canvas.height = canvas.canvas.width = canvas.canvas.height = 1;
+        const color = (value: string) => {
+          canvas.clearRect(0, 0, 1, 1);
+          canvas.fillStyle = "transparent";
+          canvas.fillStyle = value;
+          canvas.fillRect(0, 0, 1, 1);
+          return [...canvas.getImageData(0, 0, 1, 1).data];
+        };
+        // Composite from the panel out. A parent's opacity applies once to its
+        // entire painted subtree, including the foreground edge and child fills.
+        const backdrop = (node: Element | null, edge?: number[]): number[] | null => {
+          canvas.save();
+          canvas.clearRect(0, 0, 1, 1);
+          if (edge) canvas.putImageData(new ImageData(new Uint8ClampedArray(edge), 1, 1), 0, 0);
+          for (let surface = node; surface; surface = surface.parentElement) {
+            const style = getComputedStyle(surface);
+            // A background image can change every pixel. A solid foreground layer
+            // completely covering the image is the only safe color-only comparison.
+            if (style.backgroundImage !== "none" && canvas.getImageData(0, 0, 1, 1).data[3] !== 255) {
+              canvas.restore();
+              return null;
+            }
+            canvas.globalCompositeOperation = "destination-over";
+            canvas.fillStyle = style.backgroundColor;
+            canvas.fillRect(0, 0, 1, 1);
+            if (Number(style.opacity) < 1) {
+              canvas.globalCompositeOperation = "destination-in";
+              canvas.fillStyle = "rgba(0,0,0," + style.opacity + ")";
+              canvas.fillRect(0, 0, 1, 1);
+            }
+          }
+          canvas.globalCompositeOperation = "destination-over";
+          canvas.fillStyle = "white";
+          canvas.fillRect(0, 0, 1, 1);
+          canvas.restore();
+          return [...canvas.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+        };
+        const luminance = (rgb: number[]) => rgb.reduce((sum, value, index) => {
+          const channel = value / 255;
+          return sum + (index === 0 ? 0.2126 : index === 1 ? 0.7152 : 0.0722) * (channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4);
+        }, 0);
+        const contrast = (a: number[], b: number[]) => {
+          const x = luminance(a), y = luminance(b);
+          return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+        };
+        const shadowEdges = (element: Element): number[][] => {
+          // Check the same continuous stroke whether the box or a full-size
+          // pseudo-element paints it. Ancestor opacity is applied by backdrop.
+          const layers: { opacity: number; strokes: { width: number; paint: string }[] }[] = [];
+          const widths = new Set<number>();
+          for (const layer of ["::after", "::before", null]) {
+            const style = getComputedStyle(element, layer);
+            if (!style.boxShadow.includes("inset")) continue;
+            if (layer && (style.content === "none" || style.content === "normal" ||
+              style.display === "none" || style.visibility !== "visible" ||
+              Number(style.opacity) === 0 || style.position !== "absolute" ||
+              [style.left, style.right, style.top, style.bottom].some((edge) => !Number.isFinite(parseFloat(edge)) || Math.abs(parseFloat(edge)) > 2))) continue;
+            const paints: { width: number; paint: string }[] = [];
+            for (const shadow of style.boxShadow.split(/,\s*(?![^(]*\))/)) {
+              if (!shadow.includes("inset")) continue;
+              const match = shadow.match(/(?:rgba?|color|oklch|oklab|lab|lch|hsl|hwb)\([^)]*\)/i);
+              if (!match) continue;
+              const lengths = shadow.replace(match[0], "").match(/-?[\d.]+px/g)?.map(parseFloat) ?? [];
+              if (lengths.length < 4 || lengths[0] !== 0 || lengths[1] !== 0 || lengths[2] !== 0 || (lengths[3] ?? 0) < 1) continue;
+              const width = lengths[3]!;
+              if (!color(match[0])[3]) continue;
+              paints.push({ width, paint: match[0] });
+              widths.add(width);
+            }
+            if (paints.length) layers.push({ opacity: layer ? Number(style.opacity) : 1, strokes: paints });
+          }
+          // Between two spread widths the same strokes overlap. Sample each
+          // exposed band once, keeping the narrower strokes out of wider bands.
+          const bands: number[][] = [];
+          for (const width of widths) {
+            strokes.clearRect(0, 0, 1, 1);
+            strokes.globalCompositeOperation = "destination-over";
+            for (const layer of layers) {
+              canvas.save();
+              canvas.clearRect(0, 0, 1, 1);
+              canvas.globalCompositeOperation = "destination-over";
+              for (const stroke of layer.strokes) {
+                if (stroke.width < width) continue;
+                canvas.fillStyle = stroke.paint;
+                canvas.fillRect(0, 0, 1, 1);
+              }
+              canvas.restore();
+              strokes.globalAlpha = layer.opacity;
+              strokes.drawImage(canvas.canvas, 0, 0);
+            }
+            const ink = [...strokes.getImageData(0, 0, 1, 1).data];
+            if (ink[3]) bands.push(ink);
+          }
+          return bands;
+        };
+        const hasEdge = (element: Element) => {
+          const style = getComputedStyle(element);
+          const values = style as unknown as Record<string, string>;
+          return ["Top", "Right", "Bottom", "Left"].some((side) => values[`border${side}Style`] !== "none" && parseFloat(values[`border${side}Width`] ?? "0") >= 1 && (color(values[`border${side}Color`] ?? "transparent")[3] ?? 0) > 0) || shadowEdges(element).length > 0;
+        };
+        const owns = (wrapper: Element, child: Element, pre: Element) => {
+          if (wrapper.textContent?.trim() !== pre.textContent?.trim()) return false;
+          const box = wrapper.getBoundingClientRect(), inside = child.getBoundingClientRect();
+          const style = getComputedStyle(wrapper);
+          const inset = (value: string) => parseFloat(value) || 0;
+          return box.height <= inside.height + inset(style.paddingTop) + inset(style.paddingBottom) + inset(style.borderTopWidth) + inset(style.borderBottomWidth) + 2 &&
+            box.width <= inside.width + inset(style.paddingLeft) + inset(style.paddingRight) + inset(style.borderLeftWidth) + inset(style.borderRightWidth) + 2;
+        };
+        // Scope selects the code. Its painted frame and backdrop can be outside it.
+        for (const pre of root.matches("pre") ? [root] : root.querySelectorAll("pre")) {
+          if (!pre.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || !pre.textContent?.trim()) continue;
+          // Only a block containing the whole sample can own the output surface.
+          // Inline syntax highlighting is part of its content.
+          const child = pre.querySelector(":scope > code:only-child");
+          const surface = child && child.textContent?.trim() === pre.textContent?.trim() &&
+            child.checkVisibility({ visibilityProperty: true, opacityProperty: true }) &&
+            ["block", "flow-root", "grid", "flex"].includes(getComputedStyle(child).display) &&
+            (getComputedStyle(child).backgroundImage !== "none" || color(getComputedStyle(child).backgroundColor)[3] !== 0 || hasEdge(child))
+            ? child : pre;
+          let panel: Element = surface;
+          while (panel.parentElement && panel.parentElement !== document.body && getComputedStyle(panel).backgroundImage === "none" && color(getComputedStyle(panel).backgroundColor)[3] === 0 && !hasEdge(panel) && owns(panel.parentElement, panel, pre)) panel = panel.parentElement;
+          if (!panel.parentElement) continue;
+          if (getComputedStyle(panel).backgroundImage === "none" && color(getComputedStyle(panel).backgroundColor)[3] === 0 && !hasEdge(panel)) continue;
+          const initial = getComputedStyle(panel).backgroundColor;
+          for (let ancestor: Element | null = panel.parentElement; ancestor && ancestor !== document.body; ancestor = ancestor.parentElement) {
+            if (hasEdge(panel)) break;
+            if (!owns(ancestor, panel, pre)) break;
+            const fill = color(getComputedStyle(ancestor).backgroundColor);
+            if ((fill[3] ?? 0) === 0) {
+              if (hasEdge(ancestor)) { panel = ancestor; break; }
+              continue;
+            }
+            if (getComputedStyle(ancestor).backgroundColor !== initial) break;
+            panel = ancestor;
+          }
+          if (!panel.parentElement) continue;
+          const box = panel.getBoundingClientRect();
+          if (box.width <= 1 || box.height <= 1) continue;
+          const outside = backdrop(panel.parentElement);
+          const inside = backdrop(surface);
+          if (!inside || !outside) { unknownPaint = true; continue; }
+          const style = getComputedStyle(panel);
+          const border = ["Top", "Right", "Bottom", "Left"].map((side) => {
+            const values = style as unknown as Record<string, string>;
+            if (values[`border${side}Style`] === "none" || parseFloat(values[`border${side}Width`] ?? "0") < 1) return 1;
+            const edge = backdrop(panel, color(values[`border${side}Color`] ?? "transparent"));
+            return edge ? contrast(edge, outside) : null;
+          });
+          const shadows = shadowEdges(panel).map((ink) => backdrop(panel, ink));
+          if (shadows.includes(null) || border.includes(null)) { unknownPaint = true; continue; }
+          seen++;
+          const shadowRatio = Math.max(1, ...shadows.map((shadow) => contrast(shadow!, outside)));
+          const fillRatio = contrast(inside, outside), edgeRatio = Math.max(Math.min(...border.filter((edge) => edge !== null)), shadowRatio);
+          if (fillRatio < 1.2 && edgeRatio < 1.5) findings.push({ element: panel.tagName.toLowerCase(), message: `inset code panel fill is ${fillRatio.toFixed(2)}:1 against its surroundings and its weakest border is ${edgeRatio.toFixed(2)}:1` });
+        }
+        return { findings, seen, unknownPaint };
+      });
+      if (out.unknownPaint && !out.findings.length) return { status: "not-verified", reason: "Could not measure the panel colors from solid paint alone." };
+      return verdict(out.findings, out.seen, "inset code panel");
+    },
+  },
+  {
     id: "UI-032",
     tier: "dom",
     calibration: {

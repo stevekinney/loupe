@@ -1,6 +1,6 @@
 # The Loupe catalog
 
-Every defect Loupe looks for: 295 rules in 25 areas. Each rule names the defect, why it fails the person using the screen, and the fix, with a picture of the defect on the left and the fixed version on the right. This page is generated from `src/catalog/defects.json`; don't edit it by hand.
+Every defect Loupe looks for: 298 rules in 25 areas. Each rule names the defect, why it fails the person using the screen, and the fix, with a picture of the defect on the left and the fixed version on the right. This page is generated from `src/catalog/defects.json`; don't edit it by hand.
 
 The pictures are screenshots of `fixtures/specimens.html`, which holds every rule as a planted defect beside its fixed control. Open it from a checkout to try the ones that respond to hover, focus or typing. A still can't show a defect that only appears on interaction, at another width, or over time, so some pairs look alike.
 
@@ -9,7 +9,7 @@ The pictures are screenshots of `fixtures/specimens.html`, which holds every rul
 | Check | Rules |
 | :-- | --: |
 | Source pattern | 15 |
-| Rendered measurement | 118 |
+| Rendered measurement | 121 |
 | Accessibility engine | 11 |
 | Scripted interaction | 117 |
 | Human judgment | 34 |
@@ -20,10 +20,10 @@ A source pattern is a search over the changed files. A rendered measurement read
 
 | Area | Rules | Covers |
 | :-- | --: | :-- |
-| [Overflow and clipping](#overflow-and-clipping) | 13 | Content that escapes, gets cut off, or pushes its neighbors around. |
-| [Alignment and spacing](#alignment-and-spacing) | 16 | Edges, gaps, and rhythm that drift because nothing shared a system. |
+| [Overflow and clipping](#overflow-and-clipping) | 14 | Content that escapes, gets cut off, or pushes its neighbors around. |
+| [Alignment and spacing](#alignment-and-spacing) | 17 | Edges, gaps, and rhythm that drift because nothing shared a system. |
 | [Typography](#typography) | 13 | Text that is harder to read than it needs to be. |
-| [Color and contrast](#color-and-contrast) | 11 | Color that hides information or carries it alone. |
+| [Color and contrast](#color-and-contrast) | 12 | Color that hides information or carries it alone. |
 | [Forms](#forms) | 12 | Inputs that make people guess, retype, or fail. |
 | [Buttons and controls](#buttons-and-controls) | 11 | Actions that are hard to find, hit, or trust. |
 | [Feedback and states](#feedback-and-states) | 11 | Empty, loading, saving, and error moments left unhandled. |
@@ -128,6 +128,12 @@ A square is widest partway through a turn. An icon flush with the edge pokes a f
 
 ![A turning icon makes the page scroll sideways: the defect on the left, the fix on the right](fixtures/catalog/UI-296.png)
 
+### UI-301 An output's first line falls under a scroll fade
+
+The first line is only partly visible or fades into the scrolling region's edge. The fix: Bring the first line fully into the unfaded area when the output opens. Checked by: rendered measurement.
+
+![An output's first line falls under a scroll fade: the defect on the left, the fix on the right](fixtures/catalog/UI-301.png)
+
 ## Alignment and spacing
 
 Edges, gaps, and rhythm that drift because nothing shared a system. The checks and pass conditions are in the [Alignment and spacing card](plugins/loupe/skills/ui-rules/references/alignment.md).
@@ -227,6 +233,12 @@ Every item of one list draws its own border or shadow, so a plain list of rows r
 The description under a checkbox label starts to the right of the label's own text, so the extra indent reads as a second level that nothing else in the list has. The fix: Start the description at the label's left edge, the same line the label text starts on, so the checkbox and its two lines of text make one block. Checked by: rendered measurement.
 
 ![A description indented past its label: the defect on the left, the fix on the right](fixtures/catalog/UI-284.png)
+
+### UI-299 Three competing edges in a selected list
+
+The selected row, group rule and row rule end at different insets, making the collection look misaligned. The fix: Align the group and row rules, or align them with the selected surface. Checked by: rendered measurement.
+
+![Three competing edges in a selected list: the defect on the left, the fix on the right](fixtures/catalog/UI-299.png)
 
 ## Typography
 
@@ -379,6 +391,12 @@ The disabled button keeps full color while the working one is gray, so people cl
 The text field's border is a pale gray on a near-white page, so nothing shows where to click. The checkbox's tick is just as faint. The fix: Give each control's edge, icon and checked mark at least 3:1 contrast against what sits behind it. Checked by: rendered measurement.
 
 ![A field outline too faint to see: the defect on the left, the fix on the right](fixtures/catalog/UI-264.png)
+
+### UI-300 An inset code panel disappears into its surroundings
+
+Near-identical surfaces and a faint border leave the extent of the output hard to see. The fix: Give the panel a distinct fill or a visible border. Checked by: rendered measurement.
+
+![An inset code panel disappears into its surroundings: the defect on the left, the fix on the right](fixtures/catalog/UI-300.png)
 
 ## Forms
 
