@@ -716,6 +716,8 @@ async function expandPanels(page, root, path) {
   for (const panel of path) {
     const action = `expand ${panel.label || `panel ${panel.index + 1}`}`;
     try {
+      if (!await waitForQuietDom(page))
+        throw new Error("The disclosure list did not settle.");
       const trigger = root.locator(triggers).nth(panel.index);
       await trigger.waitFor({ state: "visible", timeout });
       const match = (await closedPanels(root)).find((item) => item.index === panel.index);
@@ -746,7 +748,7 @@ async function expandPanels(page, root, path) {
       }
       await root.waitFor({ state: "visible", timeout });
       await root.evaluate(async (element) => {
-        const transitions = element.getAnimations().filter((animation) => animation.playState === "running" && Number.isFinite(animation.effect?.getComputedTiming().endTime));
+        const transitions = element.getAnimations().filter((animation) => animation.timeline instanceof DocumentTimeline && animation.playState === "running" && animation.playbackRate !== 0 && Number.isFinite(animation.effect?.getComputedTiming().endTime));
         await Promise.allSettled(transitions.map((animation) => animation.finished));
       }, undefined, { timeout });
       steps.push({ action, ok: true });
@@ -1213,7 +1215,8 @@ async function captureCell(browser, folder, page, width, theme, panels = [], dis
       animations: "disabled",
       caret: "hide"
     });
-    const capture = join("captures", `${id}.png`);
+    const evidence = steps.every((step) => step.ok) && readiness?.visible !== false ? id : `${id}.unverified`;
+    const capture = join("captures", `${evidence}.png`);
     writeFileSync(join(folder, capture), image);
     const pageHeight = await tab.evaluate(() => document.documentElement.scrollHeight);
     const tops = modalOpen ? [] : sliceTops(pageHeight);
@@ -1225,7 +1228,7 @@ async function captureCell(browser, folder, page, width, theme, panels = [], dis
         animations: "disabled",
         caret: "hide"
       });
-      const path = join("captures", `${id}.slice-${String(index + 1).padStart(2, "0")}.png`);
+      const path = join("captures", `${evidence}.slice-${String(index + 1).padStart(2, "0")}.png`);
       writeFileSync(join(folder, path), slice);
       slices.push({ capture: path, top, sha256: createHash("sha256").update(slice).digest("hex") });
     }
@@ -1344,7 +1347,7 @@ var plugin_default = {
   name: "loupe",
   displayName: "Loupe",
   icon: "./assets/icon.png",
-  version: "0.18.0",
+  version: "0.18.1",
   description: "Plan interfaces before building them, check rendered screens against a catalog of known defects, and review screenshots of each state. Every rule includes a fix and a way to verify it.",
   author: {
     name: "Lost Gradient",
@@ -1531,7 +1534,7 @@ var defects_default = [
     fix: "Truncate in the middle with an ellipsis so the distinguishing end stays visible, and keep the full name in a tooltip.",
     detection: {
       tier: "dom",
-      check: "Seed a list with filenames that share a long prefix and differ only in their final characters (including the extension). For every element where scrollWidth > clientWidth, measure the Range rect of the differing suffix against the element's rect, and check a full-text fallback exists.",
+      check: "Seed a list with filenames that share a long prefix and differ only in their final characters (including the extension). For every element where scrollWidth > clientWidth, measure the Range rect of the differing suffix against the element's rect, and check a full-text fallback exists. For a closed native select, measure the selected option and its insets in an unconstrained copy. The field’s scroll width can hide clipping.",
       threshold: "For every truncated element, the differing suffix's Range rect lies fully inside the element's rect (so the tail is not the clipped part), and the full text is exposed via a title attribute or equivalent accessible name.",
       question: null,
       alternatives: []
@@ -2354,7 +2357,7 @@ var defects_default = [
     detection: {
       tier: "behavior",
       check: "For each button, record its computed style, call `locator.hover()` and compare, then `page.mouse.down()` and compare again before `page.mouse.up()`. Skip contexts matching `@media (hover: none)`.",
-      threshold: "For each button, `background-color`, `color`, `box-shadow`, `border-color` or `transform` differs from the rest state in both the hover state and the pressed state.",
+      threshold: "For each button, `background-color`, `color`, `box-shadow`, `border-color`, `transform` or `filter` differs from the rest state in both the hover state and the pressed state.",
       question: null,
       alternatives: [
         "stylelint: selector-pseudo-class-no-unknown"
@@ -3140,7 +3143,7 @@ var defects_default = [
     fix: "A real button takes focus, is announced as a button, and works with Enter and Space.",
     detection: {
       tier: "dom",
-      check: "In the rendered page, find every element whose computed `cursor` is `pointer` while its parent's is not, and which is not a native interactive element (a[href], button, input, select, textarea, summary) and has no interactive `role`. Assert each such element is also keyboard-focusable (`tabIndex >= 0`) and has an interactive `role`.",
+      check: "In the rendered page, find every element whose computed `cursor` is `pointer` while its parent's is not, and which is not a native interactive element (a[href], button, input, select, textarea, summary) and has no interactive `role`. Assert each such element is also keyboard-focusable (`tabIndex >= 0`) and has an interactive `role`. For a grouped file drop target, verify the keyboard path through its enabled native file control or visible browse button.",
       threshold: "Zero elements with `cursor: pointer` that are neither native interactive controls nor both focusable and given a role of button, link, tab, menuitem, checkbox or switch.",
       question: null,
       alternatives: [
@@ -4134,7 +4137,7 @@ var defects_default = [
     fix: "Point for at the input's actual id (or wrap the input in the label). Clicking the label then focuses the field.",
     detection: {
       tier: "dom",
-      check: "Evaluate every `label` and every form control on the rendered page: read `label.control` for each label and `labels.length` for each input, select and textarea. Then click each label and assert the matching control receives focus.",
+      check: "Evaluate every `label` and every form control on the rendered page: read `label.control` for each label and `labels.length` for each input, select and textarea. Then click each label and assert the matching control receives focus. Check associations for visually hidden labels too. Try pointer activation only on visible labels with a usable target. A blocked click leaves that activation unverified.",
       threshold: "Every `label` that is not a pure group caption has `label.control !== null`, every visible `input` (excluding hidden, submit and button types), `select` and `textarea` has `labels.length >= 1` or an `aria-label`/`aria-labelledby`, and clicking each label focuses its control.",
       question: null,
       alternatives: [
@@ -4269,7 +4272,7 @@ var defects_default = [
     fix: "Let one source of truth decide the selection, or use native radio buttons, which can't do this.",
     detection: {
       tier: "behavior",
-      check: "Click each option of the single-choice control in turn, in several orders, and after each click count the options reporting selected.",
+      check: "Click each visible enabled option in several orders. Count every selected option after each click, including any disabled option that stayed selected.",
       threshold: 'After every click, exactly 1 option in the group has `aria-checked="true"` (or `:checked`, or `aria-pressed="true"` for toggle buttons used as a segmented control), and it is the option last clicked.',
       question: null,
       alternatives: []
@@ -4708,8 +4711,8 @@ var defects_default = [
     fix: "Style a real input with accent-color or appearance, or draw the mark with a border or an SVG that uses currentColor.",
     detection: {
       tier: "behavior",
-      check: "Call page.emulateMedia({ forcedColors: 'active' }), then for each custom checkbox or radio take an element screenshot unchecked, toggle it with a click, and take another screenshot. Assert the two screenshots are not identical.",
-      threshold: "For every checkbox and radio control, the checked and unchecked screenshots under forced-colors: active differ in at least one pixel (a byte-identical pair fails).",
+      check: "Call page.emulateMedia({ forcedColors: 'active' }), then for each custom checkbox or radio take an element screenshot unchecked, toggle it with a click, and take another screenshot. Assert the two screenshots are not identical. Compare the interior of each visible checkbox or radio so a changing border or focus ring alone cannot pass.",
+      threshold: "The checked mark must change at least one interior pixel under forced colors. Identical screenshots always fail.",
       question: null,
       alternatives: [
         "Static pre-filter: grep for `appearance\\s*:\\s*none` on input[type=checkbox|radio] and review each for a border, SVG or accent-color based mark"
@@ -4756,8 +4759,8 @@ var defects_default = [
     fix: "Support both orientations; reflow the layout instead of blocking it.",
     detection: {
       tier: "dom",
-      check: "Load each screen at 375x812 and again at 812x375, and in the landscape run assert the main landmark is rendered and no rotate message appears. Also grep stylesheets for `orientation\\s*:\\s*(portrait|landscape)` blocks that set display:none or visibility:hidden, and markup text matching /rotate (your )?(device|phone|screen)/i.",
-      threshold: "At 812x375 the main content's bounding rect has width and height > 0, document.body.innerText has no match for /rotate (your )?(device|phone|screen)/i, and the page text length is within 10% of the portrait run's (the 10% figure is a heuristic for hidden content). Conforms to WCAG 1.3.4 Orientation.",
+      check: "Load each screen at 375x812 and again at 812x375, and in the landscape run assert the main landmark is rendered and no rotate message appears. Also grep stylesheets for `orientation\\s*:\\s*(portrait|landscape)` blocks that set display:none or visibility:hidden, and markup text matching /rotate (your )?(device|phone|screen)/i. Start with an edited form. Check that unsaved text and number values remain available across both layout changes without recording the values in the report.",
+      threshold: "At 812x375 the main content's bounding rect has width and height > 0, document.body.innerText has no match for /rotate (your )?(device|phone|screen)/i, and the page text length is within 10% of the portrait run's (the 10% figure is a heuristic for hidden content). Conforms to WCAG 1.3.4 Orientation. Losing an in-progress edit also fails.",
       question: null,
       alternatives: [
         "axe-core: css-orientation-lock (run in the landscape viewport; catches CSS transforms that lock orientation)"
@@ -4876,7 +4879,7 @@ var defects_default = [
     fix: "Use scrollbar-gutter: stable on the root, or pad the body by the scrollbar's width while it's locked.",
     detection: {
       tier: "behavior",
-      check: "Launch Chromium with ignoreDefaultArgs: ['--hide-scrollbars'] on a page tall enough to scroll, record the main content's getBoundingClientRect().left, open each modal, and record it again. Pre-filter by grepping for `overflow\\s*:\\s*hidden` applied to body or html in modal open code.",
+      check: "Launch Chromium with ignoreDefaultArgs: ['--hide-scrollbars'] on a page tall enough to scroll, record the main content's getBoundingClientRect().left, open each modal, and record it again. Pre-filter by grepping for `overflow\\s*:\\s*hidden` applied to body or html in modal open code. Wait for active finite time-based transitions only. A paused or scroll-driven animation may never finish.",
       threshold: "The background content's left edge moves by <= 0.5px between the closed and open states; any horizontal shift fails.",
       question: null,
       alternatives: [
@@ -4966,7 +4969,7 @@ var defects_default = [
     fix: "Show bytes sent, a percentage or time remaining, and a way to cancel.",
     detection: {
       tier: "behavior",
-      check: "Open a CDP session and call Network.emulateNetworkConditions with a low uploadThroughput (for example 50 KB/s), then use setInputFiles with a generated large buffer and submit. Wait until a visible <progress> or [role=progressbar] appears (or the DOM has been quiet for 1 second, at most 3 seconds) and sample it, then wait until its value rises (at most 2 seconds) and sample again.",
+      check: "Open a CDP session and call Network.emulateNetworkConditions with a low uploadThroughput (for example 50 KB/s), then use setInputFiles with a generated large buffer and submit. Wait until a visible <progress> or [role=progressbar] appears (or the DOM has been quiet for 1 second, at most 3 seconds) and sample it, then wait until its value rises (at most 2 seconds) and sample again. Verify a request carrying the file before judging upload feedback. A local file reader needs no upload progress. Report an apparent upload with no observed request as unverified.",
       threshold: "Within 3 seconds of starting, a <progress> or [role=progressbar] element is visible, its value (or aria-valuenow) is strictly higher at the later sample, and a visible cancel control exists; a spinner alone fails.",
       question: null,
       alternatives: []
@@ -5050,8 +5053,8 @@ var defects_default = [
     fix: "Use type=\\\"text\\\" with inputmode=\\\"numeric\\\" for values that aren't amounts to nudge, or blur the field on wheel.",
     detection: {
       tier: "behavior",
-      check: "In Chromium, for each input[type=number], focus it, move the mouse over it, call page.mouse.wheel(0, 100), and compare its value before and after. As a pre-filter, grep markup for `type=[\"']number[\"']` on fields that are not quantities to nudge.",
-      threshold: "The input's value is identical before and after the wheel event for every number field that is not an intentional stepper.",
+      check: "In Chromium focus each editable number input in an isolated test session. Verify that the wheel reaches it, observe input and change events, then blur. Compare with the initial value throughout, including transient edits.",
+      threshold: "The value stays unchanged through the wheel event and blur. Disabled and read-only controls cannot establish a pass.",
       question: null,
       alternatives: []
     }
@@ -6011,6 +6014,11 @@ var probes = [
           const focusable = element.tabIndex >= 0 || element.tabIndex === -1 && element.hasAttribute("tabindex") && rovingRoles.has(role);
           if (interactiveRoles.has(role) && focusable)
             continue;
+          if (role === "group" && element.querySelector('input[type="file"]:enabled')) {
+            const picker = [...element.querySelectorAll('button, input[type="file"], [role="button"]')].some((control) => control.tabIndex >= 0 && control.checkVisibility({ visibilityProperty: true }) && !control.closest(':disabled, [inert], [aria-disabled="true"], [aria-hidden="true"]') && (control.matches('input[type="file"]') || /\b(browse|choose|select|open|pick|add|import|upload)\b/i.test(control.getAttribute("aria-label") || control.innerText)));
+            if (picker)
+              continue;
+          }
           if (role === "option" && element.id) {
             const list = element.closest('[role="listbox"]');
             if (list?.id && [...document.querySelectorAll("[aria-controls][aria-activedescendant]")].some((owner) => {
@@ -9499,9 +9507,8 @@ async function measureTextOverImage(page, scope) {
         continue;
       const png = await page.screenshot({ clip: box });
       const measured = await page.evaluate(async ({ base64, color }) => {
-        const image = new Image;
-        image.src = `data:image/png;base64,${base64}`;
-        await image.decode();
+        const bytes = Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
+        const image = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
         const canvas = document.createElement("canvas");
         canvas.width = image.width;
         canvas.height = image.height;
@@ -9511,6 +9518,7 @@ async function measureTextOverImage(page, scope) {
         if (!context)
           return null;
         context.drawImage(image, 0, 0);
+        image.close();
         const toLinear = (value) => {
           const channel = value / 255;
           return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
@@ -10185,6 +10193,7 @@ var styleSnapshot = (element) => {
     boxShadow: style.boxShadow,
     borderColor: style.borderTopColor,
     transform: style.transform,
+    filter: style.filter,
     textDecoration: style.textDecorationLine
   };
 };
@@ -10541,7 +10550,8 @@ var probes5 = [
         "color",
         "boxShadow",
         "borderColor",
-        "transform"
+        "transform",
+        "filter"
       ];
       for (let index = 0;index < Math.min(count, 8); index += 1) {
         const button = buttons.nth(index);
@@ -10567,7 +10577,7 @@ var probes5 = [
         const hoverDiff = changed(rest, hovered, keys);
         if (hoverDiff.length === 0)
           findings.push({
-            message: "no hover change in background-color, color, box-shadow, border-color or transform",
+            message: "no hover change in background-color, color, box-shadow, border-color, transform or filter",
             element: label
           });
         await page.mouse.down();
@@ -10577,7 +10587,7 @@ var probes5 = [
         await page.mouse.up();
         if (changed(rest, pressed, keys).length === 0)
           findings.push({
-            message: "pressed state is identical to the rest state in background-color, color, box-shadow, border-color and transform",
+            message: "pressed state is identical to the rest state in background-color, color, box-shadow, border-color, transform and filter",
             element: label
           });
       }
@@ -12843,6 +12853,7 @@ var probes8 = [
             const rect = target.getBoundingClientRect();
             target.setAttribute(mark, "");
             return {
+              interior: !hidden && rect.width >= 10 && rect.height >= 10 && rect.width <= rect.height * 2,
               usable: rect.width > 0 && rect.height > 0 && !input.disabled && element.getAttribute("aria-disabled") !== "true",
               checked: input.checked ?? element.getAttribute("aria-checked") === "true",
               radio: input.type === "radio" || element.getAttribute("role") === "radio",
@@ -12860,7 +12871,7 @@ var probes8 = [
               await page.evaluate(async () => {
                 const frame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
                 await frame();
-                await Promise.all(document.getAnimations().filter((animation) => animation.effect?.getComputedTiming().endTime !== Infinity).map((animation) => animation.finished.catch(() => {
+                await Promise.all(document.getAnimations().filter((animation) => animation.timeline instanceof DocumentTimeline && animation.playState === "running" && animation.playbackRate !== 0 && Number.isFinite(animation.effect?.getComputedTiming().endTime)).map((animation) => animation.finished.catch(() => {
                   return;
                 })));
                 await frame();
@@ -12885,9 +12896,23 @@ var probes8 = [
             if (toggled === info.checked)
               continue;
             tested += 1;
-            if (first.equals(second))
+            const unchanged = first.equals(second) || info.interior && await page.evaluate(async (images) => {
+              const read = async (bytes) => {
+                const bitmap = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: "image/png" }));
+                const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+                const context = canvas.getContext("2d");
+                const inset = Math.ceil(Math.min(bitmap.width, bitmap.height) / 5);
+                context.drawImage(bitmap, 0, 0);
+                bitmap.close();
+                return context.getImageData(inset, inset, canvas.width - 2 * inset, canvas.height - 2 * inset).data;
+              };
+              const before = await read(images.before);
+              const after = await read(images.after);
+              return before.length === after.length && before.every((value, i) => value === after[i]);
+            }, { before: [...first], after: [...second] });
+            if (unchanged)
               findings.push({
-                message: "checked and unchecked screenshots are byte-identical under forced-colors: active",
+                message: first.equals(second) ? "checked and unchecked screenshots are byte-identical under forced-colors: active" : "the checked mark is missing under forced-colors: active, only the outside edge changed",
                 element: info.label
               });
             if (!info.radio)
@@ -13161,12 +13186,31 @@ var probes8 = [
           };
         });
       };
+      const edits = await scope.evaluateHandle((root) => {
+        const fields = () => [...root.querySelectorAll("textarea,input:not([type]),input[type=text],input[type=search],input[type=number],input[type=email],input[type=tel],input[type=url]")].filter((field) => field.checkVisibility({ visibilityProperty: true }) && !field.closest("[inert],:disabled") && !field.readOnly);
+        const identity = (field) => field.getAttribute("aria-label") || field.labels?.[0]?.innerText || field.name || field.id;
+        const original = fields().filter((field) => field.value !== field.defaultValue).map((field) => ({ field, name: identity(field), value: field.value }));
+        return () => {
+          const candidates = fields();
+          return original.filter(({ field, name, value }) => {
+            const index = candidates.findIndex((item) => item.value === value && (field === item || name && identity(item) === name));
+            if (index < 0)
+              return true;
+            candidates.splice(index, 1);
+            return false;
+          }).length;
+        };
+      });
       try {
         await page.setViewportSize({ width: 375, height: 812 });
         const portrait = await measure();
+        const portraitLoss = await edits.evaluate((check) => check());
         await page.setViewportSize({ width: 812, height: 375 });
         const landscape = await measure();
+        const lost = Math.max(portraitLoss, await edits.evaluate((check) => check()));
         const findings = [];
+        if (lost)
+          findings.push({ message: `${lost} edited field(s) lost their value or became unavailable on rotation` });
         if (landscape.hasMain && !landscape.fixedStage && (landscape.mainWidth <= 0 || landscape.mainHeight <= 0)) {
           findings.push({
             message: `main landmark is ${Math.round(landscape.mainWidth)}x${Math.round(landscape.mainHeight)} at 812x375`,
@@ -13187,13 +13231,14 @@ var probes8 = [
               element: "body"
             });
         }
-        if (portrait.length === 0 && landscape.length === 0 && !landscape.hasMain)
+        if (!lost && portrait.length === 0 && landscape.length === 0 && !landscape.hasMain)
           return {
             status: "not-applicable",
             reason: "No text or main landmark to compare across orientations"
           };
         return done2(findings);
       } finally {
+        await edits.dispose();
         await page.setViewportSize(original);
       }
     }
@@ -15367,7 +15412,7 @@ var probeList = [
               const control = label.control;
               const type = control.type;
               const safe = control instanceof HTMLSelectElement || control instanceof HTMLTextAreaElement || type === "checkbox" || type === "radio" && control.checked || /^(text|search|email|url|tel|password|number)$/.test(type);
-              if (!control.disabled && safe && !label.querySelector("a, button"))
+              if (box.width > 1 && box.height > 1 && label.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && !control.matches(":disabled") && safe && !label.querySelector("a, button"))
                 clickable.push(index);
             }
           } else {
@@ -15403,6 +15448,7 @@ var probeList = [
         return { findings, clickable, checked };
       });
       const labels = scope.locator("label");
+      const missed = [];
       for (const index of outcome.clickable) {
         const label = labels.nth(index);
         try {
@@ -15416,8 +15462,15 @@ var probeList = [
               message: `clicking the label "${(await label.textContent() ?? "").trim().slice(0, 30)}" does not focus its control`,
               element: "label"
             });
-        } catch {}
+        } catch {
+          missed.push(index + 1);
+        }
       }
+      if (missed.length && !outcome.findings.length)
+        return {
+          status: "not-verified",
+          reason: `Could not activate visible label(s) ${missed.join(", ")}.`
+        };
       if (outcome.checked === 0)
         return {
           status: "not-applicable",
@@ -16038,6 +16091,9 @@ var probes11 = [
           }
         }
         for (const options of groups) {
+          const enabled = (option) => option.checkVisibility({ visibilityProperty: true }) && !option.matches(":disabled") && !option.closest('[inert],[aria-disabled="true"]');
+          if (!options.some(enabled))
+            continue;
           seen++;
           const orders = [
             options.map((_, index) => index),
@@ -16048,6 +16104,8 @@ var probes11 = [
           for (const order of orders) {
             for (const index of order) {
               const option = options[index];
+              if (!enabled(option))
+                continue;
               option.click();
               await settle();
               const checked = options.filter(isChecked);
@@ -17407,7 +17465,7 @@ var cssPathOf = (root) => {
 var settle5 = (target) => target.evaluate(async () => {
   const frame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
   await frame();
-  await Promise.all(document.getAnimations().filter((animation) => animation.effect?.getComputedTiming().endTime !== Infinity).map((animation) => animation.finished.catch(() => {
+  await Promise.all(document.getAnimations().filter((animation) => animation.timeline instanceof DocumentTimeline && animation.playState === "running" && animation.playbackRate !== 0 && Number.isFinite(animation.effect?.getComputedTiming().endTime)).map((animation) => animation.finished.catch(() => {
     return;
   })));
   await frame();
@@ -21671,7 +21729,45 @@ var probeList3 = [
           const oneLine = style.whiteSpace === "nowrap" || style.whiteSpace === "pre" || style.textOverflow === "ellipsis";
           return oneLine && inlineLevel(element);
         });
-        if (truncated.length === 0)
+        const findings = [];
+        let measured = 0;
+        for (const field of root.querySelectorAll("select:not([multiple])")) {
+          const chosen = field.selectedOptions[0]?.label;
+          if (!chosen || field.size > 1 || field.offsetWidth <= 2 || !field.checkVisibility({ visibilityProperty: true, opacityProperty: true }))
+            continue;
+          const style = getComputedStyle(field);
+          const sample = document.createElement("select");
+          sample.style.cssText = "all:initial;position:fixed;visibility:hidden;width:max-content";
+          for (const property of [
+            "appearance",
+            "font-family",
+            "font-size",
+            "font-weight",
+            "font-style",
+            "font-stretch",
+            "letter-spacing",
+            "word-spacing",
+            "text-transform",
+            "direction",
+            "padding-left",
+            "padding-right",
+            "border-left",
+            "border-right"
+          ]) {
+            sample.style.setProperty(property, style.getPropertyValue(property));
+          }
+          sample.add(new Option(chosen));
+          document.body.append(sample);
+          const needed = sample.offsetWidth;
+          sample.remove();
+          measured++;
+          if (needed > field.offsetWidth + 1)
+            findings.push({
+              element: name(field),
+              message: `the selected option needs ${needed}px including its insets, but the closed select is ${field.offsetWidth}px wide`
+            });
+        }
+        if (!measured && truncated.length === 0)
           return { applicable: false, findings: [] };
         const labels = [];
         for (const element of truncated) {
@@ -21692,7 +21788,6 @@ var probeList3 = [
             index++;
           return index;
         };
-        const findings = [];
         for (const label of labels) {
           const text = (label.textContent ?? "").trimEnd();
           let shared = 0;
@@ -24241,6 +24336,12 @@ function acceptedFile(accept) {
   }
   return { name: "loupe-upload.bin", mimeType: "application/octet-stream" };
 }
+function carriesFile(request, size, mimeType) {
+  if (!/^(POST|PUT|PATCH)$/.test(request.method()))
+    return false;
+  const type = request.headers()["content-type"] ?? "";
+  return (request.postDataBuffer()?.length ?? 0) >= size / 2 || /multipart\/form-data|application\/octet-stream|^(image|video|audio)\//i.test(type) || type !== "" && type === mimeType;
+}
 var describeElement = (element) => element.evaluate((node) => {
   const label = node.getAttribute("aria-label") ?? node.getAttribute("name");
   return `${node.tagName.toLowerCase()}${node.id ? `#${node.id}` : ""}${label ? `[${label}]` : ""}`;
@@ -24258,7 +24359,15 @@ var probes21 = [
       if (await input.count() === 0) {
         return notApplicable2("No file input in scope.");
       }
+      const file = acceptedFile(await input.getAttribute("accept"));
+      const size = 2 * 1024 * 1024;
+      let uploading = false;
+      const onRequest = (request) => {
+        if (carriesFile(request, size, file.mimeType))
+          uploading = true;
+      };
       const session = await page.context().newCDPSession(page);
+      page.on("request", onRequest);
       try {
         await session.send("Network.enable");
         await session.send("Network.emulateNetworkConditions", {
@@ -24268,8 +24377,8 @@ var probes21 = [
           uploadThroughput: 50 * 1024
         });
         await input.setInputFiles({
-          ...acceptedFile(await input.getAttribute("accept")),
-          buffer: Buffer.alloc(2 * 1024 * 1024, 1)
+          ...file,
+          buffer: Buffer.alloc(size, 1)
         });
         const form = input.locator("xpath=ancestor::form[1]");
         let submit = null;
@@ -24278,10 +24387,10 @@ var probes21 = [
           if (await candidate.count() > 0)
             submit = candidate;
         }
-        if (!submit) {
+        if (!submit && !uploading) {
           for (let depth = 1;depth <= 3 && !submit; depth++) {
             const candidate = input.locator(`xpath=ancestor::*[${depth}]`).getByRole("button", {
-              name: /upload|send|submit|start|save|attach|import|post/i
+              name: /upload|attach|send (?:the )?files?/i
             }).filter({ visible: true }).filter({
               hasNotText: /cancel|stop|abort|reset|clear|remove|choose|browse/i
             }).first();
@@ -24289,7 +24398,7 @@ var probes21 = [
               submit = candidate;
           }
         }
-        if (submit)
+        if (submit && !uploading)
           await submit.click({ noWaitAfter: true, timeout: 2000 }).catch(() => {});
         const sample = () => scope.evaluate((root) => {
           const bar = [
@@ -24366,6 +24475,14 @@ var probes21 = [
             tick();
           }), first.value).catch(() => {});
         }
+        if (!uploading) {
+          if (submit || first)
+            return {
+              status: "not-verified",
+              reason: "The control suggested an upload but no request carrying the file was observed."
+            };
+          return notApplicable2("File selection produced no network upload or upload action.");
+        }
         const second = await sample();
         const findings = [];
         if (!first) {
@@ -24385,6 +24502,7 @@ var probes21 = [
         }
         return result3(findings);
       } finally {
+        page.off("request", onRequest);
         await session.send("Network.emulateNetworkConditions", {
           offline: false,
           latency: 0,
@@ -24449,11 +24567,7 @@ var probes21 = [
       const uploaded = acceptedFile(await input.getAttribute("accept"));
       const writes = [];
       const onRequest = (request) => {
-        if (!/^(POST|PUT|PATCH)$/.test(request.method()))
-          return;
-        const size = request.postDataBuffer()?.length ?? 0;
-        const type = request.headers()["content-type"] ?? "";
-        if (size >= limit / 2 || /multipart\/form-data|application\/octet-stream|^(image|video|audio)\//i.test(type) || type !== "" && type === uploaded.mimeType)
+        if (carriesFile(request, limit, uploaded.mimeType))
           writes.push(`${request.method()} ${request.url()}`);
       };
       page.on("request", onRequest);
@@ -24899,32 +25013,57 @@ var probes21 = [
       reason: "The specimen's quantity field is a div with a text readout, not an input[type=number], so a real wheel event has nothing to change."
     },
     async run({ page, scope }) {
-      const inputs = scope.locator('input[type="number"]').filter({ visible: true });
+      const inputs = scope.locator('input[type="number"]:enabled:not([readonly]):not([inert] *)').filter({ visible: true });
       const total = await inputs.count();
-      if (total === 0) {
-        return notApplicable2("No number input in scope.");
-      }
+      if (!total)
+        return notApplicable2("No editable number input in scope.");
       const findings = [];
+      let missed = 0;
       for (let index = 0;index < total; index++) {
         const input = inputs.nth(index);
         await input.scrollIntoViewIfNeeded();
         await input.focus();
         const box = await input.boundingBox();
-        if (!box)
+        if (!box || !await input.evaluate((field) => document.activeElement === field)) {
+          missed++;
           continue;
-        const before = await input.inputValue();
+        }
+        const observe = await input.evaluateHandle((field) => {
+          const initial = field.value;
+          let reached = false;
+          let changed = false;
+          const wheel = () => {
+            reached = true;
+          };
+          const check = () => {
+            if (field.value !== initial)
+              changed = true;
+          };
+          field.addEventListener("wheel", wheel, { capture: true, passive: true });
+          field.addEventListener("input", check, true);
+          field.addEventListener("change", check, true);
+          return () => {
+            check();
+            field.removeEventListener("wheel", wheel, true);
+            field.removeEventListener("input", check, true);
+            field.removeEventListener("change", check, true);
+            return { reached, changed };
+          };
+        });
+        const element = await describeElement(input);
         await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
         await page.mouse.wheel(0, 100);
         await settle8(page, 120);
-        const after = await input.inputValue();
-        if (before !== after) {
-          findings.push({
-            message: `value changed from "${before}" to "${after}" after one wheel event over the focused field (limit: unchanged)`,
-            element: await describeElement(input)
-          });
-        }
         await input.blur();
+        const { changed, reached } = await observe.evaluate((finish) => finish());
+        await observe.dispose();
+        if (changed)
+          findings.push({ message: "The value changed during a wheel event or blur on a focused number field.", element });
+        if (!reached)
+          missed++;
       }
+      if (missed && !findings.length)
+        return { status: "not-verified", reason: `Could not focus or deliver a wheel event to ${missed} number field(s).` };
       return result3(findings);
     }
   },
@@ -28751,6 +28890,9 @@ async function runProbe(browser, shared, probe, url, options) {
       await page.close();
   }
 }
+async function openDisclosures(page, options) {
+  return page.locator(options.scope).first().locator('details[open] > summary:first-of-type, button[aria-expanded="true"]').evaluateAll((elements) => elements.filter((element) => element.checkVisibility({ visibilityProperty: true })).map((element) => (element.getAttribute("aria-label") || element.textContent || "").trim().replace(/\s+/g, " ")));
+}
 async function runProbes(browser, url, probes, options, discover) {
   const shared = await browser.newPage({
     viewport: { width: options.width, height: options.height },
@@ -28758,12 +28900,38 @@ async function runProbes(browser, url, probes, options, discover) {
   });
   const rows = [];
   try {
-    const missingState = await reachState(shared, url, options, discover);
+    let missingState = await reachState(shared, url, options, discover);
+    const watchState = options.panels?.length || options.steps?.length || options.readySelector;
+    const expected = watchState && !missingState ? await openDisclosures(shared, options) : [];
+    let restore = false;
     for (const probe of probes) {
+      if (restore && probe.tier === "dom") {
+        missingState = await reachState(shared, url, options);
+        restore = false;
+      }
       if (options.colorScheme && probe.tier !== "behavior") {
         await shared.emulateMedia({ colorScheme: options.colorScheme });
       }
-      const result = missingState === undefined ? await runProbe(browser, shared, probe, url, options) : { status: "not-verified", reason: missingState };
+      let result = missingState === undefined ? await runProbe(browser, shared, probe, url, options) : { status: "not-verified", reason: missingState };
+      if (!missingState && watchState && probe.tier === "dom") {
+        const visible = expected.length ? await openDisclosures(shared, options) : [];
+        const lost = expected.find((label) => {
+          const match = visible.indexOf(label);
+          if (match === -1)
+            return true;
+          visible.splice(match, 1);
+          return false;
+        });
+        const absent = options.readySelector && !await shared.locator(options.readySelector).first().isVisible();
+        if (lost !== undefined || absent) {
+          restore = true;
+          const reason = `The requested state disappeared during measurement (${lost ?? options.readySelector}).`;
+          if (result.status === "fail")
+            result.findings.push({ message: reason });
+          else
+            result = { status: "not-verified", reason };
+        }
+      }
       rows.push({
         id: probe.id,
         title: titleOf(probe.id),

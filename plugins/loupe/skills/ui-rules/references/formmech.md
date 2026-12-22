@@ -65,7 +65,7 @@ Form wiring that looks right and behaves wrong: the wrong button submits, the wr
 
 - **Why it fails**: A custom segmented control lost track of its state, so Monthly and Annual both look selected and both report themselves as checked.
 - **Fix**: Let one source of truth decide the selection, or use native radio buttons, which can't do this.
-- **Check** (Scripted interaction): Click each option of the single-choice control in turn, in several orders, and after each click count the options reporting selected.
+- **Check** (Scripted interaction): Click each visible enabled option in several orders. Count every selected option after each click, including any disabled option that stayed selected.
 - **Passes when**: After every click, exactly 1 option in the group has `aria-checked="true"` (or `:checked`, or `aria-pressed="true"` for toggle buttons used as a segmented control), and it is the option last clicked.
 
 ### UI-188 “Required” in the label, but not in the code

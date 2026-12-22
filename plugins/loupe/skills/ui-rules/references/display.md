@@ -30,8 +30,8 @@ Layouts that break when people zoom, enlarge text, or turn on high contrast. Eac
 
 - **Why it fails**: The checkmark is a background image on a styled span. Windows high-contrast mode overrides colors, so the mark can vanish and checked and unchecked look the same.
 - **Fix**: Style a real input with accent-color or appearance, or draw the mark with a border or an SVG that uses currentColor.
-- **Check** (Scripted interaction): Call page.emulateMedia({ forcedColors: 'active' }), then for each custom checkbox or radio take an element screenshot unchecked, toggle it with a click, and take another screenshot. Assert the two screenshots are not identical.
-- **Passes when**: For every checkbox and radio control, the checked and unchecked screenshots under forced-colors: active differ in at least one pixel (a byte-identical pair fails).
+- **Check** (Scripted interaction): Call page.emulateMedia({ forcedColors: 'active' }), then for each custom checkbox or radio take an element screenshot unchecked, toggle it with a click, and take another screenshot. Assert the two screenshots are not identical. Compare the interior of each visible checkbox or radio so a changing border or focus ring alone cannot pass.
+- **Passes when**: The checked mark must change at least one interior pixel under forced colors. Identical screenshots always fail.
 - **Also**: Static pre-filter: grep for `appearance\s*:\s*none` on input[type=checkbox|radio] and review each for a border, SVG or accent-color based mark
 
 ### UI-218 A focus ring made of box-shadow
@@ -54,8 +54,8 @@ Layouts that break when people zoom, enlarge text, or turn on high contrast. Eac
 
 - **Why it fails**: The app refuses to work in landscape, which locks out anyone whose tablet is mounted on a wheelchair or a stand.
 - **Fix**: Support both orientations; reflow the layout instead of blocking it.
-- **Check** (Rendered measurement): Load each screen at 375x812 and again at 812x375, and in the landscape run assert the main landmark is rendered and no rotate message appears. Also grep stylesheets for `orientation\s*:\s*(portrait|landscape)` blocks that set display:none or visibility:hidden, and markup text matching /rotate (your )?(device|phone|screen)/i.
-- **Passes when**: At 812x375 the main content's bounding rect has width and height > 0, document.body.innerText has no match for /rotate (your )?(device|phone|screen)/i, and the page text length is within 10% of the portrait run's (the 10% figure is a heuristic for hidden content). Conforms to WCAG 1.3.4 Orientation.
+- **Check** (Rendered measurement): Load each screen at 375x812 and again at 812x375, and in the landscape run assert the main landmark is rendered and no rotate message appears. Also grep stylesheets for `orientation\s*:\s*(portrait|landscape)` blocks that set display:none or visibility:hidden, and markup text matching /rotate (your )?(device|phone|screen)/i. Start with an edited form. Check that unsaved text and number values remain available across both layout changes without recording the values in the report.
+- **Passes when**: At 812x375 the main content's bounding rect has width and height > 0, document.body.innerText has no match for /rotate (your )?(device|phone|screen)/i, and the page text length is within 10% of the portrait run's (the 10% figure is a heuristic for hidden content). Conforms to WCAG 1.3.4 Orientation. Losing an in-progress edit also fails.
 - **Also**: axe-core: css-orientation-lock (run in the landscape viewport; catches CSS transforms that lock orientation)
 
 ### UI-221 A page that scrolls in two directions at 320px

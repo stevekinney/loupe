@@ -35,7 +35,7 @@ Stacking, sticking, and scrolling that behave differently from what anyone inten
 
 - **Why it fails**: Locking scroll with overflow: hidden on the body removes the scrollbar, so the whole page shifts right by its width behind the dialog.
 - **Fix**: Use scrollbar-gutter: stable on the root, or pad the body by the scrollbar's width while it's locked.
-- **Check** (Scripted interaction): Launch Chromium with ignoreDefaultArgs: ['--hide-scrollbars'] on a page tall enough to scroll, record the main content's getBoundingClientRect().left, open each modal, and record it again. Pre-filter by grepping for `overflow\s*:\s*hidden` applied to body or html in modal open code.
+- **Check** (Scripted interaction): Launch Chromium with ignoreDefaultArgs: ['--hide-scrollbars'] on a page tall enough to scroll, record the main content's getBoundingClientRect().left, open each modal, and record it again. Pre-filter by grepping for `overflow\s*:\s*hidden` applied to body or html in modal open code. Wait for active finite time-based transitions only. A paused or scroll-driven animation may never finish.
 - **Passes when**: The background content's left edge moves by <= 0.5px between the closed and open states; any horizontal shift fails.
 - **Also**: Static pre-filter: grep for `scrollbar-gutter` on the root element
 
