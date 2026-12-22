@@ -12575,6 +12575,40 @@ var probes8 = [
   shortWindow
 ];
 
+// src/probes/not-found.ts
+async function missingPageProblems(page) {
+  return page.evaluate(() => {
+    const content = document.querySelector("main, [role=main]") ?? document.body;
+    const visible = (element) => element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && element.getClientRects().length > 0;
+    const heading = [...content.querySelectorAll("h1, h2, h3, [role=heading]")].some((element) => visible(element) && element.innerText.trim());
+    const explanation = [];
+    const text = document.createTreeWalker(content, NodeFilter.SHOW_TEXT);
+    for (let node = text.nextNode();node; node = text.nextNode()) {
+      const parent = node.parentElement;
+      if (!parent || parent.closest("nav, header, footer, aside, [role=navigation], [role=banner], [role=contentinfo], a, button, form, script, style, h1, h2, h3, [role=heading]"))
+        continue;
+      if (visible(parent) && node.textContent?.trim())
+        explanation.push(node.textContent.trim());
+    }
+    const words = explanation.join(" ").split(/\s+/).filter(Boolean).length;
+    const home = [...document.querySelectorAll("a[href]")].some((anchor) => {
+      const url = URL.parse(anchor.href);
+      return visible(anchor) && url?.origin === location.origin && (url.pathname === "/" || /\b(home|homepage|back to (the )?(site|start))\b/i.test(anchor.innerText));
+    });
+    const search = [...document.querySelectorAll("input[type=search], input[name=q], input[name=search], input[name=query], [role=searchbox], [role=search] input, search input")].some((field) => visible(field) && !field.closest("[inert], [aria-disabled=true]") && !field.matches(":disabled, [readonly], input[type=hidden]") && field.matches("input:is([type=search], [type=text], :not([type])), textarea, [contenteditable=true]"));
+    const problems = [];
+    if (!heading)
+      problems.push("no visible heading on the 404 page");
+    if (words < 6)
+      problems.push(`only ${words} word(s) of explanation in the main content beside the heading, outside links and navigation (need >= 6, a sentence)`);
+    if (!home)
+      problems.push("no visible link to the home page");
+    if (!search)
+      problems.push("no visible, enabled search field");
+    return problems;
+  });
+}
+
 // src/probes/workspace.ts
 function checkDestinations(root) {
   const visible = (node) => node.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && node.getBoundingClientRect().width > 0 && node.getBoundingClientRect().height > 0;
@@ -13378,35 +13412,10 @@ var probes9 = [
       await page.waitForLoadState("networkidle", { timeout: 3000 }).catch(() => {
         return;
       });
-      const page404 = await page.evaluate(() => {
-        const content = document.querySelector("main, [role=main]") ?? document.body;
-        const heading = [
-          ...content.querySelectorAll("h1, h2, h3, [role=heading]")
-        ].find((element) => element.checkVisibility() && element.textContent?.trim());
-        const clone = content.cloneNode(true);
-        clone.querySelectorAll("nav, header, footer, aside, [role=navigation], [role=banner], [role=contentinfo], a, button, form, script, style, h1, h2, h3, [role=heading]").forEach((node) => node.remove());
-        const words = (clone.textContent ?? "").trim().split(/\s+/).filter(Boolean);
-        const home = [
-          ...document.querySelectorAll("a[href]")
-        ].some((anchor) => anchor.checkVisibility() && new URL(anchor.href).origin === location.origin && (new URL(anchor.href).pathname === "/" || /\b(home|homepage|back to (the )?(site|start))\b/i.test(anchor.textContent ?? "")));
-        const search = !!document.querySelector("input[type=search], [role=search], input[name=q], input[name=search], input[name=query]");
-        return {
-          heading: heading?.textContent?.trim() ?? null,
-          words: words.length,
-          home,
-          search
-        };
-      });
-      if (!page404.heading)
-        findings.push({ message: "no visible heading on the 404 page" });
-      if (page404.words < 6)
-        findings.push({
-          message: `only ${page404.words} word(s) of explanation in the main content beside the heading, outside links and navigation (need >= 6, a sentence)`
-        });
-      if (!page404.home)
-        findings.push({ message: "no visible link to the home page" });
-      if (!page404.search)
-        findings.push({ message: "no search input or [role=search]" });
+      if (response?.request().redirectedFrom() || page.url() !== missing.href)
+        findings.push({ message: "the missing address redirected or changed" });
+      for (const message of await missingPageProblems(page))
+        findings.push({ message });
       return verdict6(findings);
     }
   },

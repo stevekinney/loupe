@@ -1,3 +1,74 @@
+// src/verify/report.ts
+function environmentLine(record) {
+  const { environment, commit } = record;
+  const revision = commit ? `${commit.sha.slice(0, 12)}${commit.dirty ? " with uncommitted changes" : ""}` : "no git commit";
+  const served = Object.entries(environment.listeners).map(([origin, listener]) => listener.checked ? `${origin} served from ${listener.directory}` : `${origin} (serving checkout not verified)`).join("; ");
+  return `${revision}; ${environment.platform} ${environment.architecture}; ${environment.runtime}; ${environment.browser}; ${served}; ${record.tier} tier`;
+}
+function renderReport(record, readiness, ledger, comparisons = []) {
+  const results = record.probes.flatMap((run) => run.rows);
+  const rules = [...new Set(results.map((row) => row.id))].sort();
+  const passed = new Set(results.filter((row) => row.status === "pass").map((row) => row.id));
+  const inactive = rules.filter((id) => results.every((row) => row.id !== id || row.status === "not-applicable"));
+  const lines = [
+    `# UI verification: ${readiness.ready ? "ready for the recorded scope" : "not ready"}`,
+    "",
+    rules.length ? `${passed.size} of ${rules.length} ${rules.length === 1 ? "rule" : "rules"} passed on at least one capture. Rules run: ${rules.join(", ")}.` : "No automated probe results were recorded.",
+    ...inactive.length ? [`Inapplicable on every capture: ${inactive.join(", ")}.`] : [],
+    "",
+    `Environment: ${environmentLine(record)}`,
+    "",
+    "## Captures",
+    "",
+    "| Cell | Verdict | Note | Capture |",
+    "| --- | --- | --- | --- |",
+    ...record.cells.map((cell) => {
+      const verdict = ledger.verdicts[cell.id];
+      const slices = cell.slices?.length ? `, ${cell.slices.length} slices` : "";
+      return `| ${cell.id} | ${verdict?.result ?? "unjudged"} | ${(verdict?.note ?? "").replaceAll("|", "\\|")} | ${cell.capture} (sha256 ${cell.sha256.slice(0, 12)}${slices}) |`;
+    }),
+    ""
+  ];
+  for (const cell of record.cells)
+    if (cell.expected404)
+      lines.push(`- ${cell.id} expected HTTP 404 at ${cell.url} and received ${cell.status ?? "no response"}.`, "");
+  const stepped = record.cells.filter((cell) => cell.steps?.length);
+  if (stepped.length) {
+    lines.push("## Steps", "");
+    for (const cell of stepped)
+      lines.push(`- ${cell.id}: ${(cell.steps ?? []).map((step) => `\`${step.action}\`${step.ok ? "" : " (failed)"}`).join(", then ")}`);
+    lines.push("");
+  }
+  if (Object.keys(record.requiredProbes ?? {}).length) {
+    lines.push("## Required probes", "");
+    for (const [page, ids] of Object.entries(record.requiredProbes ?? {}))
+      lines.push(`- ${page}: ${ids.join(", ")} must pass at every captured width and theme.`);
+    lines.push("");
+  }
+  if (record.probes.length) {
+    lines.push("## Probes", "");
+    for (const run of record.probes) {
+      const panels = record.cells.find((cell) => cell.id === run.cell)?.panels;
+      const state = panels?.map((panel) => panel.label || `panel ${panel.index + 1}`).join(" / ");
+      const counts = new Map;
+      for (const row of run.rows)
+        counts.set(row.status, (counts.get(row.status) ?? 0) + 1);
+      lines.push(`- ${run.page}${state ? ` / ${state}` : ""} at ${run.width} px${run.theme ? ` (${run.theme})` : ""}: exit ${run.exitCode}, ${[...counts].map(([status, count]) => `${count} ${status}`).join(", ")}${run.scope ? `; scope: \`${run.scope}\`` : ""}`);
+    }
+    lines.push("");
+  }
+  if (comparisons.length)
+    lines.push("## Against the base", "", ...comparisons, "");
+  lines.push("## Blockers", "");
+  lines.push(...readiness.blockers.length ? readiness.blockers.map((blocker) => `- ${blocker}`) : ["None."], "");
+  if (readiness.warmVerdicts.length)
+    lines.push("## Verdicts written after a reference was opened", "", ...readiness.warmVerdicts.map((id) => `- ${id}`), "");
+  lines.push("## Not verified", "");
+  lines.push(...readiness.notVerified.length ? readiness.notVerified.map((item) => `- ${item}`) : ["None."], "");
+  return lines.join(`
+`);
+}
+
 // src/cli/ui-verify.ts
 import { spawnSync } from "node:child_process";
 import { createHash as createHash2 } from "node:crypto";
@@ -5,6 +76,40 @@ import { existsSync as existsSync2, mkdirSync, readdirSync, readFileSync as read
 import { arch, platform, release } from "node:os";
 import { join as join4, relative, resolve as resolve2 } from "node:path";
 import { parseArgs } from "node:util";
+
+// src/probes/not-found.ts
+async function missingPageProblems(page) {
+  return page.evaluate(() => {
+    const content = document.querySelector("main, [role=main]") ?? document.body;
+    const visible = (element) => element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && element.getClientRects().length > 0;
+    const heading = [...content.querySelectorAll("h1, h2, h3, [role=heading]")].some((element) => visible(element) && element.innerText.trim());
+    const explanation = [];
+    const text = document.createTreeWalker(content, NodeFilter.SHOW_TEXT);
+    for (let node = text.nextNode();node; node = text.nextNode()) {
+      const parent = node.parentElement;
+      if (!parent || parent.closest("nav, header, footer, aside, [role=navigation], [role=banner], [role=contentinfo], a, button, form, script, style, h1, h2, h3, [role=heading]"))
+        continue;
+      if (visible(parent) && node.textContent?.trim())
+        explanation.push(node.textContent.trim());
+    }
+    const words = explanation.join(" ").split(/\s+/).filter(Boolean).length;
+    const home = [...document.querySelectorAll("a[href]")].some((anchor) => {
+      const url = URL.parse(anchor.href);
+      return visible(anchor) && url?.origin === location.origin && (url.pathname === "/" || /\b(home|homepage|back to (the )?(site|start))\b/i.test(anchor.innerText));
+    });
+    const search = [...document.querySelectorAll("input[type=search], input[name=q], input[name=search], input[name=query], [role=searchbox], [role=search] input, search input")].some((field) => visible(field) && !field.closest("[inert], [aria-disabled=true]") && !field.matches(":disabled, [readonly], input[type=hidden]") && field.matches("input:is([type=search], [type=text], :not([type])), textarea, [contenteditable=true]"));
+    const problems = [];
+    if (!heading)
+      problems.push("no visible heading on the 404 page");
+    if (words < 6)
+      problems.push(`only ${words} word(s) of explanation in the main content beside the heading, outside links and navigation (need >= 6, a sentence)`);
+    if (!home)
+      problems.push("no visible link to the home page");
+    if (!search)
+      problems.push("no visible, enabled search field");
+    return problems;
+  });
+}
 
 // src/probes/observations.ts
 function observeControls(root) {
@@ -862,7 +967,18 @@ function assessReadiness(record, ledger) {
     for (const step of cell.steps ?? [])
       if (!step.ok)
         blockers.push(`${cell.id}: step "${step.action}" failed, so the capture is not the named state: ${step.error ?? "no detail"}`);
-    if (cell.status !== null && (cell.status < 200 || cell.status >= 400))
+    if (cell.expected404) {
+      const evidence = cell.expected404;
+      if (cell.status !== 404)
+        blockers.push(`${cell.id}: expected HTTP 404, received ${cell.status ?? "no response"}.`);
+      if (evidence.redirected)
+        blockers.push(`${cell.id}: the missing address redirected.`);
+      const address = new URL(cell.url).href.split("#")[0];
+      if (address !== evidence.responseUrl || address !== evidence.capturedUrl.split("#")[0])
+        blockers.push(`${cell.id}: the response or capture changed the missing address.`);
+      for (const problem of evidence.problems)
+        blockers.push(`${cell.id}: ${problem}.`);
+    } else if (cell.status !== null && (cell.status < 200 || cell.status >= 400))
       blockers.push(`${cell.id}: the page answered HTTP ${cell.status}.`);
     for (const error of cell.pageErrors)
       blockers.push(`${cell.id}: page error: ${error}`);
@@ -977,72 +1093,6 @@ function frameDifferences(record) {
       lines.push(`At ${view}, the pages place their main column at ${edges.size} different edges (${[...edges].map(([edge, pages]) => `${edge}: ${pages.join(", ")}`).join("; ")}). If they should share one frame, capture them with --same-frame.`);
   }
   return lines;
-}
-function environmentLine(record) {
-  const { environment, commit } = record;
-  const revision = commit ? `${commit.sha.slice(0, 12)}${commit.dirty ? " with uncommitted changes" : ""}` : "no git commit";
-  const served = Object.entries(environment.listeners).map(([origin, listener]) => listener.checked ? `${origin} served from ${listener.directory}` : `${origin} (serving checkout not verified)`).join("; ");
-  return `${revision}; ${environment.platform} ${environment.architecture}; ${environment.runtime}; ${environment.browser}; ${served}; ${record.tier} tier`;
-}
-function renderReport(record, readiness, ledger, comparisons = []) {
-  const results = record.probes.flatMap((run) => run.rows);
-  const rules = [...new Set(results.map((row) => row.id))].sort();
-  const passed = new Set(results.filter((row) => row.status === "pass").map((row) => row.id));
-  const inactive = rules.filter((id) => results.every((row) => row.id !== id || row.status === "not-applicable"));
-  const lines = [
-    `# UI verification: ${readiness.ready ? "ready for the recorded scope" : "not ready"}`,
-    "",
-    rules.length ? `${passed.size} of ${rules.length} ${rules.length === 1 ? "rule" : "rules"} passed on at least one capture. Rules run: ${rules.join(", ")}.` : "No automated probe results were recorded.",
-    ...inactive.length ? [`Inapplicable on every capture: ${inactive.join(", ")}.`] : [],
-    "",
-    `Environment: ${environmentLine(record)}`,
-    "",
-    "## Captures",
-    "",
-    "| Cell | Verdict | Note | Capture |",
-    "| --- | --- | --- | --- |",
-    ...record.cells.map((cell) => {
-      const verdict = ledger.verdicts[cell.id];
-      const slices = cell.slices?.length ? `, ${cell.slices.length} slices` : "";
-      return `| ${cell.id} | ${verdict?.result ?? "unjudged"} | ${(verdict?.note ?? "").replaceAll("|", "\\|")} | ${cell.capture} (sha256 ${cell.sha256.slice(0, 12)}${slices}) |`;
-    }),
-    ""
-  ];
-  const stepped = record.cells.filter((cell) => cell.steps?.length);
-  if (stepped.length) {
-    lines.push("## Steps", "");
-    for (const cell of stepped)
-      lines.push(`- ${cell.id}: ${(cell.steps ?? []).map((step) => `\`${step.action}\`${step.ok ? "" : " (failed)"}`).join(", then ")}`);
-    lines.push("");
-  }
-  if (Object.keys(record.requiredProbes ?? {}).length) {
-    lines.push("## Required probes", "");
-    for (const [page, ids] of Object.entries(record.requiredProbes ?? {}))
-      lines.push(`- ${page}: ${ids.join(", ")} must pass at every captured width and theme.`);
-    lines.push("");
-  }
-  if (record.probes.length) {
-    lines.push("## Probes", "");
-    for (const run of record.probes) {
-      const panels = record.cells.find((cell) => cell.id === run.cell)?.panels;
-      const state = panels?.map((panel) => panel.label || `panel ${panel.index + 1}`).join(" / ");
-      const counts = new Map;
-      for (const row of run.rows)
-        counts.set(row.status, (counts.get(row.status) ?? 0) + 1);
-      lines.push(`- ${run.page}${state ? ` / ${state}` : ""} at ${run.width} px${run.theme ? ` (${run.theme})` : ""}: exit ${run.exitCode}, ${[...counts].map(([status, count]) => `${count} ${status}`).join(", ")}${run.scope ? `; scope: \`${run.scope}\`` : ""}`);
-    }
-    lines.push("");
-  }
-  if (comparisons.length)
-    lines.push("## Against the base", "", ...comparisons, "");
-  lines.push("## Blockers", "");
-  lines.push(...readiness.blockers.length ? readiness.blockers.map((blocker) => `- ${blocker}`) : ["None."], "");
-  if (readiness.warmVerdicts.length)
-    lines.push("## Verdicts written after a reference was opened", "", ...readiness.warmVerdicts.map((id) => `- ${id}`), "");
-  lines.push("## Not verified", "");
-  lines.push(...readiness.notVerified.length ? readiness.notVerified.map((item) => `- ${item}`) : ["None."], "");
-  return lines.join(`
-`);
 }
 
 // src/verify/steps.ts
@@ -1212,9 +1262,19 @@ async function captureCell(browser, folder, page, width, theme, panels = [], dis
   const pageErrors = [];
   tab.on("pageerror", (error) => pageErrors.push(error.message.split(`
 `)[0] ?? ""));
+  let documentError;
+  let documents = 0;
+  if (page.expect404)
+    tab.on("response", (response) => {
+      if (response.request().isNavigationRequest() && response.frame() === tab.mainFrame())
+        documents++;
+    });
   tab.on("console", (message) => {
-    if (message.type() === "error")
-      pageErrors.push(`console: ${message.text().split(`
+    if (message.type() !== "error")
+      return;
+    if (page.expect404 && documentError === undefined && message.args().length === 0 && message.location().url === new URL(page.url).href.split("#")[0] && /^Failed to load resource: the server responded with a status of 404(?: \(Not Found\))?$/.test(message.text()))
+      documentError = pageErrors.length;
+    pageErrors.push(`console: ${message.text().split(`
 `)[0]}`);
   });
   try {
@@ -1292,6 +1352,13 @@ async function captureCell(browser, folder, page, width, theme, panels = [], dis
       ].some(visible);
       return !hasText && !hasMedia;
     });
+    const expected404 = page.expect404 ? {
+      responseUrl: response?.url() ?? null,
+      capturedUrl: tab.url(),
+      redirected: documents !== 1 || !!response?.request().redirectedFrom(),
+      problems: await missingPageProblems(tab),
+      ...response?.status() === 404 && documentError !== undefined ? { diagnostic: pageErrors.splice(documentError, 1)[0] } : {}
+    } : undefined;
     if (page.observe && !blank && settled && !modalOpen && !pageErrors.length && (!response || response.ok()) && readiness?.visible !== false && steps.every((step) => step.ok) && await root.count() === 1)
       page.observe(id, await root.evaluate(observeControls));
     const column = await tab.evaluate(measureColumn);
@@ -1308,6 +1375,7 @@ async function captureCell(browser, folder, page, width, theme, panels = [], dis
       sha256: createHash("sha256").update(image).digest("hex"),
       status: response && page.url.startsWith("http") ? response.status() : null,
       blank,
+      ...expected404 ? { expected404 } : {},
       pageErrors,
       unsettled: !settled,
       ...readiness === undefined ? {} : { readiness },
@@ -1396,7 +1464,7 @@ var plugin_default = {
   name: "loupe",
   displayName: "Loupe",
   icon: "./assets/icon.png",
-  version: "0.18.3",
+  version: "0.18.4",
   description: "Plan interfaces before building them, check rendered screens against a catalog of known defects, and review screenshots of each state. Every rule includes a fix and a way to verify it.",
   author: {
     name: "Lost Gradient",
@@ -14608,35 +14676,10 @@ var probes9 = [
       await page.waitForLoadState("networkidle", { timeout: 3000 }).catch(() => {
         return;
       });
-      const page404 = await page.evaluate(() => {
-        const content = document.querySelector("main, [role=main]") ?? document.body;
-        const heading = [
-          ...content.querySelectorAll("h1, h2, h3, [role=heading]")
-        ].find((element) => element.checkVisibility() && element.textContent?.trim());
-        const clone = content.cloneNode(true);
-        clone.querySelectorAll("nav, header, footer, aside, [role=navigation], [role=banner], [role=contentinfo], a, button, form, script, style, h1, h2, h3, [role=heading]").forEach((node) => node.remove());
-        const words = (clone.textContent ?? "").trim().split(/\s+/).filter(Boolean);
-        const home = [
-          ...document.querySelectorAll("a[href]")
-        ].some((anchor) => anchor.checkVisibility() && new URL(anchor.href).origin === location.origin && (new URL(anchor.href).pathname === "/" || /\b(home|homepage|back to (the )?(site|start))\b/i.test(anchor.textContent ?? "")));
-        const search = !!document.querySelector("input[type=search], [role=search], input[name=q], input[name=search], input[name=query]");
-        return {
-          heading: heading?.textContent?.trim() ?? null,
-          words: words.length,
-          home,
-          search
-        };
-      });
-      if (!page404.heading)
-        findings.push({ message: "no visible heading on the 404 page" });
-      if (page404.words < 6)
-        findings.push({
-          message: `only ${page404.words} word(s) of explanation in the main content beside the heading, outside links and navigation (need >= 6, a sentence)`
-        });
-      if (!page404.home)
-        findings.push({ message: "no visible link to the home page" });
-      if (!page404.search)
-        findings.push({ message: "no search input or [role=search]" });
+      if (response?.request().redirectedFrom() || page.url() !== missing.href)
+        findings.push({ message: "the missing address redirected or changed" });
+      for (const message of await missingPageProblems(page))
+        findings.push({ message });
       return verdict6(findings);
     }
   },
@@ -29388,6 +29431,7 @@ Commands:
              [--widths 375,1280] [--themes light,dark] [--category <keys>] [--rules <ids>]
              (with neither, every rendered-measurement probe runs)
              [--step <page>=<action>] (repeat; a page's steps run in order before its capture)
+             [--expect-404 <page>] (repeat for named HTTP pages that must return 404 directly)
              [--ready <page>=<selector>] [--probe-scope <page>=<selector>]
              [--require-probe <page>=<ids>] (repeat per page)
              [--same-frame <page>,<page>,...] (repeat per group of pages that must share a main column)
@@ -29503,6 +29547,13 @@ function parseRequiredProbes(entries, names) {
 }
 async function capture(values) {
   const pages = parsePages(values.page ?? []);
+  const expected404 = new Set;
+  for (const name of values["expect-404"] ?? []) {
+    const page = pages.find((page) => page.name === name);
+    if (!page || expected404.has(name) || !/^https?:\/\//.test(page.url) || !URL.canParse(page.url))
+      throw new Error(`--expect-404 needs a named HTTP or HTTPS page once, got "${name}"`);
+    expected404.add(name);
+  }
   const boards = parseBoards(values.board ?? []);
   if (pages.length === 0 && boards.length === 0) {
     console.error("capture needs at least one --page <name>=<url> or --board <file>.dc.html@<width>.");
@@ -29616,6 +29667,7 @@ async function capture(values) {
         for (const width of boardWidths.get(page.name) ?? widths) {
           const states = await captureStates(browser, folder, {
             ...page,
+            expect404: expected404.has(page.name),
             readySelector: ready.get(page.name),
             steps: steps.get(page.name),
             scope: probeScopes.get(page.name),
@@ -29867,6 +29919,7 @@ async function main() {
       ready: { type: "string", multiple: true },
       step: { type: "string", multiple: true },
       "probe-scope": { type: "string", multiple: true },
+      "expect-404": { type: "string", multiple: true },
       "require-probe": { type: "string", multiple: true },
       "same-frame": { type: "string", multiple: true },
       base: { type: "string" },
@@ -29885,6 +29938,8 @@ async function main() {
     console.log(usage);
     return command || values.help ? 0 : 2;
   }
+  if (command !== "capture" && values["expect-404"])
+    throw new Error("--expect-404 is only valid during capture.");
   switch (command) {
     case "capture":
       return capture(values);
