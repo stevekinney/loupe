@@ -1,3 +1,4 @@
+import { runSteps } from "../verify/steps";
 import { observeControls } from "./observations";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { type Browser, chromium } from "playwright";
@@ -3365,4 +3366,42 @@ test("UI-280 spots obstructed sibling actions across groups even when both are i
   expect((await runProbe(actions(""), false, "UI-280")).status).toBe("fail");
   for (const layout of ["width:120px", "width:99px", "overflow:hidden;width:80px"])
     expect((await runProbe(actions(layout), false, "UI-280")).status).toBe("pass");
+});
+
+test("UI-220 follows the current form through both rotations including a controlled edit", async () => {
+  const probe = allProbes.find(item => item.id === "UI-220")!;
+  const page = await browser.newPage();
+  try {
+    const mismatches: string[] = [];
+    for (const [replace, controlled, reset, expected] of [
+      [true, false, "never", "pass"],
+      [true, false, "landscape", "fail"],
+      [false, false, "portrait", "fail"],
+      [false, true, "never", "pass"],
+      [false, true, "landscape", "fail"],
+      [true, true, "portrait", "fail"],
+    ] as const) {
+      await page.goto("about:blank");
+      await page.setContent(`<main><label>Title<input></label></main>
+        <script>
+          if (${controlled}) document.oninput = e => e.target.defaultValue = e.target.value;
+          let rotated = false;
+          window.onresize = () => {
+            const main = document.querySelector("main");
+            if (${replace}) main.replaceWith(main.cloneNode(true));
+            const reset = innerWidth === 812 ? "landscape" : rotated && innerWidth === 375 ? "portrait" : "";
+            if (reset === "${reset}") document.querySelector("input").value = "";
+            if (innerWidth === 812) rotated = true;
+          };
+        </script>`);
+      const steps = await runSteps(page, [{ action: "edit", step: { kind: "fill", selector: "input", value: "private title" } }]);
+      expect(steps[0]?.ok).toBe(true);
+      const result = await probe.run({ page, scope: page.locator("main"), mode: "fixture", stepped: true });
+      expect(JSON.stringify(result)).not.toContain("private title");
+      if (result.status !== expected) mismatches.push(JSON.stringify({ replace, controlled, reset, expected, status: result.status }));
+    }
+    expect(mismatches).toEqual([]);
+  } finally {
+    await page.close();
+  }
 });
