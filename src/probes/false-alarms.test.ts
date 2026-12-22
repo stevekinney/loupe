@@ -2832,6 +2832,30 @@ test("UI-002 checks short navigation labels before stressing the text", async ()
   expect((await runProbe(bar(240), false, "UI-002")).status).toBe("pass");
 });
 
+test("UI-002 rechecks the visible navigation label at double text size before inserting longer copy", async () => {
+  const action = (extra: string) => `<style>
+    nav { width: 180px; container-type: inline-size }
+    button { display: flex; align-items: center; width: 100%; font: 0.875rem sans-serif; overflow-wrap: anywhere }
+    svg { flex: none }
+    ${extra}
+    </style><nav><button aria-label="Search projects">
+      <svg width="16" height="16"></svg><span>Search <span>projects</span></span></button></nav>`;
+  const squeezed = await runProbe(action(""), false, "UI-002");
+  expect(squeezed.status).toBe("fail");
+  expect(JSON.stringify(squeezed)).toContain("wraps beside its icon at 200% text size");
+  const adjacent = action("").replace(
+    "<span>Search <span>projects</span></span>",
+    "<span>Search</span><span>projects</span>",
+  ).replace("display: flex;", "display: flex; flex-wrap: wrap; gap: 4px;");
+  const wrapped = await runProbe(adjacent, false, "UI-002");
+  expect(JSON.stringify(wrapped)).toContain("wraps beside its icon at 200% text size");
+  const styled = action("").replace("Search <span>projects", "Search all pro<span>jects");
+  const splitWord = await runProbe(styled, false, "UI-002");
+  expect(JSON.stringify(splitWord)).toContain("Search all projects” wraps beside its icon at 200% text size");
+  const compact = action("@container (width < 10rem) { button span span { display: none } }");
+  expect((await runProbe(compact, false, "UI-002")).status).toBe("pass");
+});
+
 // The second review. A press belongs to the control that was checked, and only while that control is still the same.
 test("UI-177 never presses the control that takes the place of one that removed itself", async () => {
   const list = `${heard}<div><button type="button" aria-expanded="false" aria-controls="rest" onclick="document.getElementById('rest').hidden = false; this.remove()">Show more</button>

@@ -469,21 +469,24 @@ const probeList: Probe[] = [
             });
           }
         };
-        // A compact action sharing a navigation row with icons should get
-        // enough space for its short label before text enlargement or translation.
-        for (const button of buttons) {
+        // Measure the actual navigation label at each size, before the stress
+        // copy replaces it. A compact label can hide words when space runs out.
+        const checkNavigationLabel = (button: HTMLElement, condition: string) => {
           if (
             !button.closest("nav,header,[role=navigation],[role=toolbar]") ||
             !button.querySelector("svg,img") ||
             button.querySelector("br")
           )
-            continue;
+            return;
+          // innerText preserves a word split by inline styling and separates
+          // independently laid-out flex items even without a literal space.
           const words = button.innerText.trim().split(/\s+/);
-          if (words.length < 2 || words.length > 3) continue;
+          if (words.length < 2 || words.length > 3) return;
           const walker = document.createTreeWalker(
             button,
             NodeFilter.SHOW_TEXT,
           );
+          const lines: DOMRect[] = [];
           for (let node = walker.nextNode(); node; node = walker.nextNode()) {
             if (
               !node.textContent?.trim() ||
@@ -493,25 +496,31 @@ const probeList: Probe[] = [
               continue;
             const range = document.createRange();
             range.selectNodeContents(node);
-            const lines = [...range.getClientRects()].filter(
+            const boxes = [...range.getClientRects()].filter(
               (rect) => rect.width > 0,
             );
-            if (
-              lines.length &&
-              lines.some((line) => line.top >= lines[0]!.bottom - 1)
-            ) {
-              findings.push({
-                element: name(button),
-                message: `Short navigation label “${words.join(" ")}” wraps beside its icon at the original text size. Give the action its intrinsic width.`,
-              });
-              break;
-            }
+            if (!boxes.length) continue;
+            lines.push(...boxes);
           }
-        }
+          if (lines.some((line) => line.top >= lines[0]!.bottom - 1)) {
+            findings.push({
+              element: name(button),
+              message: `Short navigation label “${words.join(" ")}” wraps beside its icon ${condition}. Give the action its intrinsic width or a shorter visible label.`,
+            });
+            return true;
+          }
+        };
+        const wrapped = new Set(
+          buttons.filter((button) =>
+            checkNavigationLabel(button, "at the original text size"),
+          ),
+        );
         // WCAG 1.4.4 Resize Text: text at 200%.
         documentElement.style.fontSize = "200%";
         try {
           for (const button of buttons) {
+            if (!wrapped.has(button))
+              checkNavigationLabel(button, "at 200% text size");
             check(button, "at 200% text size");
             // Then give the button a 30-character label, as a translation or a longer product name would.
             if (button instanceof HTMLInputElement) {
