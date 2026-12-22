@@ -110,6 +110,15 @@ test("UI-300 reads modern colors and accepts a clear fill or border", async () =
   const wrapped = (edge: string) => `<section style="background:#0d131d"><div style="padding:10px"><div class="panel" style="position:relative;background:#0f1521"><div style="background:#0f1521"><pre style="margin:0;background:#0f1521">output</pre></div></div></div></section><style>.panel:after{content:'';position:absolute;inset:0;box-shadow:inset 0 0 0 1px ${edge}}</style>`;
   expect((await measure(wrapped("#111823"))).status).toBe("fail");
   expect((await measure(wrapped("white"))).status).toBe("pass");
+  const titled = (edge: string, header = '<span>SQL</span><button aria-label="Copy SQL code"></button>') =>
+    wrapped(edge).replace('<div style="background:#0f1521"><pre', `<div>${header}</div><div style="background:#0f1521"><pre`);
+  expect((await measure(titled("white"), "pre")).status).toBe("pass");
+  expect((await measure(titled("white").replaceAll("#0f1521", "#fff").replace("inset 0 0 0 1px white", "none"))).status).toBe("pass");
+  expect((await measure(titled("#111823"))).status).toBe("fail");
+  expect((await measure(titled("white", "<button>Copy</button>").replace("<div><button>", '<div role="toolbar"><button>'))).status).toBe("pass");
+  for (const prose of ["Earlier message", "<span>Earlier message</span>", "<p>Earlier message</p>", "<span>Hello</span>"]) {
+    expect((await measure(titled("white", prose + "<button>Reply</button>"))).status).toBe("fail");
+  }
   const painted = (shadow: string) => panel("oklch(18% .02 250)", "transparent") + `<style>pre{box-shadow:${shadow}}</style>`;
   expect((await measure(painted("inset 0 0 0 1px white"))).status).toBe("pass");
   expect((await measure(painted("0 3px 4px black, inset 0 0 0 1px white"))).status).toBe("pass");

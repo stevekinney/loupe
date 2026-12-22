@@ -392,11 +392,27 @@ export const probes: Probe[] = [
           return ["Top", "Right", "Bottom", "Left"].some((side) => values[`border${side}Style`] !== "none" && parseFloat(values[`border${side}Width`] ?? "0") >= 1 && (color(values[`border${side}Color`] ?? "transparent")[3] ?? 0) > 0) || shadowEdges(element).length > 0;
         };
         const owns = (wrapper: Element, child: Element, pre: Element) => {
-          if (wrapper.textContent?.trim() !== pre.textContent?.trim()) return false;
           const box = wrapper.getBoundingClientRect(), inside = child.getBoundingClientRect();
           const style = getComputedStyle(wrapper);
           const inset = (value: string) => parseFloat(value) || 0;
-          return box.height <= inside.height + inset(style.paddingTop) + inset(style.paddingBottom) + inset(style.borderTopWidth) + inset(style.borderBottomWidth) + 2 &&
+          // A language label and copy action can share the panel's fill. Measure
+          // that panel against its surroundings, not its viewport against itself.
+          let barHeight = 0;
+          if (wrapper.textContent?.trim() !== pre.textContent?.trim()) {
+            const bar = child.previousElementSibling;
+            if (wrapper.children.length !== 2 || !bar || child.textContent?.trim() !== pre.textContent?.trim()) return false;
+            if ([...wrapper.childNodes].some(node => node.nodeType === Node.TEXT_NODE && node.textContent?.trim())) return false;
+            // Require an explicit association. A short message and a Reply
+            // button can have exactly the same geometry as a language bar.
+            const action = bar.querySelector('button, [role="button"]');
+            const name = action?.getAttribute("aria-label") || action?.textContent || action?.getAttribute("title") || "";
+            if (!bar.matches('[role="toolbar"], figcaption') && !/^copy\b.*\bcode\b/i.test(name.trim())) return false;
+            if (bar.matches("article, section, p, pre") || bar.querySelector("p, pre, article, section, ul, ol, table")) return false;
+            const bounds = bar.getBoundingClientRect();
+            if (bounds.height <= 0 || Math.abs(bounds.bottom - inside.top) > 2) return false;
+            barHeight = bounds.height;
+          }
+          return box.height <= barHeight + inside.height + inset(style.paddingTop) + inset(style.paddingBottom) + inset(style.borderTopWidth) + inset(style.borderBottomWidth) + 2 &&
             box.width <= inside.width + inset(style.paddingLeft) + inset(style.paddingRight) + inset(style.borderLeftWidth) + inset(style.borderRightWidth) + 2;
         };
         // Scope selects the code. Its painted frame and backdrop can be outside it.
