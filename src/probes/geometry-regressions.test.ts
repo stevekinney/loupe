@@ -228,6 +228,22 @@ test("UI-020 compares painted nested corners and distinguishes a floating surfac
   expect((await run("background:rgba(0,0,0,.4)", "background:white;box-shadow:0 2px 4px black")).status).not.toBe("fail");
 });
 
+test("UI-020 follows media pixels even without a CSS background", async () => {
+  await using page = await browser.newPage();
+  const probe = allProbes.find((candidate) => candidate.id === "UI-020")!;
+  const image = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="64"><rect width="100" height="64" fill="navy"/></svg>');
+  const media = async (radius: number, markup: string) => {
+    await page.setContent(`<style>.card{width:100px;padding:8px;border-radius:16px;background:white}.card>*{display:block;width:100px;height:64px;border-radius:${radius}px}</style><div class="card">${markup}</div>`);
+    return (await probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false })).status;
+  };
+  for (const markup of [`<img src="${image}" alt="Sky">`, `<video poster="${image}"></video>`]) {
+    expect(await media(16, markup)).toBe("fail");
+    expect(await media(8, markup)).toBe("pass");
+  }
+  expect(await media(16, '<img alt="">')).toBe("not-applicable");
+  expect(await media(16, `<img style="visibility:hidden" src="${image}" alt="">`)).toBe("not-applicable");
+});
+
 test("UI-014 measures the centered flex line box while catching a displaced label", async () => {
   await using page = await browser.newPage();
   const probe = allProbes.find((candidate) => candidate.id === "UI-014")!;

@@ -1549,7 +1549,7 @@ var plugin_default = {
   name: "loupe",
   displayName: "Loupe",
   icon: "./assets/icon.png",
-  version: "0.20.0",
+  version: "0.20.1",
   description: "Plan interfaces before building them, check rendered screens against a catalog of known defects, and review screenshots of each state. Every rule includes a fix and a way to verify it.",
   author: {
     name: "Lost Gradient",
@@ -7882,10 +7882,18 @@ var probes2 = [
           canvas.fillRect(0, 0, 1, 1);
           return canvas.getImageData(0, 0, 1, 1).data[3];
         };
-        const painted = (style) => alpha(style.backgroundColor) > 0 || style.backgroundImage !== "none" || style.boxShadow !== "none" || ["Top", "Right", "Bottom", "Left"].some((side) => {
-          const values = style;
-          return parseFloat(values[`border${side}Width`]) > 0 && !["none", "hidden"].includes(values[`border${side}Style`]) && alpha(values[`border${side}Color`]) > 0;
-        });
+        const painted = (element, style) => {
+          if (style.visibility !== "visible" || Number(style.opacity) === 0)
+            return false;
+          if (element instanceof HTMLImageElement && element.naturalWidth > 0)
+            return true;
+          if (element instanceof HTMLVideoElement && (element.videoWidth > 0 || element.poster))
+            return true;
+          return alpha(style.backgroundColor) > 0 || style.backgroundImage !== "none" || style.boxShadow !== "none" || ["Top", "Right", "Bottom", "Left"].some((side) => {
+            const values = style;
+            return parseFloat(values[`border${side}Width`]) > 0 && !["none", "hidden"].includes(values[`border${side}Style`]) && alpha(values[`border${side}Color`]) > 0;
+          });
+        };
         const px = (style, property, rect) => {
           const value = style[property].split(" ")[0];
           const amount = parseFloat(value) || 0;
@@ -7900,13 +7908,13 @@ var probes2 = [
         ]) {
           const parentStyle = getComputedStyle(parent);
           const parentRect = parent.getBoundingClientRect();
-          if (parentRect.width === 0 || !painted(parentStyle))
+          if (parentRect.width === 0 || !painted(parent, parentStyle))
             continue;
           for (const child of parent.children) {
             const childStyle = getComputedStyle(child);
             const childRect = child.getBoundingClientRect();
             const backdropAlpha = alpha(parentStyle.backgroundColor);
-            if (childRect.width === 0 || !painted(childStyle) || childStyle.boxShadow !== "none" && backdropAlpha > 0 && backdropAlpha < 255)
+            if (childRect.width === 0 || !painted(child, childStyle) || childStyle.boxShadow !== "none" && backdropAlpha > 0 && backdropAlpha < 255)
               continue;
             for (const corner of corners) {
               const parentRadius = px(parentStyle, corner.radius, parentRect);

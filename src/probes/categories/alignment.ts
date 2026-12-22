@@ -1298,13 +1298,18 @@ export const probes: Probe[] = [
           canvas.fillRect(0, 0, 1, 1);
           return canvas.getImageData(0, 0, 1, 1).data[3]!;
         };
-        const painted = (style: CSSStyleDeclaration) =>
-          alpha(style.backgroundColor) > 0 || style.backgroundImage !== "none" || style.boxShadow !== "none" ||
+        // An image or a video frame can meet the rounded edge without any CSS paint.
+        const painted = (element: Element, style: CSSStyleDeclaration) => {
+          if (style.visibility !== "visible" || Number(style.opacity) === 0) return false;
+          if (element instanceof HTMLImageElement && element.naturalWidth > 0) return true;
+          if (element instanceof HTMLVideoElement && (element.videoWidth > 0 || element.poster)) return true;
+          return alpha(style.backgroundColor) > 0 || style.backgroundImage !== "none" || style.boxShadow !== "none" ||
           (["Top", "Right", "Bottom", "Left"] as const).some((side) => {
             const values = style as unknown as Record<string, string>;
             return parseFloat(values[`border${side}Width`]!) > 0 &&
               !["none", "hidden"].includes(values[`border${side}Style`]!) && alpha(values[`border${side}Color`]!) > 0;
           });
+        };
         const px = (
           style: CSSStyleDeclaration,
           property: string,
@@ -1331,13 +1336,13 @@ export const probes: Probe[] = [
         ]) {
           const parentStyle = getComputedStyle(parent);
           const parentRect = parent.getBoundingClientRect();
-          if (parentRect.width === 0 || !painted(parentStyle)) continue;
+          if (parentRect.width === 0 || !painted(parent, parentStyle)) continue;
           for (const child of parent.children) {
             const childStyle = getComputedStyle(child);
             const childRect = child.getBoundingClientRect();
             // A shadowed surface over a translucent backdrop floats above that backdrop.
             const backdropAlpha = alpha(parentStyle.backgroundColor);
-            if (childRect.width === 0 || !painted(childStyle) ||
+            if (childRect.width === 0 || !painted(child, childStyle) ||
                 (childStyle.boxShadow !== "none" && backdropAlpha > 0 && backdropAlpha < 255)) continue;
             for (const corner of corners) {
               const parentRadius = px(parentStyle, corner.radius, parentRect);
