@@ -20225,15 +20225,16 @@ var probes17 = [
           const announced = /^(true|menu|listbox|tree|grid)$/.test(button.getAttribute("aria-haspopup") ?? "");
           if (!announced && !menu?.matches('[role="menu"], [role="listbox"], [popover]'))
             return null;
-          const container = menu ?? (!id && button.parentElement?.querySelector('[role="menu"], [role="listbox"], [popover]'));
-          return { id, alreadyOpen: !!container && container.checkVisibility({ visibilityProperty: true }) };
+          return { id };
         });
         if (!target)
           continue;
         if (candidates >= 6)
           break;
         const index = candidates++;
-        const { alreadyOpen, id } = target;
+        const popup = async () => (await trigger.evaluateHandle((button, id) => id ? document.getElementById(id) : button.parentElement?.querySelector('[role="menu"], [role="listbox"], [popover]') ?? null, target.id)).asElement();
+        const initial = await popup();
+        const alreadyOpen = initial && await isLayerOpen(page, initial);
         if (!alreadyOpen) {
           try {
             await trigger.click({ timeout: 1500 });
@@ -20242,9 +20243,8 @@ var probes17 = [
             continue;
           }
         }
-        const handle = await trigger.evaluateHandle((button, id) => id ? document.getElementById(id) : button.parentElement?.querySelector('[role="menu"], [role="listbox"], [popover]') ?? null, id);
-        const element = handle.asElement();
-        if (element) {
+        const element = alreadyOpen ? initial : await popup();
+        if (element && (alreadyOpen || await isLayerOpen(page, element))) {
           const outcome = await element.evaluate((menu, label) => {
             const rect = menu.getBoundingClientRect();
             const style = getComputedStyle(menu);
@@ -20268,14 +20268,16 @@ var probes17 = [
               [rect.right - inset, rect.bottom - inset]
             ];
             const misses = [];
+            let sampled = false;
             for (const [x, y] of points) {
               if (x < 0 || y < 0 || x > innerWidth || y > innerHeight)
                 continue;
+              sampled = true;
               const hit = document.elementFromPoint(x, y);
               if (!hit || !menu.contains(hit))
                 misses.push(`${label}: elementFromPoint at (${Math.round(x)}, ${Math.round(y)}) returned ${hit ? hit.tagName.toLowerCase() : "nothing"}, which is outside the menu (corner inset ${inset.toFixed(1)}px for a ${Math.round(radius)}px radius)`);
             }
-            return misses;
+            return sampled ? misses : null;
           }, `menu ${index + 1}`);
           if (outcome) {
             tested += 1;
@@ -20286,7 +20288,7 @@ var probes17 = [
         if (!alreadyOpen)
           await page.keyboard.press("Escape");
       }
-      if (tested === 0)
+      if (!findings.length && (!candidates || tested !== candidates))
         return {
           status: candidates ? "not-verified" : "not-applicable",
           reason: candidates ? "Could not observe the announced menu." : "No menu trigger in scope."
