@@ -3168,3 +3168,10 @@ test("UI-228 samples both modal edges with an unfinished scroll animation", asyn
     await classic.close();
   }
 });
+
+test("UI-240 distinguishes blocked controls and catches a wheel edit reverted on blur", async () => {
+  expect((await runProbe('<input type="number" disabled>',false,"UI-240")).status).toBe("not-applicable");
+  const field = (change: string) => `<input type="number" value="5" onwheel="event.preventDefault();${change}" onblur="this.value='5'">`;
+  expect((await runProbe(field(""),false,"UI-240")).status).toBe("pass");
+  expect((await runProbe(field("this.value='4';this.dispatchEvent(new Event('input'));this.value='5'"),false,"UI-240")).status).toBe("fail");
+});
