@@ -1094,11 +1094,34 @@ export const probes: Probe[] = [
               const heights = row.map(
                 (card) => card.getBoundingClientRect().height,
               );
-              const bottoms = row.map((card) => {
-                const actions = card.querySelectorAll(actionSelector);
-                return actions[actions.length - 1]!.getBoundingClientRect()
-                  .bottom;
-              });
+              const actions = row.map((card) => [...card.querySelectorAll(actionSelector)]);
+              let footers = actions.map((buttons) => buttons.at(-1)!);
+              // Some cards append another setting after the shared segmented control.
+              // Compare the same choices at the same position. A later command button
+              // or an unmatched set must still use the ordinary last-action check.
+              if (footers.every((button) => button.matches('[role="radio"]'))) {
+                const groups = actions.map((buttons) =>
+                  [...new Set(buttons.map((button) => button.closest('[role="radiogroup"]')).filter(Boolean))],
+                );
+                const index = Math.min(...groups.map((list) => list.length)) - 1;
+                if (index >= 0) {
+                  const matches = groups.map((list) => [...list[index]!.querySelectorAll('[role="radio"]')]);
+                  const signatures = matches.map((items) =>
+                    JSON.stringify(items.map((item) => (item.getAttribute("aria-label") || item.textContent)?.trim())),
+                  );
+                  const comparable = matches.every((items, i) => {
+                    const last = items.at(-1);
+                    return items.length > 1 && signatures[i] === signatures[0] &&
+                      items.every((item) => item.checkVisibility() && (item.textContent?.trim() || item.getAttribute("aria-label"))) &&
+                      !!last && actions[i]!.includes(last) &&
+                      actions[i]!.slice(actions[i]!.indexOf(last) + 1).every((button) =>
+                        button.matches('[role="radio"]') && button.closest('[role="radiogroup"]'),
+                      );
+                  });
+                  if (comparable) footers = matches.map((items) => items.at(-1)!);
+                }
+              }
+              const bottoms = footers.map((button) => button.getBoundingClientRect().bottom);
               const heightSpread = Math.max(...heights) - Math.min(...heights);
               const bottomSpread = Math.max(...bottoms) - Math.min(...bottoms);
               if (heightSpread > 1) {
