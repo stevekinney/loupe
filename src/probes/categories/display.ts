@@ -150,8 +150,7 @@ function installShortWindow(root: Element): ShortWindow {
       // The clip patterns that hide a label or a skip link from sight and leave it to a screen reader.
       if (
         style.position === "absolute" &&
-        (/^rect\(/.test(style.clip) ||
-          /^inset\((50|100)%/.test(style.clipPath))
+        (/^rect\(/.test(style.clip) || /^inset\((50|100)%/.test(style.clipPath))
       )
         return null;
       if (element !== control) {
@@ -162,10 +161,7 @@ function installShortWindow(root: Element): ShortWindow {
               ? style.position !== "static" || holdsFixed(style)
               : true;
         if (!holds) continue;
-        if (
-          element !== owner &&
-          !/^(inline|contents)$/.test(style.display)
-        ) {
+        if (element !== owner && !/^(inline|contents)$/.test(style.display)) {
           const box = element.getBoundingClientRect();
           if (style.overflowX === "auto" || style.overflowX === "scroll")
             scrollsSideways ||= element.scrollWidth > element.clientWidth;
@@ -177,6 +173,12 @@ function installShortWindow(root: Element): ShortWindow {
             return null;
           if (style.overflowY !== "visible") {
             const scrolls = /auto|scroll/.test(style.overflowY);
+            // A transform changes the size a box is drawn at, and the control's, but not the client and scroll sizes.
+            // A difference below a hundredth is only the layout height's rounding.
+            const laidOut =
+              element instanceof HTMLElement ? element.offsetHeight : 0;
+            const drawn = laidOut > 0 ? box.height / laidOut : 1;
+            const scale = Math.abs(drawn - 1) < 0.01 ? 1 : drawn;
             if (scrolls) {
               const range = Math.max(
                 0,
@@ -190,14 +192,14 @@ function installShortWindow(root: Element): ShortWindow {
               const scrolled = reversed
                 ? range + element.scrollTop
                 : element.scrollTop;
-              low -= range - scrolled;
-              high += scrolled;
+              low -= (range - scrolled) * scale;
+              high += scrolled * scale;
             }
             fit(
               element,
               describe(element),
-              box.top + element.clientTop,
-              element.clientHeight,
+              box.top + element.clientTop * scale,
+              element.clientHeight * scale,
               scrolls
                 ? "which can't scroll far enough to show it"
                 : `which can't scroll (overflow: ${style.overflowY})`,
@@ -239,8 +241,7 @@ function installShortWindow(root: Element): ShortWindow {
     return { name: nameOf(control), top: rect.top, bottom: rect.bottom, cut };
   };
 
-  const isOpen = (window as OpenCheckWindow)
-    .__loupeIsOpen;
+  const isOpen = (window as OpenCheckWindow).__loupeIsOpen;
   /** The page behind an open modal or a full-screen drawer waits for it to close, so it owes nobody a scroll. */
   const isCovered = (control: Element, box: Element) => {
     if (document.querySelector("[data-scroll-locked]")) return true;
@@ -353,8 +354,7 @@ function installShortWindow(root: Element): ShortWindow {
           let element = control.parentElement;
           element && !heights.has(element);
           element = element.parentElement
-        )
-{
+        ) {
           heights.set(element, element.clientHeight);
           if (element.scrollHeight > element.clientHeight + 1)
             cropped.add(element);
@@ -369,10 +369,7 @@ function installShortWindow(root: Element): ShortWindow {
         if (!reach.cut || !tall.has(control)) continue;
         const { box } = reach.cut;
         // A box that kept its height did not lose the control to the short window: a ticker or a slideshow moved on.
-        if (
-          box !== page &&
-          box.clientHeight >= (heights.get(box) ?? Infinity)
-        )
+        if (box !== page && box.clientHeight >= (heights.get(box) ?? Infinity))
           continue;
         if (movedAnotherWay(box) || isCovered(control, box)) continue;
         lost.set(control, reach);
@@ -462,7 +459,8 @@ const shortWindow: Probe = {
     if (seen === 0)
       return {
         status: "not-applicable",
-        reason: "No control in scope is within reach at an ordinary window height.",
+        reason:
+          "No control in scope is within reach at an ordinary window height.",
       };
     return done(findings);
   },
@@ -1036,19 +1034,45 @@ export const probes: Probe[] = [
           const text = (root as HTMLElement).innerText ?? "";
           // A fixed full-screen panel can leave its main landmark with no flow height.
           // Only count it when a visible, enabled control inside can actually be reached.
-          const fixedStage = !!main && !!rect && (!rect.width || !rect.height) &&
+          const fixedStage =
+            !!main &&
+            !!rect &&
+            (!rect.width || !rect.height) &&
             [...main.querySelectorAll<HTMLElement>("*")].some((stage) => {
               if (getComputedStyle(stage).position !== "fixed") return false;
               const box = stage.getBoundingClientRect();
-              if (box.left > 0 || box.top > 0 || box.right < innerWidth || box.bottom < innerHeight) return false;
-              return [...stage.querySelectorAll<HTMLElement>('a[href],button,input,textarea,select,summary,[tabindex],[contenteditable=true]')]
-                .some((control) => {
-                  if (control.closest('[inert],:disabled,[aria-disabled=true]') ||
-                    !control.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true })) return false;
-                  const target = control.getBoundingClientRect();
-                  return target.width > 0 && target.height > 0 &&
-                    control.contains(document.elementFromPoint(target.x + target.width / 2, target.y + target.height / 2));
-                });
+              if (
+                box.left > 0 ||
+                box.top > 0 ||
+                box.right < innerWidth ||
+                box.bottom < innerHeight
+              )
+                return false;
+              return [
+                ...stage.querySelectorAll<HTMLElement>(
+                  "a[href],button,input,textarea,select,summary,[tabindex],[contenteditable=true]",
+                ),
+              ].some((control) => {
+                if (
+                  control.closest("[inert],:disabled,[aria-disabled=true]") ||
+                  !control.checkVisibility({
+                    checkVisibilityCSS: true,
+                    checkOpacity: true,
+                  })
+                )
+                  return false;
+                const target = control.getBoundingClientRect();
+                return (
+                  target.width > 0 &&
+                  target.height > 0 &&
+                  control.contains(
+                    document.elementFromPoint(
+                      target.x + target.width / 2,
+                      target.y + target.height / 2,
+                    ),
+                  )
+                );
+              });
             });
           return {
             hasMain: !!main,
@@ -1463,7 +1487,11 @@ export const probes: Probe[] = [
                     child.nodeType === Node.TEXT_NODE &&
                     (child.textContent ?? "").trim() !== "",
                 );
-              if (!holdsContent || !element.checkVisibility({ visibilityProperty: true })) continue;
+              if (
+                !holdsContent ||
+                !element.checkVisibility({ visibilityProperty: true })
+              )
+                continue;
               if (effective(element) <= 0.01) continue;
               element.setAttribute("data-loupe-shown", "");
               marked++;

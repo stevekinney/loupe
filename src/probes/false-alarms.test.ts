@@ -2893,3 +2893,14 @@ test("UI-177 and UI-296 read the name an input button takes from its value", asy
     expect({ id, pressed: ordinary.seen.length > 0 }).toEqual({ id, pressed: true });
   }
 });
+
+test("UI-298 measures an enlarged or shrunk frame at the size it is drawn", async () => {
+  // Drawn, the button is 80 to 120 pixels down the frame, and the frame is 160 or more pixels tall in a short window.
+  const enlarged = `<div style="height:20vh;overflow:hidden;transform:scale(2);transform-origin:top left;width:200px"><button style="display:block;margin-top:40px;height:20px">Attach</button></div>`;
+  expect(await measure("UI-298", enlarged)).toEqual({ status: "pass" });
+  const scrolls = `<div style="height:20vh;overflow:auto;transform:scale(2);transform-origin:top left;width:200px"><div style="height:300px"></div><button style="display:block;height:20px">Attach</button></div>`;
+  expect(await measure("UI-298", scrolls)).toEqual({ status: "pass" });
+  // Half size, the frame is 160 pixels tall or less in a short window, and the button is 200 pixels down it.
+  const shrunk = `<div style="height:80vh;overflow:hidden;transform:scale(0.5);transform-origin:top left;width:400px"><div style="height:400px"></div><button style="display:block;height:60px">Attach</button></div>`;
+  expect((await measure("UI-298", shrunk)).status).toBe("fail");
+});

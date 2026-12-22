@@ -12120,14 +12120,17 @@ function installShortWindow(root) {
             return null;
           if (style.overflowY !== "visible") {
             const scrolls = /auto|scroll/.test(style.overflowY);
+            const laidOut = element instanceof HTMLElement ? element.offsetHeight : 0;
+            const drawn = laidOut > 0 ? box.height / laidOut : 1;
+            const scale = Math.abs(drawn - 1) < 0.01 ? 1 : drawn;
             if (scrolls) {
               const range = Math.max(0, element.scrollHeight - element.clientHeight);
               const reversed = element.scrollTop < 0 || /flex/.test(style.display) && style.flexDirection === "column-reverse";
               const scrolled = reversed ? range + element.scrollTop : element.scrollTop;
-              low -= range - scrolled;
-              high += scrolled;
+              low -= (range - scrolled) * scale;
+              high += scrolled * scale;
             }
-            fit(element, describe(element), box.top + element.clientTop, element.clientHeight, scrolls ? "which can't scroll far enough to show it" : `which can't scroll (overflow: ${style.overflowY})`, scrolls);
+            fit(element, describe(element), box.top + element.clientTop * scale, element.clientHeight * scale, scrolls ? "which can't scroll far enough to show it" : `which can't scroll (overflow: ${style.overflowY})`, scrolls);
           }
         }
       }
@@ -12758,8 +12761,13 @@ var probes8 = [
             const box = stage.getBoundingClientRect();
             if (box.left > 0 || box.top > 0 || box.right < innerWidth || box.bottom < innerHeight)
               return false;
-            return [...stage.querySelectorAll("a[href],button,input,textarea,select,summary,[tabindex],[contenteditable=true]")].some((control) => {
-              if (control.closest("[inert],:disabled,[aria-disabled=true]") || !control.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true }))
+            return [
+              ...stage.querySelectorAll("a[href],button,input,textarea,select,summary,[tabindex],[contenteditable=true]")
+            ].some((control) => {
+              if (control.closest("[inert],:disabled,[aria-disabled=true]") || !control.checkVisibility({
+                checkVisibilityCSS: true,
+                checkOpacity: true
+              }))
                 return false;
               const target = control.getBoundingClientRect();
               return target.width > 0 && target.height > 0 && control.contains(document.elementFromPoint(target.x + target.width / 2, target.y + target.height / 2));
