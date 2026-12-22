@@ -6000,7 +6000,17 @@ var probes2 = [
               const style = getComputedStyle(row);
               if (!style.display.includes("grid") && !(style.display.includes("flex") && style.flexDirection.startsWith("row")))
                 continue;
-              const actions = [...row.querySelectorAll(`:scope > ${actionSelector}, :scope > [role=group] > ${actionSelector}`)].filter((button) => !wrapper.contains(button) && visible(button) && caption(button));
+              const actions = [...row.querySelectorAll(`:scope > ${actionSelector}, :scope > [role=group] > ${actionSelector}`)].filter((button) => {
+                if (wrapper.contains(button) || !visible(button) || !caption(button))
+                  return false;
+                const group = button.parentElement;
+                if (group === row)
+                  return true;
+                const label = group.getAttribute("aria-label")?.trim();
+                if (!label || group.hasAttribute("aria-labelledby"))
+                  return true;
+                return ![...group.querySelectorAll("input[type=range], [role=slider]")].some((slider) => visible(slider) && !slider.hasAttribute("aria-labelledby") && slider.getAttribute("aria-label")?.trim() === label && slider.closest('[role="group"]') === group);
+              });
               const fieldBox = wrapper.getBoundingClientRect();
               for (const action of actions) {
                 const box = action.getBoundingClientRect();
