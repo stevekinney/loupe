@@ -8,7 +8,7 @@ import { collectBoxes } from "./boxes";
 import { waitForExpectedState, waitForQuietDom } from "./page-ready";
 import { countOpen } from "../probes/open-layers";
 import { expandPanels, openablePanels, type Panel } from "./panels";
-import { cellId, type Cell, type Column, type Slice, type Theme } from "./record";
+import { cellId, expected404Problems, type Cell, type Column, type Slice, type Theme } from "./record";
 import { type Step, runSteps } from "./steps";
 
 export const captureHeight = 900;
@@ -129,7 +129,7 @@ export async function captureCell(
     // identical text has arguments. Asset errors have their own URL.
     if (page.expect404 && documentError === undefined && message.args().length === 0 &&
         message.location().url === new URL(page.url).href.split("#")[0] &&
-        /^Failed to load resource: the server responded with a status of 404(?: \(Not Found\))?$/.test(message.text()))
+        /^Failed to load resource: the server responded with a status of 404(?: \((?:Not Found)?\))?$/.test(message.text()))
       documentError = pageErrors.length;
     pageErrors.push(`console: ${message.text().split("\n")[0]}`);
   });
@@ -226,8 +226,11 @@ export async function captureCell(
       ...(response?.status() === 404 && documentError !== undefined
         ? { diagnostic: pageErrors.splice(documentError, 1)[0] } : {}),
     } : undefined;
+    const documentReady = expected404
+      ? expected404Problems(page.url, response?.status() ?? null, expected404).length === 0
+      : !response || response.ok();
     if (page.observe && !blank && settled && !modalOpen && !pageErrors.length &&
-        (!response || response.ok()) && readiness?.visible !== false && steps.every((step) => step.ok) &&
+        documentReady && readiness?.visible !== false && steps.every((step) => step.ok) &&
         await root.count() === 1)
       page.observe(id, await root.evaluate(observeControls));
     const column = await tab.evaluate(measureColumn);

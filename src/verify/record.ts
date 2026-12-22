@@ -237,6 +237,17 @@ function servedFromElsewhere(
   return "unverified";
 }
 
+/** Only a valid missing page can supply peer measurements or pass readiness. */
+export function expected404Problems(url: string, status: number | null, evidence: NonNullable<Cell["expected404"]>): string[] {
+  const problems: string[] = [];
+  if (status !== 404) problems.push(`expected HTTP 404, received ${status ?? "no response"}`);
+  if (evidence.redirected) problems.push("the missing address redirected");
+  const address = new URL(url).href.split("#")[0];
+  if (address !== evidence.responseUrl || address !== evidence.capturedUrl.split("#")[0])
+    problems.push("the response or capture changed the missing address");
+  return [...problems, ...evidence.problems];
+}
+
 /** Ready means every cell was captured cleanly and judged ok, nothing failed, and the page came from this checkout. */
 export function assessReadiness(
   record: VerificationRecord,
@@ -252,15 +263,8 @@ export function assessReadiness(
       if (!step.ok)
         blockers.push(`${cell.id}: step "${step.action}" failed, so the capture is not the named state: ${step.error ?? "no detail"}`);
     if (cell.expected404) {
-      const evidence = cell.expected404;
-      if (cell.status !== 404)
-        blockers.push(`${cell.id}: expected HTTP 404, received ${cell.status ?? "no response"}.`);
-      if (evidence.redirected)
-        blockers.push(`${cell.id}: the missing address redirected.`);
-      const address = new URL(cell.url).href.split("#")[0];
-      if (address !== evidence.responseUrl || address !== evidence.capturedUrl.split("#")[0])
-        blockers.push(`${cell.id}: the response or capture changed the missing address.`);
-      for (const problem of evidence.problems) blockers.push(`${cell.id}: ${problem}.`);
+      for (const problem of expected404Problems(cell.url, cell.status, cell.expected404))
+        blockers.push(`${cell.id}: ${problem}.`);
     } else if (cell.status !== null && (cell.status < 200 || cell.status >= 400))
       blockers.push(`${cell.id}: the page answered HTTP ${cell.status}.`);
     for (const error of cell.pageErrors)
