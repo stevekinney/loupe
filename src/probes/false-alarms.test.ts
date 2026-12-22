@@ -3526,3 +3526,38 @@ test("UI-235 catches raw and ranged file chunks sent before the size error", asy
     await page.close();
   }
 });
+
+test("UI-220 compares each repeated field with its own draft even when the values swap", async () => {
+  const page = await browser.newPage();
+  try {
+    const probe = allProbes.find(item => item.id === "UI-220")!;
+    const results = [];
+    for (const change of ["retain", "swap", "swap on remount", "swap without ids", "reorder"]) {
+      await page.goto("about:blank");
+      await page.setContent(`<main>
+        <label>Title A<input name="items[]" id="first"></label>
+        <label>Title B<input name="items[]" id="second"></label></main>
+        <script>
+          const change = "${change}";
+          if (change === "swap without ids") document.querySelectorAll("input").forEach(field => field.removeAttribute("id"));
+          let rotated = false;
+          window.onresize = () => {
+            if (innerWidth !== 812 || rotated) return;
+            rotated = true;
+            const main = document.querySelector("main");
+            if (change !== "swap") main.replaceWith(main.cloneNode(true));
+            const [a, b] = document.querySelectorAll("input");
+            if (change.startsWith("swap")) [a.value, b.value] = [b.value, a.value];
+            if (change === "reorder") a.parentElement.before(b.parentElement);
+          };
+        </script>`);
+      await page.getByLabel("Title A").fill("one");
+      await page.getByLabel("Title B").fill("two");
+      const result = await probe.run({ page, scope: page.locator("main"), mode: "fixture", stepped: true });
+      results.push(result.status);
+    }
+    expect(results).toEqual(["pass", "fail", "fail", "fail", "pass"]);
+  } finally {
+    await page.close();
+  }
+});
