@@ -3094,3 +3094,77 @@ test("UI-178 checks hidden associations without clicking and reports blocked vis
   const covered = '<label for="x">Name</label><input id="x"><div style="position:fixed;inset:0"></div>';
   expect((await runProbe(covered, false, "UI-178")).status).toBe("not-verified");
 });
+
+test("UI-112 distinguishes a keyboard file picker from a pointer-only drop area", async () => {
+  const drop = (content: string) => `<div role="group" style="cursor:pointer"><input type=file tabindex="-1">${content}</div>`;
+  expect((await runProbe(drop("<button>Open files</button>"), false, "UI-112")).status).toBe("pass");
+  expect((await runProbe(drop("<button disabled>Open files</button>"), false, "UI-112")).status).toBe("fail");
+  expect((await runProbe(drop("<button>Remove</button>"), false, "UI-112")).status).toBe("fail");
+});
+
+test("UI-058 includes filter feedback without accepting an unchanged button", async () => {
+  const button = '<button style="appearance:none;background:teal;border:0;color:white">Connect</button>';
+  expect((await runProbe('<style>button:hover{filter:brightness(.7)}button:active{filter:brightness(.5)}</style>'+button, false, "UI-058")).status).toBe("pass");
+  expect((await runProbe(button, false, "UI-058")).status).toBe("fail");
+});
+
+test("UI-187 skips disabled choices but counts stale disabled selections", async () => {
+  const group = (selected: boolean) => `<div role="radiogroup"><button role="radio" aria-checked="true">One</button><button disabled role="radio" aria-checked="${selected}">Two</button></div>`;
+  expect((await runProbe(group(false), false, "UI-187")).status).toBe("pass");
+  expect((await runProbe(group(true), false, "UI-187")).status).toBe("fail");
+});
+
+test("UI-220 catches a discarded unsent edit even if text and selection labels stay identical", async () => {
+  const page = (reset: boolean) => `<main><label>New name <input id="name"></label></main><script>
+    const input = document.querySelector("input");
+    input.value="private draft";
+    if (${reset}) addEventListener("resize",()=>{if(innerWidth===812) input.value=""});
+    </script>`;
+  expect((await runProbe(page(false),false,"UI-220")).status).toBe("pass");
+  const lost = await runProbe(page(true),false,"UI-220");
+  expect(lost.status).toBe("fail");
+  expect(JSON.stringify(lost)).not.toContain("private draft");
+});
+
+test("UI-217 ignores the focus outline and requires a visible checked mark", async () => {
+  const box = (mark: string) => `<style>input { appearance:none; width:22px; height:22px; border:2px solid CanvasText }
+    input:checked { border-color:Highlight; ${mark} } </style><input type=checkbox aria-label="Send">`;
+  expect((await runProbe(box(""),false,"UI-217")).status).toBe("fail");
+  expect((await runProbe(box("background:ButtonText;forced-color-adjust:none"),false,"UI-217")).status).toBe("pass");
+});
+
+test("UI-234 distinguishes local imports from a network upload without progress", async () => {
+  const page = await browser.newPage();
+  try {
+    const probe = allProbes.find(item=>item.id==="UI-234")!;
+    await page.route("https://example.test/**", route => route.fulfill({body:"<input type=file>",contentType:"text/html"}));
+    await page.goto("https://example.test/");
+    const run = () => probe.run({page,scope:page.locator("body"),mode:"fixture",stepped:false});
+    expect((await run()).status).toBe("not-applicable");
+    await page.evaluate(()=> {
+      document.querySelector("input")!.onchange = (event) => {
+        void fetch("/upload",{method:"POST",body:(event.target as HTMLInputElement).files![0]});
+      };
+    });
+    expect((await run()).status).toBe("fail");
+  } finally {
+    await page.close();
+  }
+});
+
+test("UI-228 samples both modal edges with an unfinished scroll animation", async () => {
+  const classic = await chromium.launch({ ignoreDefaultArgs:["--hide-scrollbars"], args:["--disable-features=OverlayScrollbar,FluentOverlayScrollbar"] });
+  try {
+    const page = await classic.newPage();
+    const probe = allProbes.find(item=>item.id==="UI-228")!;
+    for (const stable of [false,true]) {
+      await page.setContent(`<style>html{scrollbar-gutter:${stable?"stable":"auto"}}main{width:400px;margin:auto;height:2400px}
+        @keyframes scroll {from {opacity:.9}to {opacity:1}} span{animation:scroll linear;animation-timeline:scroll(root)}</style>
+        <main><button aria-haspopup="dialog" onclick="document.documentElement.style.overflow='hidden';document.querySelector('dialog').showModal()">Help</button><span>Scroll</span></main>
+        <dialog onclose="document.documentElement.style.overflow=''">Help text</dialog>`);
+      expect((await probe.run({page,scope:page.locator("body"),mode:"fixture",stepped:false})).status).toBe(stable?"pass":"fail");
+    }
+  } finally {
+    await classic.close();
+  }
+});
