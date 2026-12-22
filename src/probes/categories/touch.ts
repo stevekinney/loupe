@@ -602,8 +602,9 @@ export const probes: Probe[] = [
             ),
           ].find(
             (element) =>
-              element.checkVisibility() &&
-              element.getBoundingClientRect().width > 0,
+              element.checkVisibility({ visibilityProperty: true, opacityProperty: true }) &&
+              element.getBoundingClientRect().width > 0 &&
+              !(element.offsetWidth <= 1 && element.offsetHeight <= 1 && getComputedStyle(element).overflow === "hidden"),
           );
           if (!heading) return null;
           const rect = heading.getBoundingClientRect();
