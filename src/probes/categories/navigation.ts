@@ -1338,7 +1338,7 @@ export const probes: Probe[] = [
           ),
         ].find(
           (el) =>
-            !/breadcrumb|table of contents/i.test(
+            !/breadcrumb|table of contents|(?:on|in) (?:this|the) page/i.test(
               el.getAttribute("aria-label") ?? "",
             ) && el.querySelectorAll(controlSelector).length > 0,
         );

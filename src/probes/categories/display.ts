@@ -853,7 +853,7 @@ export const probes: Probe[] = [
             (node.textContent ?? "").trim() &&
             parent &&
             !parent.closest("script, style, noscript") &&
-            parent.checkVisibility()
+            parent.checkVisibility({ opacityProperty: true, visibilityProperty: true })
           )
             runs.push(node as Text);
         }

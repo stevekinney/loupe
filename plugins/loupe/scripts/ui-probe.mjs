@@ -11424,7 +11424,7 @@ var probes8 = [
         const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
         for (let node = walker.nextNode();node && runs.length < 3000; node = walker.nextNode()) {
           const parent = node.parentElement;
-          if ((node.textContent ?? "").trim() && parent && !parent.closest("script, style, noscript") && parent.checkVisibility())
+          if ((node.textContent ?? "").trim() && parent && !parent.closest("script, style, noscript") && parent.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
             runs.push(node);
         }
         const onScreen = (box, node) => {
@@ -16198,6 +16198,9 @@ function checkHiddenOffsets(root) {
       const edge = whole ? fromEnd ? innerWidth : 0 : axis === "y" ? box.top + region.clientTop * scale : fromEnd ? box.left + (region.clientLeft + region.clientWidth) * scale : box.left + region.clientLeft * scale;
       const hiddenPart = (rect, owner) => {
         let { top, bottom, left, right } = rect;
+        if (axis === "y" && owner !== region && getComputedStyle(owner).display === "block") {
+          top = Math.max(top, owner.getBoundingClientRect().top);
+        }
         for (let element = owner;element && element !== region; element = element.parentElement) {
           const own = getComputedStyle(element);
           if (/fixed|sticky/.test(own.position))
@@ -19548,7 +19551,7 @@ var probes17 = [
         const next = controls.find((el) => el !== prev && isNext(el) && !notPager(el));
         const named = [
           ...root.querySelectorAll('[aria-label*="pagination" i], nav[aria-label*="page" i], [class*="pagination" i]')
-        ].find((el) => !/breadcrumb|table of contents/i.test(el.getAttribute("aria-label") ?? "") && el.querySelectorAll(controlSelector).length > 0);
+        ].find((el) => !/breadcrumb|table of contents|(?:on|in) (?:this|the) page/i.test(el.getAttribute("aria-label") ?? "") && el.querySelectorAll(controlSelector).length > 0);
         let region = named ?? null;
         if (!region && prev && next) {
           let node = prev;

@@ -238,6 +238,12 @@ function checkHiddenOffsets(root: Element): { findings: Raw[]; seen: number } {
       /** How far `rect` sticks out past the starting edge, once every box between it and the region has clipped it. */
       const hiddenPart = (rect: DOMRect, owner: Element) => {
         let { top, bottom, left, right } = rect;
+        // A Range may exceed its first line box in a tall font. That overhang
+        // already existed before scrolling. Count the newly clipped line, but
+        // keep ignoring text whose whole block started outside the region.
+        if (axis === "y" && owner !== region && getComputedStyle(owner).display === "block") {
+          top = Math.max(top, owner.getBoundingClientRect().top);
+        }
         for (
           let element: Element | null = owner;
           element && element !== region;
