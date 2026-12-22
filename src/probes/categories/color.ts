@@ -765,21 +765,26 @@ export const probes: Probe[] = [
               control.style.getPropertyPriority("transition");
             control.style.setProperty("transition", "none", "important");
             const disabledLook = read(control);
-            // A native button can expose both flags and style either. Leaving one in
-            // place compares two disabled states. Preserve the original attribute values.
+            // A segment may be disabled both individually and through its group.
+            // Removing only its own flag leaves the inherited disabled style intact.
             const disabled = control.getAttribute("disabled");
-            if (native) control.removeAttribute("disabled");
-            if (aria) control.removeAttribute("aria-disabled");
-            const enabledLook = read(control);
-            if (disabled !== null) control.setAttribute("disabled", disabled);
-            if (aria) control.setAttribute("aria-disabled", "true");
-            if (priorTransition)
-              control.style.setProperty(
-                "transition",
-                priorTransition,
-                priorPriority,
-              );
-            else control.style.removeProperty("transition");
+            const groups: Element[] = [];
+            for (let parent = control.parentElement; parent; parent = parent.parentElement)
+              if (parent.getAttribute("aria-disabled") === "true") groups.push(parent);
+            let enabledLook;
+            try {
+              if (native) control.removeAttribute("disabled");
+              if (aria) control.removeAttribute("aria-disabled");
+              for (const group of groups) group.removeAttribute("aria-disabled");
+              enabledLook = read(control);
+            } finally {
+              for (const group of groups) group.setAttribute("aria-disabled", "true");
+              if (disabled !== null) control.setAttribute("disabled", disabled);
+              if (aria) control.setAttribute("aria-disabled", "true");
+              if (priorTransition)
+                control.style.setProperty("transition", priorTransition, priorPriority);
+              else control.style.removeProperty("transition");
+            }
             const differs =
               disabledLook.opacity < 1 ||
               disabledLook.color !== enabledLook.color ||

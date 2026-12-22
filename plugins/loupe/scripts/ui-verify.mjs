@@ -2094,7 +2094,7 @@ var defects_default = [
     fix: "Fade disabled controls and say why they're disabled.",
     detection: {
       tier: "dom",
-      check: "For every `[disabled]` or `[aria-disabled=true]` control, compare its computed `opacity`, `color` and `background-color` with an enabled control of the same class. Assert the enabled controls render at full strength.",
+      check: "For every `[disabled]` or `[aria-disabled=true]` control, compare its computed `opacity`, `color` and `background-color` with its own enabled state. Remove both its disabled flags and inherited aria-disabled flags for the comparison, then restore them. Check enabled controls at full strength.",
       threshold: "Each disabled control differs from its enabled counterpart in at least one of opacity (< 1), color or background-color, and every enabled control has computed opacity of 1.",
       question: null,
       alternatives: [
@@ -10035,19 +10035,31 @@ var probes4 = [
             control.style.setProperty("transition", "none", "important");
             const disabledLook = read(control);
             const disabled = control.getAttribute("disabled");
-            if (native)
-              control.removeAttribute("disabled");
-            if (aria)
-              control.removeAttribute("aria-disabled");
-            const enabledLook = read(control);
-            if (disabled !== null)
-              control.setAttribute("disabled", disabled);
-            if (aria)
-              control.setAttribute("aria-disabled", "true");
-            if (priorTransition)
-              control.style.setProperty("transition", priorTransition, priorPriority);
-            else
-              control.style.removeProperty("transition");
+            const groups = [];
+            for (let parent = control.parentElement;parent; parent = parent.parentElement)
+              if (parent.getAttribute("aria-disabled") === "true")
+                groups.push(parent);
+            let enabledLook;
+            try {
+              if (native)
+                control.removeAttribute("disabled");
+              if (aria)
+                control.removeAttribute("aria-disabled");
+              for (const group of groups)
+                group.removeAttribute("aria-disabled");
+              enabledLook = read(control);
+            } finally {
+              for (const group of groups)
+                group.setAttribute("aria-disabled", "true");
+              if (disabled !== null)
+                control.setAttribute("disabled", disabled);
+              if (aria)
+                control.setAttribute("aria-disabled", "true");
+              if (priorTransition)
+                control.style.setProperty("transition", priorTransition, priorPriority);
+              else
+                control.style.removeProperty("transition");
+            }
             const differs = disabledLook.opacity < 1 || disabledLook.color !== enabledLook.color || disabledLook.background !== enabledLook.background || disabledLook.filter !== enabledLook.filter || disabledLook.border !== enabledLook.border;
             if (!differs) {
               findings.push({

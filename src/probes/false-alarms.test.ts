@@ -3348,7 +3348,7 @@ test("UI-040 enables both a segment and its group for the comparison and restore
   try {
     const group = '<div role="radiogroup" aria-disabled="true"><button role="radio" aria-disabled="true">Low</button></div>';
     const probe = allProbes.find(candidate => candidate.id === "UI-040")!;
-    for (const [style, status] of [["[aria-disabled=true] button,button[aria-disabled=true]{color:gray}", "pass"], ["", "fail"]]) {
+    for (const [style, status] of [["[aria-disabled=true] button,button[aria-disabled=true]{color:gray}", "pass"], ["", "fail"]] as const) {
       await page.setContent(`<style>button{color:black;opacity:1;background:white;border:1px solid black}${style}</style>${group}`);
       expect((await probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false })).status).toBe(status);
       expect(await page.locator('[aria-disabled="true"]').count()).toBe(2);

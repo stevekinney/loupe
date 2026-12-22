@@ -597,7 +597,7 @@
     "fix": "Fade disabled controls and say why they're disabled.",
     "detection": {
       "tier": "dom",
-      "check": "For every `[disabled]` or `[aria-disabled=true]` control, compare its computed `opacity`, `color` and `background-color` with an enabled control of the same class. Assert the enabled controls render at full strength.",
+      "check": "For every `[disabled]` or `[aria-disabled=true]` control, compare its computed `opacity`, `color` and `background-color` with its own enabled state. Remove both its disabled flags and inherited aria-disabled flags for the comparison, then restore them. Check enabled controls at full strength.",
       "threshold": "Each disabled control differs from its enabled counterpart in at least one of opacity (< 1), color or background-color, and every enabled control has computed opacity of 1.",
       "question": null,
       "alternatives": [
