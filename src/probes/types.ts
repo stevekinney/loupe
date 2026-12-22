@@ -6,6 +6,7 @@ import type { Locator, Page } from "playwright";
  * about the document itself (scroll width, focus order), which it reads from `page`.
  */
 export type ProbeContext = {
+  projectRules?: import("../cli/project-rules").ProjectRules;
   page: Page;
   scope: Locator;
   mode: "fixture" | "page";
@@ -42,6 +43,8 @@ export type Probe = {
   /** The catalog rule this probe implements, e.g. "UI-001". */
   id: string;
   tier: "dom" | "behavior";
+  /** Replay in a context with a coarse primary pointer, including before first paint. */
+  hasTouch?: boolean;
   calibration: Calibration;
   run(context: ProbeContext): Promise<ProbeResult>;
 };

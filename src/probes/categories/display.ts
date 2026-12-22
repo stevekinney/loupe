@@ -563,7 +563,13 @@ export const probes: Probe[] = [
               if (floating) continue;
               const box = child.getBoundingClientRect();
               if (box.width === 0 || box.height === 0) continue;
-              if (box.bottom > rect.bottom + 1) {
+              // Focus room given back as a negative margin is outside layout. Only
+              // discount transparent padding. Descendants are checked independently.
+              const css = getComputedStyle(child);
+              const room = css.backgroundColor === "rgba(0, 0, 0, 0)" && css.backgroundImage === "none" &&
+                css.boxShadow === "none" && !parseFloat(css.borderBottomWidth)
+                ? Math.min(parseFloat(css.paddingBottom), Math.max(0, -parseFloat(css.marginBottom))) : 0;
+              if (box.bottom - room > rect.bottom + 1) {
                 findings.push({
                   message: `descendant bottom ${Math.round(box.bottom)} > bar bottom ${Math.round(rect.bottom)} + 1`,
                   element: `${name} > ${child.tagName.toLowerCase()}`,
@@ -1121,7 +1127,7 @@ export const probes: Probe[] = [
         const edited = (window as Window & { __loupeEditedFields?: WeakSet<Element> }).__loupeEditedFields;
         const original = snapshot(root);
         const drafts = original.filter(({ field }) => edited?.has(field) || field.value !== field.defaultValue);
-        return (current: Element) => {
+        return ({ current, restored }: { current: Element; restored: boolean }) => {
           if (!drafts.length) return 0;
           const candidates = snapshot(current);
           // Resolve identity before comparing values. Reserve surviving nodes
@@ -1148,12 +1154,19 @@ export const probes: Probe[] = [
               used.add(target);
             }
           }
-          return drafts.filter(source => matches.get(source)?.value !== source.value).length;
+          // A responsive inspector can unmount a populated field on a phone.
+          // An observed edit must stay available. For an inferred draft, verify
+          // its value wherever it exists and require it back at the original size.
+          return drafts.filter(source => {
+            const target = matches.get(source);
+            return target ? target.value !== source.value : restored || edited?.has(source.field);
+          }).length;
         };
       });
       // Re-resolve the locator each time. Responsive layouts may replace the
       // entire scoped form while retaining its edited values.
-      const losses = () => scope.evaluate((root, check) => check(root), edits);
+      const losses = (restored = false) =>
+        scope.evaluate((current, { check, restored }) => check({ current, restored }), { check: edits, restored });
       try {
         await page.setViewportSize({ width: 375, height: 812 });
         const portrait = await measure();
@@ -1163,7 +1176,10 @@ export const probes: Probe[] = [
         const landscapeLoss = await losses();
         await page.setViewportSize({ width: 375, height: 812 });
         await nextFrames(page);
-        const lost = Math.max(portraitLoss, landscapeLoss, await losses());
+        const returnedLoss = await losses();
+        await page.setViewportSize(original);
+        await nextFrames(page);
+        const lost = Math.max(portraitLoss, landscapeLoss, returnedLoss, await losses(true));
         const findings: Finding[] = [];
         if (lost) findings.push({ message: `${lost} edited field(s) lost their value or became unavailable on rotation` });
         if (
@@ -1186,10 +1202,10 @@ export const probes: Probe[] = [
           });
         if (portrait.length > 0) {
           const drop =
-            Math.abs(landscape.length - portrait.length) / portrait.length;
+            (portrait.length - landscape.length) / portrait.length;
           if (drop > 0.1)
             findings.push({
-              message: `landscape text length ${landscape.length} differs from portrait ${portrait.length} by ${(drop * 100).toFixed(0)}% (limit 10%)`,
+              message: `landscape text length ${landscape.length} fell from portrait ${portrait.length} by ${(drop * 100).toFixed(0)}% (limit 10%)`,
               element: "body",
             });
         }
@@ -1442,9 +1458,8 @@ export const probes: Probe[] = [
                 node.nodeType === Node.TEXT_NODE &&
                 (node.textContent ?? "").trim(),
             );
-            const clips =
-              ["hidden", "clip"].includes(computed.overflowX) ||
-              ["hidden", "clip"].includes(computed.overflowY);
+            const clipsX = ["hidden", "clip"].includes(computed.overflowX);
+            const clipsY = ["hidden", "clip"].includes(computed.overflowY);
             // A fixed height is one CSS declares; a box whose height merely failed to grow may be stretched by a
             // flex or grid parent, so that fallback is only trusted outside flex and grid layouts.
             const parentDisplay = element.parentElement
@@ -1456,7 +1471,7 @@ export const probes: Probe[] = [
               (read.declaredFixed ||
                 (!/flex|grid/.test(parentDisplay) &&
                   element.getBoundingClientRect().height <= read.height + 1));
-            if (!clips && !fixedHeight) continue;
+            if (!clipsX && !clipsY && !fixedHeight) continue;
             // A line clamp truncates on purpose, at any text size.
             const clamp = computed.getPropertyValue("-webkit-line-clamp");
             if (clamp && clamp !== "none") continue;
@@ -1475,7 +1490,7 @@ export const probes: Probe[] = [
               element.scrollWidth - element.clientWidth > read.before.x + 1;
             if (
               element.scrollHeight > element.clientHeight + 1 &&
-              (clips || fixedHeight) &&
+              (clipsY || fixedHeight) &&
               (hasOwnText || grewY)
             ) {
               findings.push({
@@ -1483,7 +1498,7 @@ export const probes: Probe[] = [
                 element: name,
               });
             } else if (
-              clips &&
+              clipsX &&
               element.scrollWidth > element.clientWidth + 1 &&
               computed.textOverflow !== "ellipsis" &&
               (hasOwnText || grewX)

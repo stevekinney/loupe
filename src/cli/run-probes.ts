@@ -2,6 +2,7 @@
  * The probe-running loop shared by ui-probe and ui-verify: load the project's Playwright, pick probes by rule or
  * category, and run them against one URL in an open browser.
  */
+import { readProjectRules, type ProjectRules } from "./project-rules";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import type { Browser, Page } from "playwright";
@@ -22,6 +23,7 @@ export type ProbeRow = {
 
 export type ProbeOptions = {
   scope: string;
+  projectRules?: ProjectRules;
   strictScope?: boolean;
   peers?: import("../probes/observations").Observations[];
   panels?: Panel[];
@@ -202,6 +204,7 @@ async function runProbe(
       ? await browser.newPage({
           viewport: { width: options.width, height: options.height },
           colorScheme: options.colorScheme,
+          hasTouch: probe.hasTouch,
         })
       : shared;
   const release = options.fixedWidth ? holdContextWidth(browser, page) : undefined;
@@ -228,7 +231,7 @@ async function runProbe(
     const restoreScroll = page === shared ? await rememberScroll(page) : undefined;
     let result: ProbeResult;
     try {
-      result = await probe.run({ page, scope, mode: "page", peers: options.peers, stepped: Boolean(options.steps?.length || options.panels?.length) });
+      result = await probe.run({ page, scope, mode: "page", projectRules: options.projectRules, peers: options.peers, stepped: Boolean(options.steps?.length || options.panels?.length) });
     } finally {
       await restoreScroll?.().catch(() => undefined);
     }
@@ -268,6 +271,7 @@ export async function runProbes(
   options: ProbeOptions,
   discover?: (panel: Panel) => void,
 ): Promise<ProbeRow[]> {
+  options = { ...options, projectRules: options.projectRules ?? readProjectRules() };
   const shared = await browser.newPage({
     viewport: { width: options.width, height: options.height },
     colorScheme: options.colorScheme,

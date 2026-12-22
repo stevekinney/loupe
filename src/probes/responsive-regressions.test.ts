@@ -15,9 +15,10 @@ afterAll(async () => {
 async function runProbe(html: string, id: string, url?: string) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   try {
-    await page.setContent(html);
-    if (url)
-      await page.evaluate((requested) => history.replaceState(null, "", requested), url);
+    if (url) {
+      await page.route(url, route => route.fulfill({ contentType: "text/html", body: html }));
+      await page.goto(url);
+    } else await page.setContent(html);
     const probe = allProbes.find((candidate) => candidate.id === id);
     if (!probe) throw new Error(`${id} probe missing`);
     return await probe.run({
@@ -32,27 +33,27 @@ async function runProbe(html: string, id: string, url?: string) {
 }
 
 test("UI-214 distinguishes focus padding from real navigation overflow", async () => {
-  const padded = `<header style="height:48px;overflow:hidden;padding-bottom:12px;box-sizing:border-box"><a href="#" style="display:block;height:36px;padding:6px;box-sizing:border-box">Home</a></header>`;
+  const padded = `<header><div style="padding-bottom:6px;margin-bottom:-6px"><a href="#">Home</a></div></header>`;
   expect((await runProbe(padded, "UI-214")).status).toBe("pass");
   const clipped = `<header style="height:48px;overflow:hidden"><nav style="height:80px"><a href="#">Home</a><a href="#">Settings</a></nav></header>`;
   expect((await runProbe(clipped, "UI-214")).status).toBe("fail");
 });
 
 test("UI-223 allows a horizontal scroller with clipped vertical overflow but catches hidden horizontal overflow", async () => {
-  const horizontal = `<div style="width:180px;height:40px;overflow-x:auto;overflow-y:hidden;white-space:nowrap"><span style="display:inline-block;width:600px">A wide table row</span></div>`;
+  const horizontal = `<div style="width:140px;height:48px;overflow-x:auto;overflow-y:hidden;white-space:nowrap"><span >A wide table row</span></div>`;
   expect((await runProbe(horizontal, "UI-223")).status).not.toBe("fail");
-  const hidden = `<div style="width:180px;height:40px;overflow-x:hidden;overflow-y:visible;white-space:nowrap"><span style="display:inline-block;width:600px">A clipped row</span></div>`;
+  const hidden = `<div style="width:140px;height:48px;overflow-x:hidden;overflow-y:visible;white-space:nowrap"><span >A clipped row</span></div>`;
   expect((await runProbe(hidden, "UI-223")).status).toBe("fail");
 });
 
 test("UI-220 keeps landscape-only content and a temporary returning field, but catches a lost edit", async () => {
-  const responsive = `<main><input id="name" value="Ada"><p id="landscape" hidden>Landscape details</p></main><script>
+  const responsive = `<main>Title<input id="name"><p id="landscape">Landscape details</p></main><script>
     const main = document.querySelector('main');
-    const field = document.querySelector('#name');
+    const field = document.querySelector('#name'); field.value = 'Ada';
     addEventListener('resize', () => {
       const narrow = innerWidth < 500;
       field.hidden = narrow;
-      document.querySelector('#landscape').hidden = !narrow;
+      document.querySelector('#landscape').hidden = narrow;
       if (!narrow) field.hidden = false;
     });
   </script>`;
@@ -62,16 +63,16 @@ test("UI-220 keeps landscape-only content and a temporary returning field, but c
 });
 
 test("UI-074 excludes a focused expanded listbox from pinned chrome but measures a real oversized toolbar", async () => {
-  const picker = `<main style="height:1200px"><div role="toolbar" style="position:sticky;top:0;height:100px;background:#fff">Toolbar</div><input id="search" role="combobox" aria-expanded="true" aria-controls="choices"><div id="choices" role="listbox" tabindex="-1" style="position:fixed;top:100px;left:0;width:100%;height:300px;background:#fff"><div role="option">One</div></div></main><script>search.focus()</script>`;
+  const picker = `<main style="height:1200px"><div role="toolbar" style="position:sticky;top:0;height:80px;background:#fff">Toolbar</div><input id="search" role="combobox" aria-expanded="true" aria-controls="choices"><div id="choices" role="listbox" tabindex="-1" style="position:fixed;top:100px;left:0;width:100%;height:300px;background:#fff"><div role="option">One</div></div></main><script>search.focus()</script>`;
   expect((await runProbe(picker, "UI-074")).status).toBe("pass");
-  const oversized = picker.replace("height:100px", "height:220px");
+  const oversized = picker.replace("height:80px", "height:320px");
   expect((await runProbe(oversized, "UI-074")).status).toBe("fail");
 });
 
 test("UI-178 ignores labels behind inert or modal content but catches a broken association", async () => {
   const inert = `<div inert><label for="email">Email</label><input id="email"></div>`;
   expect((await runProbe(inert, "UI-178")).status).not.toBe("fail");
-  const modal = `<label for="email">Email</label><input id="email"><dialog open><p>Dialog</p></dialog>`;
+  const modal = `<label for="email">Email</label><input id="email"><dialog><p>Dialog</p></dialog><script>document.querySelector("dialog").showModal()</script>`;
   expect((await runProbe(modal, "UI-178")).status).not.toBe("fail");
   expect((await runProbe('<label for="missing">Email</label>', "UI-178")).status).toBe("fail");
 });
@@ -84,8 +85,8 @@ test("UI-169 tolerates focus-driven geometry changes but catches a clipped focus
 });
 
 test("UI-130 accepts a parameter-matched deep-link search surface but catches an unsolicited modal", async () => {
-  const requested = `<main><h1 hidden>Search</h1><dialog open><input id="q" role="combobox" value="needle" aria-expanded="true" aria-controls="results"><div id="results" role="listbox"><div role="option">needle</div></div></dialog></main><script>q.focus()</script>`;
+  const requested = `<main><h1>Search</h1><dialog><input id="q" role="combobox" value="needle" aria-expanded="true" aria-controls="results"><div id="results" role="listbox"><div role="option">needle</div></div></dialog></main><script>document.querySelector("dialog").showModal();q.focus()</script>`;
   expect((await runProbe(requested, "UI-130", "https://example.test/search?q=needle")).status).not.toBe("fail");
-  const unsolicited = `<main><h1>Home</h1><dialog open style="display:block">Install app</dialog></main>`;
+  const unsolicited = `<main><h1>Home</h1><dialog>Install app</dialog><script>document.querySelector("dialog").showModal()</script></main>`;
   expect((await runProbe(unsolicited, "UI-130")).status).toBe("fail");
 });

@@ -8,6 +8,7 @@
  *   compare    lists every box that moved between a base record and a candidate record
  *   check      prints the report and exits 0 when ready, 1 when not
  */
+import { readProjectRules } from "./project-rules";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -372,6 +373,7 @@ async function capture(
         const declaredScope = probeScopes.get(cell.page);
         const scope = declaredScope ?? "body";
         const rows = await runProbes(browser, cell.url, selected, {
+          projectRules: readProjectRules(checkout),
           scope,
           strictScope: declaredScope !== undefined,
           peers: cells.filter((peer) => peer.id !== cell.id && peer.theme === cell.theme && peer.width === cell.width &&

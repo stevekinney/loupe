@@ -55,7 +55,7 @@ Layouts that break when people zoom, enlarge text, or turn on high contrast. Eac
 - **Why it fails**: The app refuses to work in landscape, which locks out anyone whose tablet is mounted on a wheelchair or a stand.
 - **Fix**: Support both orientations; reflow the layout instead of blocking it.
 - **Check** (Rendered measurement): Edit a field at 375x812. Rotate to 812x375 and back. Check the main landmark. Inspect CSS for `orientation\s*:\s*(portrait|landscape)` blocks that set display:none or visibility:hidden, and markup text matching /rotate (your )?(device|phone|screen)/i. Verify unsaved text and numbers survive both changes. Never report field values.
-- **Passes when**: At 812x375 the main content's bounding rect has width and height > 0, document.body.innerText has no match for /rotate (your )?(device|phone|screen)/i, and the page text length is within 10% of the portrait run's (the 10% figure is a heuristic for hidden content). Conforms to WCAG 1.3.4 Orientation. Losing an in-progress edit also fails.
+- **Passes when**: At 812x375 the main content's bounding rect has width and height > 0, document.body.innerText has no match for /rotate (your )?(device|phone|screen)/i, and landscape retains at least 90% of portrait text length. Additional landscape navigation is allowed. The 10% loss limit is a heuristic for hidden content. Conforms to WCAG 1.3.4 Orientation. Losing an in-progress edit also fails.
 - **Also**: axe-core: css-orientation-lock (run in the landscape viewport; catches CSS transforms that lock orientation)
 
 ### UI-221 A page that scrolls in two directions at 320px

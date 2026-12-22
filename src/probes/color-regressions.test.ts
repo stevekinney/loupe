@@ -29,7 +29,7 @@ async function runProbe(html: string, id: string) {
   }
 }
 
-test("UI-032 ignores a gradient painted into the text itself", async () => {
+test("UI-032 measures gradient ink against the surface behind the glyphs", async () => {
   const text = (color: string) => `<p style="
     font: 700 16px sans-serif;
     background: linear-gradient(90deg, ${color}, ${color});
@@ -38,9 +38,8 @@ test("UI-032 ignores a gradient painted into the text itself", async () => {
     -webkit-text-fill-color: transparent;
   ">Gradient label</p>`;
 
-  expect((await runProbe(text("white"), "UI-032")).status).toBe(
-    "not-applicable",
-  );
+  expect((await runProbe(text("white"), "UI-032")).status).toBe("fail");
+  expect((await runProbe(text("black"), "UI-032")).status).toBe("pass");
   expect(
     (await runProbe(
       `<div style="background:linear-gradient(#fff,#fff)"><p style="color:black">Plain label</p></div>`,

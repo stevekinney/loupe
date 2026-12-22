@@ -55,6 +55,17 @@ These cards say what must be true of the result. They don't teach how to build a
 
 ## The override file
 
+Both command-line tools read one optional fenced `loupe` block in `ui.rules.md`. Use JSON for the numeric type scale and explain the choices in prose. Other fields, unsupported rules and invalid ranges stop the run. Prose and accepted debt never silence a measurement. Without the block, the catalog defaults apply.
+
+```loupe
+{
+  "UI-022": { "minimum": 1.4, "maximum": 1.6, "largeMinimum": 1.4, "largeFrom": 18 },
+  "UI-024": { "maximumPairs": 6 }
+}
+```
+
+`largeFrom` is the inclusive font size in CSS pixels for `largeMinimum`. The upper bound applies to both sizes. `maximumPairs` counts distinct visible size and weight combinations within each measured region.
+
 A project that wants different taste values or has accepted debt adds `ui.rules.md` at its root:
 
 ```markdown

@@ -1,9 +1,53 @@
+// src/cli/project-rules.ts
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+function parseProjectRules(markdown) {
+  const lines = markdown.split(/\r?\n/);
+  const starts = lines.flatMap((line, index) => /^```loupe\s*$/.test(line) ? [index] : []);
+  if (!starts.length)
+    return {};
+  const start = starts[0];
+  const end = lines.findIndex((line, i) => i > start && /^```\s*$/.test(line));
+  if (starts.length !== 1 || end < 0)
+    throw new Error("ui.rules.md needs one closed loupe block");
+  const parsed = JSON.parse(lines.slice(start + 1, end).join(`
+`));
+  const invalid = (key) => {
+    throw new Error(`Invalid or unsupported ui.rules.md value for ${key}`);
+  };
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+    invalid("loupe");
+  for (const key of Object.keys(parsed)) {
+    const rule = parsed[key];
+    if (!rule || typeof rule !== "object" || !Object.values(rule).every((n) => typeof n === "number" && Number.isFinite(n) && n > 0))
+      invalid(key);
+    if (key === "UI-022") {
+      if (Object.keys(rule).sort().join() !== "largeFrom,largeMinimum,maximum,minimum" || rule.minimum > rule.maximum || rule.largeMinimum > rule.maximum)
+        invalid(key);
+    } else if (key === "UI-024") {
+      if (Object.keys(rule).join() !== "maximumPairs" || !Number.isSafeInteger(rule.maximumPairs))
+        invalid(key);
+    } else
+      invalid(key);
+  }
+  return parsed;
+}
+function readProjectRules(directory = process.cwd()) {
+  for (let path = directory;; path = dirname(path)) {
+    const file = join(path, "ui.rules.md");
+    if (existsSync(file))
+      return parseProjectRules(readFileSync(file, "utf8"));
+    if (existsSync(join(path, ".git")) || path === dirname(path))
+      return {};
+  }
+}
+
 // src/cli/ui-verify.ts
 import { spawnSync } from "node:child_process";
 import { createHash as createHash2 } from "node:crypto";
-import { existsSync as existsSync2, mkdirSync, readdirSync, readFileSync as readFileSync2, statSync as statSync2, writeFileSync as writeFileSync2 } from "node:fs";
+import { existsSync as existsSync3, mkdirSync, readdirSync, readFileSync as readFileSync3, statSync as statSync2, writeFileSync as writeFileSync2 } from "node:fs";
 import { arch, platform, release } from "node:os";
-import { join as join4, relative, resolve as resolve2 } from "node:path";
+import { join as join5, relative, resolve as resolve2 } from "node:path";
 import { parseArgs } from "node:util";
 
 // src/probes/observations.ts
@@ -269,7 +313,7 @@ function trackNumberFields(_root, nodes) {
 // src/verify/capture-cell.ts
 import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join as join2 } from "node:path";
 
 // src/verify/boxes.ts
 function collectBoxes(limit) {
@@ -1265,8 +1309,8 @@ async function captureCell(browser, folder, page, width, theme, panels = [], dis
       caret: "hide"
     });
     const evidence = steps.every((step) => step.ok) && readiness?.visible !== false ? id : `${id}.unverified`;
-    const capture = join("captures", `${evidence}.png`);
-    writeFileSync(join(folder, capture), image);
+    const capture = join2("captures", `${evidence}.png`);
+    writeFileSync(join2(folder, capture), image);
     const pageHeight = await tab.evaluate(() => document.documentElement.scrollHeight);
     const tops = modalOpen ? [] : sliceTops(pageHeight);
     const slices = [];
@@ -1277,8 +1321,8 @@ async function captureCell(browser, folder, page, width, theme, panels = [], dis
         animations: "disabled",
         caret: "hide"
       });
-      const path = join("captures", `${evidence}.slice-${String(index + 1).padStart(2, "0")}.png`);
-      writeFileSync(join(folder, path), slice);
+      const path = join2("captures", `${evidence}.slice-${String(index + 1).padStart(2, "0")}.png`);
+      writeFileSync(join2(folder, path), slice);
       slices.push({ capture: path, top, sha256: createHash("sha256").update(slice).digest("hex") });
     }
     const blank = await tab.evaluate(() => {
@@ -1296,7 +1340,7 @@ async function captureCell(browser, folder, page, width, theme, panels = [], dis
       page.observe(id, await root.evaluate(observeControls));
     const column = await tab.evaluate(measureColumn);
     const { boxes, truncated } = await tab.evaluate(collectBoxes, 5000);
-    writeFileSync(join(folder, "boxes", `${id}.json`), `${JSON.stringify({ truncated, boxes }, null, 2)}
+    writeFileSync(join2(folder, "boxes", `${id}.json`), `${JSON.stringify({ truncated, boxes }, null, 2)}
 `);
     return {
       id,
@@ -1326,8 +1370,8 @@ async function captureCell(browser, folder, page, width, theme, panels = [], dis
 
 // src/verify/canvas-boards.ts
 import { createServer } from "node:http";
-import { existsSync, readFileSync, statSync } from "node:fs";
-import { basename, extname, join as join2, resolve, sep } from "node:path";
+import { existsSync as existsSync2, readFileSync as readFileSync2, statSync } from "node:fs";
+import { basename, extname, join as join3, resolve, sep } from "node:path";
 var boardSuffix = /\.dc\.html$/;
 function parseBoards(entries) {
   const boards = entries.map((entry) => {
@@ -1359,8 +1403,8 @@ async function serveBoards(root, runtime) {
   const folder = resolve(root);
   if (!statSync(folder, { throwIfNoEntry: false })?.isDirectory())
     throw new Error(`--board-root ${root} is not a folder.`);
-  const runtimeFile = runtime ? resolve(runtime) : join2(folder, "support.js");
-  if (!existsSync(runtimeFile))
+  const runtimeFile = runtime ? resolve(runtime) : join3(folder, "support.js");
+  if (!existsSync2(runtimeFile))
     throw new Error(`No canvas runtime at ${runtimeFile}. The canvas host serves support.js and it is not in the design's files: pass --runtime <path to a copy of support.js>.`);
   const server = createServer((request, response) => {
     let path;
@@ -1371,7 +1415,7 @@ async function serveBoards(root, runtime) {
       response.end();
       return;
     }
-    const own = resolve(join2(folder, path));
+    const own = resolve(join3(folder, path));
     const asksForRuntime = path === "/support.js" || basename(path) === "support.js" && (runtime !== undefined || !statSync(own, { throwIfNoEntry: false })?.isFile());
     const file = asksForRuntime ? runtimeFile : own;
     const inside = file === runtimeFile || file.startsWith(folder + sep);
@@ -1381,7 +1425,7 @@ async function serveBoards(root, runtime) {
       return;
     }
     response.setHeader("content-type", types[extname(file)] ?? "application/octet-stream");
-    response.end(readFileSync(file));
+    response.end(readFileSync2(file));
   });
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const address = server.address();
@@ -1410,7 +1454,7 @@ var plugin_default = {
 
 // src/cli/run-probes.ts
 import { createRequire } from "node:module";
-import { join as join3 } from "node:path";
+import { join as join4 } from "node:path";
 
 // src/catalog/categories.json
 var categories_default = [
@@ -3399,8 +3443,8 @@ var defects_default = [
     why: "Text under 16px in a field makes iOS Safari zoom in when it gets focus, and the page stays zoomed and cropped afterward.",
     fix: "Give form fields at least 16px text, so focusing one never zooms the page.",
     detection: {
-      tier: "dom",
-      check: "In the rendered page, read the computed `font-size` of every visible `input` (excluding checkbox, radio, range, file, hidden, button types), `select` and `textarea`, at a mobile viewport such as 390x844.",
+      tier: "behavior",
+      check: "In the rendered page, read the computed `font-size` of every visible `input` (excluding checkbox, radio, range, file, hidden, button types), `select` and `textarea`, at a mobile viewport such as 390x844 in a touch-enabled context with a coarse primary pointer.",
       threshold: "Computed `font-size` >= 16px for every such control (iOS Safari zooms on focus below 16px).",
       question: null,
       alternatives: [
@@ -4049,7 +4093,7 @@ var defects_default = [
     why: "The button sits flush inside a box with overflow: hidden, so the part of the focus ring outside the button is cut off.",
     fix: "Leave room for the ring with padding inside the clipping box, or draw the ring inside the button with a negative outline-offset.",
     detection: {
-      tier: "dom",
+      tier: "behavior",
       check: "Tab to every focusable element and compute its ring rectangle: the element's `getBoundingClientRect()` expanded by the outline width plus a positive outline offset (or the box-shadow spread). Compare it with the padding-box rectangle of every ancestor whose computed `overflow` is not `visible`.",
       threshold: "The ring rectangle lies fully inside the clip rectangle of every ancestor with `overflow` set to `hidden`, `clip`, `auto` or `scroll`, with 0 px of the ring outside (checked on all four sides).",
       question: null,
@@ -4809,7 +4853,7 @@ var defects_default = [
     detection: {
       tier: "dom",
       check: "Edit a field at 375x812. Rotate to 812x375 and back. Check the main landmark. Inspect CSS for `orientation\\s*:\\s*(portrait|landscape)` blocks that set display:none or visibility:hidden, and markup text matching /rotate (your )?(device|phone|screen)/i. Verify unsaved text and numbers survive both changes. Never report field values.",
-      threshold: "At 812x375 the main content's bounding rect has width and height > 0, document.body.innerText has no match for /rotate (your )?(device|phone|screen)/i, and the page text length is within 10% of the portrait run's (the 10% figure is a heuristic for hidden content). Conforms to WCAG 1.3.4 Orientation. Losing an in-progress edit also fails.",
+      threshold: "At 812x375 the main content's bounding rect has width and height > 0, document.body.innerText has no match for /rotate (your )?(device|phone|screen)/i, and landscape retains at least 90% of portrait text length. Additional landscape navigation is allowed. The 10% loss limit is a heuristic for hidden content. Conforms to WCAG 1.3.4 Orientation. Losing an in-progress edit also fails.",
       question: null,
       alternatives: [
         "axe-core: css-orientation-lock (run in the landscape viewport; catches CSS transforms that lock orientation)"
@@ -6069,6 +6113,14 @@ var probes = [
             if (controls.length === 1 && input instanceof HTMLInputElement && input.matches('input[type="checkbox"]:enabled,input[type="radio"]:enabled') && input.tabIndex >= 0 && input.checkVisibility({ visibilityProperty: true }) && !input.closest('[inert],[aria-disabled="true"],[aria-hidden="true"]') && (input.getAttribute("aria-label")?.trim() || [...input.labels ?? []].some((label) => label.innerText.trim())))
               continue;
           }
+          if (!role && !element.hasAttribute("tabindex")) {
+            const hasDirectText = [...element.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && !!node.textContent?.trim());
+            const allTargets = element.querySelectorAll("a[href],button,input,select,textarea,[role],[tabindex]");
+            const targets = [...element.querySelectorAll('a[href],button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[role][tabindex]:not([tabindex^="-"])')].filter((target) => target.checkVisibility({ visibilityProperty: true }) && target.tabIndex >= 0 && !target.closest('[inert],[aria-disabled="true"],[aria-hidden="true"]'));
+            const hasDisabledNative = [...allTargets].some((target) => target.matches(':disabled,[tabindex^="-"]') || target.closest('[inert],[aria-disabled="true"],[aria-hidden="true"]') !== null);
+            if (targets.length === 1 && allTargets.length === 1 && !hasDisabledNative && !hasDirectText)
+              continue;
+          }
           if (role === "group" && element.querySelector('input[type="file"]:enabled')) {
             const picker = [...element.querySelectorAll('button, input[type="file"], [role="button"]')].some((control) => control.tabIndex >= 0 && control.checkVisibility({ visibilityProperty: true }) && !control.closest(':disabled, [inert], [aria-disabled="true"], [aria-hidden="true"]') && (control.matches('input[type="file"]') || /\b(browse|choose|select|open|pick|add|import|upload)\b/i.test(control.getAttribute("aria-label") || control.innerText)));
             if (picker)
@@ -6710,12 +6762,25 @@ var probes2 = [
     async run({ scope }) {
       const outcome = await scope.evaluate((root) => {
         const name = (element) => `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
-        const ownText = (element) => [...element.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE && !!node.textContent?.trim());
+        const visibleText = (node) => {
+          if (!node.textContent?.trim() || !node.parentElement)
+            return false;
+          for (let element = node.parentElement;element && element !== root.parentElement; element = element.parentElement) {
+            const style = getComputedStyle(element);
+            const box = element.getBoundingClientRect();
+            const clip = style.clip.startsWith("rect(") ? style.clip.slice(5, -1).split(/[\s,]+/).map(parseFloat) : [];
+            const clipped = clip.length === 4 && (clip[1] - clip[3] <= 2 || clip[2] - clip[0] <= 2);
+            if (!element.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || /inset\(\s*(50|100)%/.test(style.clipPath) || style.position === "absolute" && clipped || (style.overflowX !== "visible" || style.overflowY !== "visible") && (box.width <= 2 || box.height <= 2))
+              return false;
+          }
+          return true;
+        };
+        const ownText = (element) => [...element.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE && visibleText(node));
         const textNodesOf = (element) => {
           const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
           const nodes = [];
           for (let node = walker.nextNode();node; node = walker.nextNode())
-            if (node.textContent?.trim())
+            if (visibleText(node))
               nodes.push(node);
           return nodes;
         };
@@ -6735,7 +6800,7 @@ var probes2 = [
             continue;
           let anchor = icon;
           let owner = icon.parentElement;
-          for (let depth = 0;owner && owner !== root.parentElement && depth < 3 && !owner.textContent?.trim(); depth++) {
+          for (let depth = 0;owner && owner !== root.parentElement && depth < 3 && textNodesOf(owner).length === 0 && !owner.querySelector("label"); depth++) {
             anchor = owner;
             owner = owner.parentElement;
           }
@@ -6749,7 +6814,7 @@ var probes2 = [
           } else {
             const next = anchor.nextElementSibling;
             const previous = anchor.previousElementSibling;
-            const neighbour = next?.textContent?.trim() ? next : previous?.textContent?.trim() ? previous : null;
+            const neighbour = next && (textNodesOf(next).length || next instanceof HTMLLabelElement) ? next : previous && (textNodesOf(previous).length || previous instanceof HTMLLabelElement) ? previous : null;
             if (!neighbour)
               continue;
             if (neighbour instanceof HTMLLabelElement && neighbour.getBoundingClientRect().width <= 1 && getComputedStyle(neighbour).overflow === "hidden") {
@@ -6840,7 +6905,13 @@ var probes2 = [
             lists++;
             const values = items.map((item) => {
               const style = getComputedStyle(item);
-              return [style.paddingTop, style.paddingRight, style.paddingBottom, style.paddingLeft];
+              const sides = [style.paddingTop, style.paddingRight, style.paddingBottom, style.paddingLeft];
+              const indent = parseFloat(style.textIndent);
+              if (Number.isFinite(indent) && indent < 0 && style.whiteSpace.includes("wrap")) {
+                const side = style.direction === "rtl" ? 1 : 3;
+                sides[side] = `${parseFloat(sides[side]) + indent}px`;
+              }
+              return sides;
             });
             const tuples = new Set(values.map((row) => row.join(" ")));
             if (tuples.size === 1)
@@ -7249,6 +7320,13 @@ var probes2 = [
               continue;
             const style = getComputedStyle(child);
             const rect = child.getBoundingClientRect();
+            if (child.matches('hr,[role="separator"],[aria-hidden="true"]') && !child.textContent?.trim()) {
+              if (run.length > 0)
+                runs.push(run);
+              run = [];
+              runKey = "";
+              continue;
+            }
             if (style.display === "none" || style.display === "inline" || style.position === "absolute" || style.position === "fixed" || rect.height === 0)
               continue;
             const key = semantic ? child.tagName : `${child.tagName}|${child.getAttribute("class") ?? ""}`;
@@ -7686,10 +7764,26 @@ var probes2 = [
               lines.push([control]);
           }
           for (const line of lines) {
-            if (line.length < 2)
+            const style = getComputedStyle(parent);
+            const framed = [style.borderTopWidth, style.borderRightWidth, style.borderBottomWidth, style.borderLeftWidth].filter((width) => parseFloat(width) > 0).length >= 3;
+            const field = line.filter((control) => control.matches('input:not([type="button"]):not([type="submit"]),select,textarea,[role="combobox"],[role="textbox"],[role="searchbox"]'));
+            const actions = line.filter((control) => control.matches('button,[role="button"]'));
+            const composite = framed && field.length === 1 && actions.length > 0 && line.length === field.length + actions.length && [...parent.children].every((part) => line.some((control) => part === control || part.contains(control)) || part.matches("svg,img") || !part.textContent?.trim());
+            const independent = line.filter((control) => {
+              if (composite && actions.includes(control))
+                return false;
+              const box = control.getBoundingClientRect();
+              return !line.some((other) => {
+                if (other === control)
+                  return false;
+                const outer = other.getBoundingClientRect();
+                return box.left >= outer.left && box.right <= outer.right && box.top >= outer.top && box.bottom <= outer.bottom && (box.width < outer.width || box.height < outer.height);
+              });
+            });
+            if (independent.length < 2)
               continue;
             rows++;
-            const heights = line.map((control) => control.getBoundingClientRect().height);
+            const heights = independent.map((control) => control.getBoundingClientRect().height);
             const spread = Math.max(...heights) - Math.min(...heights);
             if (spread > 1) {
               findings.push({
@@ -7834,6 +7928,11 @@ var probes2 = [
             return false;
           const fields = element.querySelectorAll(field);
           if (fields.length === 1) {
+            const fieldElement = fields[0];
+            const parts = [...element.children];
+            const fieldPart = parts.find((part) => part === fieldElement || part.contains(fieldElement));
+            if (fieldPart && parts.some((part) => part.matches('button,[role="button"]')) && parts.every((part) => part === fieldPart || part.matches('svg,img,button,[role="button"]') || !part.textContent?.trim() && !part.querySelector(field)))
+              return false;
             const inner = rect.height - parseFloat(style.borderTopWidth) - parseFloat(style.borderBottomWidth) - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
             if (fields[0].getBoundingClientRect().height >= inner - 2)
               return false;
@@ -9454,12 +9553,14 @@ async function measureTextOverImage(page, scope) {
     const hasMediaBehind = (element, rect) => {
       let image = false;
       let gradient = false;
+      const ownStyle = getComputedStyle(element);
+      const ownTextPaint = ownStyle.backgroundClip === "text" || ownStyle.getPropertyValue("-webkit-background-clip") === "text";
       for (let ancestor = element;ancestor; ancestor = ancestor.parentElement) {
         const style = getComputedStyle(ancestor);
         if (["absolute", "fixed"].includes(style.position) && style.clip === "rect(0px, 0px, 0px, 0px)" || /^inset\((?:50|100)%\)$/.test(style.clipPath))
           return 0;
         const value = style.backgroundImage;
-        if (value === "none")
+        if (value === "none" || ancestor === element && ownTextPaint)
           continue;
         if (value.includes("url("))
           image = true;
@@ -9473,7 +9574,7 @@ async function measureTextOverImage(page, scope) {
         if (hit)
           image = true;
       }
-      return image ? 2 : gradient ? 1 : 0;
+      return image ? 2 : gradient || ownTextPaint ? 1 : 0;
     };
     const found = [];
     for (const element of root.querySelectorAll("*")) {
@@ -9496,6 +9597,8 @@ async function measureTextOverImage(page, scope) {
       return {
         index,
         color: style.color,
+        paint: style.backgroundImage,
+        gradientText: style.backgroundClip === "text" || style.getPropertyValue("-webkit-background-clip") === "text",
         size: parseFloat(style.fontSize),
         weight: parseInt(style.fontWeight, 10) || 400,
         label: (own?.textContent ?? "").trim().slice(0, 30)
@@ -9507,7 +9610,7 @@ async function measureTextOverImage(page, scope) {
   const findings = [];
   await scope.evaluate((root) => {
     const saved = [];
-    const properties = ["color", "-webkit-text-fill-color", "text-shadow"];
+    const properties = ["color", "-webkit-text-fill-color", "text-shadow", "background-image"];
     for (const element of [
       root,
       ...root.querySelectorAll("*")
@@ -9521,6 +9624,9 @@ async function measureTextOverImage(page, scope) {
           element.style.getPropertyPriority(property)
         ])
       ]);
+      if (getComputedStyle(element).backgroundClip === "text") {
+        element.style.setProperty("background-image", "none", "important");
+      }
       element.style.setProperty("color", "transparent", "important");
       element.style.setProperty("-webkit-text-fill-color", "transparent", "important");
       element.style.setProperty("text-shadow", "none", "important");
@@ -9568,7 +9674,7 @@ async function measureTextOverImage(page, scope) {
       if (!box || box.width < 1 || box.height < 1)
         continue;
       const png = await page.screenshot({ clip: box });
-      const measured = await page.evaluate(async ({ base64, color }) => {
+      const measured = await page.evaluate(async ({ base64, color, paint, gradientText }) => {
         const bytes = Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
         const image = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
         const canvas = document.createElement("canvas");
@@ -9589,9 +9695,9 @@ async function measureTextOverImage(page, scope) {
         const swatch = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
         if (!swatch)
           return null;
-        swatch.fillStyle = color;
-        swatch.fillRect(0, 0, 1, 1);
-        const [tr = 0, tg = 0, tb = 0, ta = 255] = swatch.getImageData(0, 0, 1, 1).data;
+        const paints = gradientText ? [...paint.matchAll(/(?:rgba?|hsla?|oklch|oklab|lab|lch|hsl|hwb)\([^)]*\)|#[0-9a-f]{3,8}\b/gi)].map((match) => match[0]) : [color];
+        if (paints.length === 0)
+          return null;
         const data = context.getImageData(0, 0, canvas.width, canvas.height).data;
         let lightest = { value: -1, r: 0, g: 0, b: 0 };
         let darkest = { value: 2, r: 0, g: 0, b: 0 };
@@ -9605,15 +9711,27 @@ async function measureTextOverImage(page, scope) {
           if (value < darkest.value)
             darkest = { value, r, g, b };
         }
-        const alpha = ta / 255;
-        const contrastOver = (pixel) => {
+        const contrastOver = (paintColor, pixel) => {
+          swatch.fillStyle = paintColor;
+          swatch.fillRect(0, 0, 1, 1);
+          const [tr = 0, tg = 0, tb = 0, ta = 255] = swatch.getImageData(0, 0, 1, 1).data;
+          const alpha = ta / 255;
           const blended = luminance(tr * alpha + pixel.r * (1 - alpha), tg * alpha + pixel.g * (1 - alpha), tb * alpha + pixel.b * (1 - alpha));
           return (Math.max(blended, pixel.value) + 0.05) / (Math.min(blended, pixel.value) + 0.05);
         };
+        const worst = Math.min(...paints.flatMap((paintColor) => [
+          contrastOver(paintColor, lightest),
+          contrastOver(paintColor, darkest)
+        ]));
         return {
-          worst: Math.min(contrastOver(lightest), contrastOver(darkest))
+          worst
         };
-      }, { base64: png.toString("base64"), color: candidate.color });
+      }, {
+        base64: png.toString("base64"),
+        color: candidate.color,
+        paint: candidate.paint,
+        gradientText: candidate.gradientText
+      });
       if (!measured)
         continue;
       const large = candidate.size >= 24 || candidate.size >= 18.66 && candidate.weight >= 700;
@@ -9628,7 +9746,7 @@ async function measureTextOverImage(page, scope) {
   } finally {
     await scope.evaluate((root) => {
       const holder = window;
-      const properties = ["color", "-webkit-text-fill-color", "text-shadow"];
+      const properties = ["color", "-webkit-text-fill-color", "text-shadow", "background-image"];
       for (const [element, values] of holder.__loupeSaved ?? []) {
         properties.forEach((property, index) => {
           const value = values[index * 2] ?? "";
@@ -9915,6 +10033,11 @@ var probes4 = [
             continue;
           if (button.disabled || button.getAttribute("aria-disabled") === "true")
             continue;
+          const rectangle = button.getBoundingClientRect();
+          const label = (button.textContent ?? "").trim();
+          const semanticState = button.hasAttribute("aria-pressed") || button.hasAttribute("aria-selected") || button.hasAttribute("aria-checked") || button.hasAttribute("aria-current") || ["tab", "radio", "checkbox", "switch"].includes(button.getAttribute("role") ?? "");
+          if (semanticState || !label && rectangle.width > 1 && rectangle.height > 1 && rectangle.width <= 48 && rectangle.height <= 48 && Math.abs(rectangle.width - rectangle.height) <= 2 && !button.querySelector("svg, img") && (button.hasAttribute("aria-label") || button.hasAttribute("title")))
+            continue;
           seen++;
           const background = getComputedStyle(button).backgroundColor;
           const match = /rgba?\(([^)]+)\)/.exec(background);
@@ -9988,6 +10111,13 @@ var probes4 = [
             if (element.matches("img, video, canvas, svg, picture") || element.closest("svg"))
               continue;
             if (!element.checkVisibility())
+              continue;
+            if (element.matches("[role=progressbar], [role=meter], [role=progressbar] *, [role=meter] *"))
+              continue;
+            const rectangle = element.getBoundingClientRect();
+            const text = (element.textContent ?? "").trim();
+            const semanticState = element.hasAttribute("aria-current") || element.hasAttribute("aria-selected") || element.hasAttribute("aria-pressed") || element.hasAttribute("aria-checked");
+            if (!text && rectangle.width > 1 && rectangle.height > 1 && rectangle.width <= 24 && rectangle.height <= 24 && (semanticState || element.hasAttribute("aria-label") || element.getAttribute("role") === "img" || element.getAttribute("role") === "presentation" || rectangle.width <= 8 && rectangle.height <= 8 || getComputedStyle(element).borderRadius === "50%"))
               continue;
             const own = parse(getComputedStyle(element).backgroundColor);
             if (!own || own.alpha < 0.99)
@@ -10193,7 +10323,7 @@ var probes4 = [
         const name = (element) => `${element.tagName.toLowerCase()}${element.id ? `#${element.id}` : ""}${element.getAttribute("role") ? `[role=${element.getAttribute("role")}]` : ""}`;
         const shown = (element) => {
           const rect = element.getBoundingClientRect();
-          return element.checkVisibility({ visibilityProperty: true }) && rect.width > 1 && rect.height > 1;
+          return element.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && rect.width > 1 && rect.height > 1;
         };
         const off = (element) => element.matches(":disabled") || element.getAttribute("aria-disabled") === "true";
         const shadowColors = (value) => {
@@ -10249,15 +10379,27 @@ var probes4 = [
           let box = field;
           let ratios = edges(box, backdrop(box.parentElement));
           const fieldRect = field.getBoundingClientRect();
-          for (let depth = 0;Math.max(0, ...ratios) < 3 && depth < 3; depth++) {
+          const nestedEditor = field.matches('[role="textbox"]');
+          for (let depth = 0;Math.max(0, ...ratios) < 3 && depth < (nestedEditor ? 6 : 3); depth++) {
             const wrapper = box.parentElement;
             if (!wrapper || wrapper === root)
               break;
             const rect = wrapper.getBoundingClientRect();
-            if (wrapper.querySelectorAll(fieldSelector).length !== 1 || rect.height > fieldRect.height + 24 || rect.width > fieldRect.width * 2)
+            if (wrapper.querySelectorAll(fieldSelector).length !== 1 || !nestedEditor && rect.height > fieldRect.height + 24 || !nestedEditor && rect.width > fieldRect.width * 2 || nestedEditor && (rect.width > innerWidth || rect.height > innerHeight))
               break;
             box = wrapper;
             ratios = [...ratios, ...edges(box, backdrop(box.parentElement))];
+          }
+          if (field.matches('[role="radio"], [role="checkbox"], [role="switch"]')) {
+            for (let ancestor = field.parentElement;ancestor; ancestor = ancestor.parentElement) {
+              if (!ancestor.matches('[role="radiogroup"]'))
+                continue;
+              const groupRect = ancestor.getBoundingClientRect();
+              if (groupRect.width <= fieldRect.width || groupRect.height > fieldRect.height + 40 || !ancestor.querySelector('[role="radio"], [role="checkbox"], [role="switch"]'))
+                break;
+              ratios = [...ratios, ...edges(ancestor, backdrop(ancestor.parentElement))];
+              break;
+            }
           }
           const best = Math.max(0, ...ratios);
           if (best < 3)
@@ -10340,6 +10482,13 @@ var probes5 = [
           const target = element;
           if (!target.checkVisibility() || target.matches("a[href], button, input, select, textarea"))
             return null;
+          if (!target.getAttribute("role") && !target.hasAttribute("tabindex")) {
+            const directText = [...target.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && !!node.textContent?.trim());
+            const keyboardTargets = [...target.querySelectorAll('a[href],button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[role][tabindex]:not([tabindex^="-"])')].filter((candidate) => candidate.checkVisibility({ visibilityProperty: true }) && candidate.tabIndex >= 0 && !candidate.closest('[inert],[aria-disabled="true"],[aria-hidden="true"]'));
+            const allTargets = target.querySelectorAll("a[href],button,input,select,textarea,[role],[tabindex]");
+            if (keyboardTargets.length === 1 && allTargets.length === 1 && !directText)
+              return null;
+          }
           if (target.getAttribute("aria-disabled") === "true")
             return null;
           const declaredControl = target.matches('[role="button"], [role="link"], [role="tab"], [onclick]');
@@ -12928,7 +13077,9 @@ var probes8 = [
               const box = child.getBoundingClientRect();
               if (box.width === 0 || box.height === 0)
                 continue;
-              if (box.bottom > rect.bottom + 1) {
+              const css = getComputedStyle(child);
+              const room = css.backgroundColor === "rgba(0, 0, 0, 0)" && css.backgroundImage === "none" && css.boxShadow === "none" && !parseFloat(css.borderBottomWidth) ? Math.min(parseFloat(css.paddingBottom), Math.max(0, -parseFloat(css.marginBottom))) : 0;
+              if (box.bottom - room > rect.bottom + 1) {
                 findings.push({
                   message: `descendant bottom ${Math.round(box.bottom)} > bar bottom ${Math.round(rect.bottom)} + 1`,
                   element: `${name} > ${child.tagName.toLowerCase()}`
@@ -13352,7 +13503,7 @@ var probes8 = [
         const edited = window.__loupeEditedFields;
         const original = snapshot(root);
         const drafts = original.filter(({ field }) => edited?.has(field) || field.value !== field.defaultValue);
-        return (current) => {
+        return ({ current, restored }) => {
           if (!drafts.length)
             return 0;
           const candidates = snapshot(current);
@@ -13379,10 +13530,13 @@ var probes8 = [
               used.add(target);
             }
           }
-          return drafts.filter((source) => matches.get(source)?.value !== source.value).length;
+          return drafts.filter((source) => {
+            const target = matches.get(source);
+            return target ? target.value !== source.value : restored || edited?.has(source.field);
+          }).length;
         };
       });
-      const losses = () => scope.evaluate((root, check) => check(root), edits);
+      const losses = (restored = false) => scope.evaluate((current, { check, restored }) => check({ current, restored }), { check: edits, restored });
       try {
         await page.setViewportSize({ width: 375, height: 812 });
         const portrait = await measure();
@@ -13392,7 +13546,10 @@ var probes8 = [
         const landscapeLoss = await losses();
         await page.setViewportSize({ width: 375, height: 812 });
         await nextFrames2(page);
-        const lost = Math.max(portraitLoss, landscapeLoss, await losses());
+        const returnedLoss = await losses();
+        await page.setViewportSize(original);
+        await nextFrames2(page);
+        const lost = Math.max(portraitLoss, landscapeLoss, returnedLoss, await losses(true));
         const findings = [];
         if (lost)
           findings.push({ message: `${lost} edited field(s) lost their value or became unavailable on rotation` });
@@ -13409,10 +13566,10 @@ var probes8 = [
             element: "body"
           });
         if (portrait.length > 0) {
-          const drop = Math.abs(landscape.length - portrait.length) / portrait.length;
+          const drop = (portrait.length - landscape.length) / portrait.length;
           if (drop > 0.1)
             findings.push({
-              message: `landscape text length ${landscape.length} differs from portrait ${portrait.length} by ${(drop * 100).toFixed(0)}% (limit 10%)`,
+              message: `landscape text length ${landscape.length} fell from portrait ${portrait.length} by ${(drop * 100).toFixed(0)}% (limit 10%)`,
               element: "body"
             });
         }
@@ -13609,10 +13766,11 @@ var probes8 = [
               continue;
             const computed = getComputedStyle(element);
             const hasOwnText = Array.from(element.childNodes).some((node) => node.nodeType === Node.TEXT_NODE && (node.textContent ?? "").trim());
-            const clips = ["hidden", "clip"].includes(computed.overflowX) || ["hidden", "clip"].includes(computed.overflowY);
+            const clipsX = ["hidden", "clip"].includes(computed.overflowX);
+            const clipsY = ["hidden", "clip"].includes(computed.overflowY);
             const parentDisplay = element.parentElement ? getComputedStyle(element.parentElement).display : "block";
             const fixedHeight = hasOwnText && computed.overflowY === "visible" && (read.declaredFixed || !/flex|grid/.test(parentDisplay) && element.getBoundingClientRect().height <= read.height + 1);
-            if (!clips && !fixedHeight)
+            if (!clipsX && !clipsY && !fixedHeight)
               continue;
             const clamp = computed.getPropertyValue("-webkit-line-clamp");
             if (clamp && clamp !== "none")
@@ -13623,12 +13781,12 @@ var probes8 = [
             const name = `${element.tagName.toLowerCase()}${element.className ? `.${String(element.className).split(" ").join(".")}` : ""}`;
             const grewY = element.scrollHeight - element.clientHeight > read.before.y + 1;
             const grewX = element.scrollWidth - element.clientWidth > read.before.x + 1;
-            if (element.scrollHeight > element.clientHeight + 1 && (clips || fixedHeight) && (hasOwnText || grewY)) {
+            if (element.scrollHeight > element.clientHeight + 1 && (clipsY || fixedHeight) && (hasOwnText || grewY)) {
               findings.push({
                 message: `scrollHeight ${element.scrollHeight} > clientHeight ${element.clientHeight} + 1 at 2x text size`,
                 element: name
               });
-            } else if (clips && element.scrollWidth > element.clientWidth + 1 && computed.textOverflow !== "ellipsis" && (hasOwnText || grewX)) {
+            } else if (clipsX && element.scrollWidth > element.clientWidth + 1 && computed.textOverflow !== "ellipsis" && (hasOwnText || grewX)) {
               findings.push({
                 message: `scrollWidth ${element.scrollWidth} > clientWidth ${element.clientWidth} + 1 at 2x text size`,
                 element: name
@@ -14836,7 +14994,7 @@ var withClock = (probe) => ({
 var probeList = [
   {
     id: "UI-169",
-    tier: "dom",
+    tier: "behavior",
     calibration: { representable: true },
     async run({ scope }) {
       const outcome = await scope.evaluate((root, selector) => {
@@ -14862,13 +15020,13 @@ var probeList = [
         const findings = [];
         let rings = 0;
         for (const element of root.querySelectorAll(selector)) {
-          const box = element.getBoundingClientRect();
-          if (box.width === 0 || box.height === 0)
+          if (!element.getClientRects().length)
             continue;
           const restingShadow = getComputedStyle(element).boxShadow;
           element.focus({ preventScroll: true });
           if (document.activeElement !== element)
             continue;
+          const box = element.getBoundingClientRect();
           const style = getComputedStyle(element);
           const outlineStyle = style.outlineStyle;
           const outlineColor = style.outlineColor;
@@ -15585,6 +15743,9 @@ var probeList = [
         [...root.querySelectorAll("label")].forEach((label, index) => {
           const box = label.getBoundingClientRect();
           if (box.width === 0 || box.height === 0)
+            return;
+          const modal = document.querySelector("dialog:modal");
+          if (label.closest("[inert]") || modal && !label.closest("dialog:modal"))
             return;
           if (label.htmlFor || label.control) {
             checked++;
@@ -18517,6 +18678,23 @@ var probes14 = [
           const style = getComputedStyle(element);
           return /auto|scroll|overlay/.test(style.overflowX) && element.scrollWidth > element.clientWidth + 1;
         };
+        const isIndependentFixed = (element) => {
+          let fixed = null;
+          for (let node = element;node; node = node.parentElement) {
+            if (getComputedStyle(node).position === "fixed") {
+              fixed = node;
+              break;
+            }
+          }
+          if (!fixed)
+            return false;
+          for (let node = fixed.parentElement;node; node = node.parentElement) {
+            const style = getComputedStyle(node);
+            if (style.transform !== "none" || style.filter !== "none" || style.perspective !== "none" || /paint|layout|strict|content/.test(style.contain) || /transform|filter|perspective/.test(style.willChange))
+              return false;
+          }
+          return true;
+        };
         const viewport = document.scrollingElement ?? document.documentElement;
         const rootStyle = getComputedStyle(document.documentElement);
         const viewportStyle = rootStyle.overflowY === "visible" && rootStyle.overflowX === "visible" ? getComputedStyle(document.body) : rootStyle;
@@ -18534,6 +18712,8 @@ var probes14 = [
           for (const axis of ["y", "x"]) {
             const scrolls = axis === "y" ? scrollsY : scrollsX;
             if (!scrolls(element))
+              continue;
+            if (isIndependentFixed(element))
               continue;
             if (axis === "x" && element.matches("table, pre, code, [role=table], [role=grid]"))
               continue;
@@ -20454,6 +20634,12 @@ var probes17 = [
             if (element.closest("dialog, [role=dialog], [role=alertdialog], [aria-modal=true], [popover], [aria-hidden=true], [inert]"))
               continue;
             const rect = element.getBoundingClientRect();
+            const list = element.matches("[role=listbox]") ? element : element.querySelector("[role=listbox]");
+            if (list?.id) {
+              const trigger = document.querySelector(`[aria-expanded=true][aria-controls~="${CSS.escape(list.id)}"]`);
+              if (trigger && (element.contains(document.activeElement) || trigger === document.activeElement))
+                continue;
+            }
             if (rect.width < width * 0.5 || rect.height <= 0)
               continue;
             if (rect.height >= height * 0.9)
@@ -21659,8 +21845,40 @@ var probeList3 = [
               if (style.display === "none" || style.position === "absolute" || style.position === "fixed")
                 return;
               const rect = node.getBoundingClientRect();
+              let right = rect.right;
+              const margin = parseFloat(style.marginRight);
+              const padding = parseFloat(style.paddingRight);
+              if (node instanceof HTMLElement && style.overflowX !== "visible" && margin < 0 && padding >= -margin && style.backgroundColor === "rgba(0, 0, 0, 0)" && style.backgroundImage === "none" && style.boxShadow === "none" && parseFloat(style.outlineWidth) === 0 && [style.borderTopWidth, style.borderRightWidth, style.borderBottomWidth, style.borderLeftWidth].every((width) => parseFloat(width) === 0)) {
+                const edge = rect.right + margin;
+                let painted = false;
+                const elements = [node, ...node.querySelectorAll("*")];
+                for (const part of elements) {
+                  const appearance = getComputedStyle(part);
+                  const box = part.getBoundingClientRect();
+                  const graphic = part.matches("svg,img,canvas,video");
+                  const decoration = appearance.backgroundColor !== "rgba(0, 0, 0, 0)" || appearance.backgroundImage !== "none" || appearance.boxShadow !== "none" || parseFloat(appearance.outlineWidth) > 0 || [appearance.borderTopWidth, appearance.borderRightWidth, appearance.borderBottomWidth, appearance.borderLeftWidth].some((width) => parseFloat(width) > 0);
+                  if (part !== node && box.right > edge && (graphic || decoration))
+                    painted = true;
+                  for (const pseudo of ["::before", "::after"]) {
+                    const content = getComputedStyle(part, pseudo).content;
+                    if (content !== "none" && content !== "normal")
+                      painted = true;
+                  }
+                }
+                const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+                for (let text = walker.nextNode();text; text = walker.nextNode()) {
+                  if (!text.textContent?.trim())
+                    continue;
+                  const range = document.createRange();
+                  range.selectNodeContents(text);
+                  if ([...range.getClientRects()].some((line) => line.width > 0 && line.right > edge))
+                    painted = true;
+                }
+                if (!painted)
+                  right = edge;
+              }
               if (rect.width > 0)
-                max = Math.max(max, rect.right);
+                max = Math.max(max, right);
               if (style.overflowX !== "visible")
                 return;
               for (const child of node.childNodes)
@@ -21693,6 +21911,19 @@ var probeList3 = [
           const findings = [];
           let containers = 0;
           for (const element of root.querySelectorAll("*")) {
+            if (element instanceof SVGElement) {
+              if (element.tagName.toLowerCase() !== "text")
+                continue;
+              const svg = element.ownerSVGElement;
+              if (!svg)
+                continue;
+              const ink = element.getBoundingClientRect();
+              const frame = svg.getBoundingClientRect();
+              containers++;
+              if (ink.left < frame.left - 1 || ink.right > frame.right + 1)
+                findings.push({ element: name(element), message: `SVG text extends beyond its SVG frame` });
+              continue;
+            }
             const style = getComputedStyle(element);
             if (style.display === "inline" || style.display === "contents" || style.display === "none" || style.overflowX !== "visible")
               continue;
@@ -21784,7 +22015,19 @@ var probeList3 = [
               continue;
             const range = document.createRange();
             range.selectNodeContents(node);
-            rects.push(...range.getClientRects());
+            for (const rect of range.getClientRects()) {
+              let { left, right } = rect;
+              for (let ancestor = node.parentElement;ancestor && ancestor !== button; ancestor = ancestor.parentElement) {
+                const style = getComputedStyle(ancestor);
+                if (style.textOverflow !== "ellipsis" || !["hidden", "clip"].includes(style.overflowX))
+                  continue;
+                const clip = ancestor.getBoundingClientRect();
+                left = Math.max(left, clip.left);
+                right = Math.min(right, clip.right);
+              }
+              if (right > left)
+                rects.push(new DOMRect(left, rect.top, right - left, rect.height));
+            }
           }
           const drawn = rects.filter((rect) => rect.width > 0);
           if (drawn.length === 0)
@@ -22103,6 +22346,23 @@ var probeList3 = [
                 });
               }
             } else if (cut) {
+              const box = element.getBoundingClientRect();
+              const top = box.top + element.clientTop;
+              const bottom = top + element.clientHeight;
+              const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+              let clippedLine = false;
+              for (let node = walker.nextNode();node; node = walker.nextNode()) {
+                if (!node.textContent?.trim() || !node.parentElement?.checkVisibility({ visibilityProperty: true, opacityProperty: true }))
+                  continue;
+                const range = document.createRange();
+                range.selectNodeContents(node);
+                if ([...range.getClientRects()].some((line) => line.width > 0 && (line.top < top - 1 || line.bottom > bottom + 1))) {
+                  clippedLine = true;
+                  break;
+                }
+              }
+              if (!clippedLine)
+                continue;
               findings.push({
                 message: `scrollHeight ${element.scrollHeight} > clientHeight ${element.clientHeight} + 1 at 200% text size`,
                 element: name(element)
@@ -26981,7 +27241,8 @@ var probes23 = [
   },
   {
     id: "UI-125",
-    tier: "dom",
+    tier: "behavior",
+    hasTouch: true,
     calibration: {
       representable: false,
       reason: "The specimen's fields are divs, not input elements, and the defect is a transform: scale() zoom inside a drawn phone, so no control has a computed font-size to read."
@@ -27177,9 +27438,13 @@ var probes23 = [
       reason: "The check opens the page at 375x812 in a fresh mobile context and reads the page's main h1; the specimen is a drawn phone whose headings are b elements, with no h1 and no real viewport."
     },
     async run({ page, mode }) {
-      const measure = (target) => target.evaluate(() => {
+      const measure = (target) => target.evaluate((requestedUrl) => {
         window.scrollTo(0, 0);
-        const heading = [
+        const field = document.activeElement;
+        const modal = field?.closest("dialog:modal");
+        const list = document.getElementById(field?.getAttribute("aria-controls") ?? "");
+        const requested = field instanceof HTMLInputElement && field.value && [...new URL(requestedUrl).searchParams.values()].includes(field.value) && field.matches("[role=combobox][aria-expanded=true]") && modal && list && modal.contains(list) && list.matches("[role=listbox]");
+        const heading = requested ? field : [
           ...document.querySelectorAll("main h1, [role=main] h1, h1, [role=heading][aria-level='1']")
         ].find((element) => element.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && element.getBoundingClientRect().width > 0 && !(element.offsetWidth <= 1 && element.offsetHeight <= 1 && getComputedStyle(element).overflow === "hidden"));
         if (!heading)
@@ -27192,9 +27457,10 @@ var probes23 = [
           inside,
           covered: !hit || !(hit === heading || heading.contains(hit)),
           coveredBy: hit ? `${hit.tagName.toLowerCase()}${hit.id ? `#${hit.id}` : ""}` : "nothing",
-          overflow: getComputedStyle(document.body).overflow
+          overflow: requested ? getComputedStyle(modal).overflow : getComputedStyle(document.body).overflow,
+          requested: Boolean(requested)
         };
-      });
+      }, page.url());
       let outcome;
       if (mode === "page" && page.context().browser()) {
         const browser = page.context().browser();
@@ -27241,7 +27507,7 @@ var probes23 = [
         findings.push({
           message: `elementFromPoint at the h1 center returns ${outcome.coveredBy}, not the heading`
         });
-      if (outcome.overflow === "hidden")
+      if (!outcome.requested && outcome.overflow === "hidden")
         findings.push({ message: "document.body computed overflow is hidden" });
       return verdict13(findings);
     }
@@ -27539,7 +27805,7 @@ var probes24 = [
               const text = node;
               if (text.parentElement?.closest("p, li, blockquote, dd, div, section, article") !== block)
                 continue;
-              if (text.data.trim())
+              if (text.data.trim() && !text.parentElement?.closest("pre, td, th"))
                 nodes.push(text);
             }
             const total = nodes.reduce((sum, node) => sum + node.data.replace(/\s+/g, " ").length, 0);
@@ -27584,8 +27850,9 @@ var probes24 = [
     id: "UI-022",
     tier: "dom",
     calibration: { representable: true },
-    async run({ scope }) {
-      const out = await scope.evaluate((root) => {
+    async run({ scope, projectRules }) {
+      const limits = projectRules?.["UI-022"] ?? { minimum: 1.4, maximum: 1.6, largeMinimum: 1.4, largeFrom: 18 };
+      const out = await scope.evaluate((root, limits) => {
         const findings = [];
         let seen = 0;
         const shown = (element) => getComputedStyle(element).visibility !== "hidden" && (getComputedStyle(element).display === "contents" || element.getClientRects().length > 0);
@@ -27626,15 +27893,16 @@ var probes24 = [
           }
           seen++;
           const ratio = pitch / fontSize;
-          if (ratio < 1.4 - 0.005 || ratio > 1.6 + 0.005) {
+          const minimum = fontSize >= limits.largeFrom ? limits.largeMinimum : limits.minimum;
+          if (ratio < minimum - 0.005 || ratio > limits.maximum + 0.005) {
             findings.push({
-              message: `line-height ratio ${ratio.toFixed(2)} outside 1.4 to 1.6 (${pitch.toFixed(1)}px over ${fontSize}px)`,
+              message: `line-height ratio ${ratio.toFixed(2)} outside ${minimum} to ${limits.maximum} (${pitch.toFixed(1)}px over ${fontSize}px)`,
               element: block.tagName.toLowerCase()
             });
           }
         }
         return { findings, seen };
-      });
+      }, limits);
       if (out.seen === 0)
         return {
           status: "not-applicable",
@@ -27698,7 +27966,8 @@ var probes24 = [
       representable: false,
       reason: "The budget is per page (at most 6 distinct size and weight pairs). The defect stage is a single card that holds only 5 pairs, under the budget, so a stage-sized scope cannot exceed it."
     },
-    async run({ scope }) {
+    async run({ scope, projectRules }) {
+      const maximum = projectRules?.["UI-024"]?.maximumPairs ?? 6;
       const out = await scope.evaluate((root) => {
         const shown = (element) => getComputedStyle(element).visibility !== "hidden" && (getComputedStyle(element).display === "contents" || element.getClientRects().length > 0);
         const shell = new Set;
@@ -27709,6 +27978,19 @@ var probes24 = [
           if (![...element.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim()))
             continue;
           const style = getComputedStyle(element);
+          let clipped = false;
+          for (let parent = element;parent; parent = parent.parentElement) {
+            const box = parent.getBoundingClientRect();
+            if (box.width > 1 || box.height > 1)
+              continue;
+            const css = getComputedStyle(parent);
+            if (css.overflow === "hidden" && (css.clipPath !== "none" || css.clip !== "auto")) {
+              clipped = true;
+              break;
+            }
+          }
+          if (clipped)
+            continue;
           const chrome = element.closest("header, nav, footer, [role=banner], [role=navigation], [role=contentinfo]");
           const nested = chrome?.closest("main, article, section, aside, dialog, [role=main], [role=region], [role=dialog]");
           const pairs = chrome && !nested ? shell : content;
@@ -27724,12 +28006,12 @@ var probes24 = [
           status: "not-applicable",
           reason: "No visible text in scope."
         };
-      const offenders = out.filter((region) => region.pairs.length > 6);
+      const offenders = out.filter((region) => region.pairs.length > maximum);
       return offenders.length > 0 ? {
         status: "fail",
         findings: [
           {
-            message: offenders.map((region) => `${region.name}: ${region.pairs.length} distinct font-size/weight pairs > 6 (${region.pairs.join(", ")})`).join("; ")
+            message: offenders.map((region) => `${region.name}: ${region.pairs.length} distinct font-size/weight pairs > ${maximum} (${region.pairs.join(", ")})`).join("; ")
           }
         ]
       } : { status: "pass" };
@@ -29016,7 +29298,7 @@ async function reachState(page, url, options, discover) {
 }
 var titleOf = (id) => defects.find((defect) => defect.id === id)?.title ?? "";
 function resolveFrom(directory) {
-  const requireFrom = createRequire(join3(directory, "package.json"));
+  const requireFrom = createRequire(join4(directory, "package.json"));
   const beside = (entry) => () => createRequire(requireFrom.resolve(entry))("playwright");
   const attempts = [
     () => requireFrom("playwright"),
@@ -29067,7 +29349,8 @@ function describe(result) {
 async function runProbe(browser, shared, probe, url, options) {
   const page = probe.tier === "behavior" ? await browser.newPage({
     viewport: { width: options.width, height: options.height },
-    colorScheme: options.colorScheme
+    colorScheme: options.colorScheme,
+    hasTouch: probe.hasTouch
   }) : shared;
   const release = options.fixedWidth ? holdContextWidth(browser, page) : undefined;
   try {
@@ -29093,7 +29376,7 @@ async function runProbe(browser, shared, probe, url, options) {
     const restoreScroll = page === shared ? await rememberScroll(page) : undefined;
     let result;
     try {
-      result = await probe.run({ page, scope, mode: "page", peers: options.peers, stepped: Boolean(options.steps?.length || options.panels?.length) });
+      result = await probe.run({ page, scope, mode: "page", projectRules: options.projectRules, peers: options.peers, stepped: Boolean(options.steps?.length || options.panels?.length) });
     } finally {
       await restoreScroll?.().catch(() => {
         return;
@@ -29121,6 +29404,7 @@ async function openDisclosures(page, options) {
   return page.locator(options.scope).first().locator('details[open] > summary:first-of-type, button[aria-expanded="true"]').evaluateAll((elements) => elements.filter((element) => element.checkVisibility({ visibilityProperty: true })).map((element) => (element.getAttribute("aria-label") || element.textContent || "").trim().replace(/\s+/g, " ")));
 }
 async function runProbes(browser, url, probes, options, discover) {
+  options = { ...options, projectRules: options.projectRules ?? readProjectRules() };
   const shared = await browser.newPage({
     viewport: { width: options.width, height: options.height },
     colorScheme: options.colorScheme
@@ -29218,7 +29502,7 @@ var run = (command, args) => {
   const result = spawnSync(command, args, { encoding: "utf8" });
   return result.status === 0 ? result.stdout.trim() : null;
 };
-var readJson = (path) => JSON.parse(readFileSync2(path, "utf8"));
+var readJson = (path) => JSON.parse(readFileSync3(path, "utf8"));
 var writeJson = (path, value) => writeFileSync2(path, `${JSON.stringify(value, null, 2)}
 `);
 function checkoutAt(directory) {
@@ -29362,14 +29646,14 @@ async function capture(values) {
     weakenedChecks = findWeakenedChecks(diff);
   }
   const createdAt = new Date().toISOString();
-  const folder = resolve2(values.out ?? join4(".loupe", "verify", createdAt.replaceAll(":", "-")));
+  const folder = resolve2(values.out ?? join5(".loupe", "verify", createdAt.replaceAll(":", "-")));
   mkdirSync(folder, { recursive: true });
   if (readdirSync(folder).length !== 0) {
     console.error("Choose a new or empty output folder. Each capture needs its own record and verdicts.");
     return 2;
   }
-  mkdirSync(join4(folder, "captures"));
-  mkdirSync(join4(folder, "boxes"));
+  mkdirSync(join5(folder, "captures"));
+  mkdirSync(join5(folder, "boxes"));
   const origins = [
     ...new Set(pages.filter((page) => page.url.startsWith("http") && !boardWidths.has(page.name)).map((page) => new URL(page.url).origin))
   ];
@@ -29380,7 +29664,7 @@ async function capture(values) {
     for (const page of pages)
       if (page.url.startsWith("board:")) {
         const file = page.url.slice("board:".length);
-        if (!existsSync2(resolve2(boardRoot, file))) {
+        if (!existsSync3(resolve2(boardRoot, file))) {
           await boardServer.close();
           throw new Error(`Board ${file} is not in ${boardRoot}.`);
         }
@@ -29434,6 +29718,7 @@ async function capture(values) {
       const declaredScope = probeScopes.get(cell.page);
       const scope = declaredScope ?? "body";
       const rows = await runProbes(browser, cell.url, selected, {
+        projectRules: readProjectRules(checkout),
         scope,
         strictScope: declaredScope !== undefined,
         peers: cells.filter((peer) => peer.id !== cell.id && peer.theme === cell.theme && peer.width === cell.width && probeScopes.get(peer.page) === declaredScope).flatMap((peer) => controls.get(peer.id) ?? []),
@@ -29492,8 +29777,8 @@ async function capture(values) {
         steppedPages: [...steps.keys()]
       })
     };
-    writeJson(join4(folder, "record.json"), record);
-    writeJson(join4(folder, "ledger.json"), emptyLedger());
+    writeJson(join5(folder, "record.json"), record);
+    writeJson(join5(folder, "ledger.json"), emptyLedger());
   } finally {
     await closeBrowser?.();
     await boardServer?.close();
@@ -29502,9 +29787,9 @@ async function capture(values) {
   console.log(`
 Cells to judge cold, one verdict each, before opening any reference:`);
   for (const cell of cells) {
-    console.log(`  ${cell.id}  ${join4(folder, cell.capture)}`);
+    console.log(`  ${cell.id}  ${join5(folder, cell.capture)}`);
     for (const slice of cell.slices ?? [])
-      console.log(`    slice at ${slice.top} px  ${join4(folder, slice.capture)}`);
+      console.log(`    slice at ${slice.top} px  ${join5(folder, slice.capture)}`);
     for (const step of cell.steps ?? [])
       if (!step.ok)
         console.log(`    step failed: ${step.action}: ${step.error}`);
@@ -29515,13 +29800,13 @@ Read every slice of a cell before its verdict. The full-page image shows the lay
   return 0;
 }
 function loadRecord(folder) {
-  const recordPath = join4(folder, "record.json");
-  if (!existsSync2(recordPath))
+  const recordPath = join5(folder, "record.json");
+  if (!existsSync3(recordPath))
     throw new Error(`No record.json in ${folder}. Run capture first.`);
-  const ledgerPath = join4(folder, "ledger.json");
+  const ledgerPath = join5(folder, "ledger.json");
   return {
     record: readJson(recordPath),
-    ledger: existsSync2(ledgerPath) ? readJson(ledgerPath) : emptyLedger()
+    ledger: existsSync3(ledgerPath) ? readJson(ledgerPath) : emptyLedger()
   };
 }
 function verdict14(values) {
@@ -29540,7 +29825,7 @@ function verdict14(values) {
     return 2;
   }
   ledger.verdicts[cell] = { result, note, at: new Date().toISOString() };
-  writeJson(join4(folder, "ledger.json"), ledger);
+  writeJson(join5(folder, "ledger.json"), ledger);
   const left = record.cells.filter((candidate) => !ledger.verdicts[candidate.id]).length;
   console.log(`${cell}: ${result}. ${left} cell${left === 1 ? "" : "s"} left to judge.`);
   return 0;
@@ -29559,7 +29844,7 @@ function reference(values) {
     return 1;
   }
   ledger.references.push({ path, at: new Date().toISOString() });
-  writeJson(join4(folder, "ledger.json"), ledger);
+  writeJson(join5(folder, "ledger.json"), ledger);
   console.log(`Recorded. Open ${path} now.`);
   return 0;
 }
@@ -29579,7 +29864,7 @@ function compare(values) {
       lines.push(`- ${cell.id}: identical to the base.`);
       continue;
     }
-    const read = (folder) => readJson(join4(folder, "boxes", `${cell.id}.json`)).boxes;
+    const read = (folder) => readJson(join5(folder, "boxes", `${cell.id}.json`)).boxes;
     const changes = diffBoxes(read(baseFolder), read(candidateFolder));
     lines.push(`- ${cell.id}: pixels differ; ${changes.length} box${changes.length === 1 ? "" : "es"} changed.`);
     for (const change of changes.slice(0, 40))
@@ -29587,7 +29872,7 @@ function compare(values) {
     if (changes.length > 40)
       lines.push(`  - and ${changes.length - 40} more (see the box maps).`);
   }
-  writeFileSync2(join4(candidateFolder, "comparison.md"), `${lines.join(`
+  writeFileSync2(join5(candidateFolder, "comparison.md"), `${lines.join(`
 `)}
 `);
   console.log(lines.join(`
@@ -29620,32 +29905,32 @@ function check(values) {
     readiness.blockers.push("Capture again from a clean checkout at a stable revision for an exact-revision report.");
   }
   for (const cell of record.cells) {
-    const expected = join4("captures", `${cell.id}.png`);
+    const expected = join5("captures", `${cell.id}.png`);
     if (!/^[\w.@-]+$/.test(cell.id) || cell.capture !== expected) {
       readiness.blockers.push(`${cell.id}: invalid capture path.`);
       continue;
     }
-    const path = join4(folder, expected);
+    const path = join5(folder, expected);
     if (!statSync2(path, { throwIfNoEntry: false })?.isFile()) {
       readiness.blockers.push(`${cell.id}: capture is missing.`);
-    } else if (createHash2("sha256").update(readFileSync2(path)).digest("hex") !== cell.sha256) {
+    } else if (createHash2("sha256").update(readFileSync3(path)).digest("hex") !== cell.sha256) {
       readiness.blockers.push(`${cell.id}: capture changed after it was recorded.`);
     }
     for (const [index, slice] of (cell.slices ?? []).entries()) {
-      const slicePath = join4("captures", `${cell.id}.slice-${String(index + 1).padStart(2, "0")}.png`);
-      const file = join4(folder, slicePath);
+      const slicePath = join5("captures", `${cell.id}.slice-${String(index + 1).padStart(2, "0")}.png`);
+      const file = join5(folder, slicePath);
       if (slice.capture !== slicePath || !statSync2(file, { throwIfNoEntry: false })?.isFile())
         readiness.blockers.push(`${cell.id}: slice ${index + 1} is missing.`);
-      else if (createHash2("sha256").update(readFileSync2(file)).digest("hex") !== slice.sha256)
+      else if (createHash2("sha256").update(readFileSync3(file)).digest("hex") !== slice.sha256)
         readiness.blockers.push(`${cell.id}: slice ${index + 1} changed after it was recorded.`);
     }
   }
   readiness.ready = readiness.blockers.length === 0;
-  const comparisonPath = join4(folder, "comparison.md");
-  const comparisons = existsSync2(comparisonPath) ? readFileSync2(comparisonPath, "utf8").trimEnd().split(`
+  const comparisonPath = join5(folder, "comparison.md");
+  const comparisons = existsSync3(comparisonPath) ? readFileSync3(comparisonPath, "utf8").trimEnd().split(`
 `) : [];
   const report = renderReport(record, readiness, ledger, comparisons);
-  writeFileSync2(join4(folder, "report.md"), report);
+  writeFileSync2(join5(folder, "report.md"), report);
   console.log(report);
   return readiness.ready ? 0 : 1;
 }

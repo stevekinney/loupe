@@ -348,7 +348,8 @@ export const probes: Probe[] = [
   },
   {
     id: "UI-125",
-    tier: "dom",
+    tier: "behavior",
+    hasTouch: true,
     calibration: {
       representable: false,
       reason:
@@ -594,9 +595,18 @@ export const probes: Probe[] = [
     },
     async run({ page, mode }) {
       const measure = (target: Page) =>
-        target.evaluate(() => {
+        target.evaluate((requestedUrl) => {
           window.scrollTo(0, 0);
-          const heading = [
+          // A URL can request a search surface directly. Verify the requested
+          // query, keyboard focus and list ownership before measuring that surface.
+          const field = document.activeElement;
+          const modal = field?.closest("dialog:modal");
+          const list = document.getElementById(field?.getAttribute("aria-controls") ?? "");
+          const requested = field instanceof HTMLInputElement && field.value &&
+            [...new URL(requestedUrl).searchParams.values()].includes(field.value) &&
+            field.matches('[role=combobox][aria-expanded=true]') && modal && list &&
+            modal.contains(list) && list.matches("[role=listbox]");
+          const heading = requested ? field : [
             ...document.querySelectorAll<HTMLElement>(
               "main h1, [role=main] h1, h1, [role=heading][aria-level='1']",
             ),
@@ -624,9 +634,10 @@ export const probes: Probe[] = [
             coveredBy: hit
               ? `${hit.tagName.toLowerCase()}${hit.id ? `#${hit.id}` : ""}`
               : "nothing",
-            overflow: getComputedStyle(document.body).overflow,
+            overflow: requested ? getComputedStyle(modal).overflow : getComputedStyle(document.body).overflow,
+            requested: Boolean(requested),
           };
-        });
+        }, page.url());
       // A first visit on a phone: a fresh context (no cookies, so any first-visit prompt appears) with touch and
       // isMobile set, where script-driven interstitials run at load. A page already open at 1280px would not show them.
       let outcome: Awaited<ReturnType<typeof measure>> | undefined;
@@ -690,7 +701,7 @@ export const probes: Probe[] = [
         findings.push({
           message: `elementFromPoint at the h1 center returns ${outcome.coveredBy}, not the heading`,
         });
-      if (outcome.overflow === "hidden")
+      if (!outcome.requested && outcome.overflow === "hidden")
         findings.push({ message: "document.body computed overflow is hidden" });
       return verdict(findings);
     },

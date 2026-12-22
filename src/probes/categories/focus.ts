@@ -314,7 +314,7 @@ const withClock = (probe: Probe): Probe => ({
 const probeList: Probe[] = [
   {
     id: "UI-169",
-    tier: "dom",
+    tier: "behavior",
     calibration: { representable: true },
     async run({ scope }) {
       const outcome = await scope.evaluate((root, selector) => {
@@ -340,13 +340,15 @@ const probeList: Probe[] = [
         const findings: { message: string; element: string }[] = [];
         let rings = 0;
         for (const element of root.querySelectorAll<HTMLElement>(selector)) {
-          const box = element.getBoundingClientRect();
-          if (box.width === 0 || box.height === 0) continue;
+          if (!element.getClientRects().length) continue;
           // Read the resting shadow first: only a shadow that focus adds is a focus ring, so an
           // ordinary drop shadow on a card or button is not measured. An outline is a ring either way.
           const restingShadow = getComputedStyle(element).boxShadow;
           element.focus({ preventScroll: true });
           if (document.activeElement !== element) continue;
+          // Focusing can move a roving item, open a toolbar or scroll a nested list.
+          // Compare both rectangles in the same layout after that change.
+          const box = element.getBoundingClientRect();
           const style = getComputedStyle(element);
           const outlineStyle = style.outlineStyle;
           const outlineColor = style.outlineColor;
@@ -1300,6 +1302,8 @@ const probeList: Probe[] = [
           (label, index) => {
             const box = label.getBoundingClientRect();
             if (box.width === 0 || box.height === 0) return;
+            const modal = document.querySelector("dialog:modal");
+            if (label.closest("[inert]") || (modal && !label.closest("dialog:modal"))) return;
             if (label.htmlFor || label.control) {
               checked++;
               if (!label.control) {

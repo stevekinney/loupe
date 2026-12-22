@@ -103,7 +103,7 @@ async function measureTextOverImage(
   // Make every piece of text under the scope transparent so the screenshot shows only what is behind it.
   await scope.evaluate((root) => {
     const saved: [HTMLElement, string[]][] = [];
-    const properties = ["color", "-webkit-text-fill-color", "text-shadow"];
+    const properties = ["color", "-webkit-text-fill-color", "text-shadow", "background-image"];
     for (const element of [
       root as HTMLElement,
       ...root.querySelectorAll<HTMLElement>("*"),
@@ -116,6 +116,9 @@ async function measureTextOverImage(
           element.style.getPropertyPriority(property),
         ]),
       ]);
+      if (getComputedStyle(element).backgroundClip === "text") {
+        element.style.setProperty("background-image", "none", "important");
+      }
       element.style.setProperty("color", "transparent", "important");
       element.style.setProperty(
         "-webkit-text-fill-color",
@@ -266,7 +269,7 @@ async function measureTextOverImage(
       const holder = window as unknown as {
         __loupeSaved?: [HTMLElement, string[]][];
       };
-      const properties = ["color", "-webkit-text-fill-color", "text-shadow"];
+      const properties = ["color", "-webkit-text-fill-color", "text-shadow", "background-image"];
       for (const [element, values] of holder.__loupeSaved ?? []) {
         properties.forEach((property, index) => {
           const value = values[index * 2] ?? "";
