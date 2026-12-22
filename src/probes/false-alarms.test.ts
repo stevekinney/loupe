@@ -3357,3 +3357,12 @@ test("UI-040 enables both a segment and its group for the comparison and restore
     await page.close();
   }
 });
+
+test("UI-280 spots obstructed sibling actions across groups even when both are in one row", async () => {
+  const actions = (layout: string) => `<section style="display:flex;gap:8px">
+    <div role="group" style="container-type:inline-size;${layout}"><button style="width:100px">Open files</button></div>
+    <button>Find devices</button></section>`;
+  expect((await runProbe(actions(""), false, "UI-280")).status).toBe("fail");
+  for (const layout of ["width:120px", "width:99px", "overflow:hidden;width:80px"])
+    expect((await runProbe(actions(layout), false, "UI-280")).status).not.toBe("fail");
+});
