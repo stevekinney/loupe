@@ -254,3 +254,34 @@ export function trackNumberFields(_root: Element, nodes: Node[]) {
       return replacement as HTMLInputElement;
   };
 }
+
+/** A video does not expose the load status or intrinsic dimensions of its poster. */
+export function measureVideoPosters(scope: Locator) {
+  return scope.evaluate((root) =>
+    Promise.all(
+      [...root.querySelectorAll<HTMLVideoElement>("video[poster]")]
+        .filter((video) => video.poster !== "")
+        .map(
+          (video) =>
+            new Promise<{
+              address: string;
+              width?: number;
+              height?: number;
+              state: "loaded" | "broken" | "waiting";
+            }>((resolve) => {
+              const address = video.poster;
+              const image = new Image();
+              image.onload = () => resolve({
+                address, state: "loaded", width: image.naturalWidth, height: image.naturalHeight,
+              });
+              image.onerror = () => resolve({ address, state: "broken" });
+              setTimeout(
+                () => resolve({ address, state: "waiting" }),
+                1500,
+              );
+              image.src = video.poster;
+            }),
+        ),
+    ),
+  );
+}

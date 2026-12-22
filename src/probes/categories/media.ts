@@ -1,6 +1,7 @@
 import type { LaunchOptions, Page } from "playwright";
 import { waitForQuietDom, watchRequests } from "../../verify/page-ready";
 import type { Finding, Probe, ProbeResult } from "../types";
+import { measureVideoPosters } from "../observations";
 
 /**
  * Opens the page's current URL in a second Chromium started with `options`, for a check that names a launch
@@ -474,29 +475,7 @@ export const probes: Probe[] = [
       await settleImages();
       // A video says nothing when its poster fails, and a server that answers a missing file with its home page
       // leaves no failed request either. Loading the same address as an image settles it.
-      const posters = await scope.evaluate((root) =>
-        Promise.all(
-          [...root.querySelectorAll<HTMLVideoElement>("video[poster]")]
-            .filter((video) => video.poster !== "")
-            .map(
-              (video) =>
-                new Promise<{
-                  address: string;
-                  state: "loaded" | "broken" | "waiting";
-                }>((resolve) => {
-                  const address = video.poster.slice(0, 200);
-                  const image = new Image();
-                  image.onload = () => resolve({ address, state: "loaded" });
-                  image.onerror = () => resolve({ address, state: "broken" });
-                  setTimeout(
-                    () => resolve({ address, state: "waiting" }),
-                    1500,
-                  );
-                  image.src = video.poster;
-                }),
-            ),
-        ),
-      );
+      const posters = await measureVideoPosters(scope);
       const live: Card[] = await measure(null);
       if (live.length === 0 && posters.length === 0)
         return {
@@ -507,7 +486,7 @@ export const probes: Probe[] = [
         ...new Set(
           posters
             .filter((poster) => poster.state === state)
-            .map((poster) => poster.address),
+            .map((poster) => poster.address.slice(0, 200)),
         ),
       ];
       const findings: Finding[] = addresses("broken").map((address) => ({
