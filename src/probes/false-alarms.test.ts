@@ -64,6 +64,52 @@ async function runProbe(html: string, submitFirst: boolean, id = "UI-050", scope
 
 const insetList = (rows: string) => `<!doctype html><ul style="margin:0;padding:0;list-style:none">${rows}</ul>`;
 
+test("UI-125 measures coarse pointer styles and restores pointer state", async () => {
+  for (const hasTouch of [false, true]) {
+    const context = await browser.newContext({ hasTouch });
+    try {
+      const page = await context.newPage();
+      const probe = allProbes.find((item) => item.id === "UI-125")!;
+      await page.setContent(`<style>input{font-size:13px}@media (pointer:coarse){input{font-size:16px}}</style><input>`);
+      const state = () => page.evaluate(() => ({ coarse: matchMedia("(pointer:coarse)").matches, fine: matchMedia("(pointer:fine)").matches, hover: matchMedia("(hover:hover)").matches, touches: navigator.maxTouchPoints, width: innerWidth }));
+      const before = await state();
+      const run = () => probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false });
+      expect((await run()).status).toBe("pass");
+      expect(await state()).toEqual(before);
+      await page.addStyleTag({ content: "input{font-size:12px!important}" });
+      expect((await run()).status).toBe("fail");
+      expect(await state()).toEqual(before);
+    } finally { await context.close(); }
+  }
+});
+
+test("UI-226 tests the actual scroller when the viewport cannot scroll", async () => {
+  const classic = await chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"], args: ["--disable-features=OverlayScrollbar,FluentOverlayScrollbar"] });
+  try {
+    const page = await classic.newPage();
+    const probe = allProbes.find((item) => item.id === "UI-226")!;
+    const run = () => probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false });
+    for (const overflow of ["hidden", "clip"]) {
+      await page.setContent(`<style>html,body{overflow:${overflow};height:100%;margin:0}main{height:100%}</style><main>Fixed shell</main>`);
+      expect((await run()).status).toBe("not-applicable");
+      for (const stable of [false, true]) {
+        await page.setContent(`<style>html,body{overflow:${overflow};height:100%;margin:0}main{height:100%;overflow:auto;scrollbar-gutter:${stable ? "stable" : "auto"}}article{height:2000px}</style><main><article>Content</article></main>`);
+        expect((await run()).status).toBe(stable ? "pass" : "fail");
+        await page.setContent(`<style>html,body{overflow:${overflow};height:100%;margin:0}div{height:100%;overflow:auto;scrollbar-gutter:${stable ? "stable" : "auto"}}main{height:2000px}</style><div><main>Content</main></div>`);
+        expect((await run()).status).toBe(stable ? "pass" : "fail");
+      }
+      await page.setContent(`<style>html,body{overflow:${overflow};height:100%;margin:0}main{height:100%;overflow:auto}article{height:2000px;width:200px}</style><main><article>Fixed width</article></main>`);
+      expect((await run()).status).toBe("pass");
+      await page.setContent(`<style>html,body{overflow:${overflow};height:100%;margin:0}main{height:100%;overflow:auto}</style><main><article>Short content</article></main>`);
+      expect((await run()).status).toBe("not-verified");
+      await page.setContent(`<style>html,body{overflow:${overflow};height:100%;margin:0}main{height:100%;overflow:auto}</style><main>${"Text ".repeat(10000)}</main>`);
+      expect((await run()).status).toBe("not-verified");
+    }
+    await page.setContent('<style>main{height:2000px}</style><main>Scrolling page</main>');
+    expect((await run()).status).toBe("fail");
+  } finally { await classic.close(); }
+});
+
 test("UI-015 detects visible text intersecting adjacent list items", async () => {
   const rows = (height: number, extra = "") => `<ul style="padding:0;list-style:none"><li style="height:${height}px"><div>First item</div><div>Schedule details</div></li><li><div>Second item</div><div>More details</div></li></ul>${extra}`;
   expect((await runProbe(rows(25), false, "UI-015")).status).toBe("fail");
