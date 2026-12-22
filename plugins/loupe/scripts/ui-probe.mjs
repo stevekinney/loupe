@@ -9433,7 +9433,12 @@ var probes5 = [
           return (labelledby || element.getAttribute("aria-label") || (element instanceof HTMLInputElement ? element.value : "") || element.textContent || element.title || "").trim();
         };
         const all = Array.from(root.querySelectorAll(interactive)).filter((element) => element.checkVisibility());
-        const deletes = all.filter((element) => /delete|remove/i.test(nameOf(element)));
+        const deletes = all.filter((element) => {
+          if (element.matches('[role="radio"], [role="checkbox"], [role="switch"], [role="option"]'))
+            return false;
+          const name = nameOf(element);
+          return /delete|remove/i.test(name);
+        });
         const findings = [];
         for (const target of deletes) {
           const rect = target.getBoundingClientRect();
@@ -14106,7 +14111,7 @@ var probeList = [
               if (amount > 0.5) {
                 findings.push({
                   message: `focus ring extends ${amount.toFixed(1)}px past the ${side} edge of an overflow:${clipsX ? ancestorStyle.overflowX : ancestorStyle.overflowY} ancestor; limit 0px`,
-                  element: `${element.tagName.toLowerCase()} in ${ancestor.tagName.toLowerCase()}`
+                  element: `${element.tagName.toLowerCase()}${element.id ? `#${CSS.escape(element.id)}` : ""}${Array.from(element.classList, (name) => `.${CSS.escape(name)}`).join("")} in ${ancestor.tagName.toLowerCase()}${ancestor.id ? `#${CSS.escape(ancestor.id)}` : ""}${Array.from(ancestor.classList, (name) => `.${CSS.escape(name)}`).join("")}`
                 });
               }
             }
