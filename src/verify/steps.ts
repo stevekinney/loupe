@@ -112,6 +112,19 @@ export async function runSteps(
   page: Page,
   steps: { action: string; step: Step }[],
 ): Promise<StepOutcome[]> {
+  // Controlled fields can mirror every edit into defaultValue. Remember the
+  // targets of input events during replay, without copying their contents.
+  if (steps.some(({ step }) => step.kind === "fill" || step.kind === "press")) {
+    await page.evaluate(() => {
+      const state = window as Window & { __loupeEditedFields?: WeakSet<Element> };
+      if (state.__loupeEditedFields) return;
+      const edited = state.__loupeEditedFields = new WeakSet<Element>();
+      document.addEventListener("input", event => {
+        if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement)
+          edited.add(event.target);
+      }, true);
+    });
+  }
   const outcomes: StepOutcome[] = [];
   for (const { action, step } of steps) {
     const error = await runStep(page, step).then(

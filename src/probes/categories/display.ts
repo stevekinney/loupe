@@ -1108,15 +1108,16 @@ export const probes: Probe[] = [
       };
       // Keep values inside this page. Only the number of lost edits enters the report.
       const edits = await scope.evaluateHandle((root) => {
-        const fields = () => [...root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
+        const fields = (current: Element) => [...current.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
           'textarea,input:not([type]),input[type=text],input[type=search],input[type=number],input[type=email],input[type=tel],input[type=url]',
         )].filter(field => field.checkVisibility({ visibilityProperty: true }) && !field.closest("[inert],:disabled") && !field.readOnly);
         const identity = (field: HTMLInputElement | HTMLTextAreaElement) =>
           field.getAttribute("aria-label") || field.labels?.[0]?.innerText || field.name || field.id;
-        const original = fields().filter(field => field.value !== field.defaultValue).map(field =>
-          ({ field, name: identity(field), value: field.value }));
-        return () => {
-          const candidates = fields();
+        const edited = (window as Window & { __loupeEditedFields?: WeakSet<Element> }).__loupeEditedFields;
+        const original = fields(root).filter(field => edited?.has(field) || field.value !== field.defaultValue)
+          .map(field => ({ field, name: identity(field), value: field.value }));
+        return (current: Element) => {
+          const candidates = fields(current);
           return original.filter(({ field, name, value }) => {
             const index = candidates.findIndex(item => item.value === value && (field === item || (name && identity(item) === name)));
             if (index < 0) return true;
@@ -1125,13 +1126,19 @@ export const probes: Probe[] = [
           }).length;
         };
       });
+      // Re-resolve the locator each time. Responsive layouts may replace the
+      // entire scoped form while retaining its edited values.
+      const losses = () => scope.evaluate((root, check) => check(root), edits);
       try {
         await page.setViewportSize({ width: 375, height: 812 });
         const portrait = await measure();
-        const portraitLoss = await edits.evaluate(check => check());
+        const portraitLoss = await losses();
         await page.setViewportSize({ width: 812, height: 375 });
         const landscape = await measure();
-        const lost = Math.max(portraitLoss, await edits.evaluate(check => check()));
+        const landscapeLoss = await losses();
+        await page.setViewportSize({ width: 375, height: 812 });
+        await nextFrames(page);
+        const lost = Math.max(portraitLoss, landscapeLoss, await losses());
         const findings: Finding[] = [];
         if (lost) findings.push({ message: `${lost} edited field(s) lost their value or became unavailable on rotation` });
         if (

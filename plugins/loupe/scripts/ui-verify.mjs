@@ -1089,6 +1089,18 @@ async function runStep(page, step) {
   }
 }
 async function runSteps(page, steps) {
+  if (steps.some(({ step }) => step.kind === "fill" || step.kind === "press")) {
+    await page.evaluate(() => {
+      const state = window;
+      if (state.__loupeEditedFields)
+        return;
+      const edited = state.__loupeEditedFields = new WeakSet;
+      document.addEventListener("input", (event) => {
+        if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement)
+          edited.add(event.target);
+      }, true);
+    });
+  }
   const outcomes = [];
   for (const { action, step } of steps) {
     const error = await runStep(page, step).then(() => null, (failure) => failure.message.split(`
@@ -13241,11 +13253,12 @@ var probes8 = [
         });
       };
       const edits = await scope.evaluateHandle((root) => {
-        const fields = () => [...root.querySelectorAll("textarea,input:not([type]),input[type=text],input[type=search],input[type=number],input[type=email],input[type=tel],input[type=url]")].filter((field) => field.checkVisibility({ visibilityProperty: true }) && !field.closest("[inert],:disabled") && !field.readOnly);
+        const fields = (current) => [...current.querySelectorAll("textarea,input:not([type]),input[type=text],input[type=search],input[type=number],input[type=email],input[type=tel],input[type=url]")].filter((field) => field.checkVisibility({ visibilityProperty: true }) && !field.closest("[inert],:disabled") && !field.readOnly);
         const identity = (field) => field.getAttribute("aria-label") || field.labels?.[0]?.innerText || field.name || field.id;
-        const original = fields().filter((field) => field.value !== field.defaultValue).map((field) => ({ field, name: identity(field), value: field.value }));
-        return () => {
-          const candidates = fields();
+        const edited = window.__loupeEditedFields;
+        const original = fields(root).filter((field) => edited?.has(field) || field.value !== field.defaultValue).map((field) => ({ field, name: identity(field), value: field.value }));
+        return (current) => {
+          const candidates = fields(current);
           return original.filter(({ field, name, value }) => {
             const index = candidates.findIndex((item) => item.value === value && (field === item || name && identity(item) === name));
             if (index < 0)
@@ -13255,13 +13268,17 @@ var probes8 = [
           }).length;
         };
       });
+      const losses = () => scope.evaluate((root, check) => check(root), edits);
       try {
         await page.setViewportSize({ width: 375, height: 812 });
         const portrait = await measure();
-        const portraitLoss = await edits.evaluate((check) => check());
+        const portraitLoss = await losses();
         await page.setViewportSize({ width: 812, height: 375 });
         const landscape = await measure();
-        const lost = Math.max(portraitLoss, await edits.evaluate((check) => check()));
+        const landscapeLoss = await losses();
+        await page.setViewportSize({ width: 375, height: 812 });
+        await nextFrames2(page);
+        const lost = Math.max(portraitLoss, landscapeLoss, await losses());
         const findings = [];
         if (lost)
           findings.push({ message: `${lost} edited field(s) lost their value or became unavailable on rotation` });
