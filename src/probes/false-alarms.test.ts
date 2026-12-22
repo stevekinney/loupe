@@ -3282,6 +3282,16 @@ test("UI-217 ignores the focus outline and requires a visible checked mark", asy
   expect((await runProbe(box("background:ButtonText;forced-color-adjust:none"),false,"UI-217")).status).toBe("pass");
 });
 
+test("UI-217 waits for an asynchronous checkmark even if the border changes immediately", async () => {
+  const html = `<style>
+    input { appearance:none; forced-color-adjust:none; width:22px; height:22px; border:2px solid black; background:white }
+    input:checked { border-color:blue }
+    input:checked.marked { background:black }
+    </style>
+    <input type="checkbox" aria-label="Send" onchange="setTimeout(() => this.classList.toggle('marked', this.checked), 165)">`;
+  expect((await runProbe(html, false, "UI-217")).status).toBe("pass");
+});
+
 test("UI-234 distinguishes local imports from a network upload without progress", async () => {
   const page = await browser.newPage();
   try {
