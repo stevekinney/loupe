@@ -297,6 +297,64 @@ test("UI-299 distinguishes three edges from consistent full-bleed rules", async 
   expect((await runProbe(collection(8, 14).replaceAll("border-bottom:1px solid", "height:1px;background:black"), false, "UI-299")).status).toBe("fail");
 });
 
+test("UI-013 aligns checkbox and radio indicators with the first label line", async () => {
+  await using page = await browser.newPage();
+  const measure = fixtureProbe(page, "UI-013");
+  const choice = (type: "checkbox" | "radio", extra = "") => `
+    <label style="display:flex;align-items:flex-start;gap:8px;width:180px;${extra}">
+      <input type="${type}" style="width:16px;height:16px;flex:none" />
+      <span>First line<br>Second line</span>
+    </label>`;
+
+  expect((await measure(choice("checkbox"))).status).toBe("pass");
+  expect((await measure(choice("radio"))).status).toBe("pass");
+  expect((await measure(choice("checkbox", "align-items:center"))).status).toBe("fail");
+  expect((await measure(choice("radio", "align-items:center"))).status).toBe("fail");
+  const custom = (extra = "") => `<div style="display:flex;align-items:flex-start;gap:8px"><div role="checkbox" aria-labelledby="choice-label" style="width:16px;height:16px;border:1px solid;${extra}"></div><div id="choice-label">Custom choice<br>with more detail</div></div>`;
+  expect((await measure(custom())).status).toBe("pass");
+  expect((await measure(custom("margin-top:12px"))).status).toBe("fail");
+});
+
+test("UI-013 handles root-scoped and multi-fragment labels without treating detail as the first line", async () => {
+  await using page = await browser.newPage();
+  const measure = fixtureProbe(page, "UI-013");
+  const aligned = `<span id="title">Choose effect</span> <span id="hint">(optional)</span><div id="choice" role="checkbox" aria-labelledby="title hint" style="display:inline-block;vertical-align:middle;width:16px;height:16px;border:1px solid"></div>`;
+  expect((await measure(aligned, "#choice")).status).toBe("pass");
+  const wrapped = `<span id="title" style="display:inline-block;width:80px">Choose a very long effect name</span> <span id="hint">(optional detail)</span><div id="choice" role="checkbox" aria-labelledby="title hint" style="width:16px;height:16px;border:1px solid;margin-top:12px"></div>`;
+  expect((await measure(wrapped, "#choice")).status).toBe("fail");
+  const separateDetail = `<div style="display:flex;align-items:flex-start;gap:8px"><div id="choice" role="checkbox" aria-labelledby="title hint" style="width:16px;height:16px;border:1px solid"></div><div><span id="title">Choose effect</span><br><span id="hint">Detailed explanation</span></div></div>`;
+  expect((await measure(separateDetail, "#choice")).status).toBe("pass");
+});
+
+test("UI-013 checks enabled controls in busy content but ignores inert content", async () => {
+  await using page = await browser.newPage();
+  const measure = fixtureProbe(page, "UI-013");
+  const misaligned = `<label style="display:flex;align-items:center;gap:8px;width:180px"><input type="checkbox" style="width:16px;height:16px;flex:none"><span>Loading choice<br>with more detail</span></label>`;
+  expect((await measure(`<section aria-busy="true">${misaligned}</section>`)).status).toBe("fail");
+  expect((await measure(`<section inert>${misaligned}</section>`)).status).toBe("not-applicable");
+  expect((await measure(`<section hidden>${misaligned}</section>`)).status).toBe("not-applicable");
+});
+
+test("UI-002 uses the painted label, not harmless internal scroll metrics", async () => {
+  const compact = `<button class="depth" style="width:400px;padding:0 4px;overflow:hidden;white-space:nowrap">Depth</button><style>.depth::after{content:"";display:inline-block;width:401px}</style>`;
+  expect((await runProbe(compact, false, "UI-002")).status).toBe("pass");
+  const clipped = `<button style="width:36px;padding:0 4px;overflow:hidden;white-space:nowrap">Depth exceeds the box</button>`;
+  expect((await runProbe(clipped, false, "UI-002")).status).toBe("fail");
+});
+
+test("UI-041 and UI-112 still inspect painted controls in inert regions", async () => {
+  const inert = `<section inert><label for="name">Name</label><input id="name"><div style="cursor:pointer">Presentation</div></section>`;
+  expect((await runProbe(inert, false, "UI-041")).status).toBe("pass");
+  expect((await runProbe(inert, false, "UI-112")).status).toBe("fail");
+});
+
+test("UI-223 retains native control coverage while catching text-row clipping", async () => {
+  const controls = `<select style="height:24px;overflow:hidden"><option>A long native option</option></select><p style="height:16px;overflow:hidden;white-space:nowrap">A long text row that must remain visible</p>`;
+  expect((await runProbe(controls, false, "UI-223")).status).toBe("fail");
+  const selectOnly = `<select style="height:24px;overflow:hidden"><option>A long native option</option></select>`;
+  expect((await runProbe(selectOnly, false, "UI-223")).status).toBe("fail");
+});
+
 test("UI-300 reads modern colors and accepts a clear fill or border", async () => {
   await using page = await browser.newPage();
   const measure = fixtureProbe(page, "UI-300");
