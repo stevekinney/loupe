@@ -2932,3 +2932,19 @@ test("UI-297 finds what scrolled out of an enlarged frame", async () => {
   expect((await measure("UI-297", enlarged("20"))).status).toBe("fail");
   expect(await measure("UI-297", enlarged("0"))).toEqual({ status: "pass" });
 });
+
+test("UI-297 judges only its region by what the page around it lost", async () => {
+  const page = `<style>html { overflow: hidden } body { margin: 0 }</style><h1 style="margin:0;line-height:20px;font-size:16px">Orders</h1><form style="margin-top:40px"><label>Name <input></label><div style="height:1000px"></div></form><script>scrollTo(0, 20)</script>`;
+  const statusOf = async (html: string, scope: string) =>
+    (await visit("UI-297", html, async () => null, { scope })).results[0]!.status;
+  expect(await statusOf(page, "body")).toBe("fail");
+  expect(await statusOf(page, "form")).toBe("pass");
+  expect(await statusOf(page.replace("margin-top:40px", "margin-top:-10px"), "form")).toBe("fail");
+});
+
+test("UI-296 sees a short turn that starts beside a long fade", async () => {
+  const beside = (turn: string) =>
+    `<style>body { margin: 0 } #icon { width: 60px; height: 60px; margin-left: auto }</style><p id="note">Note</p><button type="button" aria-expanded="false" onclick="const open = this.getAttribute('aria-expanded') !== 'true'; this.setAttribute('aria-expanded', open); document.getElementById('note').animate([{ opacity: 0.5 }, { opacity: 1 }], 12000); document.getElementById('icon').animate([{ rotate: '0deg' }, { rotate: '${turn}' }], 150)">More</button><div id="icon"></div>`;
+  expect((await visit("UI-296", beside("180deg"), async () => null, {})).results[0]!.status).toBe("fail");
+  expect((await visit("UI-296", beside("0deg"), async () => null, {})).results[0]!.status).toBe("pass");
+});

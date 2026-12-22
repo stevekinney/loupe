@@ -16207,7 +16207,7 @@ function checkHiddenOffsets(root) {
       for (let node = walker.nextNode();node && !cut; node = walker.nextNode()) {
         const control = node instanceof Element ? node : null;
         const owner = control ?? node.parentElement;
-        if (!owner || control && !control.matches("button, input, select, textarea"))
+        if (!owner || !root.contains(owner) || control && !control.matches("button, input, select, textarea"))
           continue;
         if (!control && !node.textContent?.trim())
           continue;
@@ -21033,6 +21033,22 @@ function installMotionRecorder(scope) {
     const end = Number(timing.endTime);
     return Number.isFinite(end) ? end : Number(timing.delay ?? 0) + Number(timing.duration ?? 0);
   };
+  const timesOf = (batch, end) => {
+    const step = end / frames;
+    const times = new Set;
+    for (let index = 0;index <= frames; index++)
+      times.add(index * step);
+    for (const animation of batch) {
+      const finish = endOf(animation);
+      const start = Math.max(0, Number(animation.effect?.getComputedTiming().delay ?? 0));
+      const length = finish - start;
+      if (length <= 0 || length >= 8 * step)
+        continue;
+      for (let part = 1;part < 8; part++)
+        times.add(start + length * part / 8);
+    }
+    return [...times].sort((one, other) => one - other);
+  };
   const isEndless = (animation) => !Number.isFinite(Number(animation.effect?.getComputedTiming().endTime));
   const freeze = () => {
     for (const animation of document.getAnimations()) {
@@ -21082,8 +21098,7 @@ function installMotionRecorder(scope) {
         const measured = scrollers();
         const positions = batch.map((animation) => animation.currentTime);
         const end = Math.max(...batch.map(endOf));
-        for (let step = 0;step <= frames; step++) {
-          const time = end * step / frames;
+        for (const time of timesOf(batch, end)) {
           for (const animation of batch)
             animation.currentTime = Math.min(time, endOf(animation));
           for (const element of measured) {
@@ -21111,7 +21126,7 @@ function installMotionRecorder(scope) {
             peaks.set(element, {
               width: element.scrollWidth,
               client: element.clientWidth,
-              at: Math.round(100 * step / frames),
+              at: Math.round(100 * time / (end || 1)),
               mover
             });
           }

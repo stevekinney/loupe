@@ -274,6 +274,8 @@ function checkHiddenOffsets(root: Element): { findings: Raw[]; seen: number } {
         const owner = control ?? node.parentElement;
         if (
           !owner ||
+          // The page itself is looked at for any scope, but only what the scope lost to it counts.
+          !root.contains(owner) ||
           (control && !control.matches("button, input, select, textarea"))
         )
           continue;
