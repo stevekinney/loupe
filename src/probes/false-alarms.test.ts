@@ -2833,3 +2833,52 @@ test("UI-145 waits for a video's own size before it compares, and says when that
     await page.close();
   }
 }, 20_000);
+
+// UI-275 widens a row for a moment to see whether the row squeezes its text. Every later rule measures the same page.
+test.each([
+  ["no style of its own", "", ""],
+  ["a style set by a script", "", "row.style.cssText = 'width: 300px; padding-left: 4px !important; flex: 0 1 auto'"],
+  ["a transition on everything", "#row { transition: all 400ms }", "row.style.width = '300px'"],
+])("UI-275 puts back a row with %s, under a strict content policy too", async (_, css, script) => {
+  for (const policy of ["", "default-src 'none'; style-src 'self'; script-src 'unsafe-inline'"]) {
+    const page = await browser.newPage();
+    try {
+      await page.route("http://pages.test/**", (route) =>
+        route.request().url().endsWith(".css")
+          ? route.fulfill({ contentType: "text/css", body: `body { font: 16px/20px sans-serif } #row { display: flex; width: 300px } p { margin: 0 } button { flex: none; width: 200px } ${css}` })
+          : route.fulfill({
+              contentType: "text/html",
+              headers: policy ? { "content-security-policy": policy } : {},
+              body: `<!doctype html><html lang="en"><title>Page</title><link rel="stylesheet" href="/site.css"><div id="row"><p>Your plan renews on Monday unless you change it first.</p><button>Change plan</button></div><script>const row = document.getElementById("row"); ${script}</script>`,
+            }),
+      );
+      await page.goto("http://pages.test/");
+      await page.waitForFunction(() => document.getElementById("row")!.getAnimations().length === 0);
+      const read = () =>
+        page.evaluate(() => {
+          const row = document.getElementById("row")!;
+          return { has: row.hasAttribute("style"), style: row.style.cssText, width: row.getBoundingClientRect().width, moving: row.getAnimations().length };
+        });
+      const before = await read();
+      const [probe] = selectProbes("UI-275");
+      const result = await probe!.run({ page, scope: page.locator("body"), mode: "page" });
+      // The squeezed text is reported, so the row really was widened.
+      expect({ policy, status: result.status, after: await read() }).toEqual({ policy, status: "fail", after: before });
+    } finally {
+      await page.close();
+    }
+  }
+});
+
+test("UI-177 lets a toggle hand its click to another control by script", async () => {
+  const forwards = `<button type="button" aria-expanded="false" aria-controls="totals" onclick="document.getElementById('real').click()">Totals</button><button type="button" id="real" onclick="const toggle = document.querySelector('[aria-expanded]'), open = toggle.getAttribute('aria-expanded') !== 'true'; toggle.setAttribute('aria-expanded', open); document.getElementById('totals').hidden = !open">Switch</button><p id="totals" hidden>12</p>`;
+  expect(await measure("UI-177", forwards)).toEqual({ status: "pass" });
+});
+
+test("UI-177 and UI-296 never press a submit input that is drawn as a toggle", async () => {
+  const form = `${heard}<form onsubmit="return false"><input type="submit" role="button" aria-expanded="false" aria-controls="more" value="More"></form><p id="more" hidden>12</p>`;
+  for (const id of ["UI-177", "UI-296"]) {
+    const { seen } = await visit(id, form, presses);
+    expect({ id, seen }).toEqual({ id, seen: [] });
+  }
+});

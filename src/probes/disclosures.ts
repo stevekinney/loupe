@@ -134,9 +134,10 @@ function installGuard(
     if (!element.matches("summary") && element.matches(config.notDisclosures))
       return "not-a-disclosure";
     if (
-      element instanceof HTMLButtonElement &&
-      element.form &&
-      element.type !== "button"
+      (element instanceof HTMLButtonElement &&
+        element.form &&
+        element.type !== "button") ||
+      element.matches("input[type=submit], input[type=image]")
     )
       return "a submit button";
     if (names().some((name) => command.test(name) && !question.test(name)))
@@ -186,6 +187,8 @@ function installGuard(
   const landed = new Set<string>();
   let stopped: Refusal | undefined;
   const check = (event: Event) => {
+    // The page's own script made this one, as a toggle does that hands its click on. It is not the press.
+    if (!event.isTrusted) return;
     const [target] = event.composedPath();
     const reason =
       target instanceof Element && controlOf(target) === element

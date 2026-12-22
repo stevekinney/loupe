@@ -285,7 +285,10 @@ async function measureWords(
         // A row can be full only because it shrank to fit text of a set width. Give it more room for a moment: text
         // that the row squeezes takes it.
         if (row instanceof HTMLElement) {
-          const before = row.getAttribute("style");
+          const hadStyle = row.hasAttribute("style");
+          // The declarations as a whole keep their order and priorities. A strict content policy blocks writing the
+          // attribute, but not this.
+          const before = row.style.cssText;
           for (const [property, value] of [
             ["transition", "none"],
             ["max-width", "none"],
@@ -295,8 +298,14 @@ async function measureWords(
           ])
             row.style.setProperty(property!, value!, "important");
           const grew = item.getBoundingClientRect().width > box.width + 1;
-          if (before === null) row.removeAttribute("style");
-          else row.setAttribute("style", before);
+          // Lay the row out at its own width before its transition comes back, or it would animate there.
+          row.style.cssText = before;
+          row.style.setProperty("transition", "none", "important");
+          row.getBoundingClientRect();
+          row.style.cssText = before;
+          // Chromium keeps an empty attribute unless the last change was read before it is removed.
+          if (!hadStyle && row.getAttribute("style") !== null)
+            row.removeAttribute("style");
           if (!grew) return undefined;
         }
         return box.width / inner;

@@ -12871,7 +12871,7 @@ function installGuard(element, config) {
       return "a link";
     if (!element.matches("summary") && element.matches(config.notDisclosures))
       return "not-a-disclosure";
-    if (element instanceof HTMLButtonElement && element.form && element.type !== "button")
+    if (element instanceof HTMLButtonElement && element.form && element.type !== "button" || element.matches("input[type=submit], input[type=image]"))
       return "a submit button";
     if (names().some((name) => command.test(name) && !question.test(name)))
       return "named like a command";
@@ -12920,6 +12920,8 @@ function installGuard(element, config) {
   const landed = new Set;
   let stopped;
   const check = (event) => {
+    if (!event.isTrusted)
+      return;
     const [target] = event.composedPath();
     const reason = target instanceof Element && controlOf(target) === element ? refusal() : "gone or replaced by the time it was pressed";
     if (reason === undefined) {
@@ -25607,7 +25609,8 @@ async function measureWords(scope, kind) {
         if (taken < inner * 0.85)
           return;
         if (row instanceof HTMLElement) {
-          const before = row.getAttribute("style");
+          const hadStyle = row.hasAttribute("style");
+          const before = row.style.cssText;
           for (const [property, value] of [
             ["transition", "none"],
             ["max-width", "none"],
@@ -25617,10 +25620,12 @@ async function measureWords(scope, kind) {
           ])
             row.style.setProperty(property, value, "important");
           const grew = item.getBoundingClientRect().width > box.width + 1;
-          if (before === null)
+          row.style.cssText = before;
+          row.style.setProperty("transition", "none", "important");
+          row.getBoundingClientRect();
+          row.style.cssText = before;
+          if (!hadStyle && row.getAttribute("style") !== null)
             row.removeAttribute("style");
-          else
-            row.setAttribute("style", before);
           if (!grew)
             return;
         }
