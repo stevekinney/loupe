@@ -75,3 +75,18 @@ for (const [path, reason] of [
     expect(result.blockers.join(" ")).toContain(reason);
   });
 }
+
+test("the packaged capture applies the 404 expectation to only the named page", async () => {
+  const out = join(folder, "packaged");
+  const url = new URL("missing", server.url).href;
+  const child = Bun.spawn([
+    "node", join(import.meta.dir, "../../plugins/loupe/scripts/ui-verify.mjs"), "capture",
+    "--page", "wanted=" + url, "--page", "unexpected=" + url,
+    "--expect-404", "wanted", "--rules", "UI-001", "--widths", "375", "--out", out,
+  ], { stdout: "ignore", stderr: "inherit" });
+  expect(await child.exited).toBe(0);
+  const record = await Bun.file(join(out, "record.json")).json();
+  const blockers = assessReadiness(record, { references: [], verdicts: {} }).blockers;
+  expect(blockers.filter(item => item.startsWith("wanted@"))).toEqual(["wanted@375-light: no verdict yet."]);
+  expect(blockers).toContain("unexpected@375-light: the page answered HTTP 404.");
+});
