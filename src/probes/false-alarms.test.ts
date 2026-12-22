@@ -3007,7 +3007,7 @@ test("UI-080 distinguishes an in-page contents list from a pager", async () => {
 });
 
 test("UI-219 only compares painted runs when text spacing changes", async () => {
-  const rows = (opacity: number) => `<div style="font:16px/16px sans-serif"><span>Reply</span><span style="display:block;position:absolute;top:25px;opacity:${opacity}">Message time</span></div>`;
+  const rows = (opacity: number) => `<div style="position:relative;font:16px monospace"><span>Conference</span><span style="position:absolute;left:10.5ch;opacity:${opacity}">Time</span></div><p>Details</p>`;
   expect((await runProbe(rows(0), false, "UI-219")).status).toBe("pass");
   expect((await runProbe(rows(1), false, "UI-219")).status).toBe("fail");
 });
