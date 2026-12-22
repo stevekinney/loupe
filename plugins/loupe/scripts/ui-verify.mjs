@@ -5969,6 +5969,7 @@ var probes = [
       const outcome = await scope.evaluate((root) => {
         const native = "a[href],area[href],button,input,select,textarea,summary,label,option";
         const interactiveRoles = new Set([
+          "slider",
           "button",
           "link",
           "tab",
@@ -6010,6 +6011,14 @@ var probes = [
           const focusable = element.tabIndex >= 0 || element.tabIndex === -1 && element.hasAttribute("tabindex") && rovingRoles.has(role);
           if (interactiveRoles.has(role) && focusable)
             continue;
+          if (role === "option" && element.id) {
+            const list = element.closest('[role="listbox"]');
+            if (list?.id && [...document.querySelectorAll("[aria-controls][aria-activedescendant]")].some((owner) => {
+              const active = document.getElementById(owner.getAttribute("aria-activedescendant"));
+              return owner.tabIndex >= 0 && owner.checkVisibility() && owner.getAttribute("aria-controls").split(/\s+/).includes(list.id) && active?.matches('[role="option"]') && list.contains(active);
+            }))
+              continue;
+          }
           findings.push({
             message: `cursor: pointer on a non-interactive element (role "${role || "none"}", tabIndex ${element.tabIndex}); needs tabIndex >= 0 and a role of button, link, tab, menuitem, checkbox or switch`,
             element: `${element.tagName.toLowerCase()}${element.id ? `#${element.id}` : ""}`
@@ -6639,6 +6648,9 @@ var probes2 = [
         const findings = [];
         let pairs = 0;
         for (const icon of icons) {
+          const action = icon.closest('button, a[href], [role="button"]');
+          if (action && !action.textContent?.trim())
+            continue;
           let anchor = icon;
           let owner = icon.parentElement;
           for (let depth = 0;owner && owner !== root.parentElement && depth < 3 && !owner.textContent?.trim(); depth++) {
@@ -7327,7 +7339,7 @@ var probes2 = [
         const groups = [...root.querySelectorAll("label")].map((label) => ({
           label,
           field: label.control
-        })).filter((group) => !!group.field && group.label.getBoundingClientRect().height > 0 && group.field.getBoundingClientRect().height > 0);
+        })).filter((group) => !!group.field && group.label.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && group.label.getBoundingClientRect().height > 1 && group.label.getBoundingClientRect().width > 1 && group.field.getBoundingClientRect().height > 0);
         const findings = [];
         let compared = 0;
         for (let index = 0;index < groups.length - 1; index++) {
@@ -9874,14 +9886,15 @@ var probes4 = [
             const priorPriority = control.style.getPropertyPriority("transition");
             control.style.setProperty("transition", "none", "important");
             const disabledLook = read(control);
+            const disabled = control.getAttribute("disabled");
             if (native)
-              control.toggleAttribute("disabled", false);
-            else
-              control.setAttribute("aria-disabled", "false");
+              control.removeAttribute("disabled");
+            if (aria)
+              control.removeAttribute("aria-disabled");
             const enabledLook = read(control);
-            if (native)
-              control.toggleAttribute("disabled", true);
-            else
+            if (disabled !== null)
+              control.setAttribute("disabled", disabled);
+            if (aria)
               control.setAttribute("aria-disabled", "true");
             if (priorTransition)
               control.style.setProperty("transition", priorTransition, priorPriority);
@@ -12843,7 +12856,7 @@ var probes8 = [
         const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
         for (let node = walker.nextNode();node && runs.length < 3000; node = walker.nextNode()) {
           const parent = node.parentElement;
-          if ((node.textContent ?? "").trim() && parent && !parent.closest("script, style, noscript") && parent.checkVisibility())
+          if ((node.textContent ?? "").trim() && parent && !parent.closest("script, style, noscript") && parent.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
             runs.push(node);
         }
         const onScreen = (box, node) => {
@@ -17380,6 +17393,9 @@ function checkHiddenOffsets(root) {
       const edge = whole ? fromEnd ? innerWidth : 0 : axis === "y" ? box.top + region.clientTop * scale : fromEnd ? box.left + (region.clientLeft + region.clientWidth) * scale : box.left + region.clientLeft * scale;
       const hiddenPart = (rect, owner) => {
         let { top, bottom, left, right } = rect;
+        if (axis === "y" && owner !== region && getComputedStyle(owner).display === "block") {
+          top = Math.max(top, owner.getBoundingClientRect().top);
+        }
         for (let element = owner;element && element !== region; element = element.parentElement) {
           const own = getComputedStyle(element);
           if (/fixed|sticky/.test(own.position))
@@ -17707,7 +17723,7 @@ var probes14 = [
           const style = getComputedStyle(sticky);
           if (style.position !== "sticky")
             continue;
-          if (!sticky.checkVisibility())
+          if (!sticky.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
             continue;
           seen++;
           const label = `${sticky.tagName.toLowerCase()}${sticky.id ? `#${sticky.id}` : ""}`;
@@ -20656,7 +20672,7 @@ var probes17 = [
         const next = controls.find((el) => el !== prev && isNext(el) && !notPager(el));
         const named = [
           ...root.querySelectorAll('[aria-label*="pagination" i], nav[aria-label*="page" i], [class*="pagination" i]')
-        ].find((el) => !/breadcrumb|table of contents/i.test(el.getAttribute("aria-label") ?? "") && el.querySelectorAll(controlSelector).length > 0);
+        ].find((el) => !/breadcrumb|table of contents|(?:on|in) (?:this|the) page/i.test(el.getAttribute("aria-label") ?? "") && el.querySelectorAll(controlSelector).length > 0);
         let region = named ?? null;
         if (!region && prev && next) {
           let node = prev;
@@ -21913,6 +21929,8 @@ var probeList3 = [
                 break;
             }
             const before = ancestors.map((ancestor) => ancestor.scrollWidth);
+            const boundary = ancestors.at(-1);
+            const widthBefore = boundary?.clientWidth;
             const documentBefore = document.documentElement.scrollWidth;
             const line = document.createTextNode(`
 ${"x".repeat(200)}`);
@@ -21925,7 +21943,10 @@ ${"x".repeat(200)}`);
                   element: "html"
                 });
               }
+              const contained = boundary && widthBefore !== undefined && ["auto", "scroll"].includes(getComputedStyle(boundary).overflowX) && boundary.clientWidth <= widthBefore + 1 && boundary.scrollWidth > boundary.clientWidth + 1 && ancestors.every((node) => node === boundary || getComputedStyle(node).overflowX === "visible");
               const style = getComputedStyle(block);
+              if (contained && style.overflowX === "visible")
+                continue;
               const scrolls = style.overflowX === "auto" || style.overflowX === "scroll";
               if (!scrolls && block.scrollWidth > block.clientWidth + 1) {
                 out.push({
