@@ -3483,3 +3483,46 @@ test("UI-234 ignores a small same-type selection POST and exercises the actual u
     await page.close();
   }
 });
+
+test("UI-240 measures a replacement number input before and after blur", async () => {
+  for (const [value, expected] of [["5", "pass"], ["4", "fail"]] as const) {
+    const html = `<input type="number" value="5" onwheel="event.preventDefault();
+      const next = this.cloneNode(); next.value = '${value}'; this.replaceWith(next);
+      next.focus(); next.onblur = () => next.value = '5';">`;
+    expect((await runProbe(html, false, "UI-240")).status).toBe(expected);
+  }
+});
+
+test("UI-235 catches raw and ranged file chunks sent before the size error", async () => {
+  const page = await browser.newPage();
+  try {
+    const probe = allProbes.find(item => item.id === "UI-235")!;
+    await page.route("https://files.test/**", route => route.fulfill({
+      contentType: "text/html",
+      body: '<label>Limit 1 KB<input type=file accept=".json"></label><span role="alert"></span>',
+    }));
+    const outcomes = [];
+    for (const mode of ["local", "raw", "range"]) {
+      await page.goto("https://files.test/");
+      await page.evaluate(mode => {
+        const input = document.querySelector("input")!;
+        input.onchange = async () => {
+          const file = input.files![0]!;
+          if (mode === "local") {
+            await fetch("/event", { method: "POST", headers: { "Content-Type": file.type }, body: "{}" });
+          } else {
+            const headers = new Headers();
+            if (mode === "range") headers.set("Content-Range", "bytes 0-127/" + file.size);
+            await fetch("/upload", { method: "PUT", headers, body: file.slice(0, 128, file.type) });
+          }
+          document.querySelector("[role=alert]")!.textContent = "File too large";
+        };
+      }, mode);
+      const result = await probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false });
+      outcomes.push([mode, result.status, JSON.stringify(result).includes("upload request")]);
+    }
+    expect(outcomes).toEqual([["local", "pass", false], ["raw", "fail", true], ["range", "fail", true]]);
+  } finally {
+    await page.close();
+  }
+});
