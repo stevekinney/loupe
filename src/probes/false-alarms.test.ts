@@ -3323,3 +3323,22 @@ test("UI-240 distinguishes blocked controls and catches a wheel edit reverted on
   expect((await runProbe(field(""),false,"UI-240")).status).toBe("pass");
   expect((await runProbe(field("this.value='4';this.dispatchEvent(new Event('input'));this.value='5'"),false,"UI-240")).status).toBe("fail");
 });
+
+test("UI-011 measures stacked title and description as one label without missing shifted icons", async () => {
+  const item = (offset: number) => `<button style="display:flex;align-items:center;font:16px/22px sans-serif"><span><strong style="display:block">Title</strong><span>Subtitle</span></span><svg style="transform:translateY(${offset}px)" width="16" height="16"></svg></button>`;
+  expect((await runProbe(item(0), false, "UI-011")).status).toBe("pass");
+  expect((await runProbe(item(5), false, "UI-011")).status).toBe("fail");
+});
+
+test("UI-112 recognizes a single labeled native checkbox shell and still catches separate pointer actions", async () => {
+  const shell = (attributes: string, extra = "") => `<label for="check">Include</label><div style="cursor:pointer"><span><input id="check" type="checkbox" ${attributes}><span aria-hidden="true"></span></span>${extra}</div>`;
+  expect((await runProbe(shell(""), false, "UI-112")).status).toBe("pass");
+  for (const page of [shell("disabled"), shell("tabindex=-1"), shell("", "Remove"), shell("hidden")])
+    expect((await runProbe(page, false, "UI-112")).status).toBe("fail");
+});
+
+test("UI-032 measures visible captions instead of zero-area clipped assistive text", async () => {
+  const content = (color: string) => `<div style="background:linear-gradient(white,white)"><span style="position:absolute;width:1px;height:1px;clip:rect(0,0,0,0);color:white"><span>Hidden</span></span><span style="color:${color}">Visible</span></div>`;
+  expect((await runProbe(content("black"), false, "UI-032")).status).toBe("pass");
+  expect((await runProbe(content("white"), false, "UI-032")).status).toBe("fail");
+});
