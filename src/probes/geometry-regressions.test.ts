@@ -62,6 +62,24 @@ test("UI-004 distinguishes empty overflow from a clipped text line", async () =>
   expect((await run('<div style="height:10px;overflow:hidden;line-height:30px">Clipped text</div>')).status).toBe("fail");
 });
 
+test("UI-004 treats a line clamp as a maximum when the heading fits on one line", async () => {
+  await using page = await browser.newPage();
+  const probe = allProbes.find((candidate) => candidate.id === "UI-004")!;
+  const read = async (content: string, height: string) => {
+    await page.setContent(`<style>
+      h1{position:relative;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
+         overflow:hidden;font:1rem/1.25 sans-serif;height:${height};width:12em}
+      h1::after{content:"";position:absolute;inset:0 0 -4px}
+      </style><h1>${content}</h1>`);
+    const result = await probe.run({ page, scope: page.locator("body"), mode: "fixture" });
+    return result.status;
+  };
+  expect(await read("Reports", "auto")).toBe("pass");
+  expect(await read("Reports", "0.75em")).toBe("fail");
+  expect(await read("Reports<br>Settings", "1.25em")).toBe("fail");
+  expect(await read("Reports and settings for the whole workspace", "1.25em")).toBe("fail");
+});
+
 test("UI-162 compares independent controls, not inset actions", async () => {
   await using page = await browser.newPage();
   const probe = allProbes.find((candidate) => candidate.id === "UI-162")!;
@@ -108,6 +126,66 @@ test("UI-012 compares first-line insets for hanging indentation", async () => {
   };
   expect((await run(20)).status).toBe("pass");
   expect((await run(10)).status).toBe("fail");
+});
+
+test("UI-002 detects a label clipped while both parts of a choice fit", async () => {
+  await using page = await browser.newPage();
+  const probe = allProbes.find((candidate) => candidate.id === "UI-002")!;
+  const run = async (size: number, limit: string, value = "All") => {
+    await page.setContent(`<style>button{display:flex;width:${size}px;font:14px monospace;white-space:nowrap;gap:4px}
+      span{overflow:hidden;text-overflow:ellipsis}span:first-child{max-inline-size:${limit}}span+span{flex:1}</style>
+      <button aria-haspopup="listbox"><span>Started by:</span><span>${value}</span></button>`);
+    const before = await page.locator("button").innerHTML();
+    const result = await probe.run({ page, scope: page.locator("body"), mode: "fixture" });
+    expect(await page.locator("button").innerHTML()).toBe(before);
+    return result.status;
+  };
+  expect(await run(160, "50%")).toBe("fail");
+  expect(await run(160, "none")).toBe("pass");
+  expect(await run(100, "50%")).toBe("pass");
+  expect(await run(160, "50%", "Someone else entirely")).toBe("pass");
+});
+
+test("UI-002 and UI-004 distinguish a folded decorative prefix from a lost choice label", async () => {
+  await using page = await browser.newPage();
+  const probes = allProbes.filter((candidate) => ["UI-002", "UI-004"].includes(candidate.id));
+  const run = async (decorative: boolean, height: number, value = "All") => {
+    await page.setContent(`<style>body{margin:0}button{display:flex;padding:0;border:0;width:120px;font:14px/20px monospace;white-space:nowrap}
+      div{display:flex;flex-wrap:wrap;max-height:${height}px;overflow:hidden;width:100%}span:first-child{order:1;flex:none}
+      span+span{flex:1;min-width:0;min-height:20px;overflow:hidden;text-overflow:ellipsis}</style>
+      <button role="combobox" aria-label="Status"><div><span aria-hidden="${decorative}">Translated heading:</span><span>${value}</span></div></button>`);
+    const results = [];
+    for (const probe of probes) {
+      results.push((await probe.run({ page, scope: page.locator("body"), mode: "fixture" })).status);
+    }
+    return results;
+  };
+  expect(await run(true, 20)).toEqual(["pass", "pass"]);
+  expect(await run(false, 20)).toEqual(["fail", "fail"]);
+  expect(await run(true, 30)).toEqual(["fail", "fail"]);
+  expect(await run(true, 20, "")).toEqual(["fail", "fail"]);
+});
+
+test("UI-223 measures the selected value when a prefix folds at double size", async () => {
+  await using page = await browser.newPage();
+  const probe = allProbes.find((candidate) => candidate.id === "UI-223")!;
+  const run = async (decorative: boolean, height: number, value = "All", extra = "") => {
+    await page.setContent(`<style>button{display:flex;padding:0;border:0;width:140px;font:12px/1.25 monospace;white-space:nowrap}
+      div{display:flex;flex-wrap:wrap;max-height:${height}px;overflow:hidden;width:100%}
+      span:first-child{order:1;flex:0 0 5em}span+span{flex:1 0 3em;min-width:0;overflow:hidden;text-overflow:ellipsis}</style>
+      <button role="combobox" aria-label="Status"><div><span aria-hidden="${decorative}">Status:</span><span>${value}</span>${extra}</div></button>`);
+    const row = page.locator("div");
+    const before = await row.evaluate((element) => [element.scrollHeight, element.clientHeight]);
+    expect(before[0]).toBe(before[1]);
+    const result = await probe.run({ page, scope: page.locator("body"), mode: "fixture" });
+    expect(await row.evaluate((element) => [element.scrollHeight, element.clientHeight])).toEqual(before);
+    return result.status;
+  };
+  expect(await run(true, 30)).toBe("pass");
+  expect(await run(false, 30)).toBe("fail");
+  expect(await run(true, 38)).toBe("fail");
+  expect(await run(true, 30, "All", "More")).toBe("fail");
+  expect(await run(true, 30, "All", "<span>More</span>")).toBe("fail");
 });
 
 test("UI-002 distinguishes an ellipsis from a silently clipped label", async () => {

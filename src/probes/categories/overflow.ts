@@ -1,3 +1,4 @@
+import { choiceGeometry } from "../choice-geometry";
 import type { ElementHandle, Page } from "playwright";
 import { describeSkipped, pressToggle, refusalOf } from "../disclosures";
 import { resizeAndFinish } from "../page-state";
@@ -294,12 +295,17 @@ const probeList: Probe[] = [
               let max = -Infinity;
               const parentRight = clientRight(element);
               let scrollportRight = window.innerWidth;
+              let clipTrimsPadding = false;
               for (let ancestor: Element | null = element.parentElement; ancestor; ancestor = ancestor.parentElement) {
                 const style = getComputedStyle(ancestor);
                 if (style.display === "inline" || style.display === "contents") continue;
                 if (["hidden", "clip", "auto", "scroll"].includes(style.overflowX)) {
                   const box = ancestor.getBoundingClientRect();
-                  scrollportRight = Math.min(scrollportRight, clientRight(ancestor, box));
+                  const right = clientRight(ancestor, box);
+                  if (right < scrollportRight) {
+                    scrollportRight = right;
+                    clipTrimsPadding = style.overflowX === "clip" || style.overflowX === "hidden";
+                  }
                 }
               }
               const visit = (node: Node, clipRight = Infinity, bleed = 0) => {
@@ -480,7 +486,12 @@ const probeList: Probe[] = [
                   const compensated = Math.abs(paddingLeft + marginLeft) < 0.01 &&
                     Math.abs(paddingRight + marginRight) < 0.01;
                   const balanced = compensated || marginLeft >= 0 || Math.abs(marginLeft - margin) < 0.01;
-                  const fits = rect.right <= Math.min(clipRight, scrollportRight) + 1 &&
+                  // A clipping ancestor can trim the empty, compensated strip. Keep
+                  // measuring the full box for paint and for actual scrollable overflow.
+                  const right = clipTrimsPadding && compensated && !painted && node.scrollWidth <= node.clientWidth + 1
+                    ? edge
+                    : rect.right;
+                  const fits = right <= Math.min(clipRight, scrollportRight) + 1 &&
                     (!clips || node.scrollWidth <= node.clientWidth + 1);
                   if (fits && balanced && (!painted || opticalPanel)) {
                     max = Math.max(max, Math.min(edge, clipRight));
@@ -613,7 +624,8 @@ const probeList: Probe[] = [
     tier: "dom",
     calibration: { representable: true },
     async run({ scope }) {
-      const outcome = await scope.evaluate((root) => {
+      await using geometry = await scope.evaluateHandle(choiceGeometry);
+      const outcome = await scope.evaluate((root, foldedPrefix) => {
         const selector =
           "button,[role=button],input[type=button],input[type=submit],input[type=reset]";
         const findings: { message: string; element: string }[] = [];
@@ -668,7 +680,8 @@ const probeList: Probe[] = [
             NodeFilter.SHOW_TEXT,
           );
           for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-            if (!node.textContent?.trim() || visuallyHidden(node.parentElement))
+            if (!node.textContent?.trim() || visuallyHidden(node.parentElement) ||
+                (node.parentElement && foldedPrefix(node.parentElement)))
               continue;
             const range = document.createRange();
             range.selectNodeContents(node);
@@ -788,6 +801,42 @@ const probeList: Probe[] = [
             return true;
           }
         };
+        // An ellipsis can be deliberate. Report a capped prefix only when
+        // relaxing its cap fits both parts in the unchanged choice control.
+        for (const button of buttons) {
+          if (!button.matches('[aria-haspopup="listbox"],[role="combobox"]')) continue;
+          for (const prefix of button.querySelectorAll<HTMLElement>(":scope *:first-child")) {
+            if (prefix.childElementCount || !prefix.textContent?.trim() || prefix.scrollWidth <= prefix.clientWidth + 1) continue;
+            const value = prefix.nextElementSibling;
+            const row = prefix.parentElement!;
+            if (!(value instanceof HTMLElement) || value.nextElementSibling || value.childElementCount ||
+                !value.textContent?.trim() || visuallyHidden(prefix) || visuallyHidden(value)) continue;
+            const style = getComputedStyle(prefix);
+            if (style.textOverflow !== "ellipsis" || !["hidden", "clip"].includes(style.overflowX) ||
+                !getComputedStyle(row).display.includes("flex") || style.maxInlineSize === "none") continue;
+            const box = button.getBoundingClientRect();
+            const line = row.getBoundingClientRect();
+            const fitsLine = (element: HTMLElement) => {
+              const part = element.getBoundingClientRect();
+              return part.width > 0 && part.height > 0 && part.top >= line.top - 1 && part.bottom <= line.bottom + 1 &&
+                part.left >= line.left - 1 && part.right <= line.right + 1;
+            };
+            if (!fitsLine(prefix) || !fitsLine(value)) continue;
+            const original = prefix.getAttribute("style");
+            try {
+              prefix.setAttribute("style", (original ?? "") + ";max-inline-size:none!important");
+              const after = button.getBoundingClientRect();
+              if (after.width <= box.width + 1 && after.height <= box.height + 1 &&
+                  fitsLine(prefix) && fitsLine(value) && prefix.scrollWidth <= prefix.clientWidth + 1 &&
+                  value.scrollWidth <= value.clientWidth + 1 && row.scrollWidth <= row.clientWidth + 1) {
+                findings.push({ element: name(button), message: "The label is truncated even though it and the selected value fit together." });
+              }
+            } finally {
+              if (original === null) prefix.removeAttribute("style");
+              else prefix.setAttribute("style", original);
+            }
+          }
+        }
         const wrapped = new Set(
           buttons.filter((button) =>
             checkNavigationLabel(button, "at the original text size"),
@@ -848,7 +897,7 @@ const probeList: Probe[] = [
             return true;
           }),
         };
-      });
+      }, geometry);
       if (!outcome.applicable)
         return { status: "not-applicable", reason: "No buttons in scope." };
       return verdict(outcome.findings);
@@ -1028,7 +1077,8 @@ const probeList: Probe[] = [
     tier: "dom",
     calibration: { representable: true },
     async run({ scope }) {
-      const outcome = await scope.evaluate((root) => {
+      await using geometry = await scope.evaluateHandle(choiceGeometry);
+      const outcome = await scope.evaluate((root, foldedPrefix) => {
         const name = (element: Element) =>
           `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
         const containers = [...root.querySelectorAll<HTMLElement>("*")].filter(
@@ -1078,6 +1128,14 @@ const probeList: Probe[] = [
                 parseFloat(style.paddingBottom);
               const expected = clamp * lineHeight;
               if (Math.abs(content - expected) > 1) {
+                // A clamp is a ceiling. Font metrics and generated decoration can
+                // overhang one complete line even when no second line exists.
+                if (!element.childElementCount && Math.abs(content - lineHeight) <= 1) {
+                  const range = document.createRange();
+                  range.selectNodeContents(element);
+                  const lines = [...range.getClientRects()].filter((rect) => rect.width && rect.height);
+                  if (lines.length === 1) continue;
+                }
                 findings.push({
                   message: `clamped to ${clamp} lines but the visible height ${content.toFixed(1)}px is not ${clamp} x lineHeight ${lineHeight.toFixed(1)} = ${expected.toFixed(1)}px (limit 1px): a line is sliced`,
                   element: name(element),
@@ -1108,7 +1166,7 @@ const probeList: Probe[] = [
               let clippedLine = false;
               for (let node = walker.nextNode(); node; node = walker.nextNode()) {
                 if (!node.textContent?.trim() || !node.parentElement?.checkVisibility({ visibilityProperty: true, opacityProperty: true }) ||
-                    hiddenLabel(node.parentElement)) continue;
+                    hiddenLabel(node.parentElement) || foldedPrefix(node.parentElement)) continue;
                 const range = document.createRange();
                 range.selectNodeContents(node);
                 // Lines outside a nested scrollport are reachable by scrolling
@@ -1142,7 +1200,7 @@ const probeList: Probe[] = [
           documentElement.style.fontSize = previous;
         }
         return { applicable: true, findings };
-      });
+      }, geometry);
       if (!outcome.applicable)
         return {
           status: "not-applicable",

@@ -184,6 +184,13 @@ test("UI-001 distinguishes compensated empty padding from visible overflow", asy
   expect((await runProbe(panel('<li>Home</li>'), false, "UI-001")).status).toBe("pass");
   expect((await runProbe(panel('<li><button style="width:210px">Action</button></li>'), false, "UI-001")).status).toBe("fail");
   expect((await runProbe(panel('<li>Home</li>', '<style>ol{background:red}</style>'), false, "UI-001")).status).toBe("fail");
+  const clipped = (contents: string, extra = "") =>
+    `<div style="width:200px;overflow-x:clip">${panel(contents, extra)}</div>`;
+  expect((await runProbe(clipped("<li>Home</li>"), false, "UI-001")).status).toBe("pass");
+  expect((await runProbe(clipped("<li>Home</li>").replace("overflow-x:clip", "overflow-x:auto"), false, "UI-001")).status).toBe("fail");
+  expect((await runProbe(clipped('<li><button style="width:210px">Action</button></li>'), false, "UI-001")).status).toBe("fail");
+  expect((await runProbe(clipped("<li>Home</li>", "<style>ol{background:red}</style>"), false, "UI-001")).status).toBe("fail");
+  expect((await runProbe(clipped("<li>Home</li>", "<style>ol{margin-right:-12px!important}</style>"), false, "UI-001")).status).toBe("fail");
   await using page = await browser.newPage();
   await page.setContent(panel('<li>Home</li>') + '<div style="width:600px">Page overflow</div>');
   const probe = allProbes.find((item) => item.id === "UI-001")!;

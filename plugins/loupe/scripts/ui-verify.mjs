@@ -1,3 +1,41 @@
+var __dispose = Symbol.dispose || /* @__PURE__ */ Symbol.for("Symbol.dispose");
+var __asyncDispose = Symbol.asyncDispose || /* @__PURE__ */ Symbol.for("Symbol.asyncDispose");
+var __using = (stack, value, async) => {
+  if (value != null) {
+    if (typeof value !== "object" && typeof value !== "function")
+      throw TypeError('Object expected to be assigned to "using" declaration');
+    var dispose;
+    if (async)
+      dispose = value[__asyncDispose];
+    if (dispose === undefined)
+      dispose = value[__dispose];
+    if (typeof dispose !== "function")
+      throw TypeError("Object not disposable");
+    stack.push([async, dispose, value]);
+  } else if (async) {
+    stack.push([async]);
+  }
+  return value;
+};
+var __callDispose = (stack, error, hasError) => {
+  var E = typeof SuppressedError === "function" ? SuppressedError : function(e, s, m, _) {
+    return _ = Error(m), _.name = "SuppressedError", _.error = e, _.suppressed = s, _;
+  }, fail = (e) => error = hasError ? new E(e, error, "An error was suppressed during disposal") : (hasError = true, e), next = (it) => {
+    while (it = stack.pop()) {
+      try {
+        var result = it[1] && it[1].call(it[2]);
+        if (it[0])
+          return Promise.resolve(result).then(next, (e) => (fail(e), next()));
+      } catch (e) {
+        fail(e);
+      }
+    }
+    if (hasError)
+      throw error;
+  };
+  return next();
+};
+
 // src/verify/report.ts
 function environmentLine(record) {
   const { environment, commit } = record;
@@ -1567,7 +1605,7 @@ var plugin_default = {
   name: "loupe",
   displayName: "Loupe",
   icon: "./assets/icon.png",
-  version: "0.20.4",
+  version: "0.20.5",
   description: "Plan interfaces before building them, check rendered screens against a catalog of known defects, and review screenshots of each state. Every rule includes a fix and a way to verify it.",
   author: {
     name: "Lost Gradient",
@@ -13406,6 +13444,24 @@ var probes7 = [
   }
 ];
 
+// src/probes/choice-geometry.ts
+function choiceGeometry() {
+  return (part) => {
+    if (part.getAttribute("aria-hidden") !== "true" || part.childElementCount)
+      return false;
+    const row = part.parentElement;
+    const value = part.nextElementSibling;
+    if (!row || row.children.length !== 2 || Array.from(row.childNodes).some((node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim()) || !value?.textContent?.trim() || value.getAttribute("aria-hidden") === "true" || !value.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || !row.closest('[role="combobox"],button[aria-haspopup="listbox"]'))
+      return false;
+    const style = getComputedStyle(row);
+    if (!style.display.includes("flex") || style.flexWrap !== "wrap" || !["hidden", "clip"].includes(style.overflowY))
+      return false;
+    const line = row.getBoundingClientRect();
+    const visible = value.getBoundingClientRect();
+    return part.getBoundingClientRect().top >= line.bottom && visible.height > 0 && visible.width > 0 && value.scrollHeight <= value.clientHeight + 1 && visible.top >= line.top && visible.bottom <= line.bottom && visible.left >= line.left && visible.right <= line.right;
+  };
+}
+
 // src/probes/pager.ts
 function installPagerCheck() {
   const names = /^(next|previous|prev|newer|older|(next|previous) (page|slide|item|section|step)|scroll (up|down|left|right|back|forward)|(page|slide) (up|down|\d+))$/i;
@@ -14577,140 +14633,149 @@ var probes8 = [
     tier: "dom",
     calibration: { representable: true },
     async run({ scope }) {
-      const result = await scope.evaluate((root) => {
-        const elements = Array.from(root.querySelectorAll("*"));
-        const fixedByRule = new Set;
-        const visit = (rules) => {
-          for (const rule of Array.from(rules)) {
-            if (rule instanceof CSSStyleRule) {
-              if (!rule.style.height)
-                continue;
-              let matches;
-              try {
-                matches = Array.from(root.querySelectorAll(rule.selectorText));
-              } catch {
-                continue;
-              }
-              const fixed = /^[\d.]+px$/.test(rule.style.height);
-              for (const match of matches)
-                if (fixed)
-                  fixedByRule.add(match);
-                else
-                  fixedByRule.delete(match);
-            } else if (rule instanceof CSSMediaRule ? matchMedia(rule.conditionText).matches : ("cssRules" in rule)) {
-              visit(rule.cssRules);
-            }
-          }
-        };
-        for (const sheet of Array.from(document.styleSheets)) {
-          try {
-            visit(sheet.cssRules);
-          } catch {}
-        }
-        const declaredFixed = (element) => element.style.height ? /^[\d.]+px$/.test(element.style.height) : fixedByRule.has(element);
-        const reads = elements.map((element) => ({
-          element,
-          size: parseFloat(getComputedStyle(element).fontSize),
-          inline: element.style.getPropertyValue("font-size"),
-          priority: element.style.getPropertyPriority("font-size"),
-          height: element.getBoundingClientRect().height,
-          declaredFixed: declaredFixed(element),
-          before: {
-            x: element.scrollWidth - element.clientWidth,
-            y: element.scrollHeight - element.clientHeight
-          }
-        }));
-        for (const read of reads)
-          read.element.style.setProperty("font-size", `${read.size * 2}px`, "important");
-        try {
-          const findings = [];
-          let checked = 0;
-          for (const read of reads) {
-            const element = read.element;
-            if (!element.checkVisibility())
-              continue;
-            const computed = getComputedStyle(element);
-            const hasOwnText = Array.from(element.childNodes).some((node) => node.nodeType === Node.TEXT_NODE && (node.textContent ?? "").trim());
-            const clipsX = ["hidden", "clip"].includes(computed.overflowX);
-            const clipsY = ["hidden", "clip"].includes(computed.overflowY);
-            const parentDisplay = element.parentElement ? getComputedStyle(element.parentElement).display : "block";
-            const fixedHeight = hasOwnText && computed.overflowY === "visible" && (read.declaredFixed || !/flex|grid/.test(parentDisplay) && element.getBoundingClientRect().height <= read.height + 1);
-            if (!clipsX && !clipsY && !fixedHeight)
-              continue;
-            const clamp = computed.getPropertyValue("-webkit-line-clamp");
-            if (clamp && clamp !== "none")
-              continue;
-            if (!(element.textContent ?? "").trim() || element.clientHeight <= 1)
-              continue;
-            checked += 1;
-            const name = `${element.tagName.toLowerCase()}${element.className ? `.${String(element.className).split(" ").join(".")}` : ""}`;
-            const grewY = element.scrollHeight - element.clientHeight > read.before.y + 1;
-            const grewX = element.scrollWidth - element.clientWidth > read.before.x + 1;
-            if (computed.textOverflow === "ellipsis" && read.before.x <= 1 && element.scrollWidth > element.clientWidth + 1 && element.closest('nav, [role="navigation"]') && element.closest('a[href], button, [role="link"], [role="button"], [role="tab"]')) {
-              const box = element.getBoundingClientRect();
-              const canvas = document.createElement("canvas");
-              const context = canvas.getContext("2d");
-              if (context) {
-                context.font = computed.font || `${computed.fontStyle} ${computed.fontWeight} ${computed.fontSize} ${computed.fontFamily}`;
-                const scale = element.offsetWidth ? box.width / element.offsetWidth : 1;
-                const ellipsis = context.measureText("…").width * scale;
-                const left = box.left + (parseFloat(computed.borderLeftWidth) + parseFloat(computed.paddingLeft)) * scale;
-                const right = box.right - (parseFloat(computed.borderRightWidth) + parseFloat(computed.paddingRight)) * scale;
-                const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
-                const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-                let visible = 0;
-                for (let node = walker.nextNode();node && visible < 2; node = walker.nextNode()) {
-                  const text = node;
-                  for (const { index, segment } of graphemes.segment(text.data)) {
-                    if (visible >= 2)
-                      break;
-                    if (!segment.trim())
-                      continue;
-                    const range = document.createRange();
-                    range.setStart(text, index);
-                    range.setEnd(text, index + segment.length);
-                    const character = range.getBoundingClientRect();
-                    if (!character.width || !character.height)
-                      continue;
-                    if (computed.direction === "rtl" ? character.left >= left + ellipsis && character.right <= right : character.left >= left && character.right <= right - ellipsis)
-                      visible++;
-                  }
+      let __stack = [];
+      try {
+        const geometry = __using(__stack, await scope.evaluateHandle(choiceGeometry), 1);
+        const result = await scope.evaluate((root, foldedPrefix) => {
+          const elements = Array.from(root.querySelectorAll("*"));
+          const fixedByRule = new Set;
+          const visit = (rules) => {
+            for (const rule of Array.from(rules)) {
+              if (rule instanceof CSSStyleRule) {
+                if (!rule.style.height)
+                  continue;
+                let matches;
+                try {
+                  matches = Array.from(root.querySelectorAll(rule.selectorText));
+                } catch {
+                  continue;
                 }
-                if (visible < 2)
-                  findings.push({
-                    message: "Navigation label is reduced to at most one visible character at 2x text size",
-                    element: name
-                  });
+                const fixed = /^[\d.]+px$/.test(rule.style.height);
+                for (const match of matches)
+                  if (fixed)
+                    fixedByRule.add(match);
+                  else
+                    fixedByRule.delete(match);
+              } else if (rule instanceof CSSMediaRule ? matchMedia(rule.conditionText).matches : ("cssRules" in rule)) {
+                visit(rule.cssRules);
               }
             }
-            if (element.scrollHeight > element.clientHeight + 1 && (clipsY || fixedHeight) && (hasOwnText || grewY)) {
-              findings.push({
-                message: `scrollHeight ${element.scrollHeight} > clientHeight ${element.clientHeight} + 1 at 2x text size`,
-                element: name
-              });
-            } else if (clipsX && element.scrollWidth > element.clientWidth + 1 && computed.textOverflow !== "ellipsis" && (hasOwnText || grewX)) {
-              findings.push({
-                message: `scrollWidth ${element.scrollWidth} > clientWidth ${element.clientWidth} + 1 at 2x text size`,
-                element: name
-              });
+          };
+          for (const sheet of Array.from(document.styleSheets)) {
+            try {
+              visit(sheet.cssRules);
+            } catch {}
+          }
+          const declaredFixed = (element) => element.style.height ? /^[\d.]+px$/.test(element.style.height) : fixedByRule.has(element);
+          const reads = elements.map((element) => ({
+            element,
+            size: parseFloat(getComputedStyle(element).fontSize),
+            inline: element.style.getPropertyValue("font-size"),
+            priority: element.style.getPropertyPriority("font-size"),
+            height: element.getBoundingClientRect().height,
+            declaredFixed: declaredFixed(element),
+            before: {
+              x: element.scrollWidth - element.clientWidth,
+              y: element.scrollHeight - element.clientHeight
+            }
+          }));
+          for (const read of reads)
+            read.element.style.setProperty("font-size", `${read.size * 2}px`, "important");
+          try {
+            const findings = [];
+            let checked = 0;
+            for (const read of reads) {
+              const element = read.element;
+              if (!element.checkVisibility())
+                continue;
+              const computed = getComputedStyle(element);
+              const hasOwnText = Array.from(element.childNodes).some((node) => node.nodeType === Node.TEXT_NODE && (node.textContent ?? "").trim());
+              const clipsX = ["hidden", "clip"].includes(computed.overflowX);
+              const clipsY = ["hidden", "clip"].includes(computed.overflowY);
+              const parentDisplay = element.parentElement ? getComputedStyle(element.parentElement).display : "block";
+              const fixedHeight = hasOwnText && computed.overflowY === "visible" && (read.declaredFixed || !/flex|grid/.test(parentDisplay) && element.getBoundingClientRect().height <= read.height + 1);
+              if (!clipsX && !clipsY && !fixedHeight)
+                continue;
+              const clamp = computed.getPropertyValue("-webkit-line-clamp");
+              if (clamp && clamp !== "none")
+                continue;
+              if (!(element.textContent ?? "").trim() || element.clientHeight <= 1)
+                continue;
+              checked += 1;
+              const name = `${element.tagName.toLowerCase()}${element.className ? `.${String(element.className).split(" ").join(".")}` : ""}`;
+              const grewY = element.scrollHeight - element.clientHeight > read.before.y + 1;
+              const grewX = element.scrollWidth - element.clientWidth > read.before.x + 1;
+              if (computed.textOverflow === "ellipsis" && read.before.x <= 1 && element.scrollWidth > element.clientWidth + 1 && element.closest('nav, [role="navigation"]') && element.closest('a[href], button, [role="link"], [role="button"], [role="tab"]')) {
+                const box = element.getBoundingClientRect();
+                const canvas = document.createElement("canvas");
+                const context = canvas.getContext("2d");
+                if (context) {
+                  context.font = computed.font || `${computed.fontStyle} ${computed.fontWeight} ${computed.fontSize} ${computed.fontFamily}`;
+                  const scale = element.offsetWidth ? box.width / element.offsetWidth : 1;
+                  const ellipsis = context.measureText("…").width * scale;
+                  const left = box.left + (parseFloat(computed.borderLeftWidth) + parseFloat(computed.paddingLeft)) * scale;
+                  const right = box.right - (parseFloat(computed.borderRightWidth) + parseFloat(computed.paddingRight)) * scale;
+                  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+                  const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+                  let visible = 0;
+                  for (let node = walker.nextNode();node && visible < 2; node = walker.nextNode()) {
+                    const text = node;
+                    for (const { index, segment } of graphemes.segment(text.data)) {
+                      if (visible >= 2)
+                        break;
+                      if (!segment.trim())
+                        continue;
+                      const range = document.createRange();
+                      range.setStart(text, index);
+                      range.setEnd(text, index + segment.length);
+                      const character = range.getBoundingClientRect();
+                      if (!character.width || !character.height)
+                        continue;
+                      if (computed.direction === "rtl" ? character.left >= left + ellipsis && character.right <= right : character.left >= left && character.right <= right - ellipsis)
+                        visible++;
+                    }
+                  }
+                  if (visible < 2)
+                    findings.push({
+                      message: "Navigation label is reduced to at most one visible character at 2x text size",
+                      element: name
+                    });
+                }
+              }
+              if (element.scrollHeight > element.clientHeight + 1 && (clipsY || fixedHeight) && (hasOwnText || grewY) && !(element.firstElementChild && foldedPrefix(element.firstElementChild))) {
+                findings.push({
+                  message: `scrollHeight ${element.scrollHeight} > clientHeight ${element.clientHeight} + 1 at 2x text size`,
+                  element: name
+                });
+              } else if (clipsX && element.scrollWidth > element.clientWidth + 1 && computed.textOverflow !== "ellipsis" && (hasOwnText || grewX)) {
+                findings.push({
+                  message: `scrollWidth ${element.scrollWidth} > clientWidth ${element.clientWidth} + 1 at 2x text size`,
+                  element: name
+                });
+              }
+            }
+            return { findings, checked };
+          } finally {
+            for (const read of reads) {
+              if (read.inline)
+                read.element.style.setProperty("font-size", read.inline, read.priority);
+              else
+                read.element.style.removeProperty("font-size");
             }
           }
-          return { findings, checked };
-        } finally {
-          for (const read of reads) {
-            if (read.inline)
-              read.element.style.setProperty("font-size", read.inline, read.priority);
-            else
-              read.element.style.removeProperty("font-size");
-          }
-        }
-      });
-      if (result.checked === 0)
-        return {
-          status: "not-applicable",
-          reason: "No clipping containers or fixed-height text rows in scope"
-        };
-      return done2(result.findings);
+        }, geometry);
+        if (result.checked === 0)
+          return {
+            status: "not-applicable",
+            reason: "No clipping containers or fixed-height text rows in scope"
+          };
+        return done2(result.findings);
+      } catch (_catch) {
+        var _err = _catch, _hasErr = 1;
+      } finally {
+        var _promise = __callDispose(__stack, _err, _hasErr);
+        _promise && await _promise;
+      }
     }
   },
   {
@@ -23059,13 +23124,18 @@ var probeList3 = [
             let max = -Infinity;
             const parentRight = clientRight(element);
             let scrollportRight = window.innerWidth;
+            let clipTrimsPadding = false;
             for (let ancestor = element.parentElement;ancestor; ancestor = ancestor.parentElement) {
               const style = getComputedStyle(ancestor);
               if (style.display === "inline" || style.display === "contents")
                 continue;
               if (["hidden", "clip", "auto", "scroll"].includes(style.overflowX)) {
                 const box = ancestor.getBoundingClientRect();
-                scrollportRight = Math.min(scrollportRight, clientRight(ancestor, box));
+                const right = clientRight(ancestor, box);
+                if (right < scrollportRight) {
+                  scrollportRight = right;
+                  clipTrimsPadding = style.overflowX === "clip" || style.overflowX === "hidden";
+                }
               }
             }
             const visit = (node, clipRight = Infinity, bleed = 0) => {
@@ -23248,7 +23318,8 @@ var probeList3 = [
                 }
                 const compensated = Math.abs(paddingLeft + marginLeft) < 0.01 && Math.abs(paddingRight + marginRight) < 0.01;
                 const balanced = compensated || marginLeft >= 0 || Math.abs(marginLeft - margin) < 0.01;
-                const fits = rect.right <= Math.min(clipRight, scrollportRight) + 1 && (!clips || node.scrollWidth <= node.clientWidth + 1);
+                const right = clipTrimsPadding && compensated && !painted && node.scrollWidth <= node.clientWidth + 1 ? edge : rect.right;
+                const fits = right <= Math.min(clipRight, scrollportRight) + 1 && (!clips || node.scrollWidth <= node.clientWidth + 1);
                 if (fits && balanced && (!painted || opticalPanel)) {
                   max = Math.max(max, Math.min(edge, clipRight));
                   return;
@@ -23362,208 +23433,253 @@ var probeList3 = [
     tier: "dom",
     calibration: { representable: true },
     async run({ scope }) {
-      const outcome = await scope.evaluate((root) => {
-        const selector = "button,[role=button],input[type=button],input[type=submit],input[type=reset]";
-        const findings = [];
-        const documentElement = document.documentElement;
-        const previous = documentElement.style.fontSize;
-        const stress = "Save all your changes and exit";
-        const name = (element) => `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
-        const visuallyHidden = (start) => {
-          for (let element = start;element && element !== document.body; element = element.parentElement) {
-            const style = getComputedStyle(element);
-            if (style.display === "contents")
-              continue;
-            const rect = element.getBoundingClientRect();
-            const clips = style.overflowX !== "visible" || style.overflowY !== "visible";
-            if (clips && (rect.width <= 2 || rect.height <= 2))
-              return true;
-            const positioned = style.position === "absolute" || style.position === "fixed";
-            if (positioned && style.clip.startsWith("rect(")) {
-              const [top = NaN, right = NaN, bottom = NaN, left = NaN] = style.clip.slice(5, -1).split(/[\s,]+/).map((edge) => edge === "auto" ? NaN : parseFloat(edge));
-              if (right - left <= 2 || bottom - top <= 2)
+      let __stack = [];
+      try {
+        const geometry = __using(__stack, await scope.evaluateHandle(choiceGeometry), 1);
+        const outcome = await scope.evaluate((root, foldedPrefix) => {
+          const selector = "button,[role=button],input[type=button],input[type=submit],input[type=reset]";
+          const findings = [];
+          const documentElement = document.documentElement;
+          const previous = documentElement.style.fontSize;
+          const stress = "Save all your changes and exit";
+          const name = (element) => `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
+          const visuallyHidden = (start) => {
+            for (let element = start;element && element !== document.body; element = element.parentElement) {
+              const style = getComputedStyle(element);
+              if (style.display === "contents")
+                continue;
+              const rect = element.getBoundingClientRect();
+              const clips = style.overflowX !== "visible" || style.overflowY !== "visible";
+              if (clips && (rect.width <= 2 || rect.height <= 2))
+                return true;
+              const positioned = style.position === "absolute" || style.position === "fixed";
+              if (positioned && style.clip.startsWith("rect(")) {
+                const [top = NaN, right = NaN, bottom = NaN, left = NaN] = style.clip.slice(5, -1).split(/[\s,]+/).map((edge) => edge === "auto" ? NaN : parseFloat(edge));
+                if (right - left <= 2 || bottom - top <= 2)
+                  return true;
+              }
+              if (/inset\(\s*(50|100)%/.test(style.clipPath))
                 return true;
             }
-            if (/inset\(\s*(50|100)%/.test(style.clipPath))
-              return true;
-          }
-          return false;
-        };
-        const buttons = [
-          ...root.querySelectorAll(selector)
-        ].filter((button) => {
-          const rect = button.getBoundingClientRect();
-          return rect.width > 0 && rect.height > 0 && !visuallyHidden(button);
-        });
-        if (buttons.length === 0)
-          return { applicable: false, findings: [] };
-        const labelRect = (button) => {
-          const rects = [];
-          for (const child of button.children)
-            if (!visuallyHidden(child))
-              rects.push(...child.getClientRects());
-          const walker = document.createTreeWalker(button, NodeFilter.SHOW_TEXT);
-          for (let node = walker.nextNode();node; node = walker.nextNode()) {
-            if (!node.textContent?.trim() || visuallyHidden(node.parentElement))
-              continue;
-            const range = document.createRange();
-            range.selectNodeContents(node);
-            for (const rect of range.getClientRects()) {
-              let { left, right } = rect;
-              for (let ancestor = node.parentElement;ancestor && ancestor !== button; ancestor = ancestor.parentElement) {
-                const style = getComputedStyle(ancestor);
-                if (style.textOverflow !== "ellipsis" || !["hidden", "clip"].includes(style.overflowX))
-                  continue;
-                const clip = ancestor.getBoundingClientRect();
-                left = Math.max(left, clip.left);
-                right = Math.min(right, clip.right);
+            return false;
+          };
+          const buttons = [
+            ...root.querySelectorAll(selector)
+          ].filter((button) => {
+            const rect = button.getBoundingClientRect();
+            return rect.width > 0 && rect.height > 0 && !visuallyHidden(button);
+          });
+          if (buttons.length === 0)
+            return { applicable: false, findings: [] };
+          const labelRect = (button) => {
+            const rects = [];
+            for (const child of button.children)
+              if (!visuallyHidden(child))
+                rects.push(...child.getClientRects());
+            const walker = document.createTreeWalker(button, NodeFilter.SHOW_TEXT);
+            for (let node = walker.nextNode();node; node = walker.nextNode()) {
+              if (!node.textContent?.trim() || visuallyHidden(node.parentElement) || node.parentElement && foldedPrefix(node.parentElement))
+                continue;
+              const range = document.createRange();
+              range.selectNodeContents(node);
+              for (const rect of range.getClientRects()) {
+                let { left, right } = rect;
+                for (let ancestor = node.parentElement;ancestor && ancestor !== button; ancestor = ancestor.parentElement) {
+                  const style = getComputedStyle(ancestor);
+                  if (style.textOverflow !== "ellipsis" || !["hidden", "clip"].includes(style.overflowX))
+                    continue;
+                  const clip = ancestor.getBoundingClientRect();
+                  left = Math.max(left, clip.left);
+                  right = Math.min(right, clip.right);
+                }
+                if (right > left)
+                  rects.push(new DOMRect(left, rect.top, right - left, rect.height));
               }
-              if (right > left)
-                rects.push(new DOMRect(left, rect.top, right - left, rect.height));
+            }
+            const drawn = rects.filter((rect) => rect.width > 0);
+            if (drawn.length === 0)
+              return null;
+            return {
+              left: Math.min(...drawn.map((rect) => rect.left)),
+              top: Math.min(...drawn.map((rect) => rect.top)),
+              right: Math.max(...drawn.map((rect) => rect.right)),
+              bottom: Math.max(...drawn.map((rect) => rect.bottom))
+            };
+          };
+          let measurement = 0;
+          const contentWidth = (button) => {
+            const pseudos = ["::before", "::after"];
+            if (pseudos.every((pseudo) => ["none", "normal"].includes(getComputedStyle(button, pseudo).content)))
+              return button.scrollWidth;
+            const invisible = (pseudo) => {
+              const style = getComputedStyle(button, pseudo);
+              if (style.content === "none" || style.content === "normal" || Number(style.opacity) === 0)
+                return true;
+              return style.content === '""' && style.backgroundColor === "rgba(0, 0, 0, 0)" && style.backgroundImage === "none" && style.boxShadow === "none" && (style.outlineStyle === "none" || parseFloat(style.outlineWidth) === 0) && [style.borderTopWidth, style.borderRightWidth, style.borderBottomWidth, style.borderLeftWidth].every((width) => parseFloat(width) === 0);
+            };
+            if (!pseudos.every(invisible))
+              return button.scrollWidth;
+            const attribute = "data-loupe-overflow-measure";
+            let value;
+            do {
+              value = `measure-${measurement++}`;
+            } while (document.querySelector(`[${attribute}="${value}"]`));
+            const previous = button.getAttribute(attribute);
+            const sheet = document.createElement("style");
+            sheet.textContent = `[${attribute}="${value}"]::before,[${attribute}="${value}"]::after{content:none!important}`;
+            button.setAttribute(attribute, value);
+            document.head.append(sheet);
+            try {
+              return button.scrollWidth;
+            } finally {
+              sheet.remove();
+              if (previous === null)
+                button.removeAttribute(attribute);
+              else
+                button.setAttribute(attribute, previous);
+            }
+          };
+          const check = (button, condition) => {
+            const box = button.getBoundingClientRect();
+            const width = contentWidth(button);
+            if (width > button.clientWidth + 1) {
+              findings.push({
+                message: `scrollWidth ${width} > clientWidth ${button.clientWidth} + 1 ${condition}`,
+                element: name(button)
+              });
+              return;
+            }
+            if (button instanceof HTMLInputElement)
+              return;
+            const label = labelRect(button);
+            if (label && (label.left < box.left - 1 || label.right > box.right + 1 || label.top < box.top - 1 || label.bottom > box.bottom + 1)) {
+              findings.push({
+                message: `label rect ${Math.round(label.left)},${Math.round(label.top)}..${Math.round(label.right)},${Math.round(label.bottom)} lies outside button rect ${Math.round(box.left)},${Math.round(box.top)}..${Math.round(box.right)},${Math.round(box.bottom)} ${condition}`,
+                element: name(button)
+              });
+            }
+          };
+          const checkNavigationLabel = (button, condition) => {
+            if (!button.closest("nav,header,[role=navigation],[role=toolbar]") || !button.querySelector("svg,img") || button.querySelector("br"))
+              return;
+            const words = button.innerText.trim().split(/\s+/);
+            if (words.length < 2 || words.length > 3)
+              return;
+            const walker = document.createTreeWalker(button, NodeFilter.SHOW_TEXT);
+            const lines = [];
+            for (let node = walker.nextNode();node; node = walker.nextNode()) {
+              if (!node.textContent?.trim() || visuallyHidden(node.parentElement) || node.parentElement?.closest("svg"))
+                continue;
+              const range = document.createRange();
+              range.selectNodeContents(node);
+              const boxes = [...range.getClientRects()].filter((rect) => rect.width > 0);
+              if (!boxes.length)
+                continue;
+              lines.push(...boxes);
+            }
+            if (lines.some((line) => line.top >= lines[0].bottom - 1)) {
+              findings.push({
+                element: name(button),
+                message: `Short navigation label “${words.join(" ")}” wraps beside its icon ${condition}. Give the action its intrinsic width or a shorter visible label.`
+              });
+              return true;
+            }
+          };
+          for (const button of buttons) {
+            if (!button.matches('[aria-haspopup="listbox"],[role="combobox"]'))
+              continue;
+            for (const prefix of button.querySelectorAll(":scope *:first-child")) {
+              if (prefix.childElementCount || !prefix.textContent?.trim() || prefix.scrollWidth <= prefix.clientWidth + 1)
+                continue;
+              const value = prefix.nextElementSibling;
+              const row = prefix.parentElement;
+              if (!(value instanceof HTMLElement) || value.nextElementSibling || value.childElementCount || !value.textContent?.trim() || visuallyHidden(prefix) || visuallyHidden(value))
+                continue;
+              const style = getComputedStyle(prefix);
+              if (style.textOverflow !== "ellipsis" || !["hidden", "clip"].includes(style.overflowX) || !getComputedStyle(row).display.includes("flex") || style.maxInlineSize === "none")
+                continue;
+              const box = button.getBoundingClientRect();
+              const line = row.getBoundingClientRect();
+              const fitsLine = (element) => {
+                const part = element.getBoundingClientRect();
+                return part.width > 0 && part.height > 0 && part.top >= line.top - 1 && part.bottom <= line.bottom + 1 && part.left >= line.left - 1 && part.right <= line.right + 1;
+              };
+              if (!fitsLine(prefix) || !fitsLine(value))
+                continue;
+              const original = prefix.getAttribute("style");
+              try {
+                prefix.setAttribute("style", (original ?? "") + ";max-inline-size:none!important");
+                const after = button.getBoundingClientRect();
+                if (after.width <= box.width + 1 && after.height <= box.height + 1 && fitsLine(prefix) && fitsLine(value) && prefix.scrollWidth <= prefix.clientWidth + 1 && value.scrollWidth <= value.clientWidth + 1 && row.scrollWidth <= row.clientWidth + 1) {
+                  findings.push({ element: name(button), message: "The label is truncated even though it and the selected value fit together." });
+                }
+              } finally {
+                if (original === null)
+                  prefix.removeAttribute("style");
+                else
+                  prefix.setAttribute("style", original);
+              }
             }
           }
-          const drawn = rects.filter((rect) => rect.width > 0);
-          if (drawn.length === 0)
-            return null;
-          return {
-            left: Math.min(...drawn.map((rect) => rect.left)),
-            top: Math.min(...drawn.map((rect) => rect.top)),
-            right: Math.max(...drawn.map((rect) => rect.right)),
-            bottom: Math.max(...drawn.map((rect) => rect.bottom))
-          };
-        };
-        let measurement = 0;
-        const contentWidth = (button) => {
-          const pseudos = ["::before", "::after"];
-          if (pseudos.every((pseudo) => ["none", "normal"].includes(getComputedStyle(button, pseudo).content)))
-            return button.scrollWidth;
-          const invisible = (pseudo) => {
-            const style = getComputedStyle(button, pseudo);
-            if (style.content === "none" || style.content === "normal" || Number(style.opacity) === 0)
-              return true;
-            return style.content === '""' && style.backgroundColor === "rgba(0, 0, 0, 0)" && style.backgroundImage === "none" && style.boxShadow === "none" && (style.outlineStyle === "none" || parseFloat(style.outlineWidth) === 0) && [style.borderTopWidth, style.borderRightWidth, style.borderBottomWidth, style.borderLeftWidth].every((width) => parseFloat(width) === 0);
-          };
-          if (!pseudos.every(invisible))
-            return button.scrollWidth;
-          const attribute = "data-loupe-overflow-measure";
-          let value;
-          do {
-            value = `measure-${measurement++}`;
-          } while (document.querySelector(`[${attribute}="${value}"]`));
-          const previous = button.getAttribute(attribute);
-          const sheet = document.createElement("style");
-          sheet.textContent = `[${attribute}="${value}"]::before,[${attribute}="${value}"]::after{content:none!important}`;
-          button.setAttribute(attribute, value);
-          document.head.append(sheet);
+          const wrapped = new Set(buttons.filter((button) => checkNavigationLabel(button, "at the original text size")));
+          documentElement.style.fontSize = "200%";
           try {
-            return button.scrollWidth;
-          } finally {
-            sheet.remove();
-            if (previous === null)
-              button.removeAttribute(attribute);
-            else
-              button.setAttribute(attribute, previous);
-          }
-        };
-        const check = (button, condition) => {
-          const box = button.getBoundingClientRect();
-          const width = contentWidth(button);
-          if (width > button.clientWidth + 1) {
-            findings.push({
-              message: `scrollWidth ${width} > clientWidth ${button.clientWidth} + 1 ${condition}`,
-              element: name(button)
-            });
-            return;
-          }
-          if (button instanceof HTMLInputElement)
-            return;
-          const label = labelRect(button);
-          if (label && (label.left < box.left - 1 || label.right > box.right + 1 || label.top < box.top - 1 || label.bottom > box.bottom + 1)) {
-            findings.push({
-              message: `label rect ${Math.round(label.left)},${Math.round(label.top)}..${Math.round(label.right)},${Math.round(label.bottom)} lies outside button rect ${Math.round(box.left)},${Math.round(box.top)}..${Math.round(box.right)},${Math.round(box.bottom)} ${condition}`,
-              element: name(button)
-            });
-          }
-        };
-        const checkNavigationLabel = (button, condition) => {
-          if (!button.closest("nav,header,[role=navigation],[role=toolbar]") || !button.querySelector("svg,img") || button.querySelector("br"))
-            return;
-          const words = button.innerText.trim().split(/\s+/);
-          if (words.length < 2 || words.length > 3)
-            return;
-          const walker = document.createTreeWalker(button, NodeFilter.SHOW_TEXT);
-          const lines = [];
-          for (let node = walker.nextNode();node; node = walker.nextNode()) {
-            if (!node.textContent?.trim() || visuallyHidden(node.parentElement) || node.parentElement?.closest("svg"))
-              continue;
-            const range = document.createRange();
-            range.selectNodeContents(node);
-            const boxes = [...range.getClientRects()].filter((rect) => rect.width > 0);
-            if (!boxes.length)
-              continue;
-            lines.push(...boxes);
-          }
-          if (lines.some((line) => line.top >= lines[0].bottom - 1)) {
-            findings.push({
-              element: name(button),
-              message: `Short navigation label “${words.join(" ")}” wraps beside its icon ${condition}. Give the action its intrinsic width or a shorter visible label.`
-            });
-            return true;
-          }
-        };
-        const wrapped = new Set(buttons.filter((button) => checkNavigationLabel(button, "at the original text size")));
-        documentElement.style.fontSize = "200%";
-        try {
-          for (const button of buttons) {
-            if (!wrapped.has(button))
-              checkNavigationLabel(button, "at 200% text size");
-            check(button, "at 200% text size");
-            if (button instanceof HTMLInputElement) {
-              if (!button.value)
+            for (const button of buttons) {
+              if (!wrapped.has(button))
+                checkNavigationLabel(button, "at 200% text size");
+              check(button, "at 200% text size");
+              if (button instanceof HTMLInputElement) {
+                if (!button.value)
+                  continue;
+                const original = button.value;
+                try {
+                  button.value = stress;
+                  check(button, "with a 30-character label at 200% text size");
+                } finally {
+                  button.value = original;
+                }
                 continue;
-              const original = button.value;
+              }
+              const walker = document.createTreeWalker(button, NodeFilter.SHOW_TEXT);
+              let target = null;
+              for (let node = walker.nextNode();node; node = walker.nextNode()) {
+                if (node.textContent?.trim() && !target && !visuallyHidden(node.parentElement))
+                  target = node;
+              }
+              if (!target)
+                continue;
+              const original = target.data;
               try {
-                button.value = stress;
+                target.data = stress;
                 check(button, "with a 30-character label at 200% text size");
               } finally {
-                button.value = original;
+                target.data = original;
               }
-              continue;
             }
-            const walker = document.createTreeWalker(button, NodeFilter.SHOW_TEXT);
-            let target = null;
-            for (let node = walker.nextNode();node; node = walker.nextNode()) {
-              if (node.textContent?.trim() && !target && !visuallyHidden(node.parentElement))
-                target = node;
-            }
-            if (!target)
-              continue;
-            const original = target.data;
-            try {
-              target.data = stress;
-              check(button, "with a 30-character label at 200% text size");
-            } finally {
-              target.data = original;
-            }
+          } finally {
+            documentElement.style.fontSize = previous;
           }
-        } finally {
-          documentElement.style.fontSize = previous;
-        }
-        const seen = new Set;
-        return {
-          applicable: true,
-          findings: findings.filter((finding) => {
-            const key = `${finding.element}|${finding.message.split(" ").slice(0, 2).join(" ")}`;
-            if (seen.has(key))
-              return false;
-            seen.add(key);
-            return true;
-          })
-        };
-      });
-      if (!outcome.applicable)
-        return { status: "not-applicable", reason: "No buttons in scope." };
-      return verdict11(outcome.findings);
+          const seen = new Set;
+          return {
+            applicable: true,
+            findings: findings.filter((finding) => {
+              const key = `${finding.element}|${finding.message.split(" ").slice(0, 2).join(" ")}`;
+              if (seen.has(key))
+                return false;
+              seen.add(key);
+              return true;
+            })
+          };
+        }, geometry);
+        if (!outcome.applicable)
+          return { status: "not-applicable", reason: "No buttons in scope." };
+        return verdict11(outcome.findings);
+      } catch (_catch) {
+        var _err = _catch, _hasErr = 1;
+      } finally {
+        var _promise = __callDispose(__stack, _err, _hasErr);
+        _promise && await _promise;
+      }
     }
   },
   {
@@ -23726,115 +23842,131 @@ var probeList3 = [
     tier: "dom",
     calibration: { representable: true },
     async run({ scope }) {
-      const outcome = await scope.evaluate((root) => {
-        const name = (element) => `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
-        const containers = [...root.querySelectorAll("*")].filter((element) => {
-          const style = getComputedStyle(element);
-          const clips = style.overflowY === "hidden" || style.overflowY === "clip";
-          if (!clips || !element.textContent?.trim())
-            return false;
-          const rect = element.getBoundingClientRect();
-          return rect.height > 2 && rect.width > 2;
-        });
-        if (containers.length === 0)
-          return { applicable: false, findings: [] };
-        const findings = [];
-        const documentElement = document.documentElement;
-        const previous = documentElement.style.fontSize;
-        const lineHeightOf = (element) => {
-          const computed = parseFloat(getComputedStyle(element).lineHeight);
-          if (Number.isFinite(computed))
-            return computed;
-          const probe = document.createElement("span");
-          probe.style.cssText = "display:inline-block;visibility:hidden;width:0;overflow:hidden";
-          probe.textContent = "M";
-          element.append(probe);
-          const height = probe.getBoundingClientRect().height;
-          probe.remove();
-          return height;
-        };
-        documentElement.style.fontSize = "200%";
-        try {
-          for (const element of containers) {
+      let __stack = [];
+      try {
+        const geometry = __using(__stack, await scope.evaluateHandle(choiceGeometry), 1);
+        const outcome = await scope.evaluate((root, foldedPrefix) => {
+          const name = (element) => `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
+          const containers = [...root.querySelectorAll("*")].filter((element) => {
             const style = getComputedStyle(element);
-            const clampValue = style.getPropertyValue("-webkit-line-clamp") || style.getPropertyValue("line-clamp") || "none";
-            const clamp = parseInt(clampValue, 10);
-            const cut = element.scrollHeight > element.clientHeight + 1;
-            if (Number.isFinite(clamp) && clamp > 0) {
-              if (!cut)
-                continue;
-              const lineHeight = lineHeightOf(element);
-              const content = element.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
-              const expected = clamp * lineHeight;
-              if (Math.abs(content - expected) > 1) {
+            const clips = style.overflowY === "hidden" || style.overflowY === "clip";
+            if (!clips || !element.textContent?.trim())
+              return false;
+            const rect = element.getBoundingClientRect();
+            return rect.height > 2 && rect.width > 2;
+          });
+          if (containers.length === 0)
+            return { applicable: false, findings: [] };
+          const findings = [];
+          const documentElement = document.documentElement;
+          const previous = documentElement.style.fontSize;
+          const lineHeightOf = (element) => {
+            const computed = parseFloat(getComputedStyle(element).lineHeight);
+            if (Number.isFinite(computed))
+              return computed;
+            const probe = document.createElement("span");
+            probe.style.cssText = "display:inline-block;visibility:hidden;width:0;overflow:hidden";
+            probe.textContent = "M";
+            element.append(probe);
+            const height = probe.getBoundingClientRect().height;
+            probe.remove();
+            return height;
+          };
+          documentElement.style.fontSize = "200%";
+          try {
+            for (const element of containers) {
+              const style = getComputedStyle(element);
+              const clampValue = style.getPropertyValue("-webkit-line-clamp") || style.getPropertyValue("line-clamp") || "none";
+              const clamp = parseInt(clampValue, 10);
+              const cut = element.scrollHeight > element.clientHeight + 1;
+              if (Number.isFinite(clamp) && clamp > 0) {
+                if (!cut)
+                  continue;
+                const lineHeight = lineHeightOf(element);
+                const content = element.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+                const expected = clamp * lineHeight;
+                if (Math.abs(content - expected) > 1) {
+                  if (!element.childElementCount && Math.abs(content - lineHeight) <= 1) {
+                    const range = document.createRange();
+                    range.selectNodeContents(element);
+                    const lines = [...range.getClientRects()].filter((rect) => rect.width && rect.height);
+                    if (lines.length === 1)
+                      continue;
+                  }
+                  findings.push({
+                    message: `clamped to ${clamp} lines but the visible height ${content.toFixed(1)}px is not ${clamp} x lineHeight ${lineHeight.toFixed(1)} = ${expected.toFixed(1)}px (limit 1px): a line is sliced`,
+                    element: name(element)
+                  });
+                }
+              } else if (cut) {
+                const box = element.getBoundingClientRect();
+                const scale = element.offsetHeight ? box.height / element.offsetHeight : 1;
+                const top = box.top + element.clientTop * scale;
+                const bottom = top + element.clientHeight * scale;
+                const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+                const hiddenLabel = (parent) => {
+                  for (let part = parent;part && part !== element; part = part.parentElement) {
+                    const inner = getComputedStyle(part);
+                    if (/inset\(\s*(50|100)%/.test(inner.clipPath))
+                      return true;
+                    if ((inner.position === "absolute" || inner.position === "fixed") && inner.clip.startsWith("rect(")) {
+                      const [y = NaN, right = NaN, bottom = NaN, x = NaN] = inner.clip.slice(5, -1).split(/[\s,]+/).map(parseFloat);
+                      if (right <= x || bottom <= y)
+                        return true;
+                    }
+                  }
+                  return false;
+                };
+                let clippedLine = false;
+                for (let node = walker.nextNode();node; node = walker.nextNode()) {
+                  if (!node.textContent?.trim() || !node.parentElement?.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || hiddenLabel(node.parentElement) || foldedPrefix(node.parentElement))
+                    continue;
+                  const range = document.createRange();
+                  range.selectNodeContents(node);
+                  let scrollTop = -Infinity, scrollBottom = Infinity;
+                  for (let part = node.parentElement;part && part !== element; part = part.parentElement) {
+                    if (!/^(auto|scroll)$/.test(getComputedStyle(part).overflowY))
+                      continue;
+                    const rect = part.getBoundingClientRect();
+                    const factor = part.offsetHeight ? rect.height / part.offsetHeight : 1;
+                    const start = rect.top + part.clientTop * factor;
+                    scrollTop = Math.max(scrollTop, start);
+                    scrollBottom = Math.min(scrollBottom, start + part.clientHeight * factor);
+                  }
+                  if ([...range.getClientRects()].some((line) => {
+                    const start = Math.max(scrollTop, line.top);
+                    const end = Math.min(scrollBottom, line.bottom);
+                    return line.width > 0 && end > start && (start < top - scale || end > bottom + scale);
+                  })) {
+                    clippedLine = true;
+                    break;
+                  }
+                }
+                if (!clippedLine)
+                  continue;
                 findings.push({
-                  message: `clamped to ${clamp} lines but the visible height ${content.toFixed(1)}px is not ${clamp} x lineHeight ${lineHeight.toFixed(1)} = ${expected.toFixed(1)}px (limit 1px): a line is sliced`,
+                  message: `scrollHeight ${element.scrollHeight} > clientHeight ${element.clientHeight} + 1 at 200% text size`,
                   element: name(element)
                 });
               }
-            } else if (cut) {
-              const box = element.getBoundingClientRect();
-              const scale = element.offsetHeight ? box.height / element.offsetHeight : 1;
-              const top = box.top + element.clientTop * scale;
-              const bottom = top + element.clientHeight * scale;
-              const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
-              const hiddenLabel = (parent) => {
-                for (let part = parent;part && part !== element; part = part.parentElement) {
-                  const inner = getComputedStyle(part);
-                  if (/inset\(\s*(50|100)%/.test(inner.clipPath))
-                    return true;
-                  if ((inner.position === "absolute" || inner.position === "fixed") && inner.clip.startsWith("rect(")) {
-                    const [y = NaN, right = NaN, bottom = NaN, x = NaN] = inner.clip.slice(5, -1).split(/[\s,]+/).map(parseFloat);
-                    if (right <= x || bottom <= y)
-                      return true;
-                  }
-                }
-                return false;
-              };
-              let clippedLine = false;
-              for (let node = walker.nextNode();node; node = walker.nextNode()) {
-                if (!node.textContent?.trim() || !node.parentElement?.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || hiddenLabel(node.parentElement))
-                  continue;
-                const range = document.createRange();
-                range.selectNodeContents(node);
-                let scrollTop = -Infinity, scrollBottom = Infinity;
-                for (let part = node.parentElement;part && part !== element; part = part.parentElement) {
-                  if (!/^(auto|scroll)$/.test(getComputedStyle(part).overflowY))
-                    continue;
-                  const rect = part.getBoundingClientRect();
-                  const factor = part.offsetHeight ? rect.height / part.offsetHeight : 1;
-                  const start = rect.top + part.clientTop * factor;
-                  scrollTop = Math.max(scrollTop, start);
-                  scrollBottom = Math.min(scrollBottom, start + part.clientHeight * factor);
-                }
-                if ([...range.getClientRects()].some((line) => {
-                  const start = Math.max(scrollTop, line.top);
-                  const end = Math.min(scrollBottom, line.bottom);
-                  return line.width > 0 && end > start && (start < top - scale || end > bottom + scale);
-                })) {
-                  clippedLine = true;
-                  break;
-                }
-              }
-              if (!clippedLine)
-                continue;
-              findings.push({
-                message: `scrollHeight ${element.scrollHeight} > clientHeight ${element.clientHeight} + 1 at 200% text size`,
-                element: name(element)
-              });
             }
+          } finally {
+            documentElement.style.fontSize = previous;
           }
-        } finally {
-          documentElement.style.fontSize = previous;
-        }
-        return { applicable: true, findings };
-      });
-      if (!outcome.applicable)
-        return {
-          status: "not-applicable",
-          reason: "No height-clipped text containers in scope."
-        };
-      return verdict11(outcome.findings);
+          return { applicable: true, findings };
+        }, geometry);
+        if (!outcome.applicable)
+          return {
+            status: "not-applicable",
+            reason: "No height-clipped text containers in scope."
+          };
+        return verdict11(outcome.findings);
+      } catch (_catch) {
+        var _err = _catch, _hasErr = 1;
+      } finally {
+        var _promise = __callDispose(__stack, _err, _hasErr);
+        _promise && await _promise;
+      }
     }
   },
   {
