@@ -167,9 +167,10 @@ async function measureTextOverImage(
       const png = await page.screenshot({ clip: box });
       const measured = await page.evaluate(
         async ({ base64, color }) => {
-          const image = new Image();
-          image.src = `data:image/png;base64,${base64}`;
-          await image.decode();
+          // Decode the captured bytes directly. A page may legitimately forbid
+          // data: image sources. Its content security policy stays in force.
+          const bytes = Uint8Array.from(atob(base64), character => character.charCodeAt(0));
+          const image = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
           const canvas = document.createElement("canvas");
           canvas.width = image.width;
           canvas.height = image.height;
@@ -178,6 +179,7 @@ async function measureTextOverImage(
           });
           if (!context) return null;
           context.drawImage(image, 0, 0);
+          image.close();
           const toLinear = (value: number) => {
             const channel = value / 255;
             return channel <= 0.04045

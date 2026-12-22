@@ -700,8 +700,9 @@ export const probes: Probe[] = [
                     .getAnimations()
                     .filter(
                       (animation) =>
-                        animation.effect?.getComputedTiming().endTime !==
-                        Infinity,
+                        animation.timeline instanceof DocumentTimeline &&
+                        animation.playState === "running" && animation.playbackRate !== 0 &&
+                        Number.isFinite(animation.effect?.getComputedTiming().endTime),
                     )
                     .map((animation) =>
                       animation.finished.catch(() => undefined),

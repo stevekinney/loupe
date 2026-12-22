@@ -495,7 +495,35 @@ const probeList: Probe[] = [
             return oneLine && inlineLevel(element);
           },
         );
-        if (truncated.length === 0) return { applicable: false, findings: [] };
+        // A closed select paints its value in browser chrome. Its scrollWidth
+        // does not reveal clipping. Measure just the chosen label at its
+        // intrinsic width with the same font, insets and native indicator.
+        const findings: { message: string; element: string }[] = [];
+        let measured = 0;
+        for (const field of root.querySelectorAll<HTMLSelectElement>("select:not([multiple])")) {
+          const chosen = field.selectedOptions[0]?.label;
+          if (!chosen || field.size > 1 || field.offsetWidth <= 2 ||
+              !field.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+          const style = getComputedStyle(field);
+          const sample = document.createElement("select");
+          sample.style.cssText = "all:initial;position:fixed;visibility:hidden;width:max-content";
+          for (const property of ["appearance", "font-family", "font-size", "font-weight", "font-style",
+            "font-stretch", "letter-spacing", "word-spacing", "text-transform", "direction",
+            "padding-left", "padding-right", "border-left", "border-right"]) {
+            sample.style.setProperty(property, style.getPropertyValue(property));
+          }
+          sample.add(new Option(chosen));
+          document.body.append(sample);
+          const needed = sample.offsetWidth;
+          sample.remove();
+          measured++;
+          if (needed > field.offsetWidth + 1) findings.push({
+            element: name(field),
+            message: `the selected option needs ${needed}px including its insets, but the closed select is ${field.offsetWidth}px wide`,
+          });
+        }
+        if (!measured && truncated.length === 0) return { applicable: false, findings: [] };
+
         // One piece of a horizontal flex row belongs to a larger label; the row is the unit that must keep its tail.
         const labels: HTMLElement[] = [];
         for (const element of truncated) {
@@ -519,7 +547,6 @@ const probeList: Probe[] = [
             index++;
           return index;
         };
-        const findings: { message: string; element: string }[] = [];
         for (const label of labels) {
           const text = (label.textContent ?? "").trimEnd();
           // The part that tells siblings apart starts where the longest shared prefix ends.

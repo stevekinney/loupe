@@ -13,6 +13,7 @@ const styleSnapshot = (element: Element) => {
     boxShadow: style.boxShadow,
     borderColor: style.borderTopColor,
     transform: style.transform,
+    filter: style.filter,
     textDecoration: style.textDecorationLine,
   };
 };
@@ -518,6 +519,7 @@ export const probes: Probe[] = [
         "boxShadow",
         "borderColor",
         "transform",
+        "filter",
       ];
       for (let index = 0; index < Math.min(count, 8); index += 1) {
         const button = buttons.nth(index);
@@ -550,7 +552,7 @@ export const probes: Probe[] = [
         if (hoverDiff.length === 0)
           findings.push({
             message:
-              "no hover change in background-color, color, box-shadow, border-color or transform",
+              "no hover change in background-color, color, box-shadow, border-color, transform or filter",
             element: label,
           });
         await page.mouse.down();
@@ -562,7 +564,7 @@ export const probes: Probe[] = [
         if (changed(rest, pressed, keys).length === 0)
           findings.push({
             message:
-              "pressed state is identical to the rest state in background-color, color, box-shadow, border-color and transform",
+              "pressed state is identical to the rest state in background-color, color, box-shadow, border-color, transform and filter",
             element: label,
           });
       }

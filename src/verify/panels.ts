@@ -1,6 +1,7 @@
 import type { ElementHandle, Locator, Page } from "playwright";
 import { installOpenCheck, type OpenCheckWindow, removeOpenCheck } from "../probes/open-layers";
 import { notDisclosures, outsideContent, pressToggle, refusalOf } from "../probes/disclosures";
+import { waitForQuietDom } from "./page-ready";
 import type { StepOutcome } from "./steps";
 
 /** Index within the current panel, plus witnesses to avoid clicking a different control on replay. */
@@ -58,7 +59,9 @@ export async function expandPanels(page: Page, root: Locator, path: Panel[]) {
   for (const panel of path) {
     const action = `expand ${panel.label || `panel ${panel.index + 1}`}`;
     try {
-      // A heading can paint before the next disclosure mounts. Wait for its slot, then verify its identity.
+      // Discovery waits for a settled page. Replay must wait for the same thing:
+      // an earlier trigger can occupy this index while a lazy panel mounts.
+      if (!(await waitForQuietDom(page))) throw new Error("The disclosure list did not settle.");
       const trigger = root.locator(triggers).nth(panel.index);
       await trigger.waitFor({ state: "visible", timeout });
       const match = (await closedPanels(root)).find((item) => item.index === panel.index);
@@ -93,7 +96,7 @@ export async function expandPanels(page: Page, root: Locator, path: Panel[]) {
       // A panel can be visible while its contents are still moving. Ignore decorative infinite animations.
       await root.evaluate(async (element) => {
         const transitions = element.getAnimations().filter((animation) =>
-          animation.playState === "running" && Number.isFinite(animation.effect?.getComputedTiming().endTime));
+          animation.timeline instanceof DocumentTimeline && animation.playState === "running" && animation.playbackRate !== 0 && Number.isFinite(animation.effect?.getComputedTiming().endTime));
         await Promise.allSettled(transitions.map((animation) => animation.finished));
       }, undefined, { timeout });
       steps.push({ action, ok: true });

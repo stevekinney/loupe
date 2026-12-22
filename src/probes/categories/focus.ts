@@ -1320,7 +1320,10 @@ const probeList: Probe[] = [
                   (type === "radio" && control.checked) ||
                   /^(text|search|email|url|tel|password|number)$/.test(type);
                 if (
-                  !control.disabled &&
+                  // A visually hidden label still needs the association above.
+                  box.width > 1 && box.height > 1 &&
+                  label.checkVisibility({ visibilityProperty: true, opacityProperty: true }) &&
+                  !control.matches(":disabled") &&
                   safe &&
                   !label.querySelector("a, button")
                 )
@@ -1387,6 +1390,7 @@ const probeList: Probe[] = [
         return { findings, clickable, checked };
       });
       const labels = scope.locator("label");
+      const missed: number[] = [];
       for (const index of outcome.clickable) {
         const label = labels.nth(index);
         try {
@@ -1409,9 +1413,13 @@ const probeList: Probe[] = [
               element: "label",
             });
         } catch {
-          // A label that cannot be clicked here (covered, off-screen) is left to the structural check.
+          missed.push(index + 1);
         }
       }
+      if (missed.length && !outcome.findings.length) return {
+        status: "not-verified",
+        reason: `Could not activate visible label(s) ${missed.join(", ")}.`,
+      };
       if (outcome.checked === 0)
         return {
           status: "not-applicable",
