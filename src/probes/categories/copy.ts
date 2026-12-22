@@ -283,11 +283,12 @@ export const probes: Probe[] = [
         let messages = 0;
         for (const block of blocks) {
           const text = (block.textContent ?? "").replace(/\s+/g, " ").trim();
+          const failed = failure.test(text.replaceAll("’", "'"));
           const isVague = vague.test(text);
           const isPartial =
-            failure.test(text) && noun.test(text) && partial.test(text);
+            failed && noun.test(text) && partial.test(text);
           const isCounted =
-            failure.test(text) && noun.test(text) && /\d/.test(text);
+            failed && noun.test(text) && /\d/.test(text);
           if (!isVague && !isPartial && !isCounted) continue;
           messages++;
           if (isVague) {

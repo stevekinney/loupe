@@ -639,22 +639,17 @@ export const probes: Probe[] = [
         await field.fill(`loupe draft ${index + 1}`);
         typed.set(index, await field.inputValue());
       }
-      /** What each field that was typed into holds now; null when it is gone. */
-      const readDrafts = async () => {
-        const total = await fields.count();
-        return Promise.all(
-          [...typed].map(async ([index, value]) => ({
-            value,
-            current:
-              index < total
-                ? await fields
-                    .nth(index)
-                    .inputValue({ timeout: 1000 })
-                    .catch(() => null)
-                : null,
-          })),
+      // Read all drafts at the same simulated instant. Re-resolving the
+      // locator handles a rebuilt form and preserves missing fields as null.
+      const readDrafts = () =>
+        fields.evaluateAll(
+          (nodes, drafts) =>
+            drafts.map(([index, value]) => ({
+              value,
+              current: (nodes[index] as HTMLInputElement | HTMLTextAreaElement | undefined)?.value ?? null,
+            })),
+          [...typed],
         );
-      };
       const dialogSelector = "[role=dialog],[role=alertdialog],dialog[open]";
       const extend =
         /extend|stay|keep|renew|refresh|prolong|resume|continue|more time|add time|still (here|working)/i;
@@ -672,12 +667,13 @@ export const probes: Probe[] = [
       const sessionEnd = async (): Promise<string | null> => {
         try {
           if (page.url() !== startUrl) return `the page moved to ${page.url()}`;
-          if (
-            typed.size > 0 &&
-            (await readDrafts()).some((entry) => entry.current !== entry.value)
-          )
+          const [drafts, text] = await Promise.all([
+            typed.size ? readDrafts() : [],
+            alreadyEnded ? "" : readText(),
+          ]);
+          if (drafts.some((entry) => entry.current !== entry.value))
             return "the draft field was cleared or removed";
-          if (!alreadyEnded && endedText.test(await readText()))
+          if (!alreadyEnded && endedText.test(text))
             return "the page now says the session has ended";
         } catch {
           return page.url() !== startUrl ? "the page navigated away" : null;
