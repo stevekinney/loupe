@@ -260,7 +260,8 @@ const probeList: Probe[] = [
             /** The right edge of the content that flows inside `element`, ignoring out-of-flow children such as badges and menus. */
             const contentRight = (element: HTMLElement) => {
               let max = -Infinity;
-              const visit = (node: Node, clipRight = Infinity) => {
+              const parentRight = element.getBoundingClientRect().left + element.clientLeft + element.clientWidth;
+              const visit = (node: Node, clipRight = Infinity, bleed = 0) => {
                 if (node.nodeType === Node.TEXT_NODE) {
                   if (!node.textContent?.trim()) return;
                   const range = document.createRange();
@@ -282,6 +283,19 @@ const probeList: Probe[] = [
                   return;
                 const rect = node.getBoundingClientRect();
                 const paddingLeft = parseFloat(style.paddingLeft), paddingRight = parseFloat(style.paddingRight);
+                const marginLeft = parseFloat(style.marginLeft), marginRight = parseFloat(style.marginRight);
+                const transparent = style.backgroundColor === "rgba(0, 0, 0, 0)" && style.backgroundImage === "none" && style.borderLeftStyle === "none" && style.borderRightStyle === "none" && style.boxShadow === "none";
+                const edgeBleed = transparent && marginLeft < 0 && Math.abs(marginLeft - marginRight) < 0.01 && rect.right <= parentRight - marginRight + 1 && rect.left >= element.getBoundingClientRect().left + marginLeft - 1;
+                if (edgeBleed) {
+                  for (const child of node.childNodes) visit(child, clipRight, -marginRight);
+                  return;
+                }
+                const insetBleed = bleed > 0 && rect.right <= parentRight + bleed + 1 &&
+                  (transparent && !node.matches('a,button,input,select,textarea,[role="button"]') || (paddingLeft >= bleed && paddingRight >= bleed));
+                if (insetBleed) {
+                  for (const child of node.childNodes) visit(child, clipRight, bleed);
+                  return;
+                }
                 const clips = style.display !== "inline" && style.display !== "contents" && style.overflowX !== "visible";
                 const compensated = node instanceof HTMLElement && clips &&
                   paddingRight > 0 && Math.abs(parseFloat(style.marginRight) + paddingRight) < 0.01 &&
@@ -298,7 +312,7 @@ const probeList: Probe[] = [
                 if (rect.width > 0) max = Math.max(max, Math.min(rect.right, clipRight));
                 // A child that clips or scrolls its own overflow contains it.
                 if (clips) return;
-                for (const child of node.childNodes) visit(child, clipRight);
+                for (const child of node.childNodes) visit(child, clipRight, bleed);
               };
               for (const child of element.childNodes) visit(child);
               return max;

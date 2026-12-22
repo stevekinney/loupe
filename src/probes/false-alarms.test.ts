@@ -64,6 +64,18 @@ async function runProbe(html: string, submitFirst: boolean, id = "UI-050", scope
 
 const insetList = (rows: string) => `<!doctype html><ul style="margin:0;padding:0;list-style:none">${rows}</ul>`;
 
+test("UI-001 measures text inside balanced edge-to-edge rows", async () => {
+  const list = (text: string, margin = "-16px") => `<section style="width:273px;margin:0 16px"><div style="margin-inline:${margin}"><ul style="padding:0;list-style:none;margin:0"><li><a href="#" style="display:block;padding-inline:16px">${text}</a></li></ul></div></section>`;
+  expect((await runProbe(list("Short label"), false, "UI-001")).status).toBe("pass");
+  expect((await runProbe(list("Unbreakable".repeat(30)), false, "UI-001")).status).toBe("fail");
+  expect((await runProbe(list("Short label", "-16px -24px"), false, "UI-001")).status).toBe("fail");
+});
+
+test("UI-038 identifies an accessibility-hidden status dot inside a link", async () => {
+  const dot = '<span aria-hidden="true" style="display:inline-block;width:8px;height:8px;border-radius:50%;background:white"></span>';
+  expect((await runProbe(`<main style="background:black"><a href="#">${dot} Ready</a></main>`, false, "UI-038")).status).toBe("pass");
+});
+
 test("UI-024 counts rendered text but excludes clipped and invisible ancestors", async () => {
   const base = Array.from({ length: 6 }, (_, index) => `<span style="font-size:${12 + index}px">Visible</span>`).join("");
   const hidden = '<span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);font-size:30px">Hidden</span>';
