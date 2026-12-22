@@ -798,6 +798,42 @@ const probeList: Probe[] = [
             return true;
           }
         };
+        // An ellipsis can be deliberate. Report a capped prefix only when
+        // relaxing its cap fits both parts in the unchanged choice control.
+        for (const button of buttons) {
+          if (!button.matches('[aria-haspopup="listbox"],[role="combobox"]')) continue;
+          for (const prefix of button.querySelectorAll<HTMLElement>(":scope *:first-child")) {
+            if (prefix.childElementCount || !prefix.textContent?.trim() || prefix.scrollWidth <= prefix.clientWidth + 1) continue;
+            const value = prefix.nextElementSibling;
+            const row = prefix.parentElement!;
+            if (!(value instanceof HTMLElement) || value.nextElementSibling || value.childElementCount ||
+                !value.textContent?.trim() || visuallyHidden(prefix) || visuallyHidden(value)) continue;
+            const style = getComputedStyle(prefix);
+            if (style.textOverflow !== "ellipsis" || !["hidden", "clip"].includes(style.overflowX) ||
+                !getComputedStyle(row).display.includes("flex") || style.maxInlineSize === "none") continue;
+            const box = button.getBoundingClientRect();
+            const line = row.getBoundingClientRect();
+            const fitsLine = (element: HTMLElement) => {
+              const part = element.getBoundingClientRect();
+              return part.width > 0 && part.height > 0 && part.top >= line.top - 1 && part.bottom <= line.bottom + 1 &&
+                part.left >= line.left - 1 && part.right <= line.right + 1;
+            };
+            if (!fitsLine(prefix) || !fitsLine(value)) continue;
+            const original = prefix.getAttribute("style");
+            try {
+              prefix.setAttribute("style", (original ?? "") + ";max-inline-size:none!important");
+              const after = button.getBoundingClientRect();
+              if (after.width <= box.width + 1 && after.height <= box.height + 1 &&
+                  fitsLine(prefix) && fitsLine(value) && prefix.scrollWidth <= prefix.clientWidth + 1 &&
+                  value.scrollWidth <= value.clientWidth + 1 && row.scrollWidth <= row.clientWidth + 1) {
+                findings.push({ element: name(button), message: "The label is truncated even though it and the selected value fit together." });
+              }
+            } finally {
+              if (original === null) prefix.removeAttribute("style");
+              else prefix.setAttribute("style", original);
+            }
+          }
+        }
         const wrapped = new Set(
           buttons.filter((button) =>
             checkNavigationLabel(button, "at the original text size"),

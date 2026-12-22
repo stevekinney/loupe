@@ -110,6 +110,24 @@ test("UI-012 compares first-line insets for hanging indentation", async () => {
   expect((await run(10)).status).toBe("fail");
 });
 
+test("UI-002 detects a label clipped while both parts of a choice fit", async () => {
+  await using page = await browser.newPage();
+  const probe = allProbes.find((candidate) => candidate.id === "UI-002")!;
+  const run = async (size: number, limit: string, value = "All") => {
+    await page.setContent(`<style>button{display:flex;width:${size}px;font:14px monospace;white-space:nowrap;gap:4px}
+      span{overflow:hidden;text-overflow:ellipsis}span:first-child{max-inline-size:${limit}}span+span{flex:1}</style>
+      <button aria-haspopup="listbox"><span>Started by:</span><span>${value}</span></button>`);
+    const before = await page.locator("button").innerHTML();
+    const result = await probe.run({ page, scope: page.locator("body"), mode: "fixture" });
+    expect(await page.locator("button").innerHTML()).toBe(before);
+    return result.status;
+  };
+  expect(await run(160, "50%")).toBe("fail");
+  expect(await run(160, "none")).toBe("pass");
+  expect(await run(100, "50%")).toBe("pass");
+  expect(await run(160, "50%", "Someone else entirely")).toBe("pass");
+});
+
 test("UI-002 distinguishes an ellipsis from a silently clipped label", async () => {
   await using page = await browser.newPage();
   const probe = allProbes.find((candidate) => candidate.id === "UI-002")!;
