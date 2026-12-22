@@ -165,14 +165,15 @@ export const probes: Probe[] = [
           // sibling switch. Accept that relationship only when the caption is
           // explicitly named by exactly one enabled, reachable button[role=switch]
           // with aria-checked. Nearby text or a shared click handler is not enough.
-          if (parent && element.id && ["presentation", "none"].includes(role) &&
-              !element.hasAttribute("tabindex") && element.innerText.trim() &&
+          const owners = parent && element.id && ["presentation", "none"].includes(role)
+            ? [...parent.children].filter((sibling) =>
+                sibling.getAttribute("aria-labelledby")?.split(/\s+/).includes(element.id),
+              )
+            : [];
+          if (owners.length === 1 && !element.hasAttribute("tabindex") && element.innerText.trim() &&
               !element.querySelector('button,input,select,textarea,a[href],[role],[tabindex]')) {
-            const owners = [...parent.children].filter((sibling) =>
-              sibling.getAttribute("aria-labelledby")?.split(/\s+/).includes(element.id),
-            );
             const owner = owners[0];
-            if (owners.length === 1 && owner instanceof HTMLButtonElement &&
+            if (owner instanceof HTMLButtonElement &&
                 owner.matches('button:enabled[role="switch"]:is([aria-checked="true"],[aria-checked="false"])') &&
                 owner.tabIndex >= 0 && owner.checkVisibility({ visibilityProperty: true, opacityProperty: true }) &&
                 !owner.closest('[inert],[hidden],[aria-disabled="true"],[aria-hidden="true"]') &&
@@ -216,7 +217,8 @@ export const probes: Probe[] = [
                 target.matches(':disabled,[tabindex^="-"]') ||
                 target.closest('[inert],[aria-disabled="true"],[aria-hidden="true"]') !== null,
             );
-            if (targets.length === 1 && allTargets.length === 1 && !hasDisabledNative && !hasDirectText) continue;
+            // A wrapper that names a sibling cannot also delegate to an unrelated child.
+            if (!owners.length && targets.length === 1 && allTargets.length === 1 && !hasDisabledNative && !hasDirectText) continue;
           }
           // A drop target can delegate browsing to its own keyboard-accessible file picker.
           if (role === "group" && element.querySelector('input[type="file"]:enabled')) {
