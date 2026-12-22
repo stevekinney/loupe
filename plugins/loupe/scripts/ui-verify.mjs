@@ -9592,20 +9592,28 @@ var probes4 = [
           return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
         };
         const shadowEdge = (element) => {
-          const pseudo = getComputedStyle(element, "::after");
-          if (pseudo.content === "none" || pseudo.content === "normal" || pseudo.display === "none" || pseudo.visibility !== "visible" || Number(pseudo.opacity) === 0 || !pseudo.boxShadow.includes("inset"))
-            return null;
-          if ([pseudo.left, pseudo.right, pseudo.top, pseudo.bottom].some((edge) => !Number.isFinite(parseFloat(edge)) || Math.abs(parseFloat(edge)) > 2))
-            return null;
-          const match = pseudo.boxShadow.match(/(?:rgba?|color|oklch|oklab|lab|lch|hsl|hwb)\([^)]*\)/i);
-          if (!match)
-            return null;
-          const lengths = pseudo.boxShadow.replace(match[0], "").match(/-?[\d.]+px/g)?.map(parseFloat) ?? [];
-          if (lengths.length < 4 || lengths[0] !== 0 || lengths[1] !== 0 || lengths[2] !== 0 || (lengths[3] ?? 0) < 1)
-            return null;
-          const ink = color(match[0]);
-          ink[3] = (ink[3] ?? 0) * Number(pseudo.opacity);
-          return ink[3] > 0 ? ink : null;
+          for (const layer of ["::after", "::before", null]) {
+            const style = getComputedStyle(element, layer);
+            if (!style.boxShadow.includes("inset"))
+              continue;
+            if (layer && (style.content === "none" || style.content === "normal" || style.display === "none" || style.visibility !== "visible" || Number(style.opacity) === 0 || style.position !== "absolute" || [style.left, style.right, style.top, style.bottom].some((edge) => !Number.isFinite(parseFloat(edge)) || Math.abs(parseFloat(edge)) > 2)))
+              continue;
+            for (const shadow of style.boxShadow.split(/,\s*(?![^(]*\))/)) {
+              if (!shadow.includes("inset"))
+                continue;
+              const match = shadow.match(/(?:rgba?|color|oklch|oklab|lab|lch|hsl|hwb)\([^)]*\)/i);
+              if (!match)
+                continue;
+              const lengths = shadow.replace(match[0], "").match(/-?[\d.]+px/g)?.map(parseFloat) ?? [];
+              if (lengths.length < 4 || lengths[0] !== 0 || lengths[1] !== 0 || lengths[2] !== 0 || (lengths[3] ?? 0) < 1)
+                continue;
+              const ink = color(match[0]);
+              ink[3] = (ink[3] ?? 0) * (layer ? Number(style.opacity) : 1);
+              if (ink[3] > 0)
+                return ink;
+            }
+          }
+          return null;
         };
         const hasEdge = (element) => {
           const style = getComputedStyle(element);

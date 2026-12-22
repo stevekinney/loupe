@@ -105,6 +105,11 @@ test("UI-300 reads modern colors and accepts a clear fill or border", async () =
   const wrapped = (edge: string) => `<section style="background:#0d131d"><div style="padding:10px"><div class="panel" style="position:relative;background:#0f1521"><div style="background:#0f1521"><pre style="margin:0;background:#0f1521">output</pre></div></div></div></section><style>.panel:after{content:'';position:absolute;inset:0;box-shadow:inset 0 0 0 1px ${edge}}</style>`;
   expect((await runProbe(wrapped("#111823"), false, "UI-300")).status).toBe("fail");
   expect((await runProbe(wrapped("white"), false, "UI-300")).status).toBe("pass");
+  const painted = (shadow: string) => panel("oklch(18% .02 250)", "transparent") + `<style>pre{box-shadow:${shadow}}</style>`;
+  expect((await runProbe(painted("inset 0 0 0 1px white"), false, "UI-300")).status).toBe("pass");
+  expect((await runProbe(painted("0 3px 4px black, inset 0 0 0 1px white"), false, "UI-300")).status).toBe("pass");
+  expect((await runProbe(painted("inset 0 1px 0 white"), false, "UI-300")).status).toBe("fail");
+  expect((await runProbe(wrapped("white").replace(":after", ":before"), false, "UI-300")).status).toBe("pass");
   for (const scope of ["pre", ".panel"]) {
     expect((await runProbe(wrapped("#111823"), false, "UI-300", scope)).status).toBe("fail");
     expect((await runProbe(wrapped("white"), false, "UI-300", scope)).status).toBe("pass");
