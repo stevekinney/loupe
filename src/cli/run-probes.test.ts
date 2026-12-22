@@ -247,6 +247,48 @@ describe("runProbes on a page that fills in after load", () => {
       await server.stop(true);
     }
   }, 20_000);
+
+  test("waits for a finite fetch while an event stream stays open", async () => {
+    const { watchRequests } = await import("../verify/page-ready");
+    let release!: () => void;
+    const delayed = new Promise<void>((resolve) => { release = resolve; });
+    const server = Bun.serve({
+      port: 0,
+      async fetch(request) {
+        const path = new URL(request.url).pathname;
+        if (path === "/events") return new Response(new ReadableStream({
+          start(controller) { controller.enqueue(new TextEncoder().encode(": connected\n\n")); },
+        }), { headers: { "content-type": "text/event-stream; charset=utf-8" } });
+        if (path === "/data") {
+          await delayed;
+          return new Response("Delivered");
+        }
+        return new Response(`<script>
+          fetch('/events');
+          fetch('/data').then(response => response.text()).then(text => document.body.textContent = text);
+        </script>`, { headers: { "content-type": "text/html" } });
+      },
+    });
+    const page = await browser.newPage();
+    const watch = watchRequests(page);
+    try {
+      const streamResponse = page.waitForResponse(response => response.url().endsWith("/events"));
+      await page.goto(`http://127.0.0.1:${server.port}/`);
+      await streamResponse;
+      let completed = false;
+      const settling = watch.settled().then(result => { completed = true; return result; });
+      await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+      expect(completed).toBe(false);
+      release();
+      expect(await settling).toBe(true);
+      expect(await page.locator("body").textContent()).toBe("Delivered");
+    } finally {
+      release();
+      watch.stop();
+      await page.close();
+      await server.stop(true);
+    }
+  }, 20_000);
 });
 
 let browser: Browser;

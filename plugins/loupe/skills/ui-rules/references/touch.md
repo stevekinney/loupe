@@ -37,7 +37,7 @@ Desktop assumptions that fall apart on a phone. Each rule names the defect, the 
 
 - **Why it fails**: Text under 16px in a field makes iOS Safari zoom in when it gets focus, and the page stays zoomed and cropped afterward.
 - **Fix**: Give form fields at least 16px text, so focusing one never zooms the page.
-- **Check** (Rendered measurement): In the rendered page, read the computed `font-size` of every visible `input` (excluding checkbox, radio, range, file, hidden, button types), `select` and `textarea`, at a mobile viewport such as 390x844 in a touch-enabled context with a coarse primary pointer.
+- **Check** (Rendered measurement): Measure the computed font size of every visible text field, select and textarea at 390x844 with a coarse pointer. Confirm touch emulation took effect and restore the original input mode.
 - **Passes when**: Computed `font-size` >= 16px for every such control (iOS Safari zooms on focus below 16px).
 - **Also**: stylelint: declaration-property-value-disallowed-list to ban small `font-size` on form controls
 

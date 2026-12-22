@@ -36,7 +36,9 @@ async function runProbe(html: string, id: string, url?: string) {
 test("UI-214 distinguishes focus padding from real navigation overflow", async () => {
   const padded = `<header><div style="padding-bottom:6px;margin-bottom:-6px"><a href="#">Home</a></div></header>`;
   expect((await runProbe(padded, "UI-214")).status).toBe("pass");
-  const clipped = `<header style="height:48px;overflow:hidden"><nav style="height:80px"><a href="#">Home</a><a href="#">Settings</a></nav></header>`;
+  const emptyTail = `<header style="height:48px;overflow:hidden"><nav style="height:80px"><a href="#">Home</a><a href="#">Settings</a></nav></header>`;
+  expect((await runProbe(emptyTail, "UI-214")).status).toBe("pass");
+  const clipped = emptyTail.replace("height:80px", "height:80px;display:flex;align-items:flex-end");
   expect((await runProbe(clipped, "UI-214")).status).toBe("fail");
 });
 
@@ -45,6 +47,19 @@ test("UI-223 allows a horizontal scroller with clipped vertical overflow but cat
   expect((await runProbe(horizontal, "UI-223")).status).not.toBe("fail");
   const hidden = `<div style="width:140px;height:48px;overflow-x:hidden;overflow-y:visible;white-space:nowrap"><span >A clipped row</span></div>`;
   expect((await runProbe(hidden, "UI-223")).status).toBe("fail");
+});
+
+test("UI-220 measures text retained across inserted navigation and repeated instructions", async () => {
+  const insert = (hide: string) => `<style>
+    @media(max-width:500px){nav{display:none}}
+    @media(min-width:501px){.mobile{display:none}${hide}}
+    </style><main><h1>Review invoice and approve payment</h1><button class="mobile">Back</button>
+    <nav>Home Projects Support Organization Billing</nav>
+    <p>Confirm each payment method</p><p class="repeat">Confirm each payment method</p></main>`;
+  expect((await runProbe(insert(""), "UI-220")).status).toBe("pass");
+  for (const hidden of ["display:none", "opacity:0", "clip-path:inset(50%)", "height:0;overflow:hidden"]) {
+    expect((await runProbe(insert(".repeat{" + hidden + "}"), "UI-220")).status).toBe("fail");
+  }
 });
 
 test("UI-220 keeps landscape-only content and a temporary returning field, but catches a lost edit", async () => {

@@ -798,9 +798,11 @@ export const probes: Probe[] = [
         const all = Array.from(
           root.querySelectorAll<HTMLElement>(interactive),
         ).filter((element) => element.checkVisibility());
-        const deletes = all.filter((element) =>
-          /delete|remove/i.test(nameOf(element)),
-        );
+        const deletes = all.filter((element) => {
+          if (element.matches('[role="radio"], [role="checkbox"], [role="switch"], [role="option"]')) return false;
+          const name = nameOf(element);
+          return /delete|remove/i.test(name);
+        });
         const findings: { message: string; element: string }[] = [];
         for (const target of deletes) {
           const rect = target.getBoundingClientRect();

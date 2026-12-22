@@ -25,8 +25,20 @@ test("repository rules apply in a nested folder and never escape a nested checko
   }
 });
 
+test("a numeric block overrides the declared hierarchy budget without discarding other rules", () => {
+  const declaration = "## Values\n- UI-024, type hierarchy: at most 11 distinct font-size and font-weight pairs on a page, not 6.\n";
+  expect(parseProjectRules(declaration + block(rules))).toEqual(rules);
+  expect(parseProjectRules(declaration + block({ "UI-022": rules["UI-022"] }))).toEqual({
+    ...rules, "UI-024": { maximumPairs: 11 },
+  });
+  expect(() => parseProjectRules(declaration + block({ "UI-024": { maximumPairs: 0 } }))).toThrow();
+});
+
 test("prose cannot waive a probe, and unsupported or ambiguous values stop measurement", () => {
   expect(parseProjectRules("UI-024 accepted debt, cap 60")).toEqual({});
+  const example = ["````markdown", block(rules), "````"].join("\n");
+  expect(parseProjectRules(example)).toEqual({});
+  expect(parseProjectRules(example + "\n" + block(rules))).toEqual(rules);
   for (const value of [
     { "UI-125": { minimum: 12 } },
     { "UI-024": { maximumPairs: 6.5 } },

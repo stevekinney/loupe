@@ -81,7 +81,7 @@ These cards say what must be true of the result. They don't teach how to build a
 
 ## The override file
 
-Both command-line tools read one optional fenced `loupe` block in `ui.rules.md`. Use JSON for the numeric type scale and explain the choices in prose. Other fields, unsupported rules and invalid ranges stop the run. Prose and accepted debt never silence a measurement. Without the block, the catalog defaults apply.
+Both command-line tools read one optional fenced `loupe` block in `ui.rules.md`. Use JSON for the numeric type scale and explain the choices in prose. Other fields, unsupported rules and invalid ranges stop the run. A single UI-024 declaration in the exact Values format below also sets the type hierarchy budget. The JSON value takes precedence when both are present. Examples in code fences, accepted debt and other prose cannot change a measurement. Undeclared values use the catalog defaults.
 
 ```loupe
 {
@@ -102,6 +102,7 @@ A project that wants different taste values or has accepted debt adds `ui.rules.
 - Body text: 16px, line height 1.5
 - Radii: 4px controls, 8px cards
 - Casing: sentence case for buttons and headings
+- UI-024, type hierarchy: at most 11 distinct font-size and font-weight pairs on a page, not 6.
 
 ## Accepted debt
 

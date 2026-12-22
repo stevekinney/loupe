@@ -95,7 +95,7 @@ test("UI-037 does not count semantic state colors or labeled swatches", async ()
 test("UI-038 ignores swatches and dots but catches a bright widget surface", async () => {
   const marks = `<span aria-hidden="true" style="display:inline-block;width:6px;height:6px;background:#fff;border-radius:99px"></span>
     <span aria-label="Blue swatch" style="display:inline-block;width:20px;height:20px;border-radius:50%;background:#fff"></span>
-    <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#fff"></span>`;
+    <span role="presentation" style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#fff"></span>`;
   expect(
     (await runProbe(`<main style="background:#15181f">${marks}</main>`, "UI-038")).status,
   ).toBe("pass");
@@ -147,6 +147,16 @@ test("UI-037 treats opaque and translucent states of one pigment consistently", 
     .map(color => `<button style="background:${color}">Action</button>`).join("");
   expect((await runProbe(buttons, "UI-037")).status).toBe("pass");
   expect((await runProbe(buttons + '<button style="background:green">Save</button>', "UI-037")).status).toBe("fail");
+});
+
+test("UI-038 recognizes labelled color samples and status marks inside a focusable log", async () => {
+  const frame = (content: string) => `<main style="background:black" tabindex="0">${content}</main>`;
+  const dot = '<span aria-hidden="true" style="display:inline-block;width:6px;height:6px;border-radius:50%;background:white"></span>';
+  const status = '<div role="status" aria-label="Working">' + dot.repeat(3) + '</div>';
+  const artwork = '<span role="img" aria-label="Border on white" style="display:block;padding:6px;background:white"><span style="display:block;height:20px;border:1px solid red"></span></span>';
+  expect((await runProbe(frame(status + artwork), "UI-038")).status).toBe("pass");
+  expect((await runProbe(frame(artwork.replace('role="img"', 'role="button"')), "UI-038")).status).toBe("fail");
+  expect((await runProbe(frame(artwork.replace("<span style", "<span tabindex='0' style")), "UI-038")).status).toBe("fail");
 });
 
 test("UI-038 distinguishes labeled artwork and theme inversions from a stuck white panel", async () => {

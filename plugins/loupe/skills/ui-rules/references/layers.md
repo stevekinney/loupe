@@ -20,8 +20,8 @@ Stacking, sticking, and scrolling that behave differently from what anyone inten
 
 - **Why it fails**: When the list grows long enough to scroll, the scrollbar appears and narrows the content, so everything jumps left by its width.
 - **Fix**: Reserve the space up front with scrollbar-gutter: stable.
-- **Check** (Rendered measurement): Launch Chromium with ignoreDefaultArgs: ['--hide-scrollbars'] so classic scrollbars take space, load a list short enough not to scroll, and record documentElement.clientWidth and the left and width of the main content rect. Then add rows until the page scrolls and record them again.
-- **Passes when**: documentElement.clientWidth and the main content's bounding rect left and width differ by <= 0.5px between the non-scrolling and scrolling states; getComputedStyle(document.documentElement).scrollbarGutter should begin with 'stable' as a pre-filter.
+- **Check** (Rendered measurement): Use Chromium with classic scrollbars. Compare the content bounds with and without the bar. When the viewport cannot scroll, measure the application’s scrolling containers instead.
+- **Passes when**: Content left and width must stay within 0.5px between states. A permanent bar or stable scrollbar gutter reserves the space.
 - **Also**: Static pre-filter: grep for `scrollbar-gutter` on html or :root
 
 ### UI-227 A sticky header that stopped sticking

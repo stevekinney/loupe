@@ -1,4 +1,5 @@
 import type { Finding, Probe, ProbeResult } from "../types";
+import { waitForQuietDom } from "../../verify/page-ready";
 import { rememberScroll, resizeAndFinish } from "../page-state";
 import {
   installOpenCheck,
@@ -496,58 +497,53 @@ export const probes: Probe[] = [
               !(bar.offsetWidth <= 1 && bar.offsetHeight <= 1 && getComputedStyle(bar).overflow === "hidden") &&
               (bar.textContent ?? "").trim().length > 0,
           );
-          // The height CSS declares for an element, read from inline style and same-origin rules (the last match wins).
           const declaredHeight = (element: HTMLElement) => {
             let declared = element.style.height;
             const visit = (rules: CSSRuleList) => {
               for (const rule of Array.from(rules)) {
                 if (rule instanceof CSSStyleRule) {
                   try {
-                    if (element.matches(rule.selectorText) && rule.style.height)
-                      declared = rule.style.height;
-                  } catch {
-                    // An unparseable selector cannot match.
-                  }
-                } else if (
-                  rule instanceof CSSMediaRule
-                    ? matchMedia(rule.conditionText).matches
-                    : "cssRules" in rule
-                ) {
+                    if (element.matches(rule.selectorText) && rule.style.height) declared = rule.style.height;
+                  } catch { /* An invalid selector cannot match. */ }
+                } else if (rule instanceof CSSMediaRule ? matchMedia(rule.conditionText).matches : "cssRules" in rule) {
                   visit((rule as CSSGroupingRule).cssRules);
                 }
               }
             };
             for (const sheet of Array.from(document.styleSheets)) {
-              try {
-                visit(sheet.cssRules);
-              } catch {
-                // A cross-origin stylesheet cannot be read.
-              }
+              try { visit(sheet.cssRules); } catch { /* Cross-origin rules are unavailable. */ }
             }
             return element.style.height || declared;
           };
           const findings: { message: string; element: string }[] = [];
+          // Both the bar and nested scrollports can inherit a transform.
+          // Text and controls already report their painted coordinates.
+          const clientBounds = (element: HTMLElement, rect = element.getBoundingClientRect()) => {
+            const scaleX = element.offsetWidth ? rect.width / element.offsetWidth : 1;
+            const scaleY = element.offsetHeight ? rect.height / element.offsetHeight : 1;
+            const left = rect.left + element.clientLeft * scaleX;
+            const top = rect.top + element.clientTop * scaleY;
+            return { left, top, right: left + element.clientWidth * scaleX, bottom: top + element.clientHeight * scaleY };
+          };
           for (const bar of bars) {
             const name = `${bar.tagName.toLowerCase()}${bar.id ? `#${bar.id}` : ""}`;
             const rect = bar.getBoundingClientRect();
             const style = getComputedStyle(bar);
-            // A bar that scrolls on purpose (a tall sidebar nav) keeps every item reachable, so it is not clipping.
-            const scrolls =
-              /auto|scroll/.test(style.overflowY) ||
-              /auto|scroll/.test(style.overflowX);
-            // scrollHeight also counts absolutely positioned menus that overflow the bar by design, so for a bar
-            // that does not clip, the in-flow descendants below decide instead.
-            const clipsY = /hidden|clip/.test(style.overflowY);
-            if (clipsY && bar.scrollHeight > bar.clientHeight + 1) {
-              findings.push({
-                message: `scrollHeight ${bar.scrollHeight} > clientHeight ${bar.clientHeight} + 1 at 640px wide`,
-                element: name,
-              });
-            }
-            for (const child of Array.from(
-              bar.querySelectorAll<HTMLElement>("*"),
-            )) {
-              if (scrolls) break;
+            // Scrolling on one axis does not make content clipped on the other axis reachable.
+            const scrollsX = /auto|scroll/.test(style.overflowX);
+            const scrollsY = /auto|scroll/.test(style.overflowY);
+            const fixedScrollY = scrollsY && /^[\d.]+px$/.test(declaredHeight(bar));
+            // Empty padding can overflow without hiding anything. Measure in-flow text and controls instead.
+            const clipsY = fixedScrollY || /hidden|clip/.test(style.overflowY);
+            // With visible horizontal overflow the limit is the viewport, not
+            // the bar's own width. A wider title can still be fully readable.
+            const clipsX = /hidden|clip/.test(style.overflowX);
+            const bounds = clientBounds(bar, rect);
+            const left = clipsX ? bounds.left : 0;
+            const right = clipsX ? bounds.right : document.documentElement.clientWidth;
+            const top = clipsY ? bounds.top : rect.top;
+            const bottom = clipsY ? bounds.bottom : rect.bottom;
+            for (const child of [bar, ...bar.querySelectorAll<HTMLElement>("*")]) {
               if (!child.checkVisibility({ visibilityProperty: true }))
                 continue;
               // Menus, tooltips and visually hidden text are taken out of flow on purpose.
@@ -561,49 +557,47 @@ export const probes: Probe[] = [
                   floating = true;
               }
               if (floating) continue;
-              const box = child.getBoundingClientRect();
-              if (box.width === 0 || box.height === 0) continue;
-              // Focus room given back as a negative margin is outside layout. Only
-              // discount transparent padding. Descendants are checked independently.
-              const css = getComputedStyle(child);
-              const room = css.backgroundColor === "rgba(0, 0, 0, 0)" && css.backgroundImage === "none" &&
-                css.boxShadow === "none" && !parseFloat(css.borderBottomWidth)
-                ? Math.min(parseFloat(css.paddingBottom), Math.max(0, -parseFloat(css.marginBottom))) : 0;
-              if (box.bottom - room > rect.bottom + 1) {
+              const boxes: DOMRect[] = [];
+              const addBox = (box: DOMRect, control: boolean) => {
+                let { left, right, top, bottom } = box;
+                // Text ranges include unpainted ellipsis tails. For controls,
+                // only an actual scrolling ancestor can reveal an offscreen box.
+                const clips = (overflow: string) => control
+                  ? overflow === "scroll" || overflow === "auto"
+                  : overflow !== "visible";
+                for (let inner: HTMLElement | null = control ? child.parentElement : child; inner && inner !== bar; inner = inner.parentElement) {
+                  const css = getComputedStyle(inner);
+                  if (css.display === "contents" || css.display === "inline") continue;
+                  const frame = clientBounds(inner);
+                  if (clips(css.overflowX)) {
+                    left = Math.max(left, frame.left);
+                    right = Math.min(right, frame.right);
+                  }
+                  if (clips(css.overflowY)) {
+                    top = Math.max(top, frame.top);
+                    bottom = Math.min(bottom, frame.bottom);
+                  }
+                }
+                if (right > left && bottom > top)
+                  boxes.push(new DOMRect(left, top, right - left, bottom - top));
+              };
+              for (const node of child.childNodes) {
+                if (node.nodeType !== Node.TEXT_NODE || !node.textContent?.trim()) continue;
+                const range = document.createRange();
+                range.selectNodeContents(node);
+                for (const text of range.getClientRects()) addBox(text, false);
+              }
+              if (child.matches('button, input, select, textarea, img, svg, canvas, video, [role="button"]'))
+                addBox(child.getBoundingClientRect(), true);
+              if (boxes.some(box => ((!scrollsY || fixedScrollY) && (box.bottom > bottom + 1 ||
+                (clipsY && box.top < top - 1))) ||
+                (!scrollsX && (box.left < left - 1 || box.right > right + 1)))) {
                 findings.push({
-                  message: `descendant bottom ${Math.round(box.bottom)} > bar bottom ${Math.round(rect.bottom)} + 1`,
+                  message: "Text or a control extends beyond the bar at 640px wide",
                   element: `${name} > ${child.tagName.toLowerCase()}`,
                 });
                 break;
               }
-            }
-            const height = declaredHeight(bar);
-            const clips =
-              /hidden|clip/.test(style.overflowY) ||
-              /hidden|clip/.test(style.overflowX);
-            if (clips && /^[\d.]+px$/.test(height)) {
-              findings.push({
-                message: `bar with text has a fixed CSS height of ${height} and overflow ${style.overflowY}`,
-                element: name,
-              });
-            }
-            // A fixed pixel height that makes the bar scroll vertically hides its overflowing items behind a scrollbar:
-            // the same defect as clipping them. A bar with no fixed CSS height (a tall sidebar) is left alone.
-            if (
-              /auto|scroll/.test(style.overflowY) &&
-              /^[\d.]+px$/.test(height) &&
-              bar.scrollHeight > bar.clientHeight + 1
-            ) {
-              findings.push({
-                message: `scrollHeight ${bar.scrollHeight} > clientHeight ${bar.clientHeight} + 1 in a bar with a fixed CSS height of ${height} and overflow ${style.overflowY}`,
-                element: name,
-              });
-            }
-            if (clips && !scrolls && bar.scrollWidth > bar.clientWidth + 1) {
-              findings.push({
-                message: `scrollWidth ${bar.scrollWidth} > clientWidth ${bar.clientWidth} + 1 with overflow ${style.overflowX}`,
-                element: name,
-              });
             }
           }
           return { findings, count: bars.length };
@@ -1135,6 +1129,34 @@ export const probes: Probe[] = [
           );
           const rect = main?.getBoundingClientRect();
           const text = (root as HTMLElement).innerText ?? "";
+          // innerText joins labels on either side of an inline field when
+          // reflow removes their whitespace. Preserve text-node boundaries.
+          const rendered: string[] = [];
+          const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+          const range = document.createRange();
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            const value = node.textContent?.trim();
+            const parent = node.parentElement;
+            if (!value || !parent || getComputedStyle(parent).visibility !== "visible") continue;
+            // Text in a display:contents node paints through its nearest box.
+            let box: HTMLElement | null = parent;
+            while (box && getComputedStyle(box).display === "contents") box = box.parentElement;
+            if (!box?.checkVisibility({ opacityProperty: true })) continue;
+            let hidden = false;
+            for (let ancestor: HTMLElement | null = box; ancestor; ancestor = ancestor.parentElement) {
+              const style = getComputedStyle(ancestor);
+              if (/^inset\((50|100)%\)$/.test(style.clipPath) ||
+                  (/^(hidden|clip)$/.test(style.overflowY) && !ancestor.clientHeight && style.display !== "inline") ||
+                  (/^(hidden|clip)$/.test(style.overflowX) && !ancestor.clientWidth && style.display !== "inline")) {
+                hidden = true;
+                break;
+              }
+            }
+            if (hidden) continue;
+            range.selectNodeContents(node);
+            if ([...range.getClientRects()].some(rect => rect.width > 0 && rect.height > 0)) rendered.push(value);
+          }
+          const content = rendered.join(" ").replace(/\s+/g, " ");
           // A fixed full-screen panel can leave its main landmark with no flow height.
           // Only count it when a visible, enabled control inside can actually be reached.
           const fixedStage =
@@ -1183,7 +1205,8 @@ export const probes: Probe[] = [
             mainHeight: rect?.height ?? 0,
             fixedStage,
             text,
-            length: text.replace(/\s+/g, " ").trim().length,
+            content,
+            length: content.length,
           };
         });
       };
@@ -1273,11 +1296,23 @@ export const probes: Probe[] = [
             element: "body",
           });
         if (portrait.length > 0) {
-          const drop =
-            (portrait.length - landscape.length) / portrait.length;
-          if (drop > 0.1)
+          // Layout can reorder fields, shorten labels or add whole navigation
+          // sections. Count each retained word once so new text cannot mask a
+          // removed instruction or a repeated line. Draft identity is separate.
+          const words = (text: string) => text.trim().toLowerCase().split(/\s+/);
+          const remaining = new Map<string, number>();
+          for (const word of words(landscape.content))
+            remaining.set(word, (remaining.get(word) ?? 0) + 1);
+          let missing = 0;
+          for (const word of words(portrait.content)) {
+            const count = remaining.get(word) ?? 0;
+            if (count) remaining.set(word, count - 1);
+            else missing += word.length + 1;
+          }
+          const loss = Math.min(missing, portrait.length) / portrait.length;
+          if (loss > 0.1)
             findings.push({
-              message: `landscape text length ${landscape.length} fell from portrait ${portrait.length} by ${(drop * 100).toFixed(0)}% (limit 10%)`,
+              message: `landscape does not retain ${(loss * 100).toFixed(0)}% of portrait text (limit 10%)`,
               element: "body",
             });
         }
@@ -1560,6 +1595,48 @@ export const probes: Probe[] = [
               element.scrollHeight - element.clientHeight > read.before.y + 1;
             const grewX =
               element.scrollWidth - element.clientWidth > read.before.x + 1;
+            // A newly truncated navigation label that leaves only an initial is no longer distinguishable.
+            // A title already truncated at the original size is an intentional ellipsis, not this regression.
+            if (computed.textOverflow === "ellipsis" && read.before.x <= 1 &&
+              element.scrollWidth > element.clientWidth + 1 &&
+              element.closest('nav, [role="navigation"]') &&
+              element.closest('a[href], button, [role="link"], [role="button"], [role="tab"]')) {
+              const box = element.getBoundingClientRect();
+              const canvas = document.createElement("canvas");
+              const context = canvas.getContext("2d");
+              if (context) {
+                // Variant settings can make the shorthand empty. Canvas would then
+                // silently measure the ellipsis at its default 10px.
+                context.font = computed.font ||
+                  `${computed.fontStyle} ${computed.fontWeight} ${computed.fontSize} ${computed.fontFamily}`;
+                const scale = element.offsetWidth ? box.width / element.offsetWidth : 1;
+                const ellipsis = context.measureText("…").width * scale;
+                const left = box.left + (parseFloat(computed.borderLeftWidth) + parseFloat(computed.paddingLeft)) * scale;
+                const right = box.right - (parseFloat(computed.borderRightWidth) + parseFloat(computed.paddingRight)) * scale;
+                const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+                const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+                let visible = 0;
+                for (let node = walker.nextNode(); node && visible < 2; node = walker.nextNode()) {
+                  const text = node as Text;
+                  for (const { index, segment } of graphemes.segment(text.data)) {
+                    if (visible >= 2) break;
+                    if (!segment.trim()) continue;
+                    const range = document.createRange();
+                    range.setStart(text, index);
+                    range.setEnd(text, index + segment.length);
+                    const character = range.getBoundingClientRect();
+                    if (!character.width || !character.height) continue;
+                    if (computed.direction === "rtl"
+                      ? character.left >= left + ellipsis && character.right <= right
+                      : character.left >= left && character.right <= right - ellipsis) visible++;
+                  }
+                }
+                if (visible < 2) findings.push({
+                  message: "Navigation label is reduced to at most one visible character at 2x text size",
+                  element: name,
+                });
+              }
+            }
             if (
               element.scrollHeight > element.clientHeight + 1 &&
               (clipsY || fixedHeight) &&
@@ -1686,6 +1763,8 @@ export const probes: Probe[] = [
       try {
         const before = await read("before");
         await page.emulateMedia({ reducedMotion: "reduce" });
+        if (!(await waitForQuietDom(page)))
+          return { status: "not-verified", reason: "The page kept changing after reduced motion was enabled." };
         const after = await read("after");
         if (before.seen === 0)
           return {

@@ -610,12 +610,26 @@ export const probes: Probe[] = [
         "The budget is per page (at most 6 distinct size and weight pairs). The defect stage is a single card that holds only 5 pairs, under the budget, so a stage-sized scope cannot exceed it.",
     },
     async run({ scope, projectRules }) {
-      const maximum = projectRules?.["UI-024"]?.maximumPairs ?? 6;
+      const typeHierarchyLimit = projectRules?.["UI-024"]?.maximumPairs;
       const out = await scope.evaluate((root) => {
-        const shown = (element: Element) =>
-          getComputedStyle(element).visibility !== "hidden" &&
-          (getComputedStyle(element).display === "contents" ||
-            element.getClientRects().length > 0);
+        const shown = (element: Element) => {
+          const own = getComputedStyle(element);
+          if (own.visibility !== "visible" ||
+             (own.display !== "contents" && !element.getClientRects().length)) return false;
+          // Count the whole scrollable page. Only ignore content that is
+          // intentionally invisible, including clipped screen reader labels.
+          for (let node: Element | null = element; node; node = node.parentElement) {
+            const style = getComputedStyle(node);
+            if (style.display === "contents") continue;
+            if (Number(style.opacity) === 0) return false;
+            if (/^inset\((50|100)%\)$/.test(style.clipPath)) return false;
+            if (/absolute|fixed/.test(style.position) && style.clip.startsWith("rect(")) {
+              const [top, right, bottom, left] = style.clip.slice(5,-1).split(/[\s,]+/).map(parseFloat);
+              if (top === bottom || left === right) return false;
+            }
+          }
+          return true;
+        };
         const shell = new Set<string>();
         const content = new Set<string>();
         for (const element of [root, ...root.querySelectorAll("*")]) {
@@ -634,7 +648,13 @@ export const probes: Probe[] = [
           }
           if (clipped) continue;
           const chrome = element.closest('header, nav, footer, [role=banner], [role=navigation], [role=contentinfo]');
-          const nested = chrome?.closest('main, article, section, aside, dialog, [role=main], [role=region], [role=dialog]');
+          // A site's navigation can be in its own sidebar beside main. A
+          // navigation landmark inside an article or the page is still content.
+          const sidebar = chrome?.closest("aside");
+          const main = sidebar?.parentElement?.querySelector('main, [role=main]');
+          const shellNavigation = main && !sidebar?.contains(main) && chrome?.matches('nav, [role=navigation]');
+          const nested = chrome?.closest('main, article, section, dialog, [role=main], [role=region], [role=dialog]') ||
+            (sidebar && !shellNavigation);
           const pairs = chrome && !nested ? shell : content;
           pairs.add(`${style.fontSize} / ${style.fontWeight}`);
         }
@@ -648,19 +668,22 @@ export const probes: Probe[] = [
           status: "not-applicable",
           reason: "No visible text in scope.",
         };
-      const offenders = out.filter((region) => region.pairs.length > maximum);
+      const limit = typeHierarchyLimit ?? 6;
+      const offenders = out.filter((region) => region.pairs.length > limit);
+      const measured = out.map((region) => `${region.name}: ${region.pairs.length} distinct font-size/weight pairs`).join("; ");
+      const source = typeHierarchyLimit === undefined ? "" : " (ui.rules.md)";
       return offenders.length > 0
         ? {
             status: "fail",
             findings: [
               {
-                message: offenders
-                  .map((region) => `${region.name}: ${region.pairs.length} distinct font-size/weight pairs > ${maximum} (${region.pairs.join(", ")})`)
+                message: (typeHierarchyLimit === undefined ? "" : `${measured}; limit ${limit}${source}; `) + offenders
+                  .map((region) => `${region.name}: ${region.pairs.length} distinct font-size/weight pairs > ${limit}${source} (${region.pairs.join(", ")})`)
                   .join("; "),
               },
             ],
           }
-        : { status: "pass" };
+        : typeHierarchyLimit === undefined ? { status: "pass" } : { status: "pass", note: `${measured}; limit ${limit}${source}` };
     },
   },
   {

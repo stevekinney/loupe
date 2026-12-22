@@ -623,6 +623,82 @@ export const probes: Probe[] = [
           getComputedStyle(root).overflowY !== "visible"
             ? getComputedStyle(root).overflowY
             : getComputedStyle(document.body).overflowY;
+        const ancestors: HTMLElement[] = [];
+        for (let ancestor = main.parentElement; ancestor && ancestor !== root; ancestor = ancestor.parentElement) ancestors.push(ancestor);
+        const lockedShell = root.scrollHeight <= root.clientHeight + 1 && ancestors.some((ancestor) => ["hidden", "clip"].includes(getComputedStyle(ancestor).overflowY) && ancestor.getBoundingClientRect().height > 0);
+        if (viewportOverflow === "hidden" || viewportOverflow === "clip" || lockedShell) {
+          const containers = [main, ...main.querySelectorAll<HTMLElement>("*"), ...ancestors].filter((element) => {
+            const overflow = getComputedStyle(element).overflowY;
+            return element.checkVisibility() && (overflow === "scroll" || overflow === "auto");
+          });
+          if (!containers.length) return { kind: "no-scroll" as const };
+          let result: { kind: "measured"; gutter: string; quiet: { clientWidth: number; left: number; width: number }; scrolling: { clientWidth: number; left: number; width: number }; barWidth: number } | undefined;
+          let reserved = false;
+          let unreadable = false;
+          for (const container of containers) {
+            const style = getComputedStyle(container);
+            if (style.overflowY === "scroll" || style.scrollbarGutter.startsWith("stable")) { reserved = true; continue; }
+            // A short auto container may grow with its contents, or remain
+            // constrained and acquire a bar. Test that distinction in one
+            // synchronous layout, then remove the temporary content.
+            if (container.scrollHeight <= container.clientHeight) {
+              const height = container.clientHeight;
+              const growth = document.createElement("div");
+              const horizontal = style.display === "flex" && style.flexDirection.startsWith("row") && style.flexWrap === "nowrap";
+              const sample = container.firstElementChild;
+              if (horizontal && !sample) { unreadable = true; continue; }
+              const sampleBox = sample?.getBoundingClientRect();
+              growth.style.cssText = horizontal && sampleBox
+                ? `display:block;visibility:hidden;pointer-events:none;width:${sampleBox.width}px;height:${sampleBox.height}px;flex:${getComputedStyle(sample!).flex}`
+                : `display:block;visibility:hidden;pointer-events:none;width:1px;height:${height + 1}px;min-height:${height + 1}px;flex:0 0 auto`;
+              container.append(growth);
+              let constrained: boolean;
+              try { constrained = Math.abs(container.clientHeight - height) <= 1 && container.scrollHeight > container.clientHeight; }
+              finally { growth.remove(); }
+              if (!constrained) continue;
+            }
+            const content: (Element | Range)[] = [];
+            const walker = document.createTreeWalker(container, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+            for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+              if (node instanceof Element) {
+                if (!node.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+                const rect = node.getBoundingClientRect();
+                if (rect.width > 0 && rect.height > 0) content.push(node);
+              } else if (node.textContent?.trim() && node.parentElement?.checkVisibility({ visibilityProperty: true, opacityProperty: true })) {
+                const range = document.createRange();
+                range.selectNodeContents(node);
+                if (range.getBoundingClientRect().width > 0) content.push(range);
+              }
+            }
+            if (!content.length) { unreadable = true; continue; }
+            const previous = container.style.getPropertyValue("overflow-y");
+            const priority = container.style.getPropertyPriority("overflow-y");
+            const scrollTop = container.scrollTop;
+            const measure = () => content.map((item) => {
+              const rect = item.getBoundingClientRect();
+              return { clientWidth: container.clientWidth, left: rect.left, width: rect.width };
+            });
+            try {
+              container.style.setProperty("overflow-y", "hidden", "important");
+              await frame();
+              const quiet = measure();
+              container.style.setProperty("overflow-y", "scroll", "important");
+              await frame();
+              const scrolling = measure();
+              const index = quiet.findIndex((rect, index) => Math.abs(rect.left - scrolling[index]!.left) > 0.5 || Math.abs(rect.width - scrolling[index]!.width) > 0.5);
+              const chosen = index < 0 ? 0 : index;
+              const current = { kind: "measured" as const, gutter: style.scrollbarGutter, quiet: quiet[chosen]!, scrolling: scrolling[chosen]!, barWidth: quiet[chosen]!.clientWidth - scrolling[chosen]!.clientWidth };
+              if (index >= 0) return current;
+              if (!result || current.barWidth === 0) result = current;
+            } finally {
+              if (previous) container.style.setProperty("overflow-y", previous, priority);
+              else container.style.removeProperty("overflow-y");
+              container.scrollTop = scrollTop;
+            }
+          }
+          if (unreadable) return { kind: "unreadable" as const };
+          return result ?? (reserved ? { kind: "reserved" as const, gutter } : { kind: "no-scroll" as const });
+        }
         if (viewportOverflow === "scroll") {
           return { kind: "reserved" as const, gutter };
         }
@@ -676,6 +752,8 @@ export const probes: Probe[] = [
           reason: "No main content element found.",
         };
       }
+      if (out.kind === "no-scroll") return { status: "not-applicable", reason: "The viewport is locked and main has no active scroll container." };
+      if (out.kind === "unreadable") return { status: "not-verified", reason: "Cannot establish a scrollbar shift for every scroll container." };
       if (out.kind === "reserved" || out.gutter.startsWith("stable"))
         return { status: "pass" };
       if (out.barWidth === 0) {

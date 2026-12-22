@@ -285,16 +285,30 @@ const probeList: Probe[] = [
               const color = shadow.match(/(?:rgba?|hsla?|color|oklch|lab|lch)\([^)]*\)|transparent/)?.[0];
               return !color || ink(color);
             });
+            const paintedScale = (element: Element, box: DOMRect) =>
+              element instanceof HTMLElement && element.offsetWidth ? box.width / element.offsetWidth : 1;
+            const clientRight = (element: Element, box = element.getBoundingClientRect()) =>
+              box.left + (element.clientLeft + element.clientWidth) * paintedScale(element, box);
             /** The right edge of the content that flows inside `element`, ignoring out-of-flow children such as badges and menus. */
             const contentRight = (element: HTMLElement) => {
               let max = -Infinity;
-              const visit = (node: Node) => {
+              const parentRight = clientRight(element);
+              let scrollportRight = window.innerWidth;
+              for (let ancestor: Element | null = element.parentElement; ancestor; ancestor = ancestor.parentElement) {
+                const style = getComputedStyle(ancestor);
+                if (style.display === "inline" || style.display === "contents") continue;
+                if (["hidden", "clip", "auto", "scroll"].includes(style.overflowX)) {
+                  const box = ancestor.getBoundingClientRect();
+                  scrollportRight = Math.min(scrollportRight, clientRight(ancestor, box));
+                }
+              }
+              const visit = (node: Node, clipRight = Infinity, bleed = 0) => {
                 if (node.nodeType === Node.TEXT_NODE) {
                   if (!node.textContent?.trim()) return;
                   const range = document.createRange();
                   range.selectNodeContents(node);
                   for (const line of range.getClientRects())
-                    if (line.width > 0) max = Math.max(max, line.right);
+                    if (line.width > 0) max = Math.max(max, Math.min(line.right, clipRight));
                   return;
                 }
                 if (!(
@@ -309,11 +323,15 @@ const probeList: Probe[] = [
                 )
                   return;
                 const rect = node.getBoundingClientRect();
-                let right = rect.right;
+                const paddingLeft = parseFloat(style.paddingLeft), paddingRight = parseFloat(style.paddingRight);
+                const marginLeft = parseFloat(style.marginLeft), marginRight = parseFloat(style.marginRight);
+                const transparent = style.backgroundColor === "rgba(0, 0, 0, 0)" && style.backgroundImage === "none" && style.borderLeftStyle === "none" && style.borderRightStyle === "none" && style.boxShadow === "none";
+                const clips = style.display !== "inline" && style.display !== "contents" && style.overflowX !== "visible";
                 // A transparent scroller can reserve padding for focus rings and
                 // hand that room back with a negative margin. Only discount it
                 // when no visible content or decoration reaches that strip.
-                const margin = parseFloat(style.marginRight);
+                const scale = paintedScale(node, rect);
+                const margin = marginRight;
                 if (node instanceof HTMLElement && margin < 0 && !ink(style.backgroundColor) &&
                     style.backgroundImage === "none" && !visibleShadow(style.boxShadow) &&
                     (style.outlineStyle === "none" || parseFloat(style.outlineWidth) === 0 || !ink(style.outlineColor)) &&
@@ -321,7 +339,7 @@ const probeList: Probe[] = [
                       const values = style as unknown as Record<string, string>;
                       return parseFloat(values[`border${side}Width`]!) === 0 || !ink(values[`border${side}Color`]!);
                     })) {
-                  const edge = rect.right + margin;
+                  const edge = rect.right + margin * scale;
                   let painted = false;
                   let farRight = -Infinity, farLeft = Infinity;
                   const clippedRight = (part: Element, right: number, bounds: DOMRect = part.getBoundingClientRect()) => {
@@ -431,16 +449,16 @@ const probeList: Probe[] = [
                         const cardStyle = getComputedStyle(card);
                         const cardBox = card.getBoundingClientRect();
                         if (parseFloat(cardStyle.paddingLeft) >= -leftMargin && parseFloat(cardStyle.paddingRight) >= -margin &&
-                            rect.left >= cardBox.left + parseFloat(cardStyle.borderLeftWidth) - 1 &&
-                            rect.right <= cardBox.right - parseFloat(cardStyle.borderRightWidth) + 1 &&
+                            rect.left >= cardBox.left + parseFloat(cardStyle.borderLeftWidth) * paintedScale(card, cardBox) - 1 &&
+                            rect.right <= cardBox.right - parseFloat(cardStyle.borderRightWidth) * paintedScale(card, cardBox) + 1 &&
                             card.scrollWidth <= card.clientWidth + 1) break;
                         card = card.parentElement;
                       }
                       if (!card) continue;
                       const cardStyle = getComputedStyle(card);
                       const cardBox = card.getBoundingClientRect();
-                      if (farLeft < cardBox.left + parseFloat(cardStyle.borderLeftWidth) - 1 ||
-                          farRight > cardBox.right - parseFloat(cardStyle.borderRightWidth) + 1) continue;
+                      if (farLeft < cardBox.left + parseFloat(cardStyle.borderLeftWidth) * paintedScale(card, cardBox) - 1 ||
+                          farRight > cardBox.right - parseFloat(cardStyle.borderRightWidth) * paintedScale(card, cardBox) + 1) continue;
                       let aligned = false;
                       const text = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT);
                       let outside = false;
@@ -451,21 +469,47 @@ const probeList: Probe[] = [
                         for (const line of range.getClientRects()) {
                           if (line.width <= 0) continue;
                           aligned = true;
-                          if (line.left < rect.left - leftMargin - 1 || line.right > edge + 1) outside = true;
+                          if (line.left < rect.left - leftMargin * scale - 1 || line.right > edge + 1) outside = true;
                         }
                       }
                       if (aligned && !outside) { opticalPanel = true; break; }
                     }
                   }
-                  if (!painted || opticalPanel) {
-                    max = Math.max(max, edge);
+                  // Insets can differ when each negative margin returns its
+                  // own padding. The paint and scrollport checks still apply.
+                  const compensated = Math.abs(paddingLeft + marginLeft) < 0.01 &&
+                    Math.abs(paddingRight + marginRight) < 0.01;
+                  const balanced = compensated || marginLeft >= 0 || Math.abs(marginLeft - margin) < 0.01;
+                  const fits = rect.right <= Math.min(clipRight, scrollportRight) + 1 &&
+                    (!clips || node.scrollWidth <= node.clientWidth + 1);
+                  if (fits && balanced && (!painted || opticalPanel)) {
+                    max = Math.max(max, Math.min(edge, clipRight));
                     return;
                   }
                 }
-                if (rect.width > 0) max = Math.max(max, right);
+                const branch = node.childNodes.length > 0 && !node.matches('img,svg,video,canvas,picture,input,select,textarea');
+                // Balanced list gutters can overlap the padding of a scrollport. Still
+                // inspect the rows, and count any content lost at the list's own edge.
+                const edgeBleed = branch && transparent && marginLeft < 0 &&
+                  Math.abs(marginLeft - marginRight) < 0.01 &&
+                  rect.right <= Math.min(scrollportRight, parentRight - marginRight * scale) + 1 &&
+                  rect.left >= element.getBoundingClientRect().left + marginLeft * scale - 1 &&
+                  (!clips || node.scrollWidth <= node.clientWidth + 1);
+                if (edgeBleed) {
+                  const limit = clips ? Math.min(clipRight, clientRight(node, rect)) : clipRight;
+                  for (const child of node.childNodes) visit(child, limit, -marginRight * scale);
+                  return;
+                }
+                const insetBleed = bleed > 0 && transparent && branch && !clips && rect.right <= Math.min(scrollportRight, parentRight + bleed) + 1 &&
+                  (!node.matches('a,button,[role="button"]') || (paddingLeft * scale >= bleed && paddingRight * scale >= bleed));
+                if (insetBleed) {
+                  for (const child of node.childNodes) visit(child, clipRight, bleed);
+                  return;
+                }
+                if (rect.width > 0) max = Math.max(max, Math.min(rect.right, clipRight));
                 // A child that clips or scrolls its own overflow contains it.
-                if (style.overflowX !== "visible") return;
-                for (const child of node.childNodes) visit(child);
+                if (clips) return;
+                for (const child of node.childNodes) visit(child, clipRight, bleed);
               };
               for (const child of element.childNodes) visit(child);
               return max;
@@ -533,8 +577,7 @@ const probeList: Probe[] = [
               if (rect.width <= 2 || rect.height <= 2) continue;
               containers++;
               if (element.scrollWidth <= element.clientWidth + 1) continue;
-              const limit =
-                rect.left + element.clientLeft + element.clientWidth;
+              const limit = clientRight(element, rect);
               const right = contentRight(element);
               if (right > limit + 1 && !visuallyHidden(element)) {
                 findings.push({
@@ -1068,7 +1111,22 @@ const probeList: Probe[] = [
                     hiddenLabel(node.parentElement)) continue;
                 const range = document.createRange();
                 range.selectNodeContents(node);
-                if ([...range.getClientRects()].some((line) => line.width > 0 && (line.top < top - scale || line.bottom > bottom + scale))) {
+                // Lines outside a nested scrollport are reachable by scrolling
+                // there. Only its painted portion can be lost at this outer clip.
+                let scrollTop = -Infinity, scrollBottom = Infinity;
+                for (let part: HTMLElement | null = node.parentElement; part && part !== element; part = part.parentElement) {
+                  if (!/^(auto|scroll)$/.test(getComputedStyle(part).overflowY)) continue;
+                  const rect = part.getBoundingClientRect();
+                  const factor = part.offsetHeight ? rect.height / part.offsetHeight : 1;
+                  const start = rect.top + part.clientTop * factor;
+                  scrollTop = Math.max(scrollTop, start);
+                  scrollBottom = Math.min(scrollBottom, start + part.clientHeight * factor);
+                }
+                if ([...range.getClientRects()].some((line) => {
+                  const start = Math.max(scrollTop, line.top);
+                  const end = Math.min(scrollBottom, line.bottom);
+                  return line.width > 0 && end > start && (start < top - scale || end > bottom + scale);
+                })) {
                   clippedLine = true;
                   break;
                 }

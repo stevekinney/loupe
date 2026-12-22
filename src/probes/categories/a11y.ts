@@ -682,9 +682,10 @@ export const probes: Probe[] = [
       const dialogSelector = "[role=dialog],[role=alertdialog],dialog[open]";
       const extend =
         /extend|stay|keep|renew|refresh|prolong|resume|continue|more time|add time|still (here|working)/i;
-      // Only a dialog about the session counts; a cookie or newsletter dialog is some other rule's concern.
+      // A dialog listing sessions, idle jobs or timeouts is not itself
+      // a warning. Require language about expiry or extending a session.
       const sessionText =
-        /session|expir|time[sd]? ?out|inactiv|idle|sign(ed)? ?out|log(ged)? ?out|still (here|working|there)/i;
+        /\b(?:session\b.{0,65}\b(?:expir\w*|end(?:s|ing|ed)?|time[sd]? ?out|remaining|inactive|idle|extend|renew)|(?:extend|renew|ending|expiring)\b.{0,35}\bsession|stay (?:signed|logged) in|(?:sign(?:ed|ing)?|log(?:ged|ging)?) ?out (?:in|soon|due)|(?:inactivity|idle) (?:warning|timeout)|(?:been )?(?:inactive|idle) for \d+|are you still (?:here|working|there)\b.{0,45}\b(?:session|signed in|logged in))\b/is;
       // A page that ends the session in silence shows no dialog at all: it moves to another address, clears the form,
       // or announces the end in its text. Only what is new since the first look counts as the session ending.
       const startUrl = page.url();

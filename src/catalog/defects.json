@@ -173,7 +173,7 @@
     "fix": "One padding value for every item in the list.",
     "detection": {
       "tier": "dom",
-      "check": "Compare computed padding on sibling items. Two matching outer caps may finish a row or column when every internal seam and cross-axis inset agrees. In a two-row navigation bar compare the visible starts of the rows, including icons.",
+      "check": "Compare sibling padding. Allow paired outer caps with equal inner seams and cross-axis insets. Named navigation sublists may share a gap with aligned sides. Compare both navigation rows’ visible starts, including icons.",
       "threshold": "One padding tuple after accounting for symmetric outer caps. Report a single shifted interior or outer edge. Allow at most 2px between visible navigation row starts.",
       "question": null,
       "alternatives": []
@@ -215,8 +215,8 @@
     "fix": "Let the parent own spacing with gap.",
     "detection": {
       "tier": "dom",
-      "check": "Check that wrapped rows of chips, badges and pills leave visible space between lines. For each stacked list, compute the gaps between consecutive sibling bounding boxes. As a pre-filter, grep stylesheets for margin rules on list children.",
-      "threshold": "Max gap minus min gap <= 1px within each list (1px for sub-pixel rounding).",
+      "check": "Check that wrapped chips, badges and pills leave space between lines. Compare consecutive gaps in stacked lists, accounting for flexible spacers. In semantic lists, intersect the visible text rectangles of adjacent items after clipping, including unselected rows.",
+      "threshold": "Allow at most 1px of variation in fixed gaps for subpixel rounding. Fail when text from adjacent rows overlaps by more than 1px on both axes.",
       "question": null,
       "alternatives": []
     }
@@ -350,7 +350,7 @@
     "detection": {
       "tier": "dom",
       "check": "Count distinct size and weight pairs for visible text. Check the shared navigation and page chrome together, then all content together including nested headings, navigation and loose text.",
-      "threshold": "At most six pairs in either group. Never reset the count for each card or section.",
+      "threshold": "At most six pairs in either group unless the project explicitly sets a type hierarchy limit in the Values section of ui.rules.md. Never reset the count for each card or section.",
       "question": null,
       "alternatives": []
     }
@@ -564,7 +564,7 @@
     "fix": "Build every component from theme tokens.",
     "detection": {
       "tier": "dom",
-      "check": "Call `page.emulateMedia({ colorScheme: 'dark' })`, load each page, then walk all visible elements except `img`, `video`, `canvas` and `svg`. Flag any element with an opaque computed `background-color` of high luminance on a page whose body background is dark.",
+      "check": "Call `page.emulateMedia({ colorScheme: 'dark' })`, load each page, then walk all visible elements except `img`, `video`, `canvas` and `svg`. Measure opaque backgrounds against their surrounding dark surface. Count small decorative status dots and data bars contained in thin, labelled chart tracks separately from widget backgrounds.",
       "threshold": "Zero visible elements with an opaque background of relative luminance >= 0.5 while the body background has relative luminance < 0.18 (this cutoff is a judgment cutoff for near-white surfaces; widgets inside iframes need their own page run).",
       "question": null,
       "alternatives": [
@@ -1856,7 +1856,7 @@
     "fix": "Give form fields at least 16px text, so focusing one never zooms the page.",
     "detection": {
       "tier": "dom",
-      "check": "In the rendered page, read the computed `font-size` of every visible `input` (excluding checkbox, radio, range, file, hidden, button types), `select` and `textarea`, at a mobile viewport such as 390x844 in a touch-enabled context with a coarse primary pointer.",
+      "check": "Measure the computed font size of every visible text field, select and textarea at 390x844 with a coarse pointer. Confirm touch emulation took effect and restore the original input mode.",
       "threshold": "Computed `font-size` >= 16px for every such control (iOS Safari zooms on focus below 16px).",
       "question": null,
       "alternatives": [
@@ -3167,8 +3167,8 @@
     "fix": "Size bars with padding and min-height, never a fixed height, and check the page at 200% zoom.",
     "detection": {
       "tier": "dom",
-      "check": "Load each page at a 640x800 CSS px viewport with deviceScaleFactor 2 (the layout a 1280px window has at 200% browser zoom). For every header, nav bar and toolbar, compare scrollHeight to clientHeight and check that every descendant's getBoundingClientRect lies inside the bar's rect, or that the bar is not clipping.",
-      "threshold": "For every bar element: scrollHeight <= clientHeight and no descendant's bottom edge exceeds the bar's bottom edge, at the 200% zoom layout (WCAG 1.4.4 Resize Text, 200%). Also fail if a bar with text has a computed height that is a fixed px value set by CSS height with overflow other than visible.",
+      "check": "At 640x800 CSS pixels, inspect visible text and in-flow controls in each header, navigation bar and toolbar. Measure each axis independently and distinguish overflowing content from empty padding.",
+      "threshold": "Flag content that spills beyond the bar by more than 1px or requires vertical scrolling within a fixed-height bar at the 200% zoom layout.",
       "question": null,
       "alternatives": [
         "stylelint: declaration-property-value-disallowed-list (disallow px values for height on header and nav selectors)"
@@ -3265,7 +3265,7 @@
     "detection": {
       "tier": "dom",
       "check": "Edit a field at 375x812. Rotate to 812x375 and back. Check the main landmark. Inspect CSS for `orientation\\s*:\\s*(portrait|landscape)` blocks that set display:none or visibility:hidden, and markup text matching /rotate (your )?(device|phone|screen)/i. Verify unsaved text and numbers survive both changes. Never report field values.",
-      "threshold": "At 812x375 the main content's bounding rect has width and height > 0, document.body.innerText has no match for /rotate (your )?(device|phone|screen)/i, and landscape retains at least 90% of portrait text length. Additional landscape navigation is allowed. The 10% loss limit is a heuristic for hidden content. Conforms to WCAG 1.3.4 Orientation. Losing an in-progress edit also fails.",
+      "threshold": "At 812x375 the main content's bounding rect has width and height > 0, document.body.innerText has no match for /rotate (your )?(device|phone|screen)/i, and at least 90% of the portrait text is retained, counting each occurrence once. Additional navigation and reordered controls are allowed. The comparison is a heuristic for hidden content. Losing an in-progress edit also fails.",
       "question": null,
       "alternatives": [
         "axe-core: css-orientation-lock (run in the landscape viewport; catches CSS transforms that lock orientation)"
@@ -3310,8 +3310,8 @@
     "fix": "Use padding and min-height, and let rows grow with their text.",
     "detection": {
       "tier": "dom",
-      "check": "After load, read the computed font-size of every element and set an inline style font-size of twice that value with !important on each, in one pass of reads then writes, to simulate 200% text-only enlargement. Then assert no element with overflow other than visible is clipping its content.",
-      "threshold": "After doubling text sizes, every element with computed overflow-x or overflow-y of hidden or clip, and every element with a fixed CSS height containing text, has scrollHeight <= clientHeight and scrollWidth <= clientWidth (WCAG 1.4.4 Resize Text, 200%).",
+      "check": "Double each element’s computed font size in a single pass after reading the original sizes. Check each clipping axis separately and measure newly ellipsized navigation labels, including text inside a control’s descendants.",
+      "threshold": "Text must still fit the unclamped row at twice its original size. Fail a navigation label newly shortened to one visible character or less.",
       "question": null,
       "alternatives": [
         "stylelint: declaration-property-value-disallowed-list (flag px values for height on text rows)"
@@ -3354,8 +3354,8 @@
     "fix": "Reserve the space up front with scrollbar-gutter: stable.",
     "detection": {
       "tier": "dom",
-      "check": "Launch Chromium with ignoreDefaultArgs: ['--hide-scrollbars'] so classic scrollbars take space, load a list short enough not to scroll, and record documentElement.clientWidth and the left and width of the main content rect. Then add rows until the page scrolls and record them again.",
-      "threshold": "documentElement.clientWidth and the main content's bounding rect left and width differ by <= 0.5px between the non-scrolling and scrolling states; getComputedStyle(document.documentElement).scrollbarGutter should begin with 'stable' as a pre-filter.",
+      "check": "Use Chromium with classic scrollbars. Compare the content bounds with and without the bar. When the viewport cannot scroll, measure the application’s scrolling containers instead.",
+      "threshold": "Content left and width must stay within 0.5px between states. A permanent bar or stable scrollbar gutter reserves the space.",
       "question": null,
       "alternatives": [
         "Static pre-filter: grep for `scrollbar-gutter` on html or :root"
@@ -4368,7 +4368,7 @@
     "fix": "Give the panel a distinct fill or a visible border.",
     "detection": {
       "tier": "dom",
-      "check": "Compare an inset code panel's rendered fill and border with its surrounding surface.",
+      "check": "Compare an inset code panel’s rendered fill and complete outside border with the surrounding surface. Include a code toolbar or adjoining copy rail when it forms part of the frame. Ignore unrelated surrounding cards.",
       "threshold": "The fill reaches 1.2:1 or the border reaches 1.5:1 against the surrounding surface.",
       "question": null,
       "alternatives": []
