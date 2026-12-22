@@ -497,6 +497,24 @@ export const probes: Probe[] = [
               !(bar.offsetWidth <= 1 && bar.offsetHeight <= 1 && getComputedStyle(bar).overflow === "hidden") &&
               (bar.textContent ?? "").trim().length > 0,
           );
+          const declaredHeight = (element: HTMLElement) => {
+            let declared = element.style.height;
+            const visit = (rules: CSSRuleList) => {
+              for (const rule of Array.from(rules)) {
+                if (rule instanceof CSSStyleRule) {
+                  try {
+                    if (element.matches(rule.selectorText) && rule.style.height) declared = rule.style.height;
+                  } catch { /* An invalid selector cannot match. */ }
+                } else if (rule instanceof CSSMediaRule ? matchMedia(rule.conditionText).matches : "cssRules" in rule) {
+                  visit((rule as CSSGroupingRule).cssRules);
+                }
+              }
+            };
+            for (const sheet of Array.from(document.styleSheets)) {
+              try { visit(sheet.cssRules); } catch { /* Cross-origin rules are unavailable. */ }
+            }
+            return element.style.height || declared;
+          };
           const findings: { message: string; element: string }[] = [];
           for (const bar of bars) {
             const name = `${bar.tagName.toLowerCase()}${bar.id ? `#${bar.id}` : ""}`;
@@ -505,6 +523,7 @@ export const probes: Probe[] = [
             // Scrolling on one axis does not make content clipped on the other axis reachable.
             const scrollsX = /auto|scroll/.test(style.overflowX);
             const scrollsY = /auto|scroll/.test(style.overflowY);
+            const fixedScrollY = scrollsY && /^[\d.]+px$/.test(declaredHeight(bar));
             // Empty padding can overflow without hiding anything. Measure in-flow text and controls instead.
             const clipsY = /hidden|clip/.test(style.overflowY);
             for (const child of [bar, ...bar.querySelectorAll<HTMLElement>("*")]) {
@@ -530,9 +549,9 @@ export const probes: Probe[] = [
               }
               if (child.matches('button, input, select, textarea, img, svg, canvas, video, [role="button"]'))
                 boxes.push(child.getBoundingClientRect());
-              if (boxes.some(box => (!scrollsY && (box.bottom > rect.bottom + 1 ||
+              if (boxes.some(box => ((!scrollsY || fixedScrollY) && (box.bottom > rect.bottom + 1 ||
                 (clipsY && box.top < rect.top - 1))) ||
-                (!scrollsX && /hidden|clip/.test(style.overflowX) && (box.left < rect.left - 1 || box.right > rect.right + 1)))) {
+                (!scrollsX && (box.left < rect.left - 1 || box.right > rect.right + 1)))) {
                 findings.push({
                   message: "Text or a control extends beyond the bar at 640px wide",
                   element: `${name} > ${child.tagName.toLowerCase()}`,
@@ -1383,9 +1402,9 @@ export const probes: Probe[] = [
                 node.nodeType === Node.TEXT_NODE &&
                 (node.textContent ?? "").trim(),
             );
-            const clips =
-              ["hidden", "clip"].includes(computed.overflowX) ||
-              ["hidden", "clip"].includes(computed.overflowY);
+            const clipsX = ["hidden", "clip"].includes(computed.overflowX);
+            const clipsY = ["hidden", "clip"].includes(computed.overflowY);
+            const clips = clipsX || clipsY;
             // A fixed height is one CSS declares; a box whose height merely failed to grow may be stretched by a
             // flex or grid parent, so that fallback is only trusted outside flex and grid layouts.
             const parentDisplay = element.parentElement
@@ -1414,9 +1433,44 @@ export const probes: Probe[] = [
               element.scrollHeight - element.clientHeight > read.before.y + 1;
             const grewX =
               element.scrollWidth - element.clientWidth > read.before.x + 1;
+            // A newly truncated navigation label that leaves only an initial is no longer distinguishable.
+            // A title already truncated at the original size is an intentional ellipsis, not this regression.
+            if (computed.textOverflow === "ellipsis" && read.before.x <= 1 &&
+              element.scrollWidth > element.clientWidth + 1 &&
+              element.closest('nav, [role="navigation"]') &&
+              element.closest('a[href], button, [role="link"], [role="button"], [role="tab"]')) {
+              const box = element.getBoundingClientRect();
+              const canvas = document.createElement("canvas");
+              const context = canvas.getContext("2d");
+              if (context) {
+                context.font = computed.font;
+                const ellipsis = context.measureText("…").width;
+                const left = box.left + parseFloat(computed.borderLeftWidth) + parseFloat(computed.paddingLeft);
+                const right = box.right - parseFloat(computed.borderRightWidth) - parseFloat(computed.paddingRight);
+                const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+                let visible = 0;
+                for (let node = walker.nextNode(); node && visible < 2; node = walker.nextNode()) {
+                  const text = node as Text;
+                  for (let index = 0; index < text.length && visible < 2; index++) {
+                    if (!text.data[index]?.trim()) continue;
+                    const range = document.createRange();
+                    range.setStart(text, index);
+                    range.setEnd(text, index + 1);
+                    const character = range.getBoundingClientRect();
+                    if (computed.direction === "rtl"
+                      ? character.left >= left + ellipsis && character.right <= right
+                      : character.left >= left && character.right <= right - ellipsis) visible++;
+                  }
+                }
+                if (visible < 2) findings.push({
+                  message: "Navigation label is reduced to at most one visible character at 2x text size",
+                  element: name,
+                });
+              }
+            }
             if (
               element.scrollHeight > element.clientHeight + 1 &&
-              (clips || fixedHeight) &&
+              (clipsY || fixedHeight) &&
               (hasOwnText || grewY)
             ) {
               findings.push({
@@ -1424,7 +1478,7 @@ export const probes: Probe[] = [
                 element: name,
               });
             } else if (
-              clips &&
+              clipsX &&
               element.scrollWidth > element.clientWidth + 1 &&
               computed.textOverflow !== "ellipsis" &&
               (hasOwnText || grewX)

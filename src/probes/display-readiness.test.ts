@@ -39,5 +39,23 @@ test("UI-214 checks clipping on each axis without treating scrollable content as
   expect((await measure("UI-214", wide("auto"))).status).toBe("pass");
   const tall = (overflow: string) => `<header style="height:40px;overflow-y:${overflow}"><div style="height:80px;padding-top:50px">Beyond the edge</div></header>`;
   expect((await measure("UI-214", tall("hidden"))).status).toBe("fail");
-  expect((await measure("UI-214", tall("auto"))).status).toBe("pass");
+  expect((await measure("UI-214", tall("auto"))).status).toBe("fail");
+  expect((await measure("UI-214", `<nav style="max-height:40px;overflow-y:auto"><div style="height:80px;padding-top:50px">Reachable</div></nav>`)).status).toBe("pass");
+  expect((await measure("UI-214", `<header style="height:40px;overflow-y:auto"><span>Title</span><div style="height:80px"></div></header>`)).status).toBe("pass");
+  expect((await measure("UI-214", `<header style="width:100px;overflow:visible"><span style="white-space:nowrap">An exceptionally long unbreakable title</span></header>`)).status).toBe("fail");
+});
+
+test("UI-223 detects newly unreadable nested navigation labels while preserving intentional ellipses", async () => {
+  const navigation = (width: number, label: string) => `<style>
+    nav a { display:block; width:${width}px; font:12px/1.2 sans-serif }
+    nav span { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+  </style><nav><a href="#"><span>${label}</span></a></nav>`;
+  expect((await measure("UI-223", navigation(50, "Reviews"))).status).toBe("fail");
+  expect((await measure("UI-223", navigation(120, "Reviews"))).status).toBe("pass");
+  expect((await measure("UI-223", navigation(50, "A long intentionally truncated title"))).status).toBe("pass");
+  expect((await measure("UI-223", `<div style="height:20px;overflow:hidden;font:12px/1.2 sans-serif">Clipped text</div>`)).status).toBe("fail");
+  expect((await measure("UI-223", `<div style="overflow:hidden;font:12px/1.2 sans-serif">Flexible text</div>`)).status).toBe("pass");
+  const select = (overflow: string) => `<div style="display:flex"><span style="display:block;overflow-x:clip;overflow-y:${overflow};font:13px/20px sans-serif">Selected value</span></div>`;
+  expect((await measure("UI-223", select("visible"))).status).toBe("pass");
+  expect((await measure("UI-223", select("hidden"))).status).toBe("fail");
 });
