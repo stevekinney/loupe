@@ -67,7 +67,7 @@ export const probes: Probe[] = [
           const edge = (element: Element, pseudo?: string) => {
             const box = element.getBoundingClientRect();
             const style = getComputedStyle(element, pseudo);
-            if (pseudo && (style.content === "none" || style.content === "normal" || style.borderBottomStyle === "none")) return null;
+            if (pseudo && (style.content === "none" || style.content === "normal" || (style.borderBottomStyle === "none" && (parseFloat(style.height) <= 0 || style.backgroundColor === "rgba(0, 0, 0, 0)")))) return null;
             if (!pseudo && style.borderBottomStyle === "none") return null;
             const left = pseudo ? parseFloat(style.left) : 0;
             const right = pseudo ? parseFloat(style.right) : 0;

@@ -5145,7 +5145,7 @@ var probes2 = [
           const edge = (element, pseudo) => {
             const box = element.getBoundingClientRect();
             const style = getComputedStyle(element, pseudo);
-            if (pseudo && (style.content === "none" || style.content === "normal" || style.borderBottomStyle === "none"))
+            if (pseudo && (style.content === "none" || style.content === "normal" || style.borderBottomStyle === "none" && (parseFloat(style.height) <= 0 || style.backgroundColor === "rgba(0, 0, 0, 0)")))
               return null;
             if (!pseudo && style.borderBottomStyle === "none")
               return null;
@@ -8113,8 +8113,19 @@ var probes4 = [
             panel = panel.parentElement;
           if (!panel.parentElement || panel === root)
             continue;
-          const box = panel.getBoundingClientRect(), parent = panel.parentElement.getBoundingClientRect();
-          if (box.width <= 1 || box.height <= 1 || box.width >= parent.width - 2)
+          const initial = backdrop(panel);
+          for (let ancestor = panel.parentElement;ancestor && ancestor !== root; ancestor = ancestor.parentElement) {
+            const fill = color(getComputedStyle(ancestor).backgroundColor);
+            if ((fill[3] ?? 0) === 0)
+              continue;
+            if (contrast(backdrop(ancestor), initial) > 1.01)
+              break;
+            panel = ancestor;
+          }
+          if (!panel.parentElement)
+            continue;
+          const box = panel.getBoundingClientRect();
+          if (box.width <= 1 || box.height <= 1)
             continue;
           const outside = backdrop(panel.parentElement);
           const inside = backdrop(panel);
@@ -8126,7 +8137,10 @@ var probes4 = [
             return contrast(blend(color(values[`border${side}Color`] ?? "transparent"), inside), outside);
           });
           seen++;
-          const fillRatio = contrast(inside, outside), edgeRatio = Math.min(...border);
+          const shadow = getComputedStyle(panel, "::after").boxShadow;
+          const shadowColor = shadow.match(/(?:rgba?|color|oklch|oklab|lab|lch|hsl|hwb)\([^)]*\)/i)?.[0];
+          const shadowRatio = shadowColor && shadow !== "none" ? contrast(blend(color(shadowColor), inside), outside) : 1;
+          const fillRatio = contrast(inside, outside), edgeRatio = Math.max(Math.min(...border), shadowRatio);
           if (fillRatio < 1.2 && edgeRatio < 1.5)
             findings.push({ element: panel.tagName.toLowerCase(), message: `inset code panel fill is ${fillRatio.toFixed(2)}:1 against its surroundings and its weakest border is ${edgeRatio.toFixed(2)}:1` });
         }
@@ -20180,10 +20194,12 @@ var probeList3 = [
             const top = rect.top + ancestor.clientTop, bottom = top + ancestor.clientHeight;
             if (line.bottom <= top || line.top >= bottom)
               break;
-            seen++;
             const mask = style.maskImage;
             const end = mask.match(/calc\(100% - ([\d.]+)px\)\s*,\s*(?:transparent|rgba\([^)]*,\s*0\))/i);
             const fade = end ? Number(end[1]) : 0;
+            if (!fade && line.bottom <= bottom + 1)
+              continue;
+            seen++;
             if (line.bottom > bottom + 1 || fade > 0 && line.bottom > bottom - fade + 1) {
               findings.push({ element: "pre", message: `first output line ends at ${line.bottom.toFixed(1)}px; visible edge ${bottom.toFixed(1)}px and bottom fade begins at ${(bottom - fade).toFixed(1)}px` });
             }

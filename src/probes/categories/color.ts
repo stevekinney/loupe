@@ -312,8 +312,16 @@ export const probes: Probe[] = [
           let panel: Element = pre;
           while (panel.parentElement && root.contains(panel.parentElement) && color(getComputedStyle(panel).backgroundColor)[3] === 0) panel = panel.parentElement;
           if (!panel.parentElement || panel === root) continue;
-          const box = panel.getBoundingClientRect(), parent = panel.parentElement.getBoundingClientRect();
-          if (box.width <= 1 || box.height <= 1 || box.width >= parent.width - 2) continue;
+          const initial = backdrop(panel);
+          for (let ancestor: Element | null = panel.parentElement; ancestor && ancestor !== root; ancestor = ancestor.parentElement) {
+            const fill = color(getComputedStyle(ancestor).backgroundColor);
+            if ((fill[3] ?? 0) === 0) continue;
+            if (contrast(backdrop(ancestor), initial) > 1.01) break;
+            panel = ancestor;
+          }
+          if (!panel.parentElement) continue;
+          const box = panel.getBoundingClientRect();
+          if (box.width <= 1 || box.height <= 1) continue;
           const outside = backdrop(panel.parentElement);
           const inside = backdrop(panel);
           const style = getComputedStyle(panel);
@@ -323,7 +331,10 @@ export const probes: Probe[] = [
             return contrast(blend(color(values[`border${side}Color`] ?? "transparent"), inside), outside);
           });
           seen++;
-          const fillRatio = contrast(inside, outside), edgeRatio = Math.min(...border);
+          const shadow = getComputedStyle(panel, "::after").boxShadow;
+          const shadowColor = shadow.match(/(?:rgba?|color|oklch|oklab|lab|lch|hsl|hwb)\([^)]*\)/i)?.[0];
+          const shadowRatio = shadowColor && shadow !== "none" ? contrast(blend(color(shadowColor), inside), outside) : 1;
+          const fillRatio = contrast(inside, outside), edgeRatio = Math.max(Math.min(...border), shadowRatio);
           if (fillRatio < 1.2 && edgeRatio < 1.5) findings.push({ element: panel.tagName.toLowerCase(), message: `inset code panel fill is ${fillRatio.toFixed(2)}:1 against its surroundings and its weakest border is ${edgeRatio.toFixed(2)}:1` });
         }
         return { findings, seen };

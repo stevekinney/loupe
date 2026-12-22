@@ -162,10 +162,11 @@ const probeList: Probe[] = [
             const top = rect.top + ancestor.clientTop, bottom = top + ancestor.clientHeight;
             // Only a line that actually intersects this viewport is measured: scrolled-away content is normal.
             if (line.bottom <= top || line.top >= bottom) break;
-            seen++;
             const mask = style.maskImage;
             const end = mask.match(/calc\(100% - ([\d.]+)px\)\s*,\s*(?:transparent|rgba\([^)]*,\s*0\))/i);
             const fade = end ? Number(end[1]) : 0;
+            if (!fade && line.bottom <= bottom + 1) continue;
+            seen++;
             if (line.bottom > bottom + 1 || (fade > 0 && line.bottom > bottom - fade + 1)) {
               findings.push({ element: "pre", message: `first output line ends at ${line.bottom.toFixed(1)}px; visible edge ${bottom.toFixed(1)}px and bottom fade begins at ${(bottom - fade).toFixed(1)}px` });
             }
