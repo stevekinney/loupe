@@ -312,11 +312,11 @@ export const probes: Probe[] = [
           let panel: Element = pre;
           while (panel.parentElement && root.contains(panel.parentElement) && color(getComputedStyle(panel).backgroundColor)[3] === 0) panel = panel.parentElement;
           if (!panel.parentElement || panel === root) continue;
-          const initial = backdrop(panel);
+          const initial = getComputedStyle(panel).backgroundColor;
           for (let ancestor: Element | null = panel.parentElement; ancestor && ancestor !== root; ancestor = ancestor.parentElement) {
             const fill = color(getComputedStyle(ancestor).backgroundColor);
             if ((fill[3] ?? 0) === 0) continue;
-            if (contrast(backdrop(ancestor), initial) > 1.01) break;
+            if (getComputedStyle(ancestor).backgroundColor !== initial) break;
             panel = ancestor;
           }
           if (!panel.parentElement) continue;

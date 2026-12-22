@@ -8113,12 +8113,12 @@ var probes4 = [
             panel = panel.parentElement;
           if (!panel.parentElement || panel === root)
             continue;
-          const initial = backdrop(panel);
+          const initial = getComputedStyle(panel).backgroundColor;
           for (let ancestor = panel.parentElement;ancestor && ancestor !== root; ancestor = ancestor.parentElement) {
             const fill = color(getComputedStyle(ancestor).backgroundColor);
             if ((fill[3] ?? 0) === 0)
               continue;
-            if (contrast(backdrop(ancestor), initial) > 1.01)
+            if (getComputedStyle(ancestor).backgroundColor !== initial)
               break;
             panel = ancestor;
           }

@@ -1344,8 +1344,8 @@ var plugin_default = {
   name: "loupe",
   displayName: "Loupe",
   icon: "./assets/icon.png",
-  version: "0.17.0",
-  description: "Design guidance, interface rules and visual verification for coding agents: a design step before building, 295 known UI defects each with its fix and check, and screenshots of every state reviewed before the work is called done.",
+  version: "0.18.0",
+  description: "Design guidance, interface rules and visual verification for coding agents: a design step before building, 301 known UI defects each with its fix and check, and screenshots of every state reviewed before the work is called done.",
   author: {
     name: "Lost Gradient",
     url: "https://github.com/stevekinney"
@@ -9551,12 +9551,12 @@ var probes4 = [
             panel = panel.parentElement;
           if (!panel.parentElement || panel === root)
             continue;
-          const initial = backdrop(panel);
+          const initial = getComputedStyle(panel).backgroundColor;
           for (let ancestor = panel.parentElement;ancestor && ancestor !== root; ancestor = ancestor.parentElement) {
             const fill = color(getComputedStyle(ancestor).backgroundColor);
             if ((fill[3] ?? 0) === 0)
               continue;
-            if (contrast(backdrop(ancestor), initial) > 1.01)
+            if (getComputedStyle(ancestor).backgroundColor !== initial)
               break;
             panel = ancestor;
           }
