@@ -65,6 +65,7 @@ A project that wants different taste values or has accepted debt adds `ui.rules.
 - Body text: 16px, line height 1.5
 - Radii: 4px controls, 8px cards
 - Casing: sentence case for buttons and headings
+- UI-024, type hierarchy: at most 11 distinct font-size and font-weight pairs on a page, not 6.
 
 ## Accepted debt
 

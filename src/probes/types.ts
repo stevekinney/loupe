@@ -13,6 +13,8 @@ export type ProbeContext = {
   stepped?: boolean;
   /** Successfully captured peers at this viewport and theme in the current run. */
   peers?: import("./observations").Observations[];
+  /** A project-specific typography budget, when explicitly declared in ui.rules.md. */
+  typeHierarchyLimit?: number;
 };
 
 export type Finding = {
