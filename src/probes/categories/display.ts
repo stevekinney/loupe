@@ -1445,10 +1445,6 @@ export const probes: Probe[] = [
           for (const read of reads) {
             const element = read.element;
             if (!element.checkVisibility()) continue;
-            // Native controls own an internal option/text viewport. Its scroll
-            // metrics are implementation details, not evidence that the control's
-            // visible label is clipped by text-only zoom.
-            if (element.matches('input,select,textarea,button,[role="button"],[role="combobox"]')) continue;
             const computed = getComputedStyle(element);
             const hasOwnText = Array.from(element.childNodes).some(
               (node) =>

@@ -90,6 +90,30 @@ export function parseSteps(
 async function runStep(page: Page, step: Step): Promise<void> {
   if (step.kind === "press") return page.keyboard.press(step.key);
   const target = page.locator(step.selector).first();
+  // A visible descendant can mount before its owning editor is usable. Wait for
+  // every ancestor that gates interaction to leave inert/busy state before acting;
+  // otherwise a scripted step can press the body and produce a false state.
+  const waitForActionable = async () => {
+    await target.waitFor({ state: "visible", timeout: stepTimeout });
+    await target.evaluate((element) => {
+      const blocked = (node: Element | null) => {
+        for (let current = node; current; current = current.parentElement)
+          if (current.hasAttribute("inert") || current.getAttribute("aria-busy") === "true") return true;
+        return false;
+      };
+      return new Promise<void>((resolve, reject) => {
+        if (!blocked(element)) return resolve();
+        const deadline = performance.now() + 5_000;
+        const check = () => {
+          if (!blocked(element)) return resolve();
+          if (performance.now() >= deadline) return reject(new Error("target remained inside an inert or busy region"));
+          requestAnimationFrame(check);
+        };
+        requestAnimationFrame(check);
+      });
+    });
+  };
+  await waitForActionable();
   switch (step.kind) {
     case "click":
       return target.click({ timeout: stepTimeout });
@@ -103,7 +127,7 @@ async function runStep(page: Page, step: Step): Promise<void> {
     case "fill":
       return target.fill(step.value, { timeout: stepTimeout });
     case "wait":
-      return target.waitFor({ state: "visible", timeout: stepTimeout });
+      return;
   }
 }
 

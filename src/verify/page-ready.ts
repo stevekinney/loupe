@@ -83,14 +83,16 @@ export async function waitForExpectedState(
   page: Page,
   selector: string,
 ): Promise<boolean> {
-  return page
-    .locator(selector)
-    .first()
-    .waitFor({ state: "visible", timeout: 5_000 })
-    .then(
-      () => true,
-      () => false,
-    );
+  return page.waitForFunction((query) => {
+    const visibleAndUsable = (element: Element) => {
+      const box = element.getBoundingClientRect();
+      if (!(box.width > 0 && box.height > 0) || !element.checkVisibility({ visibilityProperty: true })) return false;
+      for (let current: Element | null = element; current; current = current.parentElement)
+        if (current.hasAttribute("inert") || current.getAttribute("aria-busy") === "true") return false;
+      return true;
+    };
+    return [...document.querySelectorAll(query)].some(visibleAndUsable);
+  }, selector, { timeout: 5_000 }).then(() => true, () => false);
 }
 
 /** Use the same half-second of DOM quiet for screenshots and standalone panel discovery. */

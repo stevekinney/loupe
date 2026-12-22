@@ -331,17 +331,17 @@ test("UI-002 uses the painted label, not harmless internal scroll metrics", asyn
   expect((await runProbe(clipped, false, "UI-002")).status).toBe("fail");
 });
 
-test("UI-041 and UI-112 do not inspect inert controls", async () => {
+test("UI-041 and UI-112 still inspect painted controls in inert regions", async () => {
   const inert = `<section inert><label for="name">Name</label><input id="name"><div style="cursor:pointer">Presentation</div></section>`;
-  expect((await runProbe(inert, false, "UI-041")).status).toBe("not-applicable");
-  expect((await runProbe(inert, false, "UI-112")).status).toBe("not-applicable");
+  expect((await runProbe(inert, false, "UI-041")).status).toBe("pass");
+  expect((await runProbe(inert, false, "UI-112")).status).toBe("fail");
 });
 
-test("UI-223 ignores native control internals while retaining text-row clipping checks", async () => {
+test("UI-223 retains native control coverage while catching text-row clipping", async () => {
   const controls = `<select style="height:24px;overflow:hidden"><option>A long native option</option></select><p style="height:16px;overflow:hidden;white-space:nowrap">A long text row that must remain visible</p>`;
   expect((await runProbe(controls, false, "UI-223")).status).toBe("fail");
   const selectOnly = `<select style="height:24px;overflow:hidden"><option>A long native option</option></select>`;
-  expect((await runProbe(selectOnly, false, "UI-223")).status).toBe("not-applicable");
+  expect((await runProbe(selectOnly, false, "UI-223")).status).toBe("fail");
 });
 
 test("UI-300 reads modern colors and accepts a clear fill or border", async () => {

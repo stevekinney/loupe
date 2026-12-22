@@ -147,7 +147,6 @@ export const probes: Probe[] = [
         let pointerCount = 0;
         for (const element of root.querySelectorAll<Element>("*")) {
           if (!(element instanceof HTMLElement)) continue;
-          if (element.closest('[hidden],[inert],[aria-hidden="true"]')) continue;
           if (!element.checkVisibility({ visibilityProperty: true })) continue;
           const style = getComputedStyle(element);
           if (style.cursor !== "pointer") continue;

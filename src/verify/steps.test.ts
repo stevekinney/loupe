@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 import { captureHeight, maximumSlices, sliceOverlap, sliceTops } from "./capture-cell";
-import { parseStep, parseSteps } from "./steps";
+import { parseStep, parseSteps, runSteps } from "./steps";
+import { chromium } from "playwright";
+import { waitForExpectedState } from "./page-ready";
 
 test("parseStep reads each kind of action and keeps an attribute selector whole", () => {
   expect(parseStep("click:text=Delete account")).toEqual({
@@ -40,6 +42,34 @@ test("parseSteps keeps each page's steps in the order given and refuses an unnam
   expect(steps.get("dialog")?.map(({ action }) => action)).toEqual(["click:#open", "press:Tab"]);
   expect(steps.get("menu")?.map(({ action }) => action)).toEqual(["hover:#row"]);
   expect(() => parseSteps(["other=click:#open"], ["dialog"])).toThrow();
+});
+
+test("runSteps waits for a visible target's owning region to leave inert and busy state", async () => {
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage();
+  try {
+    await page.setContent(`<main inert aria-busy="true"><button id="open">Open</button></main><script>
+      setTimeout(() => { const main = document.querySelector("main"); main.removeAttribute("inert"); main.setAttribute("aria-busy", "false"); }, 50);
+      document.querySelector("button").addEventListener("click", () => document.body.dataset.clicked = "yes");
+    </script>`);
+    expect((await runSteps(page, [{ action: "click:#open", step: parseStep("click:#open") }]))[0]?.ok).toBe(true);
+    expect(await page.locator("body").getAttribute("data-clicked")).toBe("yes");
+  } finally {
+    await browser.close();
+  }
+});
+
+test("waitForExpectedState waits for the readiness witness's owning region", async () => {
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage();
+  try {
+    await page.setContent(`<main inert aria-busy="true"><div id="ready">Ready</div></main><script>
+      setTimeout(() => { const main = document.querySelector("main"); main.removeAttribute("inert"); main.setAttribute("aria-busy", "false"); }, 50);
+    </script>`);
+    expect(await waitForExpectedState(page, "#ready")).toBe(true);
+  } finally {
+    await browser.close();
+  }
 });
 
 test("sliceTops leaves a short page whole and covers a tall one to its last pixel with overlap", () => {
