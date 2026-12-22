@@ -5942,15 +5942,19 @@ var defects = defects_default;
 function verdict(findings) {
   return findings.length > 0 ? { status: "fail", findings } : { status: "pass" };
 }
-async function startTabbingAt(page, root) {
+async function startTabbingAt(root) {
   await root.evaluate((element) => {
-    document.activeElement?.blur?.();
-    const selection = getSelection();
-    selection?.removeAllRanges();
-    const range = document.createRange();
-    range.setStart(element, 0);
-    range.collapse(true);
-    selection?.addRange(range);
+    if (!(element instanceof HTMLElement))
+      return;
+    const temporary = !element.hasAttribute("tabindex");
+    if (temporary)
+      element.setAttribute("tabindex", "-1");
+    try {
+      element.focus({ preventScroll: true });
+    } finally {
+      if (temporary)
+        element.removeAttribute("tabindex");
+    }
   });
 }
 var tabbableSelector = 'a[href],button:not([disabled]),input:not([type=hidden]):not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex^="-"])';
@@ -6150,13 +6154,12 @@ var probes = [
     },
     async run({ page, scope }) {
       const regionSelector = "[role=status],[role=alert],[aria-live]:not([aria-live=off]),output";
-      const trigger = scope.locator("button, input[type=submit], [role=button]").filter({ hasText: /^\s*(save|save changes|update|apply)\b/i }).first();
-      if (await trigger.count() === 0) {
-        return {
-          status: "not-applicable",
-          reason: "No save action found in scope."
-        };
-      }
+      const candidates = scope.getByRole("button", { name: /^\s*(save|update|apply)\b/i }).filter({ visible: true });
+      if (!await candidates.count())
+        return { status: "not-applicable", reason: "No visible save action found in scope." };
+      const trigger = candidates.and(scope.getByRole("button", { disabled: false })).first();
+      if (!await trigger.count())
+        return { status: "not-verified", reason: "All visible save actions are disabled. Supply a valid edit before checking announcements." };
       const regions = scope.locator(regionSelector);
       if (await regions.count() === 0) {
         return {
@@ -6199,10 +6202,11 @@ var probes = [
             reason: "Activating the save control loaded a new page, so the live region before and after could not be compared."
           };
         focusKept = state.kept;
-      } catch {
+      } catch (error) {
         return {
           status: "not-verified",
-          reason: "The page navigated or closed while the save control was activated, so the live region could not be read."
+          reason: `Could not observe the save action and its live region (${error.message.split(`
+`)[0]}).`
         };
       }
       const findings = [];
@@ -6445,9 +6449,11 @@ var probes = [
         }
         return null;
       };
+      let clockFailed = false;
       const tick = () => page.clock.runFor(1e4).catch(() => {
-        return;
+        clockFailed = true;
       });
+      const clockError = { status: "not-verified", reason: "The simulated clock failed to advance reliably. The session timing could not be verified." };
       for (let step = 1;step <= 180; step += 1) {
         await tick();
         const minute = Math.round(step * 10 / 6) / 10;
@@ -6519,8 +6525,12 @@ var probes = [
           }
           break;
         }
+        if (clockFailed && !findings.length)
+          return clockError;
         return verdict(findings);
       }
+      if (clockFailed)
+        return clockError;
       return {
         status: "not-verified",
         reason: "No timeout warning appeared within 30 simulated minutes; the page's configured session expiry cannot be read from the page."
@@ -6541,7 +6551,7 @@ var probes = [
           status: "not-applicable",
           reason: "No keyboard-focusable elements in scope."
         };
-      await startTabbingAt(page, scope);
+      await startTabbingAt(scope);
       await page.keyboard.press("Tab");
       const measureFirst = () => scope.evaluate((root) => {
         const active = document.activeElement;
@@ -9987,7 +9997,12 @@ var probes4 = [
           for (const element of root.querySelectorAll("*")) {
             if (element.matches("img, video, canvas, svg, picture") || element.closest("svg"))
               continue;
-            if (!element.checkVisibility())
+            if (!element.checkVisibility({ checkOpacity: true, visibilityProperty: true }))
+              continue;
+            const bounds = element.getBoundingClientRect();
+            if (!bounds.width || !bounds.height)
+              continue;
+            if (/^inset\(50%\)$/.test(getComputedStyle(element).clipPath))
               continue;
             const own = parse(getComputedStyle(element).backgroundColor);
             if (!own || own.alpha < 0.99)
@@ -10367,6 +10382,7 @@ var probes5 = [
             return `${s.backgroundColor}|${s.color}|${s.boxShadow}|${s.textDecorationLine}`;
           }).join(";");
           return {
+            slider: target.getAttribute("role") === "slider",
             cursor: getComputedStyle(target).cursor,
             snapshot: snapshot()
           };
@@ -10375,7 +10391,8 @@ var probes5 = [
           continue;
         tested += 1;
         const label = await control.evaluate((element) => `${element.tagName.toLowerCase()}${element.getAttribute("role") ? `[role=${element.getAttribute("role")}]` : ""} "${(element.textContent ?? "").trim().slice(0, 30)}"`);
-        if (rest.cursor !== "pointer")
+        const dragCursor = rest.slider && /^(?:ns-resize|ew-resize|grab|grabbing)$/.test(rest.cursor);
+        if (rest.cursor !== "pointer" && !dragCursor)
           findings.push({
             message: `computed cursor "${rest.cursor}" is not "pointer"`,
             element: label
@@ -12985,12 +13002,14 @@ var probes8 = [
           status: "not-applicable",
           reason: "No checkbox or radio in scope"
         };
+      if (await controls.evaluateAll((nodes) => nodes.every((node) => node.closest(':disabled, [aria-disabled="true"], [inert]'))))
+        return { status: "not-verified", reason: "All checkbox and radio controls are disabled. Enable them before comparing checkmarks." };
       await page.emulateMedia({ forcedColors: "active" });
       try {
         const findings = [];
         let tested = 0;
         const shotMark = "data-loupe-forced-colors-shot";
-        for (let index = 0;index < Math.min(count, 6); index += 1) {
+        for (let index = 0;index < count && tested < 6; index += 1) {
           const control = controls.nth(index);
           const info = await control.evaluate((element, mark) => {
             element.scrollIntoView({
@@ -14810,7 +14829,7 @@ async function openerIndexes(scope) {
       const name = (element.getAttribute("aria-label") || element.textContent || "").trim();
       const controlled = element.getAttribute("aria-controls") ? document.getElementById(element.getAttribute("aria-controls") ?? "") : null;
       const declaresDialog = element.getAttribute("aria-haspopup") === "dialog" || element.hasAttribute("popovertarget") || element.hasAttribute("commandfor") || Boolean(controlled?.matches('dialog, [role="dialog"], [role="alertdialog"]'));
-      if (box.width > 0 && box.height > 0 && !element.disabled && (declaresDialog || !pattern.test(name)))
+      if (box.width > 0 && box.height > 0 && !element.disabled && !element.closest('[inert],[aria-disabled="true"]') && (declaresDialog || !pattern.test(name)))
         indexes.push(index);
     });
     return indexes.slice(0, 10);
@@ -14818,11 +14837,35 @@ async function openerIndexes(scope) {
 }
 async function openWithEnter(page, opener) {
   await snapshotVisible(page);
-  await opener.focus();
+  const focused = await opener.evaluateAll(([element]) => {
+    if (!(element instanceof HTMLElement) || element.closest("[inert], :disabled, [aria-disabled=true]"))
+      return false;
+    element.focus();
+    return element.contains(document.activeElement);
+  });
+  if (!focused)
+    return { revealed: false, region: page.locator("[data-loupe-region]") };
   await page.keyboard.press("Enter");
   await settle3(page, 250);
-  const count = await tagRevealed(page, FOCUSABLE);
-  return { revealed: count > 0, region: page.locator("[data-loupe-region]") };
+  await tagRevealed(page, FOCUSABLE);
+  const region = page.locator("[data-loupe-region]");
+  const announced = await opener.evaluateAll(([button]) => button?.getAttribute("aria-haspopup") === "dialog");
+  const revealed = await region.evaluateAll((regions, announced) => {
+    const selector = 'dialog, [role="dialog"], [role="alertdialog"], [aria-modal="true"]';
+    let found = false;
+    for (const item of regions) {
+      let overlay = false;
+      for (let node = item;node && node !== document.body; node = node.parentElement)
+        if (getComputedStyle(node).position === "fixed")
+          overlay = true;
+      if (item.closest(selector) || item.querySelector(selector) || announced || overlay && item.querySelector("h1,h2,h3,h4,[role=heading]"))
+        found = true;
+      else
+        item.removeAttribute("data-loupe-region");
+    }
+    return found;
+  }, announced);
+  return { revealed, region };
 }
 var withClock = (probe) => ({
   ...probe,
@@ -14983,7 +15026,7 @@ var probeList = [
             if (right - left <= 0 || bottom - top <= 0)
               reason = `is clipped to nothing by an overflow:${style.overflowX !== "visible" ? style.overflowX : style.overflowY} ancestor`;
           }
-          if (!reason && (right <= 0 || bottom <= 0))
+          if (!reason && (right + (pinned ? 0 : window.scrollX) <= 0 || bottom + (pinned ? 0 : window.scrollY) <= 0))
             reason = "sits entirely off the left or top of the page";
           if (!reason && pinned && (box.left >= window.innerWidth || box.top >= window.innerHeight))
             reason = "is pinned off the right or bottom edge of the viewport";
@@ -15019,7 +15062,9 @@ var probeList = [
       const findings = [];
       let opened = false;
       let closedOnce = false;
-      const stillOpen = (region) => region.first().evaluate((element) => {
+      const stillOpen = (region) => region.first().evaluateAll(([element]) => {
+        if (!element)
+          return false;
         const box = element.getBoundingClientRect();
         if (box.width <= 0 || box.height <= 0)
           return false;
@@ -18402,7 +18447,8 @@ var probes14 = [
           const triggers = tooltip.id ? [
             ...document.querySelectorAll(`[aria-describedby~="${CSS.escape(tooltip.id)}"]`)
           ] : [];
-          const trigger = triggers[0];
+          const siblings = [...tooltip.parentElement?.children ?? []].filter((item) => item.matches('button, a[href], [role="button"], [tabindex]') && item.getAttribute("aria-label")?.trim() === tooltip.textContent?.trim());
+          const trigger = triggers[0] ?? (siblings.length === 1 ? siblings[0] : null);
           if (trigger)
             trigger.setAttribute("data-loupe-tip", String(index));
           tooltip.setAttribute("data-loupe-tipbox", String(index));
@@ -18451,16 +18497,33 @@ var probes14 = [
             const hittable = document.createElement("style");
             hittable.textContent = "[data-loupe-tipbox], [data-loupe-tipbox] * { pointer-events: auto !important; }";
             document.head.append(hittable);
+            const style = getComputedStyle(tooltip);
+            const corner = (radius, right, bottom) => {
+              const [horizontal, vertical = horizontal] = radius.split(" ");
+              const inset = (raw, size) => {
+                const value = parseFloat(raw ?? "0") * (raw?.endsWith("%") ? size / 100 : 1);
+                return Math.min(size / 2, Math.max(2, Math.ceil(value * (1 - Math.SQRT1_2))));
+              };
+              const x = inset(horizontal, rect.width);
+              const y = inset(vertical, rect.height);
+              return [
+                right ? rect.right - x : rect.left + x,
+                bottom ? rect.bottom - y : rect.top + y,
+                (bottom ? "bottom" : "top") + (right ? "-right" : "-left") + " corner"
+              ];
+            };
+            const cx = rect.left + rect.width / 2;
+            const cy = rect.top + rect.height / 2;
             const points = [
-              [
-                rect.left + rect.width / 2,
-                rect.top + rect.height / 2,
-                "center"
-              ],
-              [rect.left + 2, rect.top + 2, "top-left corner"],
-              [rect.right - 2, rect.top + 2, "top-right corner"],
-              [rect.left + 2, rect.bottom - 2, "bottom-left corner"],
-              [rect.right - 2, rect.bottom - 2, "bottom-right corner"]
+              [cx, cy, "center"],
+              [cx, rect.top + 2, "top edge"],
+              [cx, rect.bottom - 2, "bottom edge"],
+              [rect.left + 2, cy, "left edge"],
+              [rect.right - 2, cy, "right edge"],
+              corner(style.borderTopLeftRadius, false, false),
+              corner(style.borderTopRightRadius, true, false),
+              corner(style.borderBottomLeftRadius, false, true),
+              corner(style.borderBottomRightRadius, true, true)
             ];
             const bad = [];
             let checked = 0;
@@ -18476,7 +18539,7 @@ var probes14 = [
             hittable.remove();
             return { bad, checked };
           }, index);
-          if (!result)
+          if (!result || !result.checked)
             continue;
           measured++;
           if (result.bad.length > 0) {
@@ -20052,11 +20115,14 @@ var probeList2 = [
           ]
         };
       }
-      const trigger = scope.getByRole("button", {
+      const candidates = scope.getByRole("button", {
         name: /^(add|save|copy|like|favorite|bookmark|sync|refresh|retry|notify|ping|test|trigger|simulate)\b/i
       }).filter({ visible: true }).filter({
         hasNotText: /delete|remove|pay|buy|purchase|order|checkout|sign|log ?out|cancel/i
-      }).first();
+      });
+      const trigger = candidates.and(scope.getByRole("button", { disabled: false })).first();
+      if (!await trigger.count() && await candidates.count())
+        return { status: "not-verified", reason: "The repeatable actions are disabled. No burst was sent." };
       if (await trigger.count() === 0) {
         return present === 0 ? {
           status: "not-applicable",
@@ -20978,22 +21044,38 @@ var probes17 = [
       reason: "The specimen's menu is always-open static markup (a span list inside a positioned div, with no role=menu, aria-haspopup or trigger), so there is no open action to drive before sampling points."
     },
     async run({ page, scope }) {
-      const triggerSelector = '[aria-haspopup]:not([aria-haspopup="false"]):not([aria-haspopup="dialog"]), [aria-expanded][aria-controls]';
-      const total = await scope.locator(triggerSelector).count();
+      const triggers = await scope.locator('[aria-haspopup]:not([aria-haspopup="false"]):not([aria-haspopup="dialog"]), [aria-expanded][aria-controls]').elementHandles();
       const findings = [];
       let tested = 0;
-      for (let index = 0;index < Math.min(total, 6); index += 1) {
-        const trigger = scope.locator(triggerSelector).nth(index);
-        const menuHandle = await trigger.evaluateHandle((el) => {
-          const id = el.getAttribute("aria-controls");
-          return (id ? document.getElementById(id) : null) ?? el.parentElement?.querySelector("[role=menu], [role=listbox], [popover]") ?? null;
+      let candidates = 0;
+      for (const trigger of triggers) {
+        const target = await trigger.evaluate((button) => {
+          if (!(button instanceof Element) || !button.isConnected || !button.checkVisibility())
+            return null;
+          const id = button.getAttribute("aria-controls");
+          const menu = id ? document.getElementById(id) : null;
+          const announced = /^(true|menu|listbox|tree|grid)$/.test(button.getAttribute("aria-haspopup") ?? "");
+          if (!announced && !menu?.matches('[role="menu"], [role="listbox"], [popover]'))
+            return null;
+          const container = menu ?? (!id && button.parentElement?.querySelector('[role="menu"], [role="listbox"], [popover]'));
+          return { id, alreadyOpen: !!container && container.checkVisibility({ visibilityProperty: true }) };
         });
-        try {
-          await trigger.click({ timeout: 1500 });
-        } catch {
+        if (!target)
           continue;
+        if (candidates >= 6)
+          break;
+        const index = candidates++;
+        const { alreadyOpen, id } = target;
+        if (!alreadyOpen) {
+          try {
+            await trigger.click({ timeout: 1500 });
+            await quiet5(page, 500, 80);
+          } catch {
+            continue;
+          }
         }
-        const element = menuHandle.asElement();
+        const handle = await trigger.evaluateHandle((button, id) => id ? document.getElementById(id) : button.parentElement?.querySelector('[role="menu"], [role="listbox"], [popover]') ?? null, id);
+        const element = handle.asElement();
         if (element) {
           const outcome = await element.evaluate((menu, label) => {
             const rect = menu.getBoundingClientRect();
@@ -21033,12 +21115,13 @@ var probes17 = [
               findings.push({ message });
           }
         }
-        await page.keyboard.press("Escape");
+        if (!alreadyOpen)
+          await page.keyboard.press("Escape");
       }
       if (tested === 0)
         return {
-          status: "not-applicable",
-          reason: "No menu trigger in scope opened a visible menu."
+          status: candidates ? "not-verified" : "not-applicable",
+          reason: candidates ? "Could not observe the announced menu." : "No menu trigger in scope."
         };
       return verdict10(findings);
     }
@@ -24477,11 +24560,17 @@ var notApplicable2 = (reason) => ({
   status: "not-applicable",
   reason
 });
-var SIZE_PATTERN = /(\d+(?:\.\d+)?)\s*(KB|MB|GB)\b/i;
+var SIZE_PATTERN = /(?<![\d,])((?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?)(?![\d,])\s*(bytes?|B|KiB|MiB|GiB|KB|MB|GB)\b/i;
 var UNIT_BYTES = {
+  B: 1,
+  BYTE: 1,
+  BYTES: 1,
   KB: 1024,
+  KIB: 1024,
   MB: 1024 * 1024,
-  GB: 1024 * 1024 * 1024
+  MIB: 1024 * 1024,
+  GB: 1024 * 1024 * 1024,
+  GIB: 1024 * 1024 * 1024
 };
 var EXTENSION_MIME = {
   png: "image/png",
@@ -24756,13 +24845,14 @@ var probes21 = [
           status: "fail",
           findings: [
             {
-              message: "no size limit (a number with KB, MB or GB) in the control's label or nearby text before a file is chosen",
+              message: "no size limit (a number with bytes, KB, KiB, MB, MiB, GB or GiB) in the control's label or nearby text before a file is chosen",
               element: await describeElement(input)
             }
           ]
         };
       }
-      const limit = Math.round(Number.parseFloat(match[1] ?? "0") * (UNIT_BYTES[(match[2] ?? "").toUpperCase()] ?? 1));
+      const unit = (match[2] ?? "").toUpperCase();
+      const limit = Math.round(Number.parseFloat((match[1] ?? "0").replaceAll(",", "")) * (UNIT_BYTES[unit] ?? 1));
       if (limit >= 50 * 1024 * 1024) {
         return {
           status: "not-verified",
@@ -24869,49 +24959,56 @@ var probes21 = [
           ]
         };
       }
-      const tag = () => handle.evaluate((button) => {
-        for (const old of document.querySelectorAll("[data-loupe-list]"))
-          old.removeAttribute("data-loupe-list");
-        const strip = (row) => {
+      const snapshot = () => handle.evaluateAll(([control]) => {
+        if (!(control instanceof HTMLElement))
+          return null;
+        const controlled = control.getAttribute("aria-controls");
+        const group = controlled ? document.getElementById(controlled) : null;
+        const action = control.getAttribute("aria-label") || control.innerText;
+        const matching = [...(group ?? document).querySelectorAll('[aria-pressed="true"], [aria-selected="true"]')].filter((item) => {
+          if (!item.checkVisibility({ visibilityProperty: true }))
+            return false;
+          if (group)
+            return true;
+          const name = (item.getAttribute("aria-label") || item.innerText).replace(/^\s*(?:\d+|[A-Z])[.)]?\s+/, "").trim();
+          return name && action.toLowerCase().includes(name.toLowerCase());
+        });
+        const selected = matching.length === 1 ? matching[0] : undefined;
+        const rowSelector = 'li, [role="listitem"], [role="row"], [role="option"], tr';
+        const anchor = group || !control.closest(rowSelector) ? selected ?? control : control;
+        const label = (row) => {
           const clone = row.cloneNode(true);
-          for (const control of clone.querySelectorAll("button, svg, [aria-hidden='true'], [role='button']"))
-            control.remove();
+          const toggle = clone.matches("[aria-pressed], [aria-selected]") ? clone : clone.querySelector("[aria-pressed], [aria-selected]");
+          if (toggle)
+            return (toggle.getAttribute("aria-label") || toggle.textContent || "").trim();
+          for (const child of clone.querySelectorAll("button, svg, [aria-hidden='true'], [role='button']"))
+            child.remove();
           return (clone.textContent ?? "").replace(/[⠿⋮≡☰↑↓]/g, "").replace(/\s+/g, " ").trim();
         };
-        let row = button.closest('li, [role="listitem"], [role="row"], [role="option"], tr');
-        if (!row) {
-          for (let ancestor = button.parentElement;ancestor?.parentElement; ancestor = ancestor.parentElement) {
-            const siblings = [...ancestor.parentElement.children].filter((sibling) => sibling.tagName === ancestor.tagName);
-            if (siblings.length >= 2 && strip(ancestor) !== "") {
-              row = ancestor;
-              break;
-            }
-          }
+        for (let row = anchor.closest(rowSelector) ?? anchor;row?.parentElement; row = row.parentElement) {
+          const rows = [...row.parentElement.children].filter((item) => (row.matches(rowSelector) ? item.matches(rowSelector) : item.tagName === row.tagName) && item.getAttribute("aria-hidden") !== "true" && item.checkVisibility({ visibilityProperty: true }));
+          if (rows.length < 2 || !rows.includes(row))
+            continue;
+          const names = rows.map(label);
+          const index = rows.indexOf(row);
+          if (!names[index] || names.some((name) => !name))
+            continue;
+          return { index, names, reachable: control.tabIndex >= 0 };
         }
-        if (!row?.parentElement)
-          return null;
-        row.parentElement.setAttribute("data-loupe-list", "");
-        return [...row.parentElement.children].indexOf(row);
+        return null;
       });
-      const rowsText = () => scope.locator("[data-loupe-list]").evaluate((list) => [...list.children].map((row) => {
-        const clone = row.cloneNode(true);
-        for (const control of clone.querySelectorAll("button, svg, [aria-hidden='true'], [role='button']"))
-          control.remove();
-        return (clone.textContent ?? "").replace(/[⠿⋮≡☰↑↓]/g, "").replace(/\s+/g, " ").trim();
-      }), undefined, { timeout: 2000 });
       const liveText = () => page.evaluate(() => [
         ...document.querySelectorAll('[aria-live]:not([aria-live="off"]), [role="status"], [role="alert"]')
       ].map((element) => element.innerText.trim()).filter(Boolean));
       try {
-        const index = await tag();
-        if (index === null) {
+        const initial = await snapshot();
+        if (!initial || new Set(initial.names).size !== initial.names.length || initial.index + 1 >= initial.names.length) {
           return {
             status: "not-verified",
-            reason: "Could not identify the list row that holds the first move-down control."
+            reason: "Could not identify distinct rows and a following position for the move control."
           };
         }
-        const reachable = await handle.evaluate((button) => button.tabIndex >= 0);
-        const before = await rowsText();
+        const { index, names: before, reachable } = initial;
         const liveBefore = await liveText();
         await page.evaluate(() => {
           const live = '[aria-live]:not([aria-live="off"]), [role="status"], [role="alert"]';
@@ -24949,13 +25046,12 @@ var probes21 = [
         } else
           await page.keyboard.press("Enter");
         await settle8(page, 300);
-        const after = await rowsText().catch(() => null);
-        if (after === null) {
+        const after = (await snapshot())?.names;
+        if (!after)
           return {
             status: "not-verified",
-            reason: "The list was re-rendered into a new container, so its order could not be read back after activation."
+            reason: "The list could not be identified after the keyboard action."
           };
-        }
         const liveAfter = await liveText();
         const heard = await page.evaluate(() => {
           const holder = window.__loupeHeard;
@@ -24991,11 +25087,12 @@ var probes21 = [
         }
         return result3(findings);
       } finally {
-        await scope.evaluate(() => {
-          for (const element of document.querySelectorAll("[data-loupe-list], [data-loupe-handle]")) {
-            element.removeAttribute("data-loupe-list");
+        await page.evaluate(() => {
+          const state = window;
+          state.__loupeHeard?.observer.disconnect();
+          delete state.__loupeHeard;
+          for (const element of document.querySelectorAll("[data-loupe-handle]"))
             element.removeAttribute("data-loupe-handle");
-          }
         }).catch(() => {});
       }
     }
@@ -25527,6 +25624,18 @@ async function tagResults(scope, words = []) {
   return scope.evaluate((root, args) => {
     for (const old of root.querySelectorAll("[data-loupe-result]"))
       old.removeAttribute("data-loupe-result");
+    const search = [...root.querySelectorAll(args.search)].find((box) => box.checkVisibility({ visibilityProperty: true }));
+    const id = search?.getAttribute("aria-controls");
+    const linked = id && document.getElementById(id);
+    if (linked && root.contains(linked) && !linked.matches('[role="listbox"], [role="menu"]')) {
+      const rows = [...linked.children].filter((item) => item.matches(args.items + ', button, a[href], [role="button"], [role="link"]') && item.checkVisibility({ visibilityProperty: true }) && item.getClientRects().length > 0);
+      if (rows.length || linked.hasAttribute("data-loupe-results-parent")) {
+        linked.setAttribute("data-loupe-results-parent", "");
+        for (const row of rows)
+          row.setAttribute("data-loupe-result", "");
+        return rows.length;
+      }
+    }
     const candidates = [
       ...root.querySelectorAll(args.items)
     ].filter((element) => {
@@ -25577,7 +25686,7 @@ async function tagResults(scope, words = []) {
     for (const element of best)
       element.setAttribute("data-loupe-result", "");
     return best.length;
-  }, { items: ITEM_SELECTOR, chrome: CHROME_ANCESTORS, words });
+  }, { items: ITEM_SELECTOR, chrome: CHROME_ANCESTORS, search: SEARCH_BOX, words });
 }
 async function resetResults(scope) {
   await scope.evaluate((root) => {
@@ -26344,6 +26453,7 @@ var probesWithoutCleanup = [
           return null;
         const startTop = element.getBoundingClientRect().top;
         const readingText = (element.textContent ?? "").trim();
+        const initialIndex = [...list.children].indexOf(element);
         const pendingPattern = /\b\d+\+?\s+(new|more|unread)\b|\bnew (posts?|items?|messages?|updates?|results?)\b/i;
         let added = 0;
         let inserted = 0;
@@ -26353,16 +26463,26 @@ var probesWithoutCleanup = [
           arrived = resolve;
         });
         const observer = new MutationObserver((records) => {
-          if (records.length > 0)
-            arrived();
-          for (const record of records)
+          for (const record of records) {
+            if (record.target !== list)
+              continue;
             for (const node of record.addedNodes) {
+              if (!(node instanceof HTMLElement))
+                continue;
+              const control = node.matches("button, a, [role='button']") ? node : node.querySelector("button, a, [role='button']");
+              if (control && pendingPattern.test(control.textContent ?? "") && node.textContent?.trim() === control.textContent?.trim())
+                continue;
               added++;
-              if (!(node instanceof HTMLElement && (pendingPattern.test(node.textContent ?? "") || node.querySelector("button, a, [role='button']")) && (node.textContent ?? "").trim().length < 40))
-                inserted++;
+              inserted++;
+              arrived();
             }
+          }
+          if (list.children[initialIndex]?.textContent?.trim() !== readingText && [...list.children].some((row) => row.textContent?.trim() === readingText)) {
+            added++;
+            arrived();
+          }
         });
-        observer.observe(list, { childList: true });
+        observer.observe(list, { childList: true, characterData: true, subtree: true });
         const controlState = () => [
           ...document.querySelectorAll("button, a, [role='button']")
         ].filter((control) => pendingPattern.test(control.textContent ?? "")).map((control) => `${(control.textContent ?? "").trim()}|${control.checkVisibility()}`).join(`
@@ -26389,9 +26509,12 @@ var probesWithoutCleanup = [
         pageObserver.disconnect();
         const pendingControl = [
           ...document.querySelectorAll("button, a, [role='button']")
-        ].find((control) => pendingPattern.test(control.textContent ?? ""));
+        ].find((control) => control.checkVisibility({ visibilityProperty: true }) && pendingPattern.test(control.textContent ?? ""));
+        const reading = element.isConnected && element.textContent?.trim() === readingText ? element : [...list.children].find((row) => row.textContent?.trim() === readingText);
+        if (reading && reading !== element && !inserted && [...list.children].indexOf(reading) !== initialIndex)
+          inserted++;
         return {
-          moved: (element.isConnected ? element : [...list.children].find((child) => (child.textContent ?? "").trim() === readingText) ?? element).getBoundingClientRect().top - startTop,
+          moved: (reading ?? element).getBoundingClientRect().top - startTop,
           added,
           activity,
           inserted,
