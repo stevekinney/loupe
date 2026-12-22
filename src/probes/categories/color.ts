@@ -28,11 +28,9 @@ async function measureTextOverImage(
       let image = false;
       let gradient = false;
       const ownStyle = getComputedStyle(element);
-      if (
+      const ownTextPaint =
         ownStyle.backgroundClip === "text" ||
-        ownStyle.getPropertyValue("-webkit-background-clip") === "text"
-      )
-        return 0;
+        ownStyle.getPropertyValue("-webkit-background-clip") === "text";
       for (
         let ancestor: HTMLElement | null = element;
         ancestor;
@@ -43,7 +41,7 @@ async function measureTextOverImage(
         if ((["absolute", "fixed"].includes(style.position) && style.clip === "rect(0px, 0px, 0px, 0px)") ||
             /^inset\((?:50|100)%\)$/.test(style.clipPath)) return 0;
         const value = style.backgroundImage;
-        if (value === "none") continue;
+        if (value === "none" || (ancestor === element && ownTextPaint)) continue;
         if (value.includes("url(")) image = true;
         else gradient = true;
       }
@@ -61,7 +59,7 @@ async function measureTextOverImage(
           );
         if (hit) image = true;
       }
-      return image ? 2 : gradient ? 1 : 0;
+      return image ? 2 : gradient || ownTextPaint ? 1 : 0;
     };
     const found: { element: HTMLElement; priority: number }[] = [];
     for (const element of root.querySelectorAll<HTMLElement>("*")) {
@@ -89,6 +87,10 @@ async function measureTextOverImage(
       return {
         index,
         color: style.color,
+        paint: style.backgroundImage,
+        gradientText:
+          style.backgroundClip === "text" ||
+          style.getPropertyValue("-webkit-background-clip") === "text",
         size: parseFloat(style.fontSize),
         weight: parseInt(style.fontWeight, 10) || 400,
         label: (own?.textContent ?? "").trim().slice(0, 30),
@@ -176,7 +178,7 @@ async function measureTextOverImage(
       if (!box || box.width < 1 || box.height < 1) continue;
       const png = await page.screenshot({ clip: box });
       const measured = await page.evaluate(
-        async ({ base64, color }) => {
+        async ({ base64, color, paint, gradientText }) => {
           // Decode the captured bytes directly. A page may legitimately forbid
           // data: image sources. Its content security policy stays in force.
           const bytes = Uint8Array.from(atob(base64), character => character.charCodeAt(0));
@@ -202,14 +204,10 @@ async function measureTextOverImage(
             .createElement("canvas")
             .getContext("2d", { willReadFrequently: true });
           if (!swatch) return null;
-          swatch.fillStyle = color;
-          swatch.fillRect(0, 0, 1, 1);
-          const [tr = 0, tg = 0, tb = 0, ta = 255] = swatch.getImageData(
-            0,
-            0,
-            1,
-            1,
-          ).data;
+          const paints = gradientText
+            ? [...paint.matchAll(/(?:rgba?|hsla?|oklch|oklab|lab|lch|hsl|hwb)\([^)]*\)|#[0-9a-f]{3,8}\b/gi)].map((match) => match[0])
+            : [color];
+          if (paints.length === 0) return null;
           const data = context.getImageData(
             0,
             0,
@@ -226,24 +224,30 @@ async function measureTextOverImage(
             if (value > lightest.value) lightest = { value, r, g, b };
             if (value < darkest.value) darkest = { value, r, g, b };
           }
-          // Text with an alpha channel is composited over the pixel it sits on before contrast is read.
-          const alpha = ta / 255;
-          const contrastOver = (pixel: typeof lightest) => {
-            const blended = luminance(
-              tr * alpha + pixel.r * (1 - alpha),
-              tg * alpha + pixel.g * (1 - alpha),
-              tb * alpha + pixel.b * (1 - alpha),
-            );
-            return (
-              (Math.max(blended, pixel.value) + 0.05) /
-              (Math.min(blended, pixel.value) + 0.05)
-            );
+          const contrastOver = (paintColor: string, pixel: typeof lightest) => {
+            swatch.fillStyle = paintColor;
+            swatch.fillRect(0, 0, 1, 1);
+            const [tr = 0, tg = 0, tb = 0, ta = 255] = swatch.getImageData(0, 0, 1, 1).data;
+            const alpha = ta / 255;
+            const blended = luminance(tr * alpha + pixel.r * (1 - alpha), tg * alpha + pixel.g * (1 - alpha), tb * alpha + pixel.b * (1 - alpha));
+            return (Math.max(blended, pixel.value) + 0.05) / (Math.min(blended, pixel.value) + 0.05);
           };
+          const worst = Math.min(
+            ...paints.flatMap((paintColor) => [
+              contrastOver(paintColor, lightest),
+              contrastOver(paintColor, darkest),
+            ]),
+          );
           return {
-            worst: Math.min(contrastOver(lightest), contrastOver(darkest)),
+            worst,
           };
         },
-        { base64: png.toString("base64"), color: candidate.color },
+        {
+          base64: png.toString("base64"),
+          color: candidate.color,
+          paint: candidate.paint,
+          gradientText: candidate.gradientText,
+        },
       );
       if (!measured) continue;
       const large =
@@ -585,6 +589,7 @@ export const probes: Probe[] = [
               rectangle.width <= 48 &&
               rectangle.height <= 48 &&
               Math.abs(rectangle.width - rectangle.height) <= 2 &&
+              !button.querySelector("svg, img") &&
               (button.hasAttribute("aria-label") ||
                 button.hasAttribute("title")))
           )
@@ -677,6 +682,12 @@ export const probes: Probe[] = [
             )
               continue;
             if (!element.checkVisibility()) continue;
+            if (
+              element.matches(
+                "[role=progressbar], [role=meter], [role=progressbar] *, [role=meter] *",
+              )
+            )
+              continue;
             const rectangle = element.getBoundingClientRect();
             const text = (element.textContent ?? "").trim();
             const semanticState =
@@ -1025,18 +1036,34 @@ export const probes: Probe[] = [
           let box: Element = field;
           let ratios = edges(box, backdrop(box.parentElement));
           const fieldRect = field.getBoundingClientRect();
-          for (let depth = 0; Math.max(0, ...ratios) < 3 && depth < 3; depth++) {
+          const nestedEditor = field.matches('[role="textbox"]');
+          for (let depth = 0; Math.max(0, ...ratios) < 3 && depth < (nestedEditor ? 6 : 3); depth++) {
             const wrapper: Element | null = box.parentElement;
             if (!wrapper || wrapper === root) break;
             const rect = wrapper.getBoundingClientRect();
             if (
               wrapper.querySelectorAll(fieldSelector).length !== 1 ||
-              rect.height > fieldRect.height + 24 ||
-              rect.width > fieldRect.width * 2
+              (!nestedEditor && rect.height > fieldRect.height + 24) ||
+              (!nestedEditor && rect.width > fieldRect.width * 2) ||
+              (nestedEditor && (rect.width > innerWidth || rect.height > innerHeight))
             )
               break;
             box = wrapper;
             ratios = [...ratios, ...edges(box, backdrop(box.parentElement))];
+          }
+          if (field.matches('[role="radio"], [role="checkbox"], [role="switch"]')) {
+            for (let ancestor = field.parentElement; ancestor; ancestor = ancestor.parentElement) {
+              if (!ancestor.matches('[role="radiogroup"]')) continue;
+              const groupRect = ancestor.getBoundingClientRect();
+              if (
+                groupRect.width <= fieldRect.width ||
+                groupRect.height > fieldRect.height + 40 ||
+                !ancestor.querySelector('[role="radio"], [role="checkbox"], [role="switch"]')
+              )
+                break;
+              ratios = [...ratios, ...edges(ancestor, backdrop(ancestor.parentElement))];
+              break;
+            }
           }
           const best = Math.max(0, ...ratios);
           if (best < 3)

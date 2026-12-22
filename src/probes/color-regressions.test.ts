@@ -47,6 +47,8 @@ test("UI-032 ignores a gradient painted into the text itself", async () => {
       "UI-032",
     )).status,
   ).toBe("pass");
+  const whiteGradient = `<p style="font:16px sans-serif;color:transparent;background:linear-gradient(white,white);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent">Unreadable gradient</p>`;
+  expect((await runProbe(whiteGradient, "UI-032")).status).toBe("fail");
 });
 
 test("UI-037 does not count semantic state colors or labeled swatches", async () => {
@@ -67,6 +69,11 @@ test("UI-037 does not count semantic state colors or labeled swatches", async ()
       )
     ).status,
   ).toBe("fail");
+  const iconButtons = `<button aria-label="Save" style="width:24px;height:24px;background:#2563eb"><svg width="12" height="12"></svg></button>
+    <button aria-label="Delete" style="width:24px;height:24px;background:#dc2626"><svg width="12" height="12"></svg></button>
+    <button aria-label="Share" style="width:24px;height:24px;background:#16a34a"><svg width="12" height="12"></svg></button>
+    <button aria-label="Archive" style="width:24px;height:24px;background:#9333ea"><svg width="12" height="12"></svg></button>`;
+  expect((await runProbe(iconButtons, "UI-037")).status).toBe("fail");
 });
 
 test("UI-038 ignores swatches and dots but catches a bright widget surface", async () => {
@@ -83,6 +90,8 @@ test("UI-038 ignores swatches and dots but catches a bright widget surface", asy
       )
     ).status,
   ).toBe("fail");
+  const meter = `<main style="background:#15181f"><div role="meter" aria-valuenow="60" style="width:120px;height:12px;background:#fff"><span style="display:block;width:60%;height:100%;background:#fff"></span></div></main>`;
+  expect((await runProbe(meter, "UI-038")).status).toBe("pass");
 });
 
 test("UI-264 measures an enclosing frame and ignores a truly invisible control", async () => {
@@ -93,4 +102,15 @@ test("UI-264 measures an enclosing frame and ignores a truly invisible control",
 
   const invisible = `<input aria-label="Search" style="opacity:0;width:200px;height:32px;border:0;background:transparent">`;
   expect((await runProbe(invisible, "UI-264")).status).toBe("not-applicable");
+
+  const group = `<div role="radiogroup" style="border:2px solid #333;padding:4px;background:#fff;display:flex">
+    <div role="radio" aria-checked="true" tabindex="0" style="width:80px;height:32px;border:0;background:transparent">One</div>
+    <div role="radio" aria-checked="false" tabindex="-1" style="width:80px;height:32px;border:0;background:transparent">Two</div>
+  </div>`;
+  expect((await runProbe(group, "UI-264")).status).toBe("pass");
+  const unframedGroup = group.replace("border:2px solid #333;", "border:0;");
+  expect((await runProbe(unframedGroup, "UI-264")).status).toBe("fail");
+
+  const composer = `<div style="padding:8px"><div><div><div><div style="border:2px solid #333;background:#fff;padding:8px"><div role="toolbar" style="height:24px">Tools</div><div role="textbox" contenteditable="true" style="height:40px;border:0;background:transparent">Write</div><div style="height:20px">Attachments</div></div></div></div></div></div>`;
+  expect((await runProbe(composer, "UI-264")).status).toBe("pass");
 });
