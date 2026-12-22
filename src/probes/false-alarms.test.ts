@@ -64,6 +64,25 @@ async function runProbe(html: string, submitFirst: boolean, id = "UI-050", scope
 
 const insetList = (rows: string) => `<!doctype html><ul style="margin:0;padding:0;list-style:none">${rows}</ul>`;
 
+test("UI-015 detects visible text intersecting adjacent list items", async () => {
+  const rows = (height: number, extra = "") => `<ul style="padding:0;list-style:none"><li style="height:${height}px"><div>First item</div><div>Schedule details</div></li><li><div>Second item</div><div>More details</div></li></ul>${extra}`;
+  expect((await runProbe(rows(25), false, "UI-015")).status).toBe("fail");
+  expect((await runProbe(rows(40), false, "UI-015")).status).toBe("pass");
+  expect((await runProbe(rows(25, '<style>li{overflow:hidden}</style>'), false, "UI-015")).status).toBe("pass");
+});
+
+test("UI-300 measures the outside frame around numbered and floating code", async () => {
+  const panel = (edge: string, unrelated = false) => `<section style="background:#0d131d;padding:20px"><div style="background:#0f1521;border:2px solid ${edge};position:relative"><div><span>SQL</span><button aria-label="Copy code" style="float:right">Copy</button></div><div><span aria-hidden="true" style="float:left">1</span><pre style="margin:0"><code style="display:block;background:#0f1521">select 1</code></pre></div>${unrelated ? '<p>Unrelated message</p>' : ''}</div></section>`;
+  expect((await runProbe(panel("#111823"), false, "UI-300")).status).toBe("fail");
+  expect((await runProbe(panel("white"), false, "UI-300")).status).toBe("pass");
+  expect((await runProbe(panel("white", true), false, "UI-300")).status).toBe("fail");
+  const highlighted = panel("white").replace('display:block;background:#0f1521', 'display:block;background:#0f1521;border:1px solid #111823');
+  expect((await runProbe(highlighted, false, "UI-300")).status).toBe("pass");
+  const floating = panel("white").replace('<div><span>SQL</span><button aria-label="Copy code" style="float:right">Copy</button></div>', '<button aria-label="Copy code" style="position:absolute;right:0;top:0">Copy</button>');
+  expect((await runProbe(floating, false, "UI-300")).status).toBe("pass");
+  expect((await runProbe(floating.replace('2px solid white', '2px solid #111823'), false, "UI-300")).status).toBe("fail");
+});
+
 test("UI-299 distinguishes three edges from consistent full-bleed rules", async () => {
   const collection = (groupInset: number, rowInset: number) => `<div style="width:200px"><div class="heading">Today</div><ul><li><a href="#" aria-current="page">Selected</a></li><li>Other</li></ul></div><style>ul{padding:0;list-style:none}.heading,li{position:relative}.heading:after,li:first-child:after{content:'';position:absolute;bottom:0;border-bottom:1px solid}.heading:after{left:${groupInset}px;right:${groupInset}px}li:first-child:after{left:${rowInset}px;right:${rowInset}px}li:first-child{background:#ddd}</style>`;
   expect((await runProbe(collection(8, 14), false, "UI-299")).status).toBe("fail");

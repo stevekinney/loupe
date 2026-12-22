@@ -724,6 +724,34 @@ export const probes: Probe[] = [
         let lists = 0;
         for (const parent of [root, ...root.querySelectorAll<Element>("*")]) {
           const semantic = parent.matches("ul,ol,menu,[role=list]");
+          if (semantic) {
+            const items = [...parent.children].filter((item) => item.matches('li,[role="listitem"]') && item.checkVisibility({ visibilityProperty: true, opacityProperty: true }));
+            const textRects = (item: Element) => {
+              const rects: { left: number; right: number; top: number; bottom: number }[] = [];
+              const walker = document.createTreeWalker(item, NodeFilter.SHOW_TEXT);
+              for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+                if (!node.textContent?.trim() || !node.parentElement?.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+                const range = document.createRange();
+                range.selectNodeContents(node);
+                for (const box of range.getClientRects()) {
+                  let { left, right, top, bottom } = box;
+                  for (let ancestor: Element | null = node.parentElement; ancestor; ancestor = ancestor.parentElement) {
+                    const style = getComputedStyle(ancestor), clip = ancestor.getBoundingClientRect();
+                    if (["hidden", "clip", "auto", "scroll"].includes(style.overflowX)) { left = Math.max(left, clip.left + ancestor.clientLeft); right = Math.min(right, clip.left + ancestor.clientLeft + ancestor.clientWidth); }
+                    if (["hidden", "clip", "auto", "scroll"].includes(style.overflowY)) { top = Math.max(top, clip.top + ancestor.clientTop); bottom = Math.min(bottom, clip.top + ancestor.clientTop + ancestor.clientHeight); }
+                  }
+                  if (right > left && bottom > top) rects.push({ left, right, top, bottom });
+                }
+              }
+              return rects;
+            };
+            if (items.length >= 2) lists++;
+            for (let index = 1; index < items.length; index++) {
+              const previous = textRects(items[index - 1]!), current = textRects(items[index]!);
+              if (previous.some((a) => current.some((b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1)))
+                findings.push({ element: name(parent), message: "Visible text in adjacent list items overlaps." });
+            }
+          }
           // Pills often wrap as inline boxes, with word spacing between columns
           // but no space at all between lines. Variant classes need not match.
           const pills = [...parent.children].filter((child) =>

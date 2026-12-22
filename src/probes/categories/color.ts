@@ -397,22 +397,26 @@ export const probes: Probe[] = [
           const inset = (value: string) => parseFloat(value) || 0;
           // A language label and copy action can share the panel's fill. Measure
           // that panel against its surroundings, not its viewport against itself.
-          let barHeight = 0;
+          let extraHeight = 0;
           if (wrapper.textContent?.trim() !== pre.textContent?.trim()) {
-            const bar = child.previousElementSibling;
-            if (wrapper.children.length !== 2 || !bar || child.textContent?.trim() !== pre.textContent?.trim()) return false;
             if ([...wrapper.childNodes].some(node => node.nodeType === Node.TEXT_NODE && node.textContent?.trim())) return false;
-            // Require an explicit association. A short message and a Reply
-            // button can have exactly the same geometry as a language bar.
-            const action = bar.querySelector('button, [role="button"]');
-            const name = action?.getAttribute("aria-label") || action?.textContent || action?.getAttribute("title") || "";
-            if (!bar.matches('[role="toolbar"], figcaption') && !/^copy\b.*\bcode\b/i.test(name.trim())) return false;
-            if (bar.matches("article, section, p, pre") || bar.querySelector("p, pre, article, section, ul, ol, table")) return false;
-            const bounds = bar.getBoundingClientRect();
-            if (bounds.height <= 0 || Math.abs(bounds.bottom - inside.top) > 2) return false;
-            barHeight = bounds.height;
+            const copy = [...wrapper.querySelectorAll('button, [role="button"]')].some((action) => /^copy(?:\b|$)/i.test((action.getAttribute("aria-label") || action.textContent || action.getAttribute("title") || "").trim()));
+            for (const sibling of wrapper.children) {
+              if (sibling === child) continue;
+              const action = sibling.matches('button, [role="button"]') ? sibling : sibling.querySelector('button, [role="button"]');
+              const name = action?.getAttribute("aria-label") || action?.textContent || action?.getAttribute("title") || "";
+              const numbers = sibling.getAttribute("aria-hidden") === "true" && /^[\d\s]+$/.test(sibling.textContent ?? "");
+              const bar = sibling.matches('[role="toolbar"], figcaption') || /^copy(?:\b|$)/i.test(name.trim());
+              const label = copy && sibling.matches("span") && !sibling.children.length && (sibling.textContent?.trim().length ?? 0) <= 20;
+              if (!numbers && !bar && !label) return false;
+              if (sibling.matches("article, section, p, pre") || sibling.querySelector("p, pre, article, section, ul, ol, table")) return false;
+              const bounds = sibling.getBoundingClientRect();
+              if (bounds.height <= 0) return false;
+              if (bounds.bottom <= inside.top + 2) extraHeight += bounds.height;
+              else if (!numbers && !label && getComputedStyle(sibling).position !== "absolute" && getComputedStyle(sibling).float === "none") return false;
+            }
           }
-          return box.height <= barHeight + inside.height + inset(style.paddingTop) + inset(style.paddingBottom) + inset(style.borderTopWidth) + inset(style.borderBottomWidth) + 2 &&
+          return box.height <= extraHeight + inside.height + inset(style.paddingTop) + inset(style.paddingBottom) + inset(style.borderTopWidth) + inset(style.borderBottomWidth) + 2 &&
             box.width <= inside.width + inset(style.paddingLeft) + inset(style.paddingRight) + inset(style.borderLeftWidth) + inset(style.borderRightWidth) + 2;
         };
         // Scope selects the code. Its painted frame and backdrop can be outside it.
@@ -431,16 +435,17 @@ export const probes: Probe[] = [
           if (!panel.parentElement) continue;
           if (getComputedStyle(panel).backgroundImage === "none" && color(getComputedStyle(panel).backgroundColor)[3] === 0 && !hasEdge(panel)) continue;
           const initial = getComputedStyle(panel).backgroundColor;
+          let contained = panel;
           for (let ancestor: Element | null = panel.parentElement; ancestor && ancestor !== document.body; ancestor = ancestor.parentElement) {
-            if (hasEdge(panel)) break;
-            if (!owns(ancestor, panel, pre)) break;
+            if (!owns(ancestor, contained, pre)) break;
+            contained = ancestor;
             const fill = color(getComputedStyle(ancestor).backgroundColor);
             if ((fill[3] ?? 0) === 0) {
               if (hasEdge(ancestor)) { panel = ancestor; break; }
               continue;
             }
             if (getComputedStyle(ancestor).backgroundColor !== initial) break;
-            panel = ancestor;
+            if (hasEdge(ancestor) || !hasEdge(panel)) panel = ancestor;
           }
           if (!panel.parentElement) continue;
           const box = panel.getBoundingClientRect();
