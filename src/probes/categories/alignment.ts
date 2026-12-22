@@ -565,11 +565,22 @@ export const probes: Probe[] = [
           );
           for (let node = walker.nextNode(); node; node = walker.nextNode()) {
             if (!node.textContent?.trim()) continue;
+            // Range rectangles include the unclipped glyphs of screen reader text.
+            const parent = node.parentElement!;
+            if (!parent.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+            let clipped = false;
+            for (let part: Element | null = parent; part && part !== button; part = part.parentElement) {
+              const rect = part.getBoundingClientRect();
+              if (rect.width > 1 || rect.height > 1) continue;
+              if (["hidden", "clip"].includes(getComputedStyle(part).overflow)) {
+                clipped = true;
+                break;
+              }
+            }
+            if (clipped) continue;
             const range = document.createRange();
             range.selectNodeContents(node);
-            const lineHeight = parseFloat(
-              getComputedStyle(node.parentElement!).lineHeight,
-            );
+            const lineHeight = parseFloat(getComputedStyle(parent).lineHeight);
             for (const line of range.getClientRects()) {
               if (line.width === 0) continue;
               const halfLeading = Number.isFinite(lineHeight)
