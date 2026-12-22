@@ -13033,8 +13033,10 @@ var probes8 = [
             const fixedScrollY = scrollsY && /^[\d.]+px$/.test(declaredHeight(bar));
             const clipsY = fixedScrollY || /hidden|clip/.test(style.overflowY);
             const clipsX = /hidden|clip/.test(style.overflowX);
-            const left = clipsX ? rect.left : 0;
-            const right = clipsX ? rect.right : document.documentElement.clientWidth;
+            const left = clipsX ? rect.left + bar.clientLeft : 0;
+            const right = clipsX ? left + bar.clientWidth : document.documentElement.clientWidth;
+            const top = clipsY ? rect.top + bar.clientTop : rect.top;
+            const bottom = clipsY ? top + bar.clientHeight : rect.bottom;
             for (const child of [bar, ...bar.querySelectorAll("*")]) {
               if (!child.checkVisibility({ visibilityProperty: true }))
                 continue;
@@ -13073,7 +13075,7 @@ var probes8 = [
               }
               if (child.matches('button, input, select, textarea, img, svg, canvas, video, [role="button"]'))
                 boxes.push(child.getBoundingClientRect());
-              if (boxes.some((box) => (!scrollsY || fixedScrollY) && (box.bottom > rect.bottom + 1 || clipsY && box.top < rect.top - 1) || !scrollsX && (box.left < left - 1 || box.right > right + 1))) {
+              if (boxes.some((box) => (!scrollsY || fixedScrollY) && (box.bottom > bottom + 1 || clipsY && box.top < top - 1) || !scrollsX && (box.left < left - 1 || box.right > right + 1))) {
                 findings.push({
                   message: "Text or a control extends beyond the bar at 640px wide",
                   element: `${name} > ${child.tagName.toLowerCase()}`
@@ -19943,8 +19945,8 @@ var probeList2 = [
                     continue;
                   saved.push({ element: current, top: current.scrollTop });
                   const clip = current.getBoundingClientRect(), target = element.getBoundingClientRect();
-                  const top = Math.max(0, clip.top + current.clientTop);
-                  const bottom = Math.min(innerHeight, clip.top + current.clientTop + current.clientHeight);
+                  const top = clip.top + current.clientTop;
+                  const bottom = top + current.clientHeight;
                   if (target.bottom > bottom)
                     current.scrollBy({ top: target.bottom - bottom, behavior: "instant" });
                   else if (target.top < top && !checkBottomOnly)

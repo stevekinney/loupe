@@ -529,8 +529,10 @@ export const probes: Probe[] = [
             // With visible horizontal overflow the limit is the viewport, not
             // the bar's own width. A wider title can still be fully readable.
             const clipsX = /hidden|clip/.test(style.overflowX);
-            const left = clipsX ? rect.left : 0;
-            const right = clipsX ? rect.right : document.documentElement.clientWidth;
+            const left = clipsX ? rect.left + bar.clientLeft : 0;
+            const right = clipsX ? left + bar.clientWidth : document.documentElement.clientWidth;
+            const top = clipsY ? rect.top + bar.clientTop : rect.top;
+            const bottom = clipsY ? top + bar.clientHeight : rect.bottom;
             for (const child of [bar, ...bar.querySelectorAll<HTMLElement>("*")]) {
               if (!child.checkVisibility({ visibilityProperty: true }))
                 continue;
@@ -573,8 +575,8 @@ export const probes: Probe[] = [
               }
               if (child.matches('button, input, select, textarea, img, svg, canvas, video, [role="button"]'))
                 boxes.push(child.getBoundingClientRect());
-              if (boxes.some(box => ((!scrollsY || fixedScrollY) && (box.bottom > rect.bottom + 1 ||
-                (clipsY && box.top < rect.top - 1))) ||
+              if (boxes.some(box => ((!scrollsY || fixedScrollY) && (box.bottom > bottom + 1 ||
+                (clipsY && box.top < top - 1))) ||
                 (!scrollsX && (box.left < left - 1 || box.right > right + 1)))) {
                 findings.push({
                   message: "Text or a control extends beyond the bar at 640px wide",

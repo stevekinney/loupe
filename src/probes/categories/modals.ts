@@ -790,8 +790,10 @@ const probeList: Probe[] = [
                   if (!["auto", "scroll"].includes(style.overflowY)) continue;
                   saved.push({ element: current, top: current.scrollTop });
                   const clip = current.getBoundingClientRect(), target = element.getBoundingClientRect();
-                  const top = Math.max(0, clip.top + current.clientTop);
-                  const bottom = Math.min(innerHeight, clip.top + current.clientTop + current.clientHeight);
+                  // Align inside each scrollport in its own coordinates. An outer scroller
+                  // can still move this entire box into the viewport.
+                  const top = clip.top + current.clientTop;
+                  const bottom = top + current.clientHeight;
                   if (target.bottom > bottom)
                     current.scrollBy({ top: target.bottom - bottom, behavior: "instant" });
                   else if (target.top < top && !checkBottomOnly)

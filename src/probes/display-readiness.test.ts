@@ -48,6 +48,9 @@ test("UI-214 checks clipping on each axis without treating scrollable content as
     expect((await measure("UI-214", bar("height"))).status).toBe("fail");
     expect((await measure("UI-214", bar("max-height"))).status).toBe("pass");
   }
+  const bordered = (padding: number) => '<header style="height:40px;border-bottom:20px solid;overflow:hidden"><div style="padding-top:' + padding + 'px">Title</div></header>';
+  expect((await measure("UI-214", bordered(30))).status).toBe("fail");
+  expect((await measure("UI-214", bordered(5))).status).toBe("pass");
   const inline = '<header style="height:24px;overflow:hidden"><span style="font-size:40px;overflow:hidden">Title</span></header>';
   expect((await measure("UI-214", inline)).status).toBe("fail");
   const ellipsis = '<header><span style="display:block;width:120px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">' + "A long title ".repeat(20) + '</span></header>';
