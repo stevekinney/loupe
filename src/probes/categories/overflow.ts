@@ -134,6 +134,29 @@ async function documentScrollFindings(
 const fixtureViewportReason =
   "This rule is measured at a phone-sized viewport, and a specimen stage cannot resize the viewport it sits in. Run it in page mode.";
 
+// A choice can move a redundant prefix to a wholly clipped second line.
+// Keep measuring the value, partially visible lines and nondecorative labels.
+function choiceGeometry() {
+  return (part: Element) => {
+    if (part.getAttribute("aria-hidden") !== "true" || part.childElementCount) return false;
+    const row = part.parentElement;
+    const value = part.nextElementSibling;
+    if (!row || row.children.length !== 2 || !value?.textContent?.trim() ||
+        value.getAttribute("aria-hidden") === "true" ||
+        !value.checkVisibility({ visibilityProperty: true, opacityProperty: true }) ||
+        !row.closest('[role="combobox"],button[aria-haspopup="listbox"]')) return false;
+    const style = getComputedStyle(row);
+    if (!style.display.includes("flex") || style.flexWrap !== "wrap" ||
+        !["hidden", "clip"].includes(style.overflowY)) return false;
+    const line = row.getBoundingClientRect();
+    const visible = value.getBoundingClientRect();
+    return part.getBoundingClientRect().top >= line.bottom &&
+      visible.height > 0 && visible.width > 0 &&
+      visible.top >= line.top && visible.bottom <= line.bottom &&
+      visible.left >= line.left && visible.right <= line.right;
+  };
+}
+
 const probeList: Probe[] = [
   {
     id: "UI-301",
@@ -623,7 +646,8 @@ const probeList: Probe[] = [
     tier: "dom",
     calibration: { representable: true },
     async run({ scope }) {
-      const outcome = await scope.evaluate((root) => {
+      await using geometry = await scope.evaluateHandle(choiceGeometry);
+      const outcome = await scope.evaluate((root, foldedPrefix) => {
         const selector =
           "button,[role=button],input[type=button],input[type=submit],input[type=reset]";
         const findings: { message: string; element: string }[] = [];
@@ -678,7 +702,8 @@ const probeList: Probe[] = [
             NodeFilter.SHOW_TEXT,
           );
           for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-            if (!node.textContent?.trim() || visuallyHidden(node.parentElement))
+            if (!node.textContent?.trim() || visuallyHidden(node.parentElement) ||
+                (node.parentElement && foldedPrefix(node.parentElement)))
               continue;
             const range = document.createRange();
             range.selectNodeContents(node);
@@ -894,7 +919,7 @@ const probeList: Probe[] = [
             return true;
           }),
         };
-      });
+      }, geometry);
       if (!outcome.applicable)
         return { status: "not-applicable", reason: "No buttons in scope." };
       return verdict(outcome.findings);
@@ -1074,7 +1099,8 @@ const probeList: Probe[] = [
     tier: "dom",
     calibration: { representable: true },
     async run({ scope }) {
-      const outcome = await scope.evaluate((root) => {
+      await using geometry = await scope.evaluateHandle(choiceGeometry);
+      const outcome = await scope.evaluate((root, foldedPrefix) => {
         const name = (element: Element) =>
           `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
         const containers = [...root.querySelectorAll<HTMLElement>("*")].filter(
@@ -1154,7 +1180,7 @@ const probeList: Probe[] = [
               let clippedLine = false;
               for (let node = walker.nextNode(); node; node = walker.nextNode()) {
                 if (!node.textContent?.trim() || !node.parentElement?.checkVisibility({ visibilityProperty: true, opacityProperty: true }) ||
-                    hiddenLabel(node.parentElement)) continue;
+                    hiddenLabel(node.parentElement) || foldedPrefix(node.parentElement)) continue;
                 const range = document.createRange();
                 range.selectNodeContents(node);
                 // Lines outside a nested scrollport are reachable by scrolling
@@ -1188,7 +1214,7 @@ const probeList: Probe[] = [
           documentElement.style.fontSize = previous;
         }
         return { applicable: true, findings };
-      });
+      }, geometry);
       if (!outcome.applicable)
         return {
           status: "not-applicable",

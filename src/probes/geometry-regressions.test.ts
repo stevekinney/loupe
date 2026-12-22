@@ -128,6 +128,26 @@ test("UI-002 detects a label clipped while both parts of a choice fit", async ()
   expect(await run(160, "50%", "Someone else entirely")).toBe("pass");
 });
 
+test("UI-002 and UI-004 distinguish a folded decorative prefix from a lost choice label", async () => {
+  await using page = await browser.newPage();
+  const probes = allProbes.filter((candidate) => ["UI-002", "UI-004"].includes(candidate.id));
+  const run = async (decorative: boolean, height: number, value = "All") => {
+    await page.setContent(`<style>body{margin:0}button{display:flex;padding:0;border:0;width:120px;font:14px/20px monospace;white-space:nowrap}
+      div{display:flex;flex-wrap:wrap;max-height:${height}px;overflow:hidden;width:100%}span:first-child{order:1;flex:none}
+      span+span{flex:1;min-width:0;min-height:20px;overflow:hidden;text-overflow:ellipsis}</style>
+      <button role="combobox" aria-label="Status"><div><span aria-hidden="${decorative}">Translated heading:</span><span>${value}</span></div></button>`);
+    const results = [];
+    for (const probe of probes) {
+      results.push((await probe.run({ page, scope: page.locator("body"), mode: "fixture" })).status);
+    }
+    return results;
+  };
+  expect(await run(true, 20)).toEqual(["pass", "pass"]);
+  expect(await run(false, 20)).toEqual(["fail", "fail"]);
+  expect(await run(true, 30)).toEqual(["fail", "fail"]);
+  expect(await run(true, 20, "")).toEqual(["fail", "fail"]);
+});
+
 test("UI-002 distinguishes an ellipsis from a silently clipped label", async () => {
   await using page = await browser.newPage();
   const probe = allProbes.find((candidate) => candidate.id === "UI-002")!;
