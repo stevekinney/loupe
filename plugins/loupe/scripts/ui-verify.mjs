@@ -1345,7 +1345,7 @@ var plugin_default = {
   displayName: "Loupe",
   icon: "./assets/icon.png",
   version: "0.18.0",
-  description: "Design guidance, interface rules and visual verification for coding agents: a design step before building, 301 known UI defects each with its fix and check, and screenshots of every state reviewed before the work is called done.",
+  description: "Plan interfaces before building them, check rendered screens against a catalog of known defects, and review screenshots of each state. Every rule includes a fix and a way to verify it.",
   author: {
     name: "Lost Gradient",
     url: "https://github.com/stevekinney"
@@ -9575,8 +9575,18 @@ var probes4 = [
             if (hasEdge(panel))
               break;
             const fill = color(getComputedStyle(ancestor).backgroundColor);
-            if ((fill[3] ?? 0) === 0)
+            if ((fill[3] ?? 0) === 0) {
+              if (hasEdge(ancestor) && ancestor.textContent?.trim() === pre.textContent?.trim()) {
+                const wrapper = ancestor.getBoundingClientRect(), child = panel.getBoundingClientRect();
+                const style = getComputedStyle(ancestor);
+                const inset = (value) => parseFloat(value) || 0;
+                if (wrapper.height <= child.height + inset(style.paddingTop) + inset(style.paddingBottom) + inset(style.borderTopWidth) + inset(style.borderBottomWidth) + 2 && wrapper.width <= child.width + inset(style.paddingLeft) + inset(style.paddingRight) + inset(style.borderLeftWidth) + inset(style.borderRightWidth) + 2) {
+                  panel = ancestor;
+                  break;
+                }
+              }
               continue;
+            }
             if (getComputedStyle(ancestor).backgroundColor !== initial)
               break;
             panel = ancestor;
@@ -9587,17 +9597,18 @@ var probes4 = [
           if (box.width <= 1 || box.height <= 1)
             continue;
           const outside = backdrop(panel.parentElement);
-          const inside = backdrop(panel);
+          const inside = backdrop(pre);
+          const edgeBackground = backdrop(panel);
           const style = getComputedStyle(panel);
           const border = ["Top", "Right", "Bottom", "Left"].map((side) => {
             const values = style;
             if (values[`border${side}Style`] === "none" || parseFloat(values[`border${side}Width`] ?? "0") < 1)
               return 1;
-            return contrast(blend(color(values[`border${side}Color`] ?? "transparent"), inside), outside);
+            return contrast(blend(color(values[`border${side}Color`] ?? "transparent"), edgeBackground), outside);
           });
           seen++;
           const shadowColor = shadowEdge(panel);
-          const shadowRatio = shadowColor ? contrast(blend(color(shadowColor), inside), outside) : 1;
+          const shadowRatio = shadowColor ? contrast(blend(color(shadowColor), edgeBackground), outside) : 1;
           const fillRatio = contrast(inside, outside), edgeRatio = Math.max(Math.min(...border), shadowRatio);
           if (fillRatio < 1.2 && edgeRatio < 1.5)
             findings.push({ element: panel.tagName.toLowerCase(), message: `inset code panel fill is ${fillRatio.toFixed(2)}:1 against its surroundings and its weakest border is ${edgeRatio.toFixed(2)}:1` });
@@ -21110,7 +21121,7 @@ var probeList3 = [
           }
           if (!line)
             continue;
-          for (let ancestor = pre.parentElement;ancestor && root.contains(ancestor); ancestor = ancestor.parentElement) {
+          for (let ancestor = pre;ancestor && root.contains(ancestor); ancestor = ancestor.parentElement) {
             const style = getComputedStyle(ancestor);
             if (!["auto", "scroll", "hidden", "clip"].includes(style.overflowY))
               continue;

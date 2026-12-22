@@ -159,7 +159,7 @@ const probeList: Probe[] = [
             if (line) break;
           }
           if (!line) continue;
-          for (let ancestor = pre.parentElement; ancestor && root.contains(ancestor); ancestor = ancestor.parentElement) {
+          for (let ancestor: Element | null = pre; ancestor && root.contains(ancestor); ancestor = ancestor.parentElement) {
             const style = getComputedStyle(ancestor);
             if (!["auto", "scroll", "hidden", "clip"].includes(style.overflowY)) continue;
             const rect = ancestor.getBoundingClientRect();

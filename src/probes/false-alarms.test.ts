@@ -81,6 +81,16 @@ test("UI-300 reads modern colors and accepts a clear fill or border", async () =
   expect((await runProbe(equal("#242424"), false, "UI-300")).status).toBe("fail");
   expect((await runProbe(equal("white"), false, "UI-300")).status).toBe("pass");
   expect((await runProbe("<pre>plain output</pre>", false, "UI-300")).status).toBe("not-applicable");
+  const transparentFrame = (edge: string, extra = "") => `<section style="background:#0d131d;padding:10px"><div style="border:1px solid ${edge};${extra}"><pre style="margin:0;background:#0f1521">output</pre></div></section>`;
+  expect((await runProbe(transparentFrame("white"), false, "UI-300")).status).toBe("pass");
+  expect((await runProbe(transparentFrame("#111823"), false, "UI-300")).status).toBe("fail");
+  expect((await runProbe(transparentFrame("white", "height:300px"), false, "UI-300")).status).toBe("fail");
+});
+
+test("UI-301 measures a disclosure's own masked output viewport", async () => {
+  const output = (padding: number) => `<button aria-expanded="true" aria-controls="code">Output</button><pre id="code" style="box-sizing:border-box;height:60px;padding-top:${padding}px;overflow:auto;mask-image:linear-gradient(black calc(100% - 24px),transparent)">output</pre>`;
+  expect((await runProbe(output(45), false, "UI-301")).status).toBe("fail");
+  expect((await runProbe(output(0), false, "UI-301")).status).toBe("pass");
 });
 
 test("UI-301 finds a first line under a mask without moving the scroll position", async () => {
