@@ -5747,7 +5747,10 @@ var probes2 = [
                 for (const box of range.getClientRects()) {
                   let { left, right, top, bottom } = box;
                   for (let ancestor = node.parentElement;ancestor; ancestor = ancestor.parentElement) {
-                    const style = getComputedStyle(ancestor), clip = ancestor.getBoundingClientRect();
+                    const style = getComputedStyle(ancestor);
+                    if (style.display === "contents" || style.display === "inline")
+                      continue;
+                    const clip = ancestor.getBoundingClientRect();
                     if (["hidden", "clip", "auto", "scroll"].includes(style.overflowX)) {
                       left = Math.max(left, clip.left + ancestor.clientLeft);
                       right = Math.min(right, clip.left + ancestor.clientLeft + ancestor.clientWidth);
@@ -11882,7 +11885,7 @@ var probes8 = [
                   let { left, right, top, bottom } = text;
                   for (let inner = child;inner && inner !== bar; inner = inner.parentElement) {
                     const css = getComputedStyle(inner);
-                    if (css.display === "contents")
+                    if (css.display === "contents" || css.display === "inline")
                       continue;
                     const frame = inner.getBoundingClientRect();
                     if (css.overflowX !== "visible") {
@@ -20982,7 +20985,8 @@ var probeList3 = [
                 return;
               const rect = node.getBoundingClientRect();
               const paddingLeft = parseFloat(style.paddingLeft), paddingRight = parseFloat(style.paddingRight);
-              const compensated = node instanceof HTMLElement && style.overflowX !== "visible" && paddingRight > 0 && Math.abs(parseFloat(style.marginRight) + paddingRight) < 0.01 && Math.abs(parseFloat(style.marginLeft) + paddingLeft) < 0.01 && style.backgroundColor === "rgba(0, 0, 0, 0)" && style.backgroundImage === "none" && style.borderRightStyle === "none" && style.boxShadow === "none";
+              const clips = style.display !== "inline" && style.display !== "contents" && style.overflowX !== "visible";
+              const compensated = node instanceof HTMLElement && clips && paddingRight > 0 && Math.abs(parseFloat(style.marginRight) + paddingRight) < 0.01 && Math.abs(parseFloat(style.marginLeft) + paddingLeft) < 0.01 && style.backgroundColor === "rgba(0, 0, 0, 0)" && style.backgroundImage === "none" && style.borderRightStyle === "none" && style.boxShadow === "none";
               if (compensated) {
                 const limit = Math.min(clipRight, rect.left + node.clientLeft + node.clientWidth);
                 for (const child of node.childNodes)
@@ -20991,7 +20995,7 @@ var probeList3 = [
               }
               if (rect.width > 0)
                 max = Math.max(max, Math.min(rect.right, clipRight));
-              if (style.overflowX !== "visible")
+              if (clips)
                 return;
               for (const child of node.childNodes)
                 visit(child, clipRight);
