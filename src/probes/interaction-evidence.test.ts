@@ -280,7 +280,14 @@ test("UI-114 stops at a focused confirmation without claiming a save", async () 
   const pending = await runProbe("UI-114", confirmation);
   expect(pending.status).toBe("not-verified");
   expect(JSON.stringify(pending)).toContain("confirmation");
-  const silent = '<button onclick="document.querySelector(\'input\').focus()">Save</button><input /><div role="status"></div>';
-  expect((await runProbe("UI-114", silent)).status).toBe("fail");
-  expect((await runProbe("UI-114", silent + '<dialog open><button>Cancel</button></dialog>')).status).toBe("fail");
 });
+
+for (const existingDialog of ["", '<dialog open><button>Cancel</button></dialog>']) {
+  test(`UI-114 detects a silent save and lost focus ${existingDialog ? "with an earlier dialog" : "outside a dialog"}`, async () => {
+    const silent = `<button onclick="document.querySelector('input').focus()">Save</button><input /><div role="status"></div>`;
+    const result = await runProbe("UI-114", silent + existingDialog);
+    expect(result.status).toBe("fail");
+    expect(JSON.stringify(result)).toContain("No live region text changed");
+    expect(JSON.stringify(result)).toContain("Focus moved");
+  });
+}
