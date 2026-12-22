@@ -196,6 +196,17 @@ test("UI-038 recognizes labelled color samples and status marks inside a focusab
   expect((await runProbe(frame(artwork.replace("<span style", "<span tabindex='0' style")), "UI-038")).status).toBe("fail");
 });
 
+test("UI-038 recognizes a translated status dot but still checks stretched surfaces", async () => {
+  // The edges straddle 256px, where Chromium changes coordinate precision.
+  const status = (transform: string) => `<main tabindex="0" style="background:black">
+    <div role="status" aria-label="Working">
+      <span aria-hidden="true" style="position:absolute;top:253px;width:6px;height:6px;border-radius:50%;background:white;transform:${transform}"></span>
+    </div>
+  </main>`;
+  expect((await runProbe(status("translateY(-0.002px)"), "UI-038")).status).toBe("pass");
+  expect((await runProbe(status("scaleY(1.05)"), "UI-038")).status).toBe("fail");
+});
+
 test("UI-038 distinguishes labeled artwork and theme inversions from a stuck white panel", async () => {
   const shell = `<style>
     main { background: white; }
