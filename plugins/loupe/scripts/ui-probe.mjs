@@ -8115,15 +8115,27 @@ var probes4 = [
           canvas.fillRect(0, 0, 1, 1);
           return [...canvas.getImageData(0, 0, 1, 1).data];
         };
-        const blend = (top, bottom) => {
-          const alpha = (top[3] ?? 0) / 255;
-          return [0, 1, 2].map((i) => (top[i] ?? 0) * alpha + (bottom[i] ?? 255) * (1 - alpha));
-        };
-        const backdrop = (node) => {
-          if (!node)
-            return [255, 255, 255];
-          const fill = color(getComputedStyle(node).backgroundColor);
-          return blend(fill, backdrop(node.parentElement));
+        const backdrop = (node, edge) => {
+          canvas.save();
+          canvas.clearRect(0, 0, 1, 1);
+          if (edge)
+            canvas.putImageData(new ImageData(new Uint8ClampedArray(edge), 1, 1), 0, 0);
+          for (let surface = node;surface; surface = surface.parentElement) {
+            const style = getComputedStyle(surface);
+            canvas.globalCompositeOperation = "destination-over";
+            canvas.fillStyle = style.backgroundColor;
+            canvas.fillRect(0, 0, 1, 1);
+            if (Number(style.opacity) < 1) {
+              canvas.globalCompositeOperation = "destination-in";
+              canvas.fillStyle = "rgba(0,0,0," + style.opacity + ")";
+              canvas.fillRect(0, 0, 1, 1);
+            }
+          }
+          canvas.globalCompositeOperation = "destination-over";
+          canvas.fillStyle = "white";
+          canvas.fillRect(0, 0, 1, 1);
+          canvas.restore();
+          return [...canvas.getImageData(0, 0, 1, 1).data.slice(0, 3)];
         };
         const luminance = (rgb) => rgb.reduce((sum, value, index) => {
           const channel = value / 255;
@@ -8197,17 +8209,16 @@ var probes4 = [
             continue;
           const outside = backdrop(panel.parentElement);
           const inside = backdrop(pre);
-          const edgeBackground = backdrop(panel);
           const style = getComputedStyle(panel);
           const border = ["Top", "Right", "Bottom", "Left"].map((side) => {
             const values = style;
             if (values[`border${side}Style`] === "none" || parseFloat(values[`border${side}Width`] ?? "0") < 1)
               return 1;
-            return contrast(blend(color(values[`border${side}Color`] ?? "transparent"), edgeBackground), outside);
+            return contrast(backdrop(panel, color(values[`border${side}Color`] ?? "transparent")), outside);
           });
           seen++;
           const shadowColor = shadowEdge(panel);
-          const shadowRatio = shadowColor ? contrast(blend(shadowColor, edgeBackground), outside) : 1;
+          const shadowRatio = shadowColor ? contrast(backdrop(panel, shadowColor), outside) : 1;
           const fillRatio = contrast(inside, outside), edgeRatio = Math.max(Math.min(...border), shadowRatio);
           if (fillRatio < 1.2 && edgeRatio < 1.5)
             findings.push({ element: panel.tagName.toLowerCase(), message: `inset code panel fill is ${fillRatio.toFixed(2)}:1 against its surroundings and its weakest border is ${edgeRatio.toFixed(2)}:1` });
@@ -20242,19 +20253,19 @@ var probeList3 = [
       const out = await scope.evaluate((root) => {
         const findings = [];
         let seen = 0;
-        const panels = new Set(root.querySelectorAll("details[open]"));
-        for (const control of root.querySelectorAll('[aria-expanded="true"][aria-controls]')) {
+        const panels = new Set;
+        for (const control of document.querySelectorAll('[aria-expanded="true"][aria-controls]')) {
           for (const id of (control.getAttribute("aria-controls") ?? "").split(/\s+/)) {
             const panel = id && document.getElementById(id);
             if (panel)
               panels.add(panel);
           }
         }
-        for (const pre of root.querySelectorAll("pre")) {
+        for (const pre of root.matches("pre") ? [root] : root.querySelectorAll("pre")) {
           if (!pre.checkVisibility({ visibilityProperty: true, opacityProperty: true }))
             continue;
           let disclosure = pre;
-          while (disclosure && !panels.has(disclosure))
+          while (disclosure && !disclosure.matches("details[open]") && !panels.has(disclosure))
             disclosure = disclosure.parentElement;
           if (!disclosure)
             continue;

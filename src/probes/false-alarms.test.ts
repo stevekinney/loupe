@@ -92,6 +92,10 @@ test("UI-300 reads modern colors and accepts a clear fill or border", async () =
     const invisible = wrapped("white") + "<style>.panel:after{" + hidden + "}</style>";
     expect((await runProbe(invisible, false, "UI-300")).status).toBe("fail");
   }
+  for (const faded of ["<pre style='background:white;opacity:.01'>output</pre>", "<div style='opacity:.01'><pre style='background:white'>output</pre></div>", "<pre style='background:black;border:1px solid white;opacity:.01'>output</pre>"]) {
+    const markup = '<section style="background:black"><p>Conversation</p>' + faded + "</section>";
+    expect((await runProbe(markup, false, "UI-300")).status).toBe("fail");
+  }
   const equal = (edge: string) => `<section style="background:#222;padding:10px"><div><pre style="background:#222;border:1px solid ${edge}">output</pre></div></section>`;
   expect((await runProbe(equal("#242424"), false, "UI-300")).status).toBe("fail");
   expect((await runProbe(equal("white"), false, "UI-300")).status).toBe("pass");
@@ -116,6 +120,9 @@ test("UI-301 measures a disclosure's own masked output viewport", async () => {
   expect((await runProbe(gradient("linear-gradient(to bottom, black 0px, transparent 0px, black 16px, black calc(100% - 24px), transparent)"), false, "UI-301")).status).toBe("fail");
   expect((await runProbe(gradient("linear-gradient(180deg, black calc(100% - 24px), transparent 100%)"), false, "UI-301")).status).toBe("fail");
   expect((await runProbe(gradient("linear-gradient(black calc(100% - 24px), transparent 65%, black 66%)"), false, "UI-301")).status).toBe("pass");
+  const scoped = '<details open><summary>Details</summary><div style="height:10px;overflow:hidden"><pre style="margin:0;line-height:18px">output</pre></div></details>';
+  expect((await runProbe(scoped, false, "UI-301", "details")).status).toBe("fail");
+  expect((await runProbe(output(45), false, "UI-301", "#code")).status).toBe("fail");
   const clippedTop = `<button aria-expanded="true" aria-controls="frame">Output</button><div id="frame" style="height:60px;overflow:hidden"><pre style="margin:-6px 0 0">output</pre></div>`;
   expect((await runProbe(clippedTop, false, "UI-301")).status).toBe("fail");
 });

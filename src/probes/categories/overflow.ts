@@ -143,17 +143,17 @@ const probeList: Probe[] = [
       const out = await scope.evaluate((root) => {
         const findings: { message: string; element: string }[] = [];
         let seen = 0;
-        const panels = new Set<Element>(root.querySelectorAll("details[open]"));
-        for (const control of root.querySelectorAll('[aria-expanded="true"][aria-controls]')) {
+        const panels = new Set<Element>();
+        for (const control of document.querySelectorAll('[aria-expanded="true"][aria-controls]')) {
           for (const id of (control.getAttribute("aria-controls") ?? "").split(/\s+/)) {
             const panel = id && document.getElementById(id);
             if (panel) panels.add(panel);
           }
         }
-        for (const pre of root.querySelectorAll("pre")) {
+        for (const pre of root.matches("pre") ? [root] : root.querySelectorAll("pre")) {
           if (!pre.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
           let disclosure: Element | null = pre;
-          while (disclosure && !panels.has(disclosure)) disclosure = disclosure.parentElement;
+          while (disclosure && !disclosure.matches("details[open]") && !panels.has(disclosure)) disclosure = disclosure.parentElement;
           if (!disclosure) continue;
           const walker = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT);
           let line: DOMRect | undefined;
