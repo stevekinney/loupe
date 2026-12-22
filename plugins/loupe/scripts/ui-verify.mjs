@@ -1567,7 +1567,7 @@ var plugin_default = {
   name: "loupe",
   displayName: "Loupe",
   icon: "./assets/icon.png",
-  version: "0.20.1",
+  version: "0.20.2",
   description: "Plan interfaces before building them, check rendered screens against a catalog of known defects, and review screenshots of each state. Every rule includes a fix and a way to verify it.",
   author: {
     name: "Lost Gradient",
@@ -6238,6 +6238,12 @@ var probes = [
           const focusable = element.tabIndex >= 0 || element.tabIndex === -1 && element.hasAttribute("tabindex") && rovingRoles.has(role);
           if (interactiveRoles.has(role) && focusable)
             continue;
+          const owners = parent && element.id && ["presentation", "none"].includes(role) ? [...parent.children].filter((sibling) => sibling.getAttribute("aria-labelledby")?.split(/\s+/).includes(element.id)) : [];
+          if (owners.length === 1 && !element.hasAttribute("tabindex") && element.innerText.trim() && !element.querySelector("button,input,select,textarea,a[href],[role],[tabindex]")) {
+            const owner = owners[0];
+            if (owner instanceof HTMLButtonElement && owner.matches('button:enabled[role="switch"]:is([aria-checked="true"],[aria-checked="false"])') && owner.tabIndex >= 0 && owner.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && !owner.closest('[inert],[hidden],[aria-disabled="true"],[aria-hidden="true"]') && document.querySelectorAll(`#${CSS.escape(element.id)}`).length === 1)
+              continue;
+          }
           if (!role && !element.hasAttribute("tabindex") && !element.innerText.trim()) {
             const controls = element.querySelectorAll("button,input,select,textarea,a[href],[role],[tabindex]");
             const input = controls[0];
@@ -6249,7 +6255,7 @@ var probes = [
             const allTargets = element.querySelectorAll("a[href],button,input,select,textarea,[role],[tabindex]");
             const targets = [...element.querySelectorAll('a[href],button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[role][tabindex]:not([tabindex^="-"])')].filter((target) => target.checkVisibility({ visibilityProperty: true }) && target.tabIndex >= 0 && !target.closest('[inert],[aria-disabled="true"],[aria-hidden="true"]'));
             const hasDisabledNative = [...allTargets].some((target) => target.matches(':disabled,[tabindex^="-"]') || target.closest('[inert],[aria-disabled="true"],[aria-hidden="true"]') !== null);
-            if (targets.length === 1 && allTargets.length === 1 && !hasDisabledNative && !hasDirectText)
+            if (!owners.length && targets.length === 1 && allTargets.length === 1 && !hasDisabledNative && !hasDirectText)
               continue;
           }
           if (role === "group" && element.querySelector('input[type="file"]:enabled')) {
@@ -7750,10 +7756,23 @@ var probes2 = [
                 continue;
               rowsChecked++;
               const heights = row.map((card) => card.getBoundingClientRect().height);
-              const bottoms = row.map((card) => {
-                const actions = card.querySelectorAll(actionSelector);
-                return actions[actions.length - 1].getBoundingClientRect().bottom;
-              });
+              const actions = row.map((card) => [...card.querySelectorAll(actionSelector)]);
+              let footers = actions.map((buttons) => buttons.at(-1));
+              if (footers.every((button) => button.matches('[role="radio"]'))) {
+                const groups = actions.map((buttons) => [...new Set(buttons.map((button) => button.closest('[role="radiogroup"]')).filter(Boolean))]);
+                const index = Math.min(...groups.map((list) => list.length)) - 1;
+                if (index >= 0) {
+                  const matches = groups.map((list) => [...list[index].querySelectorAll('[role="radio"]')]);
+                  const signatures = matches.map((items) => JSON.stringify(items.map((item) => (item.getAttribute("aria-label") || item.textContent)?.trim())));
+                  const comparable = matches.every((items, i) => {
+                    const last = items.at(-1);
+                    return items.length > 1 && signatures[i] === signatures[0] && items.every((item) => item.checkVisibility() && (item.textContent?.trim() || item.getAttribute("aria-label"))) && !!last && actions[i].includes(last) && actions[i].slice(actions[i].indexOf(last) + 1).every((button) => button.matches('[role="radio"]') && button.closest('[role="radiogroup"]'));
+                  });
+                  if (comparable)
+                    footers = matches.map((items) => items.at(-1));
+                }
+              }
+              const bottoms = footers.map((button) => button.getBoundingClientRect().bottom);
               const heightSpread = Math.max(...heights) - Math.min(...heights);
               const bottomSpread = Math.max(...bottoms) - Math.min(...bottoms);
               if (heightSpread > 1) {
