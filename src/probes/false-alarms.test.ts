@@ -345,6 +345,23 @@ test("UI-013 uses the painted square under a transparent full-label hit area", a
   expect((await measure(choice("opacity:0"))).status).toBe("not-applicable");
 });
 
+test("UI-013 measures the visible caption past clipped assistive text", async () => {
+  await using page = await browser.newPage();
+  const measure = fixtureProbe(page, "UI-013");
+  const choice = (clip: string, offset = 0, text = "Visible caption") => `
+    <label style="position:relative;display:flex;gap:8px;margin-top:60px;font:16px/16px sans-serif">
+      <input type="checkbox" style="width:16px;height:16px;margin:${offset}px 0 0">
+      <span style="position:absolute;top:-40px;${clip}"><span>Assistive context</span></span>
+      <span>${text}</span>
+    </label>`;
+  for (const clip of ["clip:rect(0,0,0,0)", "clip-path:inset(50%)", "clip-path:inset(0 100% 0 0)"]) {
+    expect((await measure(choice(clip))).status).toBe("pass");
+    expect((await measure(choice(clip, 8))).status).toBe("fail");
+    expect((await measure(choice(clip, 0, ""))).status).toBe("not-applicable");
+  }
+  expect((await measure(choice("clip-path:inset(50% 0 0)"))).status).toBe("fail");
+});
+
 test("UI-013 handles root-scoped and multi-fragment labels without treating detail as the first line", async () => {
   await using page = await browser.newPage();
   const measure = fixtureProbe(page, "UI-013");
