@@ -78,6 +78,10 @@ export const probes: Probe[] = [
         const findings: { message: string; element: string }[] = [];
         let pairs = 0;
         for (const icon of icons) {
+          // An icon-only action has its own accessible name. Its neighbor's
+          // caption does not label it, even if both share a toolbar or banner.
+          const action = icon.closest('button, a[href], [role="button"]');
+          if (action && !action.textContent?.trim()) continue;
           // Climb out of wrappers that hold only the icon, then find the text it labels.
           let anchor: Element = icon;
           let owner: Element | null = icon.parentElement;
@@ -887,7 +891,9 @@ export const probes: Probe[] = [
           .filter(
             (group): group is { label: HTMLLabelElement; field: HTMLElement } =>
               !!group.field &&
-              group.label.getBoundingClientRect().height > 0 &&
+              group.label.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
+              group.label.getBoundingClientRect().height > 1 &&
+              group.label.getBoundingClientRect().width > 1 &&
               group.field.getBoundingClientRect().height > 0,
           );
         const findings: { message: string; element: string }[] = [];

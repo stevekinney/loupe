@@ -671,7 +671,7 @@ export const probes: Probe[] = [
         for (const sticky of root.querySelectorAll<HTMLElement>("*")) {
           const style = getComputedStyle(sticky);
           if (style.position !== "sticky") continue;
-          if (!sticky.checkVisibility()) continue;
+          if (!sticky.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
           seen++;
           const label = `${sticky.tagName.toLowerCase()}${sticky.id ? `#${sticky.id}` : ""}`;
           // The intended scroller is the nearest ancestor that really scrolls, else the viewport.

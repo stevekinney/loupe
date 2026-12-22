@@ -1108,6 +1108,8 @@ const probeList: Probe[] = [
                   break;
               }
               const before = ancestors.map((ancestor) => ancestor.scrollWidth);
+              const boundary = ancestors.at(-1);
+              const widthBefore = boundary?.clientWidth;
               const documentBefore = document.documentElement.scrollWidth;
               // Put a 200-character unbroken line in the block.
               const line = document.createTextNode(`\n${"x".repeat(200)}`);
@@ -1125,7 +1127,17 @@ const probeList: Probe[] = [
                     element: "html",
                   });
                 }
+                // Highlighting can put a visible wrapper between the code and its
+                // scrollport. The wrapper may grow freely if that scrollport stays
+                // bounded and actually takes up the added width.
+                const contained = boundary && widthBefore !== undefined &&
+                  ["auto", "scroll"].includes(getComputedStyle(boundary).overflowX) &&
+                  boundary.clientWidth <= widthBefore + 1 &&
+                  boundary.scrollWidth > boundary.clientWidth + 1 &&
+                  ancestors.every((node) => node === boundary ||
+                    getComputedStyle(node).overflowX === "visible");
                 const style = getComputedStyle(block);
+                if (contained && style.overflowX === "visible") continue;
                 const scrolls =
                   style.overflowX === "auto" || style.overflowX === "scroll";
                 if (!scrolls && block.scrollWidth > block.clientWidth + 1) {

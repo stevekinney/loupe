@@ -120,6 +120,7 @@ export const probes: Probe[] = [
         const native =
           "a[href],area[href],button,input,select,textarea,summary,label,option";
         const interactiveRoles = new Set([
+          "slider",
           "button",
           "link",
           "tab",
@@ -160,6 +161,19 @@ export const probes: Probe[] = [
               element.hasAttribute("tabindex") &&
               rovingRoles.has(role));
           if (interactiveRoles.has(role) && focusable) continue;
+          // A combobox can keep DOM focus and move the active descendant through
+          // the listbox. Verify the entire relationship, including the active row.
+          if (role === "option" && element.id) {
+            const list = element.closest('[role="listbox"]');
+            if (list?.id && [...document.querySelectorAll<HTMLElement>(
+              "[aria-controls][aria-activedescendant]",
+            )].some((owner) => {
+              const active = document.getElementById(owner.getAttribute("aria-activedescendant")!);
+              return owner.tabIndex >= 0 && owner.checkVisibility() &&
+                owner.getAttribute("aria-controls")!.split(/\s+/).includes(list.id) &&
+                active?.matches('[role="option"]') && list.contains(active);
+            })) continue;
+          }
           findings.push({
             message: `cursor: pointer on a non-interactive element (role "${role || "none"}", tabIndex ${element.tabIndex}); needs tabIndex >= 0 and a role of button, link, tab, menuitem, checkbox or switch`,
             element: `${element.tagName.toLowerCase()}${element.id ? `#${element.id}` : ""}`,
