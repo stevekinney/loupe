@@ -359,3 +359,19 @@ test("UI-013 compares adjacent grid controls beneath their labels, excluding sta
   expect((await measure("", 1)).status).not.toBe("fail");
   expect((await measure("", 2, "section")).status).not.toBe("fail");
 });
+
+test("UI-013 measures the declared trailing edge of settings rows without excusing shifted controls", async () => {
+  await using page = await browser.newPage();
+  const probe = allProbes.find((candidate) => candidate.id === "UI-013")!;
+  const measure = async (layout: string, offset = 0) => {
+    await page.setContent(`<style>form{width:320px}div{${layout}}input{justify-self:end}</style>
+      <form><div><span>Interval</span><input style="width:100px"></div>
+        <div><span>Tasks</span><input style="width:60px;transform:translateX(-${offset}px)"></div></form>`);
+    return probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false });
+  };
+  for (const layout of ["display:grid;grid-template-columns:1fr auto", "display:flex;justify-content:space-between"]) {
+    expect((await measure(layout)).status).toBe("pass");
+    expect((await measure(layout, 8)).status).toBe("fail");
+  }
+  expect((await measure("display:block")).status).toBe("fail");
+});

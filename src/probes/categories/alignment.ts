@@ -669,7 +669,7 @@ export const probes: Probe[] = [
             for (const [container, members] of groups) {
               if (members.length < 2) continue;
               checked++;
-              const lefts = members.map((field) => {
+              const boxes = members.map((field) => {
                 // A borderless input and its prefix can share a single visible field border.
                 const frame = field.parentElement;
                 if (field instanceof HTMLInputElement && frame && frame !== container &&
@@ -678,13 +678,31 @@ export const probes: Probe[] = [
                     frame.querySelectorAll("input,textarea,select").length === 1 &&
                     frame.querySelector("svg,img,[role=img]") &&
                     getComputedStyle(frame).display.includes("flex") && getComputedStyle(frame).flexDirection.startsWith("row"))
-                  return frame.getBoundingClientRect().left;
-                return field.getBoundingClientRect().left;
+                  return frame.getBoundingClientRect();
+                return field.getBoundingClientRect();
               });
-              const spread = Math.max(...lefts) - Math.min(...lefts);
+              // A settings row can anchor a short control to the inline end.
+              // Require that layout on every row. Coincident right edges alone
+              // are not evidence that a ragged stack is intentional.
+              const endAligned = members.every((field) => {
+                for (let item: HTMLElement | null = field; item && item !== container; item = item.parentElement) {
+                  const parent: HTMLElement | null = item.parentElement;
+                  if (!parent) break;
+                  const layout = getComputedStyle(parent);
+                  if (layout.direction !== "ltr") continue;
+                  if (layout.display.endsWith("grid") && getComputedStyle(item).justifySelf === "end") return true;
+                  if (layout.display.endsWith("flex") && layout.flexDirection === "row" &&
+                      layout.justifyContent === "space-between" && parent.lastElementChild === item &&
+                      item.previousElementSibling) return true;
+                }
+                return false;
+              });
+              const edge = endAligned ? "right" : "left";
+              const positions = boxes.map((box) => box[edge]);
+              const spread = Math.max(...positions) - Math.min(...positions);
               if (spread > 1) {
                 out.push({
-                  message: `field left edges span ${spread.toFixed(1)}px (${lefts.map((left) => Math.round(left)).join(", ")}), limit 1px`,
+                  message: `field ${edge} edges span ${spread.toFixed(1)}px (${positions.map(Math.round).join(", ")}), limit 1px`,
                   element: name(container),
                 });
               }

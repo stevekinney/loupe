@@ -7414,16 +7414,33 @@ var probes2 = [
             if (members.length < 2)
               continue;
             checked++;
-            const lefts = members.map((field) => {
+            const boxes = members.map((field) => {
               const frame = field.parentElement;
               if (field instanceof HTMLInputElement && frame && frame !== container && parseFloat(getComputedStyle(field).borderLeftWidth) === 0 && parseFloat(getComputedStyle(frame).borderLeftWidth) > 0 && frame.querySelectorAll("input,textarea,select").length === 1 && frame.querySelector("svg,img,[role=img]") && getComputedStyle(frame).display.includes("flex") && getComputedStyle(frame).flexDirection.startsWith("row"))
-                return frame.getBoundingClientRect().left;
-              return field.getBoundingClientRect().left;
+                return frame.getBoundingClientRect();
+              return field.getBoundingClientRect();
             });
-            const spread = Math.max(...lefts) - Math.min(...lefts);
+            const endAligned = members.every((field) => {
+              for (let item = field;item && item !== container; item = item.parentElement) {
+                const parent = item.parentElement;
+                if (!parent)
+                  break;
+                const layout = getComputedStyle(parent);
+                if (layout.direction !== "ltr")
+                  continue;
+                if (layout.display.endsWith("grid") && getComputedStyle(item).justifySelf === "end")
+                  return true;
+                if (layout.display.endsWith("flex") && layout.flexDirection === "row" && layout.justifyContent === "space-between" && parent.lastElementChild === item && item.previousElementSibling)
+                  return true;
+              }
+              return false;
+            });
+            const edge = endAligned ? "right" : "left";
+            const positions = boxes.map((box) => box[edge]);
+            const spread = Math.max(...positions) - Math.min(...positions);
             if (spread > 1) {
               out.push({
-                message: `field left edges span ${spread.toFixed(1)}px (${lefts.map((left) => Math.round(left)).join(", ")}), limit 1px`,
+                message: `field ${edge} edges span ${spread.toFixed(1)}px (${positions.map(Math.round).join(", ")}), limit 1px`,
                 element: name(container)
               });
             }
