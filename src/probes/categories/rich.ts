@@ -1050,32 +1050,49 @@ export const probes: Probe[] = [
     },
     async run({ page, scope }) {
       const inputs = scope
-        .locator('input[type="number"]')
+        .locator('input[type="number"]:enabled:not([readonly]):not([inert] *)')
         .filter({ visible: true });
       const total = await inputs.count();
-      if (total === 0) {
-        return notApplicable("No number input in scope.");
-      }
+      if (!total) return notApplicable("No editable number input in scope.");
       const findings: Finding[] = [];
+      let missed = 0;
       for (let index = 0; index < total; index++) {
         const input = inputs.nth(index);
         await input.scrollIntoViewIfNeeded();
         await input.focus();
         const box = await input.boundingBox();
-        if (!box) continue;
-        const before = await input.inputValue();
+        if (!box || !(await input.evaluate(field => document.activeElement === field))) {
+          missed++;
+          continue;
+        }
+        const observe = await input.evaluateHandle((field: HTMLInputElement) => {
+          const initial = field.value;
+          let reached = false;
+          let changed = false;
+          const wheel = () => { reached = true; };
+          const check = () => { if (field.value !== initial) changed = true; };
+          field.addEventListener("wheel", wheel, { capture: true, passive: true });
+          field.addEventListener("input", check, true);
+          field.addEventListener("change", check, true);
+          return () => {
+            check();
+            field.removeEventListener("wheel", wheel, true);
+            field.removeEventListener("input", check, true);
+            field.removeEventListener("change", check, true);
+            return { reached, changed };
+          };
+        });
+        const element = await describeElement(input);
         await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
         await page.mouse.wheel(0, 100);
         await settle(page, 120);
-        const after = await input.inputValue();
-        if (before !== after) {
-          findings.push({
-            message: `value changed from "${before}" to "${after}" after one wheel event over the focused field (limit: unchanged)`,
-            element: await describeElement(input),
-          });
-        }
         await input.blur();
+        const { changed, reached } = await observe.evaluate(finish => finish());
+        await observe.dispose();
+        if (changed) findings.push({ message: "The value changed during a wheel event or blur on a focused number field.", element });
+        if (!reached) missed++;
       }
+      if (missed && !findings.length) return { status: "not-verified", reason: `Could not focus or deliver a wheel event to ${missed} number field(s).` };
       return result(findings);
     },
   },
