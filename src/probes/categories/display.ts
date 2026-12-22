@@ -1383,9 +1383,9 @@ export const probes: Probe[] = [
                 node.nodeType === Node.TEXT_NODE &&
                 (node.textContent ?? "").trim(),
             );
-            const clips =
-              ["hidden", "clip"].includes(computed.overflowX) ||
-              ["hidden", "clip"].includes(computed.overflowY);
+            const clipsX = ["hidden", "clip"].includes(computed.overflowX);
+            const clipsY = ["hidden", "clip"].includes(computed.overflowY);
+            const clips = clipsX || clipsY;
             // A fixed height is one CSS declares; a box whose height merely failed to grow may be stretched by a
             // flex or grid parent, so that fallback is only trusted outside flex and grid layouts.
             const parentDisplay = element.parentElement
@@ -1414,9 +1414,44 @@ export const probes: Probe[] = [
               element.scrollHeight - element.clientHeight > read.before.y + 1;
             const grewX =
               element.scrollWidth - element.clientWidth > read.before.x + 1;
+            // A newly truncated navigation label that leaves only an initial is no longer distinguishable.
+            // A title already truncated at the original size is an intentional ellipsis, not this regression.
+            if (computed.textOverflow === "ellipsis" && read.before.x <= 1 &&
+              element.scrollWidth > element.clientWidth + 1 &&
+              element.closest('nav, [role="navigation"]') &&
+              element.closest('a[href], button, [role="link"], [role="button"], [role="tab"]')) {
+              const box = element.getBoundingClientRect();
+              const canvas = document.createElement("canvas");
+              const context = canvas.getContext("2d");
+              if (context) {
+                context.font = computed.font;
+                const ellipsis = context.measureText("…").width;
+                const left = box.left + parseFloat(computed.borderLeftWidth) + parseFloat(computed.paddingLeft);
+                const right = box.right - parseFloat(computed.borderRightWidth) - parseFloat(computed.paddingRight);
+                const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+                let visible = 0;
+                for (let node = walker.nextNode(); node && visible < 2; node = walker.nextNode()) {
+                  const text = node as Text;
+                  for (let index = 0; index < text.length && visible < 2; index++) {
+                    if (!text.data[index]?.trim()) continue;
+                    const range = document.createRange();
+                    range.setStart(text, index);
+                    range.setEnd(text, index + 1);
+                    const character = range.getBoundingClientRect();
+                    if (computed.direction === "rtl"
+                      ? character.left >= left + ellipsis && character.right <= right
+                      : character.left >= left && character.right <= right - ellipsis) visible++;
+                  }
+                }
+                if (visible < 2) findings.push({
+                  message: "Navigation label is reduced to at most one visible character at 2x text size",
+                  element: name,
+                });
+              }
+            }
             if (
               element.scrollHeight > element.clientHeight + 1 &&
-              (clips || fixedHeight) &&
+              (clipsY || fixedHeight) &&
               (hasOwnText || grewY)
             ) {
               findings.push({
@@ -1424,7 +1459,7 @@ export const probes: Probe[] = [
                 element: name,
               });
             } else if (
-              clips &&
+              clipsX &&
               element.scrollWidth > element.clientWidth + 1 &&
               computed.textOverflow !== "ellipsis" &&
               (hasOwnText || grewX)
