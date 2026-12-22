@@ -3342,3 +3342,18 @@ test("UI-032 measures visible captions instead of zero-area clipped assistive te
   expect((await runProbe(content("black"), false, "UI-032")).status).toBe("pass");
   expect((await runProbe(content("white"), false, "UI-032")).status).toBe("fail");
 });
+
+test("UI-040 enables both a segment and its group for the comparison and restores both", async () => {
+  const page = await browser.newPage();
+  try {
+    const group = '<div role="radiogroup" aria-disabled="true"><button role="radio" aria-disabled="true">Low</button></div>';
+    const probe = allProbes.find(candidate => candidate.id === "UI-040")!;
+    for (const [style, status] of [["[aria-disabled=true] button,button[aria-disabled=true]{color:gray}", "pass"], ["", "fail"]]) {
+      await page.setContent(`<style>button{color:black;opacity:1;background:white;border:1px solid black}${style}</style>${group}`);
+      expect((await probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false })).status).toBe(status);
+      expect(await page.locator('[aria-disabled="true"]').count()).toBe(2);
+    }
+  } finally {
+    await page.close();
+  }
+});
