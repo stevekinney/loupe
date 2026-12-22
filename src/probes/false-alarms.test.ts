@@ -2992,3 +2992,22 @@ test("UI-227 measures a sticky focus indicator only while it is visible", async 
   expect((await runProbe(fixture(0), false, "UI-227")).status).toBe("not-applicable");
   expect((await runProbe(fixture(1), false, "UI-227")).status).toBe("fail");
 });
+
+test("UI-297 catches clipped text when the font's glyph bounds protrude above the first line", async () => {
+  const style = ".fill h1 { font: 32px/24px sans-serif }";
+  const down = await measure("UI-297", frame(orders, { style }));
+  expect(down.status === "fail" && down.findings[0]!.message).toMatch(/scrolled 14px down, which cuts 14px off "Orders"/);
+  expect(await measure("UI-297", frame(orders, { style, move: "" }))).toEqual({ status: "pass" });
+});
+
+test("UI-080 distinguishes an in-page contents list from a pager", async () => {
+  const contents = '<nav aria-label="On this page"><a href="#examples">Examples</a><a href="#usage">Usage</a></nav>';
+  expect((await runProbe(contents, false, "UI-080")).status).toBe("not-applicable");
+  expect((await runProbe(contents.replace("On this page", "Pages").replace("Examples", "1"), false, "UI-080")).status).toBe("fail");
+});
+
+test("UI-219 only compares painted runs when text spacing changes", async () => {
+  const rows = (opacity: number) => `<div style="font:16px/16px sans-serif"><span>Reply</span><span style="display:block;position:absolute;top:25px;opacity:${opacity}">Message time</span></div>`;
+  expect((await runProbe(rows(0), false, "UI-219")).status).toBe("pass");
+  expect((await runProbe(rows(1), false, "UI-219")).status).toBe("fail");
+});
