@@ -1,6 +1,9 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { type Browser, chromium } from "playwright";
-import { isModalOpen } from "./capture-cell";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { captureCell, isModalOpen } from "./capture-cell";
 import { parseStep, runSteps } from "./steps";
 
 let browser: Browser;
@@ -61,5 +64,44 @@ test("only a modal dialog or a visible aria-modal element counts as an open moda
     expect(await isModalOpen(page)).toBe(true);
   } finally {
     await page.close();
+  }
+});
+
+test("full-page captures paint deferred content but keep hidden content out of the slices", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "loupe-capture-"));
+  try {
+    mkdirSync(join(folder, "captures"));
+    mkdirSync(join(folder, "boxes"));
+    const html = `<!doctype html><body style="margin:0">
+      <div style="height:4000px">Thread</div>
+      <div style="content-visibility:auto;contain-intrinsic-size:100px">
+        <div style="height:50px;background:rgb(32,96,128)">Last message</div>
+      </div>
+      <div style="content-visibility:hidden"><div style="height:400px">Hidden</div></div>`;
+    const page = { name: "thread", url: "data:text/html," + encodeURIComponent(html) };
+    const cell = await captureCell(browser, folder, page, 375, "light");
+    // The PNG header records the actual full-page height, independent of later measurements.
+    expect(readFileSync(join(folder, cell.capture)).readUInt32BE(20)).toBe(4050);
+    const last = cell.slices!.at(-1)!;
+    expect(last.top).toBe(3150);
+    const inspector = await browser.newPage();
+    try {
+      for (const path of [cell.capture, last.capture]) {
+        const png = readFileSync(join(folder, path)).toString("base64");
+        const pixel = await inspector.evaluate(async (data) => {
+          const image = new Image();
+          image.src = "data:image/png;base64," + data;
+          await image.decode();
+          const context = document.createElement("canvas").getContext("2d")!;
+          context.drawImage(image, 0, 20 - image.height);
+          return [...context.getImageData(200, 0, 1, 1).data];
+        }, png);
+        expect(pixel).toEqual([32, 96, 128, 255]);
+      }
+    } finally {
+      await inspector.close();
+    }
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
   }
 });

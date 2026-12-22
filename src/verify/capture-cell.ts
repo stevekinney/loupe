@@ -145,6 +145,29 @@ export async function captureCell(
     // An open modal belongs to the viewport: a full-page image shows its backdrop ending partway down a page it
     // really covers, and a reviewer reports that as a defect. Capture what a person sees instead.
     const modalOpen = await isModalOpen(tab);
+    // Chromium can capture empty intrinsic-size placeholders far below the viewport.
+    // Keep the containment that auto normally imposes and leave explicit hiding intact.
+    if (!modalOpen) {
+      await tab.evaluate(async () => {
+        const deferred = [...document.querySelectorAll("*")].filter(
+          (node): node is HTMLElement | SVGElement =>
+            (node instanceof HTMLElement || node instanceof SVGElement) &&
+            getComputedStyle(node).contentVisibility === "auto",
+        );
+        for (const node of deferred) {
+          const contain = getComputedStyle(node).contain;
+          node.style.setProperty("content-visibility", "visible", "important");
+          if (contain !== "strict" && contain !== "content") {
+            const size = contain.split(" ").find((part) => part === "size" || part === "inline-size");
+            node.style.setProperty("contain", [size, "layout style paint"].filter(Boolean).join(" "), "important");
+          }
+        }
+        if (deferred.length) {
+          await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+          await document.fonts.ready;
+        }
+      });
+    }
     const image = await tab.screenshot({
       fullPage: !modalOpen,
       animations: "disabled",

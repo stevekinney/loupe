@@ -228,6 +228,57 @@ export const probes: Probe[] = [
             }
           }
         }
+        // In a wrapped navigation bar, two aligned hit boxes can paint their labels
+        // at different insets. Measure visible text and graphics on the leading edge.
+        for (const nav of parents) {
+          if (!nav.matches('nav,[role="navigation"]') || !nav.checkVisibility()) continue;
+          const style = getComputedStyle(nav);
+          if (
+            !style.display.includes("flex") || style.flexDirection !== "row" ||
+            style.flexWrap !== "wrap" ||
+            !["normal", "start", "flex-start", "space-between"].includes(style.justifyContent)
+          ) continue;
+          const rtl = style.direction === "rtl";
+          const edge = (box: DOMRect) => rtl ? -box.right : box.left;
+          const visible = (element: Element) => {
+            const box = element.getBoundingClientRect();
+            return box.width > 1 && box.height > 1 &&
+              element.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+          };
+          const rows: { center: number; starts: number[] }[] = [];
+          for (const control of nav.querySelectorAll('a[href],button,input,[role="button"]')) {
+            if (control.closest("ul,ol,menu") || control.closest('nav,[role="navigation"]') !== nav || !visible(control)) continue;
+            const box = control.getBoundingClientRect();
+            const starts: number[] = [];
+            const walker = document.createTreeWalker(control, NodeFilter.SHOW_TEXT);
+            for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+              if (!node.textContent?.trim() || !node.parentElement || !visible(node.parentElement)) continue;
+              const range = document.createRange();
+              range.selectNodeContents(node);
+              for (const rect of range.getClientRects())
+                if (rect.width > 0 && rect.height > 0) starts.push(edge(rect));
+            }
+            for (const graphic of control.querySelectorAll("svg,img"))
+              if (visible(graphic)) starts.push(edge(graphic.getBoundingClientRect()));
+            const center = (box.top + box.bottom) / 2;
+            const start = starts.length ? Math.min(...starts) : edge(box);
+            const row = rows.find((candidate) => Math.abs(candidate.center - center) <= 2);
+            if (row) row.starts.push(start);
+            else rows.push({ center, starts: [start] });
+          }
+          if (rows.length !== 2 || rows.some((row) => row.starts.length < 2)) continue;
+          rows.sort((a, b) => a.center - b.center);
+          const first = Math.min(...rows[0]!.starts);
+          const inset = edge(nav.getBoundingClientRect()) + parseFloat(style.paddingInlineStart) + parseFloat(style.borderInlineStartWidth);
+          if (Math.abs(first - inset) > 2) continue;
+          lists++;
+          const drift = Math.abs(Math.min(...rows[1]!.starts) - first);
+          if (drift > 2)
+            findings.push({
+              message: `Visible starts of wrapped navigation rows differ by ${drift.toFixed(1)}px (limit 2px). Align the painted text or icon, keeping the hit target intact.`,
+              element: name(nav),
+            });
+        }
         return { lists, findings };
       });
       if (outcome.lists === 0)

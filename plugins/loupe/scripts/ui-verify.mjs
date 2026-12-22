@@ -883,6 +883,23 @@ async function captureCell(browser, folder, page, width, theme, panels = [], dis
       for (const child of await closedPanels(root))
         discover(child);
     const modalOpen = await isModalOpen(tab);
+    if (!modalOpen) {
+      await tab.evaluate(async () => {
+        const deferred = [...document.querySelectorAll("*")].filter((node) => (node instanceof HTMLElement || node instanceof SVGElement) && getComputedStyle(node).contentVisibility === "auto");
+        for (const node of deferred) {
+          const contain = getComputedStyle(node).contain;
+          node.style.setProperty("content-visibility", "visible", "important");
+          if (contain !== "strict" && contain !== "content") {
+            const size = contain.split(" ").find((part) => part === "size" || part === "inline-size");
+            node.style.setProperty("contain", [size, "layout style paint"].filter(Boolean).join(" "), "important");
+          }
+        }
+        if (deferred.length) {
+          await new Promise((resolve) => requestAnimationFrame(() => resolve()));
+          await document.fonts.ready;
+        }
+      });
+    }
     const image = await tab.screenshot({
       fullPage: !modalOpen,
       animations: "disabled",
@@ -1018,7 +1035,7 @@ var plugin_default = {
   name: "loupe",
   displayName: "Loupe",
   icon: "./assets/icon.png",
-  version: "0.16.2",
+  version: "0.16.3",
   description: "Design guidance, interface rules and visual verification for coding agents: a design step before building, 295 known UI defects each with its fix and check, and screenshots of every state reviewed before the work is called done.",
   author: { name: "Lost Gradient", url: "https://github.com/stevekinney" },
   homepage: "https://github.com/stevekinney/loupe",
@@ -1336,8 +1353,8 @@ var defects_default = [
     fix: "One padding value for every item in the list.",
     detection: {
       tier: "dom",
-      check: "Compare computed padding on sibling items. Two matching outer caps may finish a row or column when every internal seam and cross-axis inset agrees.",
-      threshold: "One padding tuple after accounting for symmetric outer caps. Report a single shifted interior or outer edge.",
+      check: "Compare computed padding on sibling items. Two matching outer caps may finish a row or column when every internal seam and cross-axis inset agrees. In a two-row navigation bar compare the visible starts of the rows, including icons.",
+      threshold: "One padding tuple after accounting for symmetric outer caps. Report a single shifted interior or outer edge. Allow at most 2px between visible navigation row starts.",
       question: null,
       alternatives: []
     }
@@ -2211,8 +2228,8 @@ var defects_default = [
     fix: "Mark the current item with weight, color, and an indicator.",
     detection: {
       tier: "behavior",
-      check: 'Navigate to each primary section in Playwright and inspect the nav links. Assert exactly one carries aria-current="page" and that its computed style differs from its siblings in at least one non-color property.',
-      threshold: 'Per section: nav [aria-current="page"] count === 1, and for that link at least one of font-weight, text-decoration-line, border-bottom-width, or background-color differs from the non-current links (WCAG 1.4.1: not color alone).',
+      check: "Visit each primary section and compare its current navigation link with its peers.",
+      threshold: 'Exactly one nav [aria-current="page"] per section. Its weight, underline or border width must differ too. Color alone fails WCAG 1.4.1.',
       question: null,
       alternatives: []
     }
@@ -2225,8 +2242,8 @@ var defects_default = [
     fix: "Show primary links when they fit; collapse only on narrow screens.",
     detection: {
       tier: "dom",
-      check: "Set the viewport to 1440x900, load the page, and inspect the primary navigation. Assert the primary links are visible and the menu toggle button is not displayed.",
-      threshold: "At 1440px width: all primary nav a elements have non-zero getBoundingClientRect() size and computed visibility visible, and the menu toggle (button[aria-expanded] inside nav) has display none or zero size, when the links fit in one row.",
+      check: "At 1440x900 inspect the primary navigation and its menu toggle.",
+      threshold: "When the links fit in a row, every primary link is visible and has a nonzero rectangle. The menu toggle is absent, display:none or zero-sized.",
       question: null,
       alternatives: []
     }
@@ -2293,12 +2310,12 @@ var defects_default = [
     id: "UI-077",
     category: "navigation",
     title: "A selected tab or segment you can barely pick out",
-    why: "A faint background shift is the only difference between the selected destination or segment and the rest, or its edge is drawn twice where it meets the track.",
-    fix: "Give the selected tab a strong indicator that doesn't change its size: color plus an underline or bottom border in space every tab already reserves. For a segmented control, use one track edge and keep the selected option from drawing a second inset frame at the track's ends.",
+    why: "A faint tint can hide the selection. A second frame doubles the edge of a selected end segment.",
+    fix: "Reserve space for an underline or border on every tab. Use one track edge for segments.",
     detection: {
       tier: "dom",
-      check: `For each [role=tablist], assert exactly one tab has aria-selected="true". Compare computed styles of the selected tab against its siblings and measure the contrast of the selected indicator. For each visible [role=radiogroup] segmented control, inspect the selected radio at both ends of the group and compare its inset frame with the track's frame.`,
-      threshold: "Exactly one [role=tab][aria-selected=true] per tablist; selected differs from unselected in >= 1 non-color property (font-weight, border-bottom-width, or text-decoration-line); the indicator (border, underline or fill) has contrast >= 3:1 against adjacent background per WCAG 1.4.11. A framed radiogroup has no selected option with an inset frame sitting inside the track's padded edge, which would draw doubled parallel edges.",
+      check: "Compare the selected tab with its peers and measure indicator contrast. Inspect the first and last radios selected in a framed segmented control.",
+      threshold: "One [role=tab][aria-selected=true] per tablist. Vary weight, underline or border width and give the indicator 3:1 contrast against its background (WCAG 1.4.11). No second inset edge inside the radiogroup track.",
       question: null,
       alternatives: []
     }
@@ -6321,6 +6338,60 @@ var probes2 = [
               });
             }
           }
+        }
+        for (const nav of parents) {
+          if (!nav.matches('nav,[role="navigation"]') || !nav.checkVisibility())
+            continue;
+          const style = getComputedStyle(nav);
+          if (!style.display.includes("flex") || style.flexDirection !== "row" || style.flexWrap !== "wrap" || !["normal", "start", "flex-start", "space-between"].includes(style.justifyContent))
+            continue;
+          const rtl = style.direction === "rtl";
+          const edge = (box) => rtl ? -box.right : box.left;
+          const visible = (element) => {
+            const box = element.getBoundingClientRect();
+            return box.width > 1 && box.height > 1 && element.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+          };
+          const rows = [];
+          for (const control of nav.querySelectorAll('a[href],button,input,[role="button"]')) {
+            if (control.closest("ul,ol,menu") || control.closest('nav,[role="navigation"]') !== nav || !visible(control))
+              continue;
+            const box = control.getBoundingClientRect();
+            const starts = [];
+            const walker = document.createTreeWalker(control, NodeFilter.SHOW_TEXT);
+            for (let node = walker.nextNode();node; node = walker.nextNode()) {
+              if (!node.textContent?.trim() || !node.parentElement || !visible(node.parentElement))
+                continue;
+              const range = document.createRange();
+              range.selectNodeContents(node);
+              for (const rect of range.getClientRects())
+                if (rect.width > 0 && rect.height > 0)
+                  starts.push(edge(rect));
+            }
+            for (const graphic of control.querySelectorAll("svg,img"))
+              if (visible(graphic))
+                starts.push(edge(graphic.getBoundingClientRect()));
+            const center = (box.top + box.bottom) / 2;
+            const start = starts.length ? Math.min(...starts) : edge(box);
+            const row = rows.find((candidate) => Math.abs(candidate.center - center) <= 2);
+            if (row)
+              row.starts.push(start);
+            else
+              rows.push({ center, starts: [start] });
+          }
+          if (rows.length !== 2 || rows.some((row) => row.starts.length < 2))
+            continue;
+          rows.sort((a, b) => a.center - b.center);
+          const first = Math.min(...rows[0].starts);
+          const inset = edge(nav.getBoundingClientRect()) + parseFloat(style.paddingInlineStart) + parseFloat(style.borderInlineStartWidth);
+          if (Math.abs(first - inset) > 2)
+            continue;
+          lists++;
+          const drift = Math.abs(Math.min(...rows[1].starts) - first);
+          if (drift > 2)
+            findings.push({
+              message: `Visible starts of wrapped navigation rows differ by ${drift.toFixed(1)}px (limit 2px). Align the painted text or icon, keeping the hit target intact.`,
+              element: name(nav)
+            });
         }
         return { lists, findings };
       });
