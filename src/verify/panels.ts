@@ -95,6 +95,9 @@ export async function expandPanels(page: Page, root: Locator, path: Panel[]) {
         root = selector === "sibling" ? sibling : root.locator("css=" + selector);
       }
       await root.waitFor({ state: "visible", timeout });
+      // Expanding a disclosure is not a request to capture its trigger's hover state.
+      // Move off the document before recording the open panel, including nested panels.
+      await page.mouse.move(-1, -1);
       // A panel can be visible while its contents are still moving. Ignore decorative infinite animations.
       await root.evaluate(async (element) => {
         const transitions = element.getAnimations().filter((animation) =>

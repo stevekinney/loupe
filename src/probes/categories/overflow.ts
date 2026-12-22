@@ -290,7 +290,7 @@ const probeList: Probe[] = [
                 if (node instanceof HTMLElement && style.overflowX !== "visible" &&
                     margin < 0 && padding >= -margin && style.backgroundColor === "rgba(0, 0, 0, 0)" &&
                     style.backgroundImage === "none" && style.boxShadow === "none" &&
-                    parseFloat(style.outlineWidth) === 0 &&
+                    (style.outlineStyle === "none" || parseFloat(style.outlineWidth) === 0) &&
                     [style.borderTopWidth, style.borderRightWidth, style.borderBottomWidth, style.borderLeftWidth].every((width) => parseFloat(width) === 0)) {
                   const edge = rect.right + margin;
                   let painted = false;
@@ -298,10 +298,11 @@ const probeList: Probe[] = [
                   for (const part of elements) {
                     const appearance = getComputedStyle(part);
                     const box = part.getBoundingClientRect();
+                    if (appearance.textShadow !== "none") painted = true;
                     const graphic = part.matches("svg,img,canvas,video");
                     const decoration = appearance.backgroundColor !== "rgba(0, 0, 0, 0)" ||
                       appearance.backgroundImage !== "none" || appearance.boxShadow !== "none" ||
-                      parseFloat(appearance.outlineWidth) > 0 ||
+                      (appearance.outlineStyle !== "none" && parseFloat(appearance.outlineWidth) > 0) ||
                       [appearance.borderTopWidth, appearance.borderRightWidth, appearance.borderBottomWidth, appearance.borderLeftWidth].some((width) => parseFloat(width) > 0);
                     if (part !== node && box.right > edge && (graphic || decoration)) painted = true;
                     for (const pseudo of ["::before", "::after"]) {
@@ -504,11 +505,41 @@ const probeList: Probe[] = [
             bottom: Math.max(...drawn.map((rect) => rect.bottom)),
           };
         };
+        let measurement = 0;
+        const contentWidth = (button: HTMLElement) => {
+          const pseudos = ["::before", "::after"];
+          if (pseudos.every((pseudo) => ["none", "normal"].includes(getComputedStyle(button, pseudo).content))) return button.scrollWidth;
+          const invisible = (pseudo: string) => {
+            const style = getComputedStyle(button, pseudo);
+            if (style.content === "none" || style.content === "normal" || Number(style.opacity) === 0) return true;
+            return style.content === '""' && style.backgroundColor === "rgba(0, 0, 0, 0)" &&
+              style.backgroundImage === "none" && style.boxShadow === "none" &&
+              (style.outlineStyle === "none" || parseFloat(style.outlineWidth) === 0) &&
+              [style.borderTopWidth, style.borderRightWidth, style.borderBottomWidth, style.borderLeftWidth].every((width) => parseFloat(width) === 0);
+          };
+          if (!pseudos.every(invisible)) return button.scrollWidth;
+          const attribute = "data-loupe-overflow-measure";
+          let value: string;
+          do { value = `measure-${measurement++}`; }
+          while (document.querySelector(`[${attribute}="${value}"]`));
+          const previous = button.getAttribute(attribute);
+          const sheet = document.createElement("style");
+          sheet.textContent = `[${attribute}="${value}"]::before,[${attribute}="${value}"]::after{content:none!important}`;
+          button.setAttribute(attribute, value);
+          document.head.append(sheet);
+          try { return button.scrollWidth; }
+          finally {
+            sheet.remove();
+            if (previous === null) button.removeAttribute(attribute);
+            else button.setAttribute(attribute, previous);
+          }
+        };
         const check = (button: HTMLElement, condition: string) => {
           const box = button.getBoundingClientRect();
-          if (button.scrollWidth > button.clientWidth + 1) {
+          const width = contentWidth(button);
+          if (width > button.clientWidth + 1) {
             findings.push({
-              message: `scrollWidth ${button.scrollWidth} > clientWidth ${button.clientWidth} + 1 ${condition}`,
+              message: `scrollWidth ${width} > clientWidth ${button.clientWidth} + 1 ${condition}`,
               element: name(button),
             });
             return;
@@ -1419,9 +1450,50 @@ const probeList: Probe[] = [
         });
         if (rows.length === 0) return { applicable: false, findings: [] };
         const findings: { message: string; element: string }[] = [];
+        const paintedRight = (root: Element) => {
+          let right = -Infinity;
+          const clippedRight = (element: Element, edge: number) => {
+            for (let ancestor = element.parentElement; ancestor && ancestor !== root.parentElement; ancestor = ancestor.parentElement) {
+              if (getComputedStyle(ancestor).overflowX !== "visible") edge = Math.min(edge, ancestor.getBoundingClientRect().right);
+            }
+            return edge;
+          };
+          for (const element of [root, ...root.querySelectorAll("*")]) {
+            const style = getComputedStyle(element);
+            if (!element.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+            const box = element.getBoundingClientRect();
+            if (style.textShadow !== "none" || (style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0)) return Infinity;
+            const paints = element.matches("svg,img,canvas,video") || style.backgroundColor !== "rgba(0, 0, 0, 0)" ||
+              style.backgroundImage !== "none" || style.boxShadow !== "none" ||
+              [style.borderTopWidth, style.borderRightWidth, style.borderBottomWidth, style.borderLeftWidth].some((width) => parseFloat(width) > 0);
+            if (paints) right = Math.max(right, clippedRight(element, box.right));
+            for (const pseudo of ["::before", "::after"]) {
+              const appearance = getComputedStyle(element, pseudo);
+              if (appearance.content !== "none" && appearance.content !== "normal" &&
+                  (appearance.content !== '""' || appearance.backgroundColor !== "rgba(0, 0, 0, 0)" || appearance.backgroundImage !== "none" || appearance.boxShadow !== "none" ||
+                    (appearance.outlineStyle !== "none" && parseFloat(appearance.outlineWidth) > 0) ||
+                    [appearance.borderTopWidth, appearance.borderRightWidth, appearance.borderBottomWidth, appearance.borderLeftWidth].some((width) => parseFloat(width) > 0))) return Infinity;
+            }
+          }
+          const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            if (!node.textContent?.trim() || !node.parentElement?.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            for (const line of range.getClientRects()) if (line.width > 0) right = Math.max(right, clippedRight(node.parentElement, line.right));
+          }
+          return right;
+        };
         const measure = (row: HTMLElement, condition: string) => {
           const rowRect = row.getBoundingClientRect();
-          if (row.scrollWidth > row.clientWidth + 1) {
+          const handedBack = (child: Element) => {
+            const style = getComputedStyle(child);
+            const margin = parseFloat(style.marginRight);
+            return margin < 0 && parseFloat(style.paddingRight) >= -margin && style.overflowX !== "visible";
+          };
+          const hasHandedBackRoom = [...row.children].some((child) => handedBack(child) &&
+            row.scrollWidth - row.clientWidth <= -parseFloat(getComputedStyle(child).marginRight) + 1);
+          if (row.scrollWidth > row.clientWidth + 1 && (!hasHandedBackRoom || paintedRight(row) > rowRect.right + 1)) {
             findings.push({
               message: `row scrollWidth ${row.scrollWidth} > clientWidth ${row.clientWidth} + 1 ${condition}`,
               element: name(row),
@@ -1430,7 +1502,7 @@ const probeList: Probe[] = [
           for (const child of row.children) {
             if (!inFlow(child)) continue;
             const rect = child.getBoundingClientRect();
-            if (rect.right > rowRect.right + 1) {
+            if (rect.right > rowRect.right + 1 && (!handedBack(child) || paintedRight(child) > rowRect.right + 1)) {
               findings.push({
                 message: `child right edge ${Math.round(rect.right)} > row right edge ${Math.round(rowRect.right)} + 1 ${condition}`,
                 element: name(child),

@@ -713,9 +713,17 @@ export const probes: Probe[] = [
             contentBottom = Math.max(contentBottom, rect.bottom);
           }
           const contentCenter = (contentTop + contentBottom) / 2;
+          // A flex item supplies the line box around its text. Glyph range
+          // rectangles can be asymmetric within that box even when the item
+          // itself is centered by the browser.
+          const labels = [...button.children].filter((child) => child.textContent?.trim() &&
+            child.checkVisibility({ visibilityProperty: true, opacityProperty: true }));
+          const labelBox = style.display.includes("flex") && labels.length === 1 && labels[0]!.children.length === 0
+            ? labels[0]!.getBoundingClientRect() : null;
           const difference = Math.min(
             Math.abs(labelCenter - boxCenter),
             Math.abs(contentCenter - boxCenter),
+            labelBox ? Math.abs((labelBox.top + labelBox.bottom) / 2 - boxCenter) : Infinity,
           );
           if (difference > 1) {
             findings.push({
@@ -1183,6 +1191,21 @@ export const probes: Probe[] = [
           { radius: "borderBottomRightRadius", sides: ["Bottom", "Right"] },
           { radius: "borderBottomLeftRadius", sides: ["Bottom", "Left"] },
         ] as const;
+        const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+        const alpha = (color: string) => {
+          if (!canvas) return 255;
+          canvas.clearRect(0, 0, 1, 1);
+          canvas.fillStyle = color;
+          canvas.fillRect(0, 0, 1, 1);
+          return canvas.getImageData(0, 0, 1, 1).data[3]!;
+        };
+        const painted = (style: CSSStyleDeclaration) =>
+          alpha(style.backgroundColor) > 0 || style.backgroundImage !== "none" || style.boxShadow !== "none" ||
+          (["Top", "Right", "Bottom", "Left"] as const).some((side) => {
+            const values = style as unknown as Record<string, string>;
+            return parseFloat(values[`border${side}Width`]!) > 0 &&
+              !["none", "hidden"].includes(values[`border${side}Style`]!) && alpha(values[`border${side}Color`]!) > 0;
+          });
         const px = (
           style: CSSStyleDeclaration,
           property: string,
@@ -1209,11 +1232,14 @@ export const probes: Probe[] = [
         ]) {
           const parentStyle = getComputedStyle(parent);
           const parentRect = parent.getBoundingClientRect();
-          if (parentRect.width === 0) continue;
+          if (parentRect.width === 0 || !painted(parentStyle)) continue;
           for (const child of parent.children) {
             const childStyle = getComputedStyle(child);
             const childRect = child.getBoundingClientRect();
-            if (childRect.width === 0) continue;
+            // A shadowed surface over a translucent backdrop floats above that backdrop.
+            const backdropAlpha = alpha(parentStyle.backgroundColor);
+            if (childRect.width === 0 || !painted(childStyle) ||
+                (childStyle.boxShadow !== "none" && backdropAlpha > 0 && backdropAlpha < 255)) continue;
             for (const corner of corners) {
               const parentRadius = px(parentStyle, corner.radius, parentRect);
               const childRadius = px(childStyle, corner.radius, childRect);
@@ -1368,10 +1394,17 @@ export const probes: Probe[] = [
               line.length === field.length + actions.length &&
               [...parent.children].every((part) => line.some((control) => part === control || part.contains(control)) ||
                 part.matches('svg,img') || !part.textContent?.trim());
+            const innerHeight = parent.getBoundingClientRect().height -
+              parseFloat(style.borderTopWidth) - parseFloat(style.borderBottomWidth) -
+              parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+            const primary = framed && actions.find((control) =>
+              control.getBoundingClientRect().height >= innerHeight - 1 && !!control.textContent?.trim());
+            const iconAction = (control: Element) => !control.textContent?.trim() && !!control.querySelector("svg,img");
             // An inset action belongs to the field it overlays, not to a row
             // of independently sized controls beside that field.
             const independent = line.filter((control) => {
               if (composite && actions.includes(control)) return false;
+              if (primary && control !== primary && actions.includes(control) && iconAction(control)) return false;
               const box = control.getBoundingClientRect();
               return !line.some((other) => {
                 if (other === control) return false;
@@ -1836,8 +1869,17 @@ export const probes: Probe[] = [
         // A row that is a choice, or holds one, shows its frame as the selected state, and one that holds a picture is a card.
         const choiceSelector =
           "input[type='checkbox'], input[type='radio'], [role='checkbox'], [role='radio'], [role='option']";
+        const namedContentGroup = (element: Element) => {
+          if (!element.matches('article,[role="group"],[role="article"]')) return false;
+          const labels = (element.getAttribute("aria-labelledby") ?? "").trim().split(/\s+/).filter(Boolean);
+          return labels.length >= 2 && labels.every((id) => {
+            const part = document.getElementById(id);
+            return !!part && element.contains(part) && !!part.textContent?.trim();
+          });
+        };
         const isRow = (element: Element) =>
           !element.matches("tr, td, th, label") &&
+          !namedContentGroup(element) &&
           element.getBoundingClientRect().height <= 96 &&
           !element.matches(choiceSelector) &&
           !element.querySelector(choiceSelector) &&

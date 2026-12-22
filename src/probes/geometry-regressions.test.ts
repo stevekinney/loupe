@@ -40,6 +40,8 @@ test("UI-162 compares independent controls, not inset actions", async () => {
   expect((await run(30)).status).toBe("fail");
   await page.setContent('<div style="display:flex;border:1px solid"><input style="height:40px"><button style="height:24px">Clear</button></div>');
   expect((await probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false })).status).not.toBe("fail");
+  await page.setContent('<div style="display:flex;align-items:center;box-sizing:border-box;height:30px;border:1px solid"><button style="height:100%">Attachment</button><button aria-label="Remove" style="height:20px"><svg width="8" height="8"></svg></button></div>');
+  expect((await probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false })).status).not.toBe("fail");
 });
 
 test("UI-015 compares gaps within groups separated by a divider", async () => {
@@ -84,6 +86,12 @@ test("UI-002 distinguishes an ellipsis from a silently clipped label", async () 
   };
   expect((await run(true)).status).toBe("pass");
   expect((await run(false)).status).toBe("fail");
+  const overlay = async (paint: string) => {
+    await page.setContent(`<style>button{position:relative;width:24px;height:40px;padding:0}button::after{content:'';position:absolute;left:0;right:-10px;top:0;bottom:0;${paint}}</style><button aria-label="Close"><svg width="10" height="10"></svg></button>`);
+    return probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false });
+  };
+  expect((await overlay("")).status).toBe("pass");
+  expect((await overlay("background:red")).status).toBe("fail");
 });
 
 test("UI-277 distinguishes a composite field frame from a nested card", async () => {
@@ -106,4 +114,53 @@ test("UI-001 discounts empty handed-back scroller padding but detects painted ov
   };
   expect((await run(false)).status).toBe("pass");
   expect((await run(true)).status).toBe("fail");
+});
+
+test("UI-010 measures painted flex overflow rather than empty focus room", async () => {
+  await using page = await browser.newPage();
+  const probe = allProbes.find((candidate) => candidate.id === "UI-010")!;
+  const run = async (content: string) => {
+    await page.setContent(`<div style="display:flex;width:100px"><span>One</span><span style="flex:1;margin-right:-3px;padding-right:3px;overflow:hidden">${content}</span></div>`);
+    return probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false });
+  };
+  expect((await run("Two")).status).toBe("pass");
+  expect((await run('<span style="display:block;width:120px;background:red">Overflow</span>')).status).toBe("fail");
+  expect((await run('<span style="display:block;outline:3px solid red">Two</span>')).status).toBe("fail");
+});
+
+test("UI-283 distinguishes named content groups from individually framed list rows", async () => {
+  await using page = await browser.newPage();
+  const probe = allProbes.find((candidate) => candidate.id === "UI-283")!;
+  const run = async (cards: boolean) => {
+    const items = [1, 2, 3].map((index) => cards
+      ? `<div role="group" aria-labelledby="label${index} value${index}" style="border:1px solid"><span id="label${index}">Metric</span><span id="value${index}">${index}</span></div>`
+      : `<div style="border:1px solid">Row ${index}</div>`).join("");
+    await page.setContent(`<div>${items}</div>`);
+    return probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false });
+  };
+  expect((await run(true)).status).not.toBe("fail");
+  expect((await run(false)).status).toBe("fail");
+});
+
+test("UI-020 compares painted nested corners and distinguishes a floating surface", async () => {
+  await using page = await browser.newPage();
+  const probe = allProbes.find((candidate) => candidate.id === "UI-020")!;
+  const run = async (parent: string, child: string) => {
+    await page.setContent(`<div style="width:100px;padding:5px;border-radius:12px;${parent}"><div style="height:40px;border-radius:3px;${child}">Content</div></div>`);
+    return probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false });
+  };
+  expect((await run("background:#ddd", "background:#fff")).status).toBe("fail");
+  expect((await run("background:#ddd", "background:transparent")).status).not.toBe("fail");
+  expect((await run("background:rgba(0,0,0,.4)", "background:white;box-shadow:0 2px 4px black")).status).not.toBe("fail");
+});
+
+test("UI-014 measures the centered flex line box while catching a displaced label", async () => {
+  await using page = await browser.newPage();
+  const probe = allProbes.find((candidate) => candidate.id === "UI-014")!;
+  const run = async (offset: number) => {
+    await page.setContent(`<button style="display:flex;align-items:center;height:48px;padding:0 8px"><svg width="16" height="16"></svg><span style="line-height:24px;transform:translateY(${offset}px)">Label</span></button>`);
+    return probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false });
+  };
+  expect((await run(0)).status).toBe("pass");
+  expect((await run(4)).status).toBe("fail");
 });

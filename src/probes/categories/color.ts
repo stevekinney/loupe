@@ -22,7 +22,7 @@ function verdict(findings: Raw[], seen: number, noun: string): ProbeResult {
 async function measureTextOverImage(
   page: Page,
   scope: Locator,
-): Promise<{ findings: Raw[]; seen: number }> {
+): Promise<{ findings: Raw[]; seen: number; unmeasured?: boolean }> {
   const candidates = await scope.evaluate((root) => {
     const hasMediaBehind = (element: HTMLElement, rect: DOMRect) => {
       let image = false;
@@ -100,6 +100,7 @@ async function measureTextOverImage(
   if (candidates.length === 0) return { findings: [], seen: 0 };
 
   const findings: Raw[] = [];
+  let unmeasured = false;
   // Make every piece of text under the scope transparent so the screenshot shows only what is behind it.
   await scope.evaluate((root) => {
     const saved: [HTMLElement, string[]][] = [];
@@ -208,7 +209,7 @@ async function measureTextOverImage(
             .getContext("2d", { willReadFrequently: true });
           if (!swatch) return null;
           const paints = gradientText
-            ? [...paint.matchAll(/(?:rgba?|hsla?|oklch|oklab|lab|lch|hsl|hwb)\([^)]*\)|#[0-9a-f]{3,8}\b/gi)].map((match) => match[0])
+            ? [...paint.matchAll(/(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb|color)\([^)]*\)|#[0-9a-f]{3,8}\b/gi)].map((match) => match[0])
             : [color];
           if (paints.length === 0) return null;
           const data = context.getImageData(
@@ -228,6 +229,7 @@ async function measureTextOverImage(
             if (value < darkest.value) darkest = { value, r, g, b };
           }
           const contrastOver = (paintColor: string, pixel: typeof lightest) => {
+            swatch.clearRect(0, 0, 1, 1);
             swatch.fillStyle = paintColor;
             swatch.fillRect(0, 0, 1, 1);
             const [tr = 0, tg = 0, tb = 0, ta = 255] = swatch.getImageData(0, 0, 1, 1).data;
@@ -252,7 +254,10 @@ async function measureTextOverImage(
           gradientText: candidate.gradientText,
         },
       );
-      if (!measured) continue;
+      if (!measured) {
+        unmeasured = true;
+        continue;
+      }
       const large =
         candidate.size >= 24 ||
         (candidate.size >= 18.66 && candidate.weight >= 700);
@@ -288,7 +293,7 @@ async function measureTextOverImage(
         .forEach((element) => element.removeAttribute("data-loupe-text"));
     });
   }
-  return { findings, seen: candidates.length };
+  return { findings, seen: candidates.length, unmeasured };
 }
 
 export const probes: Probe[] = [
@@ -501,6 +506,7 @@ export const probes: Probe[] = [
         mode === "page" ? [375, 768, 1280] : [null];
       const findings: Raw[] = [];
       let seen = 0;
+      let unmeasured = false;
       try {
         for (const width of widths) {
           if (width !== null) {
@@ -514,6 +520,7 @@ export const probes: Probe[] = [
           }
           const pass = await measureTextOverImage(page, scope);
           seen += pass.seen;
+          if (pass.unmeasured) unmeasured = true;
           for (const finding of pass.findings) {
             findings.push(
               width === null
@@ -534,6 +541,8 @@ export const probes: Probe[] = [
         }
         await restoreScroll();
       }
+      if (unmeasured && !findings.length)
+        return { status: "not-verified", reason: "Could not resolve the text paint against its background." };
       return verdict(
         findings,
         seen,

@@ -39,6 +39,7 @@ test("UI-032 measures gradient ink against the surface behind the glyphs", async
   ">Gradient label</p>`;
 
   expect((await runProbe(text("white"), "UI-032")).status).toBe("fail");
+  expect((await runProbe(text("color(display-p3 1 1 1)"), "UI-032")).status).toBe("fail");
   expect((await runProbe(text("black"), "UI-032")).status).toBe("pass");
   expect(
     (await runProbe(

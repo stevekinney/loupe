@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { type Browser, chromium } from "playwright";
+import { expandPanels, openablePanels } from "../verify/panels";
 import { allProbes } from "./all";
 
 let browser: Browser;
@@ -89,4 +90,16 @@ test("UI-130 accepts a parameter-matched deep-link search surface but catches an
   expect((await runProbe(requested, "UI-130", "https://example.test/search?q=needle")).status).not.toBe("fail");
   const unsolicited = `<main><h1>Home</h1><dialog>Install app</dialog><script>document.querySelector("dialog").showModal()</script></main>`;
   expect((await runProbe(unsolicited, "UI-130")).status).toBe("fail");
+});
+
+test("disclosure discovery leaves the content open without a synthetic hover on the trigger", async () => {
+  await using page = await browser.newPage();
+  await page.setContent('<details><summary>Input</summary>Value</details>');
+  const scope = page.locator("body");
+  const { panels } = await openablePanels(scope);
+  expect(panels).toHaveLength(1);
+  const { steps } = await expandPanels(page, scope, panels);
+  expect(steps[0]?.ok).toBe(true);
+  expect(await page.locator("details[open]").count()).toBe(1);
+  expect(await page.locator("summary:hover").count()).toBe(0);
 });
