@@ -3393,6 +3393,31 @@ test("UI-280 spots obstructed sibling actions across groups even when both are i
     expect((await runProbe(actions(layout), false, "UI-280")).status).toBe("pass");
 });
 
+test("UI-280 distinguishes an action scrolling behind a pinned footer from a trapped one", async () => {
+  const page = await browser.newPage();
+  try {
+    const measure = fixtureProbe(page, "UI-280");
+    const panel = (footer: string, extra = "") => `<section style="overflow:auto;height:120px">
+      <div style="height:100px"></div><button style="height:20px">View details</button>
+      <div style="height:120px"></div>
+      <div style="position:sticky;bottom:0;background:${footer};${extra}"><button style="height:24px">Save</button></div>
+    </section>`;
+    expect((await measure(panel("white"))).status).toBe("pass");
+    expect(await page.locator("section").evaluate(node => node.scrollTop)).toBe(0);
+    expect((await measure(panel("transparent"))).status).toBe("fail");
+    expect((await measure(panel("white", "height:110px;display:flex;align-items:end"))).status).toBe("fail");
+    const header = `<section style="overflow:auto;height:120px">
+      <div style="position:sticky;top:0;background:white"><button style="height:24px">Save</button></div>
+      <div style="height:100px"></div><button style="height:20px">View details</button>
+      <div style="height:120px"></div>
+    </section><script>document.querySelector("section").scrollTop = 124</script>`;
+    expect((await measure(header)).status).toBe("pass");
+    expect(await page.locator("section").evaluate(node => node.scrollTop)).toBe(124);
+  } finally {
+    await page.close();
+  }
+});
+
 test("UI-220 follows the current form through both rotations including a controlled edit", async () => {
   const probe = allProbes.find(item => item.id === "UI-220")!;
   const page = await browser.newPage();

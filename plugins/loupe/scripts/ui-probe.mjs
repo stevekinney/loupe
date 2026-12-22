@@ -9515,6 +9515,38 @@ var probes5 = [
         }
         const findings = [];
         let measured = 0;
+        const scrollsClear = (front, back) => {
+          let bar = front.element;
+          while (bar && getComputedStyle(bar).position !== "sticky")
+            bar = bar.parentElement;
+          if (!bar || bar.contains(back.element))
+            return false;
+          const style = getComputedStyle(bar);
+          if (alpha(style.backgroundColor) !== 1 || style.opacity !== "1")
+            return false;
+          let port = bar.parentElement;
+          while (port && ["visible", "clip"].includes(getComputedStyle(port).overflowY))
+            port = port.parentElement;
+          if (!port || !port.contains(back.element) || !["auto", "scroll"].includes(getComputedStyle(port).overflowY))
+            return false;
+          const frame = port.getBoundingClientRect(), pinned = bar.getBoundingClientRect();
+          const top = frame.top + port.clientTop, bottom = top + port.clientHeight;
+          const footer = style.bottom !== "auto" && Math.abs(pinned.bottom - bottom) <= 1;
+          const header = style.top !== "auto" && Math.abs(pinned.top - top) <= 1;
+          if (!footer && !header)
+            return false;
+          const initial = port.scrollTop;
+          try {
+            const delta = footer ? Math.ceil(back.rect.bottom - pinned.top) : Math.floor(back.rect.top - pinned.bottom);
+            port.scrollTo({ top: initial + delta, behavior: "instant" });
+            const target = back.element.getBoundingClientRect(), edge = bar.getBoundingClientRect();
+            if (target.top < top || target.bottom > bottom || (footer ? target.bottom > edge.top : target.top < edge.bottom))
+              return false;
+            return back.element.contains(document.elementFromPoint(target.x + target.width / 2, target.y + target.height / 2));
+          } finally {
+            port.scrollTo({ top: initial, behavior: "instant" });
+          }
+        };
         visible.sort((a, b) => a.rect.top - b.rect.top);
         for (const [index, first] of visible.entries()) {
           for (let j = index + 1;j < visible.length; j++) {
@@ -9532,6 +9564,8 @@ var probes5 = [
               continue;
             const stack = document.elementsFromPoint((left + right) / 2, (top + bottom) / 2);
             if (!stack.includes(first.element) || !stack.includes(second.element))
+              continue;
+            if (stack.indexOf(first.element) < stack.indexOf(second.element) ? scrollsClear(first, second) : scrollsClear(second, first))
               continue;
             findings.push({
               element: name(first.element),
