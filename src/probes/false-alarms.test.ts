@@ -248,6 +248,20 @@ test("UI-300 measures the outside frame around numbered and floating code", asyn
   expect((await runProbe(floating.replace('2px solid white', '2px solid #111823'), false, "UI-300")).status).toBe("fail");
 });
 
+test("UI-300 finds a shared frame when the copy button names the displayed data", async () => {
+  const block = (label: string, edge: string, floating: boolean) =>
+    `<section style="background:#111823;padding:20px"><div style="position:relative;background:#111823;border:1px solid ${edge}"><div style="${floating ? "position:absolute;right:0;top:0" : "display:flex;justify-content:space-between"}">${floating ? "" : "<span>json</span>"}<button aria-label="${label}">Copy</button></div><div style="background:#111823"><div><pre style="background:#111823;margin:0;padding:24px"><code>{"enabled":true}</code></pre></div></div></div></section>`;
+  for (const [label, floating] of [["Copy client configuration", true], ["Copy Input JSON Schema", false]] as const) {
+    expect((await runProbe(block(label, "white", floating), false, "UI-300")).status).toBe("pass");
+    expect((await runProbe(block(label, "#111823", floating), false, "UI-300")).status).toBe("fail");
+  }
+  expect((await runProbe(block("Edit configuration", "white", true), false, "UI-300")).status).toBe("fail");
+  const unrelated = block("Copy link", "white", false).replace("<span>json</span>", "<span>My workspace</span>");
+  expect((await runProbe(unrelated, false, "UI-300")).status).toBe("fail");
+  const extra = block("Copy sample", "white", false).replace("</button>", "</button><a href='#'>View details</a>");
+  expect((await runProbe(extra, false, "UI-300")).status).toBe("fail");
+});
+
 test("UI-300 accounts for an adjacent code copy rail without adopting unrelated frames", async () => {
   const panel = (edge: string, action: string, railWidth = 44) => `<section style="background:#0d131d;padding:10px"><div style="position:relative;box-sizing:border-box;width:768px;background:#0f1521;border:1px solid ${edge}"><div style="position:absolute;right:0;top:0;width:${railWidth}px"><button aria-label="${action}"></button></div><div style="width:722px;background:#0f1521"><div><pre style="margin:0;background:#0f1521">output</pre></div></div></div></section>`;
   expect((await runProbe(panel("white", "Copy JSON code"), false, "UI-300")).status).toBe("pass");
