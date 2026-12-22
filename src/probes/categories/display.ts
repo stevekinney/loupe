@@ -1443,7 +1443,10 @@ export const probes: Probe[] = [
               const canvas = document.createElement("canvas");
               const context = canvas.getContext("2d");
               if (context) {
-                context.font = computed.font;
+                // Variant settings can make the shorthand empty. Canvas would then
+                // silently measure the ellipsis at its default 10px.
+                context.font = computed.font ||
+                  `${computed.fontStyle} ${computed.fontWeight} ${computed.fontSize} ${computed.fontFamily}`;
                 const ellipsis = context.measureText("…").width;
                 const left = box.left + parseFloat(computed.borderLeftWidth) + parseFloat(computed.paddingLeft);
                 const right = box.right - parseFloat(computed.borderRightWidth) - parseFloat(computed.paddingRight);

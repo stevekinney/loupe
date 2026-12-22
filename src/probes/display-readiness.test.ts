@@ -51,6 +51,8 @@ test("UI-223 detects newly unreadable nested navigation labels while preserving 
     nav span { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
   </style><nav><a href="#"><span>${label}</span></a></nav>`;
   expect((await measure("UI-223", navigation(50, "Reviews"))).status).toBe("fail");
+  const tabular = navigation(56, "Reviews").replace("12px/1.2 sans-serif", "13px/1.3 system-ui; font-variant-numeric: tabular-nums");
+  expect((await measure("UI-223", tabular)).status).toBe("fail");
   expect((await measure("UI-223", navigation(120, "Reviews"))).status).toBe("pass");
   expect((await measure("UI-223", navigation(50, "A long intentionally truncated title"))).status).toBe("pass");
   expect((await measure("UI-223", `<div style="height:20px;overflow:hidden;font:12px/1.2 sans-serif">Clipped text</div>`)).status).toBe("fail");
