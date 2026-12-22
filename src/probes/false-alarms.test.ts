@@ -2972,6 +2972,15 @@ test("UI-009 permits wider highlighted lines inside a bounded code scroller, wit
   expect((await runProbe(code("visible"), false, "UI-009")).status).toBe("fail");
 });
 
+test("UI-014 measures visible labels without clipped screen reader punctuation", async () => {
+  const control = (offset: number) => `<button style="display:inline-flex;position:relative;align-items:center;height:32px;padding:0;font:14px/20px sans-serif">
+    <span style="transform:translateY(${offset}px)">All<span style="position:absolute;top:24px;overflow:hidden;width:0;height:0">,</span></span>
+    <span style="transform:translateY(${offset}px)">19</span>
+  </button>`;
+  expect((await runProbe(control(0), false, "UI-014")).status).toBe("pass");
+  expect((await runProbe(control(5), false, "UI-014")).status).toBe("fail");
+});
+
 test("UI-011 does not pair an icon-only action with a neighboring action's text", async () => {
   const icon = '<svg width="16" height="16" style="transform:translateY(5px)"></svg>';
   const bar = (content: string) => `<div style="display:flex;align-items:center;font:16px/24px sans-serif">${content}</div>`;
