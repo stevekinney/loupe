@@ -149,7 +149,7 @@ describe("runProbes on a page that fills in after load", () => {
       const url = panelUrl(`<style>
         html { scrollbar-gutter: stable }
         html:has(:modal) { overflow: hidden; scrollbar-gutter: auto }
-        html:has(:modal) body { scrollbar-gutter: ${reserve ? "stable" : "auto"} }
+        html:has(:modal) body { overflow: hidden; scrollbar-gutter: ${reserve ? "stable" : "auto"} }
         main { height: 1600px; }
       </style><button onclick="document.querySelector('dialog').showModal()">Open</button>
       <dialog><button>Inside</button></dialog>`);
