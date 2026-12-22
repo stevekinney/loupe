@@ -7,6 +7,7 @@ import {
   assessReadiness,
   coverageGaps,
   findWeakenedChecks,
+  renderReport,
 } from "./record";
 
 const cell = (id: string, overrides: Partial<Cell> = {}): Cell => ({
@@ -418,4 +419,25 @@ test("a panel left closed is listed once for its page, whatever the width", () =
   expect(notVerified.filter((item) => item.includes("stayed closed"))).toEqual([
     `${cells[0]!.page}: ${leftClosed[0]}`,
   ]);
+});
+
+test("a narrow check names the rules that ran and separates inapplicable rules from passes", () => {
+  const capture = record({
+    probes: [{
+      page: "home",
+      url: "http://localhost:3000/",
+      width: 375,
+      exitCode: 0,
+      rows: [
+        { id: "UI-290", title: "Navigation", status: "pass", detail: "" },
+        { id: "UI-077", title: "Tab contrast", status: "not-applicable", detail: "No tabs" },
+      ],
+    }],
+  });
+  const report = renderReport(capture, assessReadiness(capture, judged()), judged());
+  const summary = report.split("## Captures")[0]!;
+  expect(summary).toContain("ready for the recorded scope");
+  expect(summary).toContain("1 of 2 rules passed on at least one capture");
+  expect(summary).toContain("UI-290");
+  expect(summary).toContain("Inapplicable on every capture: UI-077");
 });

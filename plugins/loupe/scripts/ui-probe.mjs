@@ -4047,12 +4047,12 @@ var defects_default = [
     id: "UI-274",
     category: "type",
     title: "A label that breaks in the middle of a word",
-    why: "The label column is narrower than its longest word, so “Organization” is cut partway and finishes on the next line.",
-    fix: "Size the label column to its longest word (max-content, or a wider minimum), or stack the label above the value. Keep overflow-wrap: anywhere off labels.",
+    why: "A narrow column or an icon can squeeze the last letter of a control label onto a second line. The box grows, so an overflow check still passes.",
+    fix: "Give ordinary words their intrinsic width. Let phrases wrap between words. Shrink decorative artwork or stack the label above the value before space runs out.",
     detection: {
       tier: "dom",
-      check: "For each label in a label-and-value row (dt, th, label, legend, or the left cell of a two-cell row), take every ordinary word, read its Range client rects, and count the rendered lines they fall on. Skip text in code, kbd, samp and pre, any word that is not all letters or has a lowercase-to-uppercase step, and scripts written without spaces between words (Chinese, Japanese, Korean, Thai).",
-      threshold: "Every ordinary word in a label sits on one rendered line. Text hyphenated on purpose (`hyphens: auto`, or a soft hyphen in the word) is exempt.",
+      check: "For labels, two-cell rows, buttons, links, disclosures and semantic controls including tabs and options, take every ordinary word, read its Range client rects, and count the rendered lines they fall on. Skip text in code, kbd, samp and pre, any word that is not all letters or has a lowercase-to-uppercase step, and scripts written without spaces between words (Chinese, Japanese, Korean, Thai).",
+      threshold: "Every ordinary word in a label or control sits on one rendered line. Text hyphenated on purpose (`hyphens: auto`, or a soft hyphen in the word) is exempt.",
       question: null,
       alternatives: []
     }
@@ -4301,11 +4301,11 @@ var defects_default = [
     id: "UI-295",
     category: "copy",
     title: "An action makes sense only after you try it",
-    why: "“Add order to sound” leaves a first-time user guessing whether it changes a draft, saves it or applies it to a device.",
-    fix: "Name the change in everyday language. Pair “Use this effect order” with a preview of the sequence and say when it takes effect. Give the reverse action its own outcome, such as “Keep pedal order”.",
+    why: "“Show all controls” could reveal advanced settings or show the same settings for more items. “Use this order” leaves people guessing when it takes effect.",
+    fix: "Name the scope and the consequence. For a view choice, show both alternatives together, such as “All tracks” and “Vocals only”. For a deferred change, say when it takes effect and show the pending result.",
     detection: {
       tier: "judgment",
-      check: "Before opening help, quote the visible action and predict which item changes, what changes and when. Check the preview, the result and the reverse action in a safe test state. Flag unexplained abbreviations and plausible alternate interpretations. Do not perform irreversible or external actions to verify wording.",
+      check: "Before opening help, quote the visible action and predict which item changes, what changes and when. For all, more or selected, name the set that grows and what stays the same. Compare visible items before and after. Check the preview, the result and the reverse action in a safe test state. Flag unexplained abbreviations and plausible alternate interpretations. Do not perform irreversible or external actions to verify wording.",
       threshold: null,
       question: "Can a first-time user tell what changes, where and when, and distinguish a draft edit from saving or applying it without opening help?",
       alternatives: []
@@ -25537,7 +25537,7 @@ async function measureWords(scope, kind) {
       return found;
     };
     if (which === "label") {
-      const labels = new Set(root.querySelectorAll("dt, th, label, legend, [role=rowheader], [role=columnheader], [role=term]"));
+      const labels = new Set(root.querySelectorAll("dt, th, label, legend, [role=rowheader], [role=columnheader], [role=term], button, a[href], summary, [role=button], [role=tab], [role=link], [role=menuitem], [role=checkbox], [role=radio], [role=switch], [role=option]"));
       for (const row of root.querySelectorAll("*")) {
         if (row.children.length !== 2)
           continue;
@@ -25562,7 +25562,7 @@ async function measureWords(scope, kind) {
         for (const { word, spans } of found)
           if (spans > 1)
             findings.push({
-              message: `the word "${word}" breaks across ${spans} lines in a label ${Math.round(label.getBoundingClientRect().width)}px wide; limit: every ordinary word on one line`,
+              message: `the word "${word}" breaks across ${spans} lines in a label or control ${Math.round(label.getBoundingClientRect().width)}px wide; limit: every ordinary word on one line`,
               element: describe(label)
             });
       }
@@ -26159,7 +26159,7 @@ var probes24 = [
       if (out.seen === 0)
         return {
           status: "not-applicable",
-          reason: "No label in a label-and-value row in scope."
+          reason: "No ordinary text in a label or control in scope."
         };
       return result4(out.findings);
     }

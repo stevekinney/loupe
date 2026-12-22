@@ -294,7 +294,7 @@ Typewriter quotes, -- and ... look unfinished in display text. The fix: Use curl
 
 ### UI-274 A label that breaks in the middle of a word
 
-The label column is narrower than its longest word, so “Organization” is cut partway and finishes on the next line. The fix: Size the label column to its longest word (max-content, or a wider minimum), or stack the label above the value. Keep overflow-wrap: anywhere off labels. Checked by: rendered measurement.
+A narrow column or an icon can squeeze the last letter of a control label onto a second line. The box grows, so an overflow check still passes. The fix: Give ordinary words their intrinsic width. Let phrases wrap between words. Shrink decorative artwork or stack the label above the value before space runs out. Checked by: rendered measurement.
 
 ![A label that breaks in the middle of a word: the defect on the left, the fix on the right](fixtures/catalog/UI-274.png)
 
@@ -1294,7 +1294,7 @@ A text button such as “Export help” competes with Export. A question mark al
 
 ### UI-295 An action makes sense only after you try it
 
-“Add order to sound” leaves a first-time user guessing whether it changes a draft, saves it or applies it to a device. The fix: Name the change in everyday language. Pair “Use this effect order” with a preview of the sequence and say when it takes effect. Give the reverse action its own outcome, such as “Keep pedal order”. Checked by: human judgment.
+“Show all controls” could reveal advanced settings or show the same settings for more items. “Use this order” leaves people guessing when it takes effect. The fix: Name the scope and the consequence. For a view choice, show both alternatives together, such as “All tracks” and “Vocals only”. For a deferred change, say when it takes effect and show the pending result. Checked by: human judgment.
 
 ![An action makes sense only after you try it: the defect on the left, the fix on the right](fixtures/catalog/UI-295.png)
 
