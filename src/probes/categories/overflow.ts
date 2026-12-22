@@ -478,12 +478,15 @@ const probeList: Probe[] = [
             button.querySelector("br")
           )
             return;
+          // innerText preserves a word split by inline styling and separates
+          // independently laid-out flex items even without a literal space.
+          const words = button.innerText.trim().split(/\s+/);
+          if (words.length < 2 || words.length > 3) return;
           const walker = document.createTreeWalker(
             button,
             NodeFilter.SHOW_TEXT,
           );
           const lines: DOMRect[] = [];
-          const fragments: string[] = [];
           for (let node = walker.nextNode(); node; node = walker.nextNode()) {
             if (
               !node.textContent?.trim() ||
@@ -497,11 +500,8 @@ const probeList: Probe[] = [
               (rect) => rect.width > 0,
             );
             if (!boxes.length) continue;
-            fragments.push(node.textContent.trim());
             lines.push(...boxes);
           }
-          const words = fragments.join(" ").split(/\s+/);
-          if (words.length < 2 || words.length > 3) return;
           if (lines.some((line) => line.top >= lines[0]!.bottom - 1)) {
             findings.push({
               element: name(button),

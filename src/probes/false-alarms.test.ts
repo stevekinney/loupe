@@ -2849,6 +2849,9 @@ test("UI-002 rechecks the visible navigation label at double text size before in
   ).replace("display: flex;", "display: flex; flex-wrap: wrap; gap: 4px;");
   const wrapped = await runProbe(adjacent, false, "UI-002");
   expect(JSON.stringify(wrapped)).toContain("wraps beside its icon at 200% text size");
+  const styled = action("").replace("Search <span>projects", "Search all pro<span>jects");
+  const splitWord = await runProbe(styled, false, "UI-002");
+  expect(JSON.stringify(splitWord)).toContain("Search all projects” wraps beside its icon at 200% text size");
   const compact = action("@container (width < 10rem) { button span span { display: none } }");
   expect((await runProbe(compact, false, "UI-002")).status).toBe("pass");
 });

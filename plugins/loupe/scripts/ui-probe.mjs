@@ -20899,9 +20899,11 @@ var probeList3 = [
         const checkNavigationLabel = (button, condition) => {
           if (!button.closest("nav,header,[role=navigation],[role=toolbar]") || !button.querySelector("svg,img") || button.querySelector("br"))
             return;
+          const words = button.innerText.trim().split(/\s+/);
+          if (words.length < 2 || words.length > 3)
+            return;
           const walker = document.createTreeWalker(button, NodeFilter.SHOW_TEXT);
           const lines = [];
-          const fragments = [];
           for (let node = walker.nextNode();node; node = walker.nextNode()) {
             if (!node.textContent?.trim() || visuallyHidden(node.parentElement) || node.parentElement?.closest("svg"))
               continue;
@@ -20910,12 +20912,8 @@ var probeList3 = [
             const boxes = [...range.getClientRects()].filter((rect) => rect.width > 0);
             if (!boxes.length)
               continue;
-            fragments.push(node.textContent.trim());
             lines.push(...boxes);
           }
-          const words = fragments.join(" ").split(/\s+/);
-          if (words.length < 2 || words.length > 3)
-            return;
           if (lines.some((line) => line.top >= lines[0].bottom - 1)) {
             findings.push({
               element: name(button),
