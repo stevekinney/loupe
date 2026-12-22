@@ -2948,3 +2948,47 @@ test("UI-296 sees a short turn that starts beside a long fade", async () => {
   expect((await visit("UI-296", beside("180deg"), async () => null, {})).results[0]!.status).toBe("fail");
   expect((await visit("UI-296", beside("0deg"), async () => null, {})).results[0]!.status).toBe("pass");
 });
+
+test("UI-040 compares both disabled attributes together and still catches an unchanged control", async () => {
+  const button = '<button disabled aria-disabled="true">Billing</button>';
+  const style = 'button{color:black;opacity:1;background:white;border:1px solid black}';
+  expect((await runProbe(`<style>${style}[aria-disabled=true]{color:gray}</style>${button}`, false, "UI-040")).status).toBe("pass");
+  expect((await runProbe(`<style>${style}</style>${button}`, false, "UI-040")).status).toBe("fail");
+});
+
+test("UI-112 accepts keyboard-owned options and a focusable slider but still rejects pointer-only rows", async () => {
+  const widget = `<style>li,[role=slider]{cursor:pointer}</style>
+    <input role="combobox" aria-controls="choices" aria-activedescendant="one">
+    <ul id="choices" role="listbox"><li id="one" role="option">Red</li><li id="two" role="option">Blue</li></ul>
+    <div role="slider" tabindex="0">Hue</div>`;
+  expect((await runProbe(widget, false, "UI-112")).status).toBe("pass");
+  for (const broken of [widget.replace('aria-controls="choices"', ''), widget.replace('tabindex="0"', ''), widget.replace('aria-activedescendant="one"', 'aria-activedescendant="missing"')])
+    expect((await runProbe(broken, false, "UI-112")).status).toBe("fail");
+});
+
+test("UI-009 permits wider highlighted lines inside a bounded code scroller, with a failing uncontained control", async () => {
+  const code = (overflow: string) => `<section style="width:250px"><div style="overflow-x:${overflow}"><div><pre style="width:max-content">hello</pre></div></div></section>`;
+  expect((await runProbe(code("auto"), false, "UI-009")).status).toBe("pass");
+  expect((await runProbe(code("visible"), false, "UI-009")).status).toBe("fail");
+});
+
+test("UI-011 does not pair an icon-only action with a neighboring action's text", async () => {
+  const icon = '<svg width="16" height="16" style="transform:translateY(5px)"></svg>';
+  const bar = (content: string) => `<div style="display:flex;align-items:center;font:16px/24px sans-serif">${content}</div>`;
+  const actions = bar(`<button aria-label="Close" style="display:flex">${icon}</button><button>Open</button>`);
+  expect((await runProbe(actions, false, "UI-011")).status).toBe("not-applicable");
+  expect((await runProbe(bar(`${icon}<span>Open</span>`), false, "UI-011")).status).toBe("fail");
+});
+
+test("UI-018 compares painted labels without mistaking clipped accessible names for captions", async () => {
+  const form = (style: string) => `<style>label,input{display:block}#first{margin-top:50px}</style>
+    <label for="first" style="${style}">Sort</label><input id="first"><label for="last">Direction</label><input id="last">`;
+  expect((await runProbe(form("position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)"), false, "UI-018")).status).toBe("not-applicable");
+  expect((await runProbe(form(""), false, "UI-018")).status).toBe("fail");
+});
+
+test("UI-227 measures a sticky focus indicator only while it is visible", async () => {
+  const fixture = (opacity: number) => `<div style="overflow:auto"><span style="position:sticky;top:0;opacity:${opacity}">Timeline</span></div>`;
+  expect((await runProbe(fixture(0), false, "UI-227")).status).toBe("not-applicable");
+  expect((await runProbe(fixture(1), false, "UI-227")).status).toBe("fail");
+});
