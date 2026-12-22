@@ -294,12 +294,17 @@ const probeList: Probe[] = [
               let max = -Infinity;
               const parentRight = clientRight(element);
               let scrollportRight = window.innerWidth;
+              let clipTrimsPadding = false;
               for (let ancestor: Element | null = element.parentElement; ancestor; ancestor = ancestor.parentElement) {
                 const style = getComputedStyle(ancestor);
                 if (style.display === "inline" || style.display === "contents") continue;
                 if (["hidden", "clip", "auto", "scroll"].includes(style.overflowX)) {
                   const box = ancestor.getBoundingClientRect();
-                  scrollportRight = Math.min(scrollportRight, clientRight(ancestor, box));
+                  const right = clientRight(ancestor, box);
+                  if (right < scrollportRight) {
+                    scrollportRight = right;
+                    clipTrimsPadding = style.overflowX === "clip" || style.overflowX === "hidden";
+                  }
                 }
               }
               const visit = (node: Node, clipRight = Infinity, bleed = 0) => {
@@ -480,7 +485,12 @@ const probeList: Probe[] = [
                   const compensated = Math.abs(paddingLeft + marginLeft) < 0.01 &&
                     Math.abs(paddingRight + marginRight) < 0.01;
                   const balanced = compensated || marginLeft >= 0 || Math.abs(marginLeft - margin) < 0.01;
-                  const fits = rect.right <= Math.min(clipRight, scrollportRight) + 1 &&
+                  // A clipping ancestor can trim the empty, compensated strip. Keep
+                  // measuring the full box for paint and for actual scrollable overflow.
+                  const right = clipTrimsPadding && compensated && !painted && node.scrollWidth <= node.clientWidth + 1
+                    ? edge
+                    : rect.right;
+                  const fits = right <= Math.min(clipRight, scrollportRight) + 1 &&
                     (!clips || node.scrollWidth <= node.clientWidth + 1);
                   if (fits && balanced && (!painted || opticalPanel)) {
                     max = Math.max(max, Math.min(edge, clipRight));
