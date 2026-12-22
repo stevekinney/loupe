@@ -21960,7 +21960,7 @@ var probeList3 = [
             canvas.fillRect(0, 0, 1, 1);
             return canvas.getImageData(0, 0, 1, 1).data[3] > 0;
           };
-          const shadowReach = (value) => {
+          const shadowReach = (value, left = false) => {
             if (value === "none")
               return 0;
             let reach = 0;
@@ -21973,7 +21973,7 @@ var probeList3 = [
               const lengths = (shadow.match(/-?[\d.]+px/g) ?? []).map(parseFloat);
               if (lengths.length < 2)
                 return Infinity;
-              reach = Math.max(reach, lengths[0] + Math.max(0, lengths[2] ?? 0) * 2 + Math.max(0, lengths[3] ?? 0));
+              reach = Math.max(reach, (left ? -lengths[0] : lengths[0]) + Math.max(0, lengths[2] ?? 0) * 2 + Math.max(0, lengths[3] ?? 0));
             }
             return reach;
           };
@@ -22002,13 +22002,13 @@ var probeList3 = [
               const rect = node.getBoundingClientRect();
               let right = rect.right;
               const margin = parseFloat(style.marginRight);
-              const padding = parseFloat(style.paddingRight);
-              if (node instanceof HTMLElement && style.overflowX !== "visible" && margin < 0 && padding >= -margin && !ink(style.backgroundColor) && style.backgroundImage === "none" && !visibleShadow(style.boxShadow) && (style.outlineStyle === "none" || parseFloat(style.outlineWidth) === 0 || !ink(style.outlineColor)) && ["Top", "Right", "Bottom", "Left"].every((side) => {
+              if (node instanceof HTMLElement && margin < 0 && !ink(style.backgroundColor) && style.backgroundImage === "none" && !visibleShadow(style.boxShadow) && (style.outlineStyle === "none" || parseFloat(style.outlineWidth) === 0 || !ink(style.outlineColor)) && ["Top", "Right", "Bottom", "Left"].every((side) => {
                 const values = style;
                 return parseFloat(values[`border${side}Width`]) === 0 || !ink(values[`border${side}Color`]);
               })) {
                 const edge = rect.right + margin;
                 let painted = false;
+                let farRight = -Infinity, farLeft = Infinity;
                 const clippedRight = (part, right, bounds = part.getBoundingClientRect()) => {
                   let { left, top, bottom } = bounds;
                   for (let ancestor = part;ancestor && node.contains(ancestor); ancestor = ancestor.parentElement) {
@@ -22049,8 +22049,15 @@ var probeList3 = [
                   const graphic = part.matches("svg,img,canvas,video");
                   const outline = appearance.outlineStyle !== "none" && ink(appearance.outlineColor) ? Math.max(0, parseFloat(appearance.outlineWidth) + parseFloat(appearance.outlineOffset)) : 0;
                   const reach = box.right + Math.max(shadowReach(appearance.boxShadow), outline);
-                  if (part !== node && (graphic || decoration(appearance)) && clippedRight(part.parentElement ?? part, reach, box) > edge)
-                    painted = true;
+                  if (part !== node && (graphic || decoration(appearance))) {
+                    const visibleRight = clippedRight(part.parentElement ?? part, reach, box);
+                    if (visibleRight !== -Infinity) {
+                      farRight = Math.max(farRight, visibleRight);
+                      farLeft = Math.min(farLeft, box.left - Math.max(shadowReach(appearance.boxShadow, true), outline));
+                    }
+                    if (visibleRight > edge)
+                      painted = true;
+                  }
                   for (const pseudo of ["::before", "::after"]) {
                     const appearance = getComputedStyle(part, pseudo);
                     const content = appearance.content;
@@ -22059,7 +22066,7 @@ var probeList3 = [
                     const textPaint = content !== '""' && (content.startsWith("url(") || ink(appearance.color));
                     if (!textPaint && !decoration(appearance))
                       continue;
-                    let reach = box.right;
+                    let { right: reach, left: start } = box;
                     if (appearance.position === "absolute" || appearance.position === "fixed") {
                       let containing = part;
                       if (appearance.position === "fixed")
@@ -22069,11 +22076,20 @@ var probeList3 = [
                           containing = containing.parentElement;
                       const inset = parseFloat(appearance.right);
                       reach = containing && Number.isFinite(inset) ? containing.getBoundingClientRect().right - inset : Infinity;
+                      const left = parseFloat(appearance.left);
+                      const width = parseFloat(appearance.width);
+                      start = containing && Number.isFinite(left) ? containing.getBoundingClientRect().left + left : Number.isFinite(reach) && Number.isFinite(width) ? reach - width : -Infinity;
                     } else if (parseFloat(appearance.width) > box.width)
                       reach = box.left + parseFloat(appearance.width);
                     const outline = appearance.outlineStyle !== "none" && ink(appearance.outlineColor) ? Math.max(0, parseFloat(appearance.outlineWidth) + parseFloat(appearance.outlineOffset)) : 0;
                     reach += Math.max(shadowReach(appearance.boxShadow), shadowReach(appearance.textShadow), outline);
-                    if (clippedRight(part, reach) > edge)
+                    start -= Math.max(shadowReach(appearance.boxShadow, true), shadowReach(appearance.textShadow, true), outline);
+                    const visibleRight = clippedRight(part, reach);
+                    if (visibleRight !== -Infinity) {
+                      farRight = Math.max(farRight, visibleRight);
+                      farLeft = Math.min(farLeft, start);
+                    }
+                    if (visibleRight > edge)
                       painted = true;
                   }
                 }
@@ -22086,11 +22102,65 @@ var probeList3 = [
                     continue;
                   const range = document.createRange();
                   range.selectNodeContents(text);
-                  if ([...range.getClientRects()].some((line) => line.width > 0 && clippedRight(text.parentElement, line.right + shadowReach(textStyle.textShadow), line) > edge))
-                    painted = true;
+                  for (const line of range.getClientRects()) {
+                    if (line.width <= 0)
+                      continue;
+                    const visibleRight = clippedRight(text.parentElement, line.right + shadowReach(textStyle.textShadow), line);
+                    if (visibleRight !== -Infinity) {
+                      farRight = Math.max(farRight, visibleRight);
+                      farLeft = Math.min(farLeft, line.left - shadowReach(textStyle.textShadow, true));
+                    }
+                    if (visibleRight > edge)
+                      painted = true;
+                  }
                 }
-                if (!painted)
-                  right = edge;
+                let opticalPanel = false;
+                const leftMargin = parseFloat(style.marginLeft);
+                if (painted && leftMargin < 0 && Math.abs(leftMargin - margin) <= 0.5 && document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1) {
+                  for (const pre of node.querySelectorAll("pre")) {
+                    const preStyle = getComputedStyle(pre);
+                    if (parseFloat(preStyle.paddingLeft) < -leftMargin || parseFloat(preStyle.paddingRight) < -margin)
+                      continue;
+                    let card = node.parentElement;
+                    while (card) {
+                      const cardStyle = getComputedStyle(card);
+                      const cardBox = card.getBoundingClientRect();
+                      if (parseFloat(cardStyle.paddingLeft) >= -leftMargin && parseFloat(cardStyle.paddingRight) >= -margin && rect.left >= cardBox.left + parseFloat(cardStyle.borderLeftWidth) - 1 && rect.right <= cardBox.right - parseFloat(cardStyle.borderRightWidth) + 1 && card.scrollWidth <= card.clientWidth + 1)
+                        break;
+                      card = card.parentElement;
+                    }
+                    if (!card)
+                      continue;
+                    const cardStyle = getComputedStyle(card);
+                    const cardBox = card.getBoundingClientRect();
+                    if (farLeft < cardBox.left + parseFloat(cardStyle.borderLeftWidth) - 1 || farRight > cardBox.right - parseFloat(cardStyle.borderRightWidth) + 1)
+                      continue;
+                    let aligned = false;
+                    const text = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT);
+                    let outside = false;
+                    for (let current = text.nextNode();current; current = text.nextNode()) {
+                      if (!current.textContent?.trim() || !current.parentElement?.checkVisibility({ visibilityProperty: true, opacityProperty: true }))
+                        continue;
+                      const range = document.createRange();
+                      range.selectNodeContents(current);
+                      for (const line of range.getClientRects()) {
+                        if (line.width <= 0)
+                          continue;
+                        aligned = true;
+                        if (line.left < rect.left - leftMargin - 1 || line.right > edge + 1)
+                          outside = true;
+                      }
+                    }
+                    if (aligned && !outside) {
+                      opticalPanel = true;
+                      break;
+                    }
+                  }
+                }
+                if (!painted || opticalPanel) {
+                  max = Math.max(max, edge);
+                  return;
+                }
               }
               if (rect.width > 0)
                 max = Math.max(max, right);
