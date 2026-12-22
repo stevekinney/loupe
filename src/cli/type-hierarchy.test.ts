@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium, type Browser } from "playwright";
@@ -38,6 +38,15 @@ test("UI-024 applies only a single valid project budget in both runners", async 
     expect(fail.status).toBe("fail");
     expect(fail.detail).toContain("12 distinct font-size/weight pairs");
     expect(fail.detail).toContain("11 (ui.rules.md)");
+  }
+  writeFileSync(join(directory, "ui.rules.md"), `## Values\n${rule} This is the project scale.\n`);
+  expect((await run(11)).status).toBe("pass");
+  if (process.env.LOUPE_RULES_SOURCE) {
+    writeFileSync(join(directory, "ui.rules.md"), readFileSync(process.env.LOUPE_RULES_SOURCE, "utf8"));
+    const actual = await run(11);
+    expect(actual.status).toBe("pass");
+    expect(actual.detail).toContain("limit 11 (ui.rules.md)");
+    expect((await run(12)).status).toBe("fail");
   }
   for (const invalid of [rule.replace("11", "eleven"), `${rule}\n${rule}`, rule.replace("11", "1.5")]) {
     writeFileSync(join(directory, "ui.rules.md"), `## Values\n${invalid}\n`);

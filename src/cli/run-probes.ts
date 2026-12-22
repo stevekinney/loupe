@@ -61,7 +61,7 @@ function typeHierarchyLimit(): number | undefined {
   const sections = lines.join("\n").split(/^## /m);
   const values = sections.filter(section => /^Values\s*(?:\n|$)/.test(section));
   if (values.length !== 1 || (values[0]!.match(/\bUI-024\b/g) ?? []).length !== 1) return undefined;
-  const match = values[0]!.match(/^- UI-024, type hierarchy: at most ([1-9]\d*) distinct font-size and font-weight pairs on a page, not 6\.?[ \t]*$/m);
+  const match = values[0]!.match(/^- UI-024, type hierarchy: at most ([1-9]\d*) distinct font-size and font-weight pairs on a page, not 6(?:\.[ \t]+[^\r\n]+|\.?)[ \t]*$/m);
   const limit = Number(match?.[1]);
   return Number.isSafeInteger(limit) && limit > 0 ? limit : undefined;
 }
