@@ -88,10 +88,17 @@ function acceptedFile(accept: string | null): {
 // Playwright exposes its byte count, and multipart bodies need not include file bytes.
 function carriesFile(request: Request, size: number, mimeType: string) {
   if (!/^(POST|PUT|PATCH)$/.test(request.method())) return false;
-  const type = request.headers()["content-type"] ?? "";
-  return (request.postDataBuffer()?.length ?? 0) >= size / 2 ||
-    /multipart\/form-data|application\/octet-stream|^(image|video|audio)\//i.test(type) ||
-    (type !== "" && type === mimeType);
+  const headers = request.headers();
+  const type = (headers["content-type"] ?? "").split(";")[0]!.trim().toLowerCase();
+  const body = request.postDataBuffer();
+  if (type === "multipart/form-data" && body?.includes('filename="')) return true;
+  if (headers["content-range"]?.endsWith(`/${size}`)) return true;
+  // A small JSON event about a selected file is not the selected JSON file.
+  // Only fall back to MIME when the request size is unavailable.
+  const length = body?.length ?? Number(headers["content-length"]);
+  if (Number.isFinite(length)) return length >= size / 2;
+  return type === mimeType || type === "multipart/form-data" ||
+    type === "application/octet-stream" || /^(image|video|audio)\//.test(type);
 }
 
 const describeElement = (element: Locator) =>

@@ -1111,15 +1111,20 @@ export const probes: Probe[] = [
         const fields = (current: Element) => [...current.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
           'textarea,input:not([type]),input[type=text],input[type=search],input[type=number],input[type=email],input[type=tel],input[type=url]',
         )].filter(field => field.checkVisibility({ visibilityProperty: true }) && !field.closest("[inert],:disabled") && !field.readOnly);
-        const identity = (field: HTMLInputElement | HTMLTextAreaElement) =>
-          field.getAttribute("aria-label") || field.labels?.[0]?.innerText || field.name || field.id;
+        const label = (field: HTMLInputElement | HTMLTextAreaElement) =>
+          field.getAttribute("aria-label") || field.labels?.[0]?.innerText;
         const edited = (window as Window & { __loupeEditedFields?: WeakSet<Element> }).__loupeEditedFields;
         const original = fields(root).filter(field => edited?.has(field) || field.value !== field.defaultValue)
-          .map(field => ({ field, name: identity(field), value: field.value }));
+          .map(field => ({ field, id: field.id, name: field.name, caption: label(field), value: field.value }));
         return (current: Element) => {
           const candidates = fields(current);
-          return original.filter(({ field, name, value }) => {
-            const index = candidates.findIndex(item => item.value === value && (field === item || (name && identity(item) === name)));
+          return original.filter(({ field, id, name, caption, value }) => {
+            // Responsive forms can change captions or regenerate IDs. A matching
+            // label alone must not substitute a different named field.
+            const index = candidates.findIndex(item => item.value === value && (
+              field === item || (id && item.id === id) || (name && item.name === name) ||
+              (!name && !item.name && caption && label(item) === caption)
+            ));
             if (index < 0) return true;
             candidates.splice(index, 1);
             return false;

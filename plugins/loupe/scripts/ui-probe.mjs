@@ -12025,13 +12025,13 @@ var probes8 = [
       };
       const edits = await scope.evaluateHandle((root) => {
         const fields = (current) => [...current.querySelectorAll("textarea,input:not([type]),input[type=text],input[type=search],input[type=number],input[type=email],input[type=tel],input[type=url]")].filter((field) => field.checkVisibility({ visibilityProperty: true }) && !field.closest("[inert],:disabled") && !field.readOnly);
-        const identity = (field) => field.getAttribute("aria-label") || field.labels?.[0]?.innerText || field.name || field.id;
+        const label = (field) => field.getAttribute("aria-label") || field.labels?.[0]?.innerText;
         const edited = window.__loupeEditedFields;
-        const original = fields(root).filter((field) => edited?.has(field) || field.value !== field.defaultValue).map((field) => ({ field, name: identity(field), value: field.value }));
+        const original = fields(root).filter((field) => edited?.has(field) || field.value !== field.defaultValue).map((field) => ({ field, id: field.id, name: field.name, caption: label(field), value: field.value }));
         return (current) => {
           const candidates = fields(current);
-          return original.filter(({ field, name, value }) => {
-            const index = candidates.findIndex((item) => item.value === value && (field === item || name && identity(item) === name));
+          return original.filter(({ field, id, name, caption, value }) => {
+            const index = candidates.findIndex((item) => item.value === value && (field === item || id && item.id === id || name && item.name === name || !name && !item.name && caption && label(item) === caption));
             if (index < 0)
               return true;
             candidates.splice(index, 1);
@@ -23492,8 +23492,17 @@ function acceptedFile(accept) {
 function carriesFile(request, size, mimeType) {
   if (!/^(POST|PUT|PATCH)$/.test(request.method()))
     return false;
-  const type = request.headers()["content-type"] ?? "";
-  return (request.postDataBuffer()?.length ?? 0) >= size / 2 || /multipart\/form-data|application\/octet-stream|^(image|video|audio)\//i.test(type) || type !== "" && type === mimeType;
+  const headers = request.headers();
+  const type = (headers["content-type"] ?? "").split(";")[0].trim().toLowerCase();
+  const body = request.postDataBuffer();
+  if (type === "multipart/form-data" && body?.includes('filename="'))
+    return true;
+  if (headers["content-range"]?.endsWith(`/${size}`))
+    return true;
+  const length = body?.length ?? Number(headers["content-length"]);
+  if (Number.isFinite(length))
+    return length >= size / 2;
+  return type === mimeType || type === "multipart/form-data" || type === "application/octet-stream" || /^(image|video|audio)\//.test(type);
 }
 var describeElement = (element) => element.evaluate((node) => {
   const label = node.getAttribute("aria-label") ?? node.getAttribute("name");
