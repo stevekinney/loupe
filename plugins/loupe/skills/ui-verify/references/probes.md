@@ -15,7 +15,7 @@ The page must be reachable from this machine: a running dev server, a preview UR
 
 UI-290 and UI-291 run in the default rendered checks. Include the whole app frame and capture the destination both at rest and open. UI-290 looks for an isolated text link or view switch among styled header actions and for an active destination outside an explicitly unselected switcher. UI-291 measures a searchable collection against a wide header or navigation in its own container. It recognizes search semantics and English search labels. It leaves prose, compact layouts and single results to the reviewer. These checks read the current state without activating controls.
 
-UI-297 also runs in the default rendered checks, and it reads the page as it is. Give it a state that scrolls itself, such as a link to one row, a chat that opens at its end, or a `--step` that moves focus to the last control. UI-296 clicks each disclosure to measure the movement frame by frame, so it runs only when you name it or its area (`--category overflow`).
+UI-297 also runs in the default rendered checks, and it reads the page as it is. Give it a state that scrolls itself, such as a link to one row, a chat that opens at its end, or a `--step` that moves focus to the last control. UI-296 clicks each disclosure to measure the movement frame by frame, so it runs only when you name it or its area (`--category overflow`). It never presses a link, a submit button, a toggle named like a command, or a control inside a toggle.
 
 UI-298 runs in the default rendered checks at every capture size. It sets the window to 640x400 and 844x390 itself, compares what can be reached there with the same page 900px tall, and then puts the window and every scroll position back. It scrolls nothing and clicks nothing. It leaves dialogs to UI-105. A canvas board can't change its height, so the check is reported there as not verified.
 
@@ -30,7 +30,7 @@ Pick the categories from the areas in question, the same way the `ui-rules` skil
 Each rule reports one of four results:
 
 - **fail**: the check ran and a measured value broke the pass condition. The detail names the element, the value, and the limit.
-- **pass**: the check ran and every value met the pass condition.
+- **pass**: the check ran and every value met the pass condition. When a pass has a detail, it says what the check left out, such as disclosures it would not press. Report those as not verified.
 - **not-applicable**: the page has nothing the rule applies to.
 - **not-verified**: the check could not run here. This is never a pass.
 

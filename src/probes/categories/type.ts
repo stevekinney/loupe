@@ -234,6 +234,16 @@ async function measureWords(
           continue;
         }
         const button = "button, a[href], [role=button]";
+        /** A plain link is a few words of text. One with a fill or a border takes the room a button takes. */
+        const isButton = (part: Element) => {
+          if (!part.matches("a[href]:not([role=button])")) return true;
+          const drawn = getComputedStyle(part);
+          return (
+            !/^(transparent|rgba\(0, 0, 0, 0\))$/.test(drawn.backgroundColor) ||
+            (drawn.borderTopStyle !== "none" &&
+              parseFloat(drawn.borderTopWidth) > 0)
+          );
+        };
         const short = (neighbor: Element) =>
           (neighbor.textContent ?? "").trim().split(/\s+/).length <= 5 &&
           [
@@ -247,18 +257,31 @@ async function measureWords(
         if (
           neighbors.length > 3 ||
           !neighbors.every(short) ||
-          !neighbors.some(
-            (neighbor) =>
-              neighbor.matches(button) || neighbor.querySelector(button),
+          !neighbors.some((neighbor) =>
+            [neighbor, ...neighbor.querySelectorAll(button)].some(
+              (part) => part.matches(button) && isButton(part),
+            ),
           )
         )
           return undefined;
         const style = getComputedStyle(row);
+        // Boxes are measured as drawn, so the row's own numbers are scaled by any transform it sits under.
+        const scale =
+          row instanceof HTMLElement && row.offsetWidth > 0
+            ? row.getBoundingClientRect().width / row.offsetWidth
+            : 1;
         const inner =
-          row.clientWidth -
-          parseFloat(style.paddingLeft) -
-          parseFloat(style.paddingRight);
-        return inner > 0 ? box.width / inner : undefined;
+          (row.clientWidth -
+            parseFloat(style.paddingLeft) -
+            parseFloat(style.paddingRight)) *
+          scale;
+        if (!(inner > 0)) return undefined;
+        const taken = [item, ...neighbors].reduce(
+          (sum, part) => sum + part.getBoundingClientRect().width,
+          (parseFloat(style.columnGap) || 0) * scale * neighbors.length,
+        );
+        // With room to spare in the row the text is narrow by choice, and stacking would not widen it.
+        return taken >= inner * 0.85 ? box.width / inner : undefined;
       }
       return undefined;
     };

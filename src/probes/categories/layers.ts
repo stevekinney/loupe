@@ -1,4 +1,9 @@
 import type { Locator, Page } from "playwright";
+import {
+  installPagerCheck,
+  type PagerCheck,
+  removePagerCheck,
+} from "../pager";
 import type { Finding, Probe, ProbeResult } from "../types";
 
 type Raw = { message: string; element?: string };
@@ -141,8 +146,8 @@ function checkHiddenOffsets(root: Element): { findings: Raw[]; seen: number } {
     lockMarked ||
     modals.some((modal) => !modal.contains(region)) ||
     (region === viewport && layerOpen);
-  const pager =
-    /^(next|previous|prev|newer|older|(next|previous) (page|slide|item|section|step)|scroll (up|down|left|right|back|forward)|(page|slide) (up|down|\d+))$/i;
+  const isPager = (window as Window & { __loupePager?: PagerCheck })
+    .__loupePager;
   /** A region that something on the page moves on purpose: a carousel, a pager, a drag surface, a custom scrollbar. */
   const movedOnPurpose = (region: HTMLElement) => {
     const style = getComputedStyle(region);
@@ -161,20 +166,7 @@ function checkHiddenOffsets(root: Element): { findings: Raw[]; seen: number } {
           /absolute|fixed|sticky/.test(getComputedStyle(child).position))
       )
         return true;
-    return [...around.querySelectorAll("button, a, [role=button]")].some(
-      (control) =>
-        (region === viewport || !region.contains(control)) &&
-        ((region.id !== "" &&
-          !control.hasAttribute("aria-expanded") &&
-          control.getAttribute("aria-controls") === region.id) ||
-          pager.test(
-            (
-              control.getAttribute("aria-label") ??
-              control.textContent ??
-              ""
-            ).trim(),
-          )),
-    );
+    return isPager?.(region) ?? false;
   };
   /** Columns of one width side by side are slides or a board, which a script pages through. */
   const isStrip = (region: Element) => {
@@ -194,12 +186,13 @@ function checkHiddenOffsets(root: Element): { findings: Raw[]; seen: number } {
       )
     );
   };
-  for (const region of [
+  // The scope can be the page's body or a region found again below, and each region is judged once.
+  for (const region of new Set([
     viewport as HTMLElement,
     ...(root === document.body ? [] : [root as HTMLElement]),
     ...document.body.querySelectorAll<HTMLElement>("*"),
     ...(propagated || viewport === document.body ? [] : [document.body]),
-  ]) {
+  ])) {
     const whole = region === viewport;
     if (!whole && region !== document.body && !root.contains(region)) continue;
     if (region.matches("textarea, input, select")) continue;
@@ -1289,8 +1282,11 @@ export const probes: Probe[] = [
       reason:
         "The rule measures a region that fills at least half of the viewport after a script has scrolled it; the specimen draws the result in miniature.",
     },
-    async run({ scope }) {
-      const out = await scope.evaluate(checkHiddenOffsets);
+    async run({ page, scope }) {
+      await page.evaluate(installPagerCheck);
+      const out = await scope
+        .evaluate(checkHiddenOffsets)
+        .finally(() => page.evaluate(removePagerCheck));
       return verdict(
         out.findings,
         out.seen,

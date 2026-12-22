@@ -1,4 +1,10 @@
 import type { Locator, Page } from "playwright";
+import {
+  describeSkipped,
+  DESTRUCTIVE,
+  pressDisclosure,
+  refusalOf,
+} from "../disclosures";
 import type { Finding, Probe } from "../types";
 
 const FOCUSABLE =
@@ -86,8 +92,6 @@ async function quiet(
 /** Controls that are likely to open something. Destructive-looking names are never pressed. */
 const OPENER_SELECTOR =
   'button:not([type="submit"]), [role="button"], [aria-haspopup="dialog"], [aria-haspopup="true"], [popovertarget], [commandfor]';
-const DESTRUCTIVE =
-  /\b(delete|remove|discard|pay|buy|purchase|order|checkout|check out|subscribe|sign in|log in|sign out|log out|logout|submit|send|publish|archive|confirm|save|add to cart|add to bag)\b/i;
 
 /*
  * "Showing" below means an element that has a box, is not hidden by visibility, display, opacity, the
@@ -1117,8 +1121,13 @@ const probeList: Probe[] = [
       const toggles = scope.locator(
         'button[aria-expanded], [role="button"][aria-expanded], button[aria-controls], [role="button"][aria-controls]',
       );
-      const total = Math.min(await toggles.count(), 8);
+      const present = await toggles.count();
+      const total = Math.min(present, 8);
       const findings: Finding[] = [];
+      const skipped = new Map<string, number>();
+      const skipFor = (reason: string, count = 1) =>
+        skipped.set(reason, (skipped.get(reason) ?? 0) + count);
+      if (present > total) skipFor("past the first 8", present - total);
       let exercised = 0;
       for (let index = 0; index < total; index++) {
         const toggle = toggles.nth(index);
@@ -1130,6 +1139,14 @@ const probeList: Probe[] = [
           ),
         );
         if (skip) continue;
+        const handle = await toggle.elementHandle();
+        const refusal =
+          handle && (await refusalOf(handle, { skipNavigation: false }));
+        // What this rule counts as a disclosure is decided by the selectors above.
+        if (refusal && !/^not-/.test(refusal)) {
+          skipFor(refusal);
+          continue;
+        }
         exercised++;
         let notDisclosure = false;
         const read = () =>
@@ -1169,8 +1186,13 @@ const probeList: Probe[] = [
           .slice(0, 30);
         for (const method of ["click", "Enter"] as const) {
           const before = await read();
-          if (method === "click") await toggle.click({ timeout: 1500 });
-          else {
+          if (method === "click") {
+            if (!handle || !(await pressDisclosure(page, handle))) {
+              skipFor("covered, or with no clear spot to press");
+              notDisclosure = true;
+              break;
+            }
+          } else {
             await toggle.focus();
             await page.keyboard.press("Enter");
           }
@@ -1222,14 +1244,16 @@ const probeList: Probe[] = [
         }
         if (notDisclosure) exercised--;
       }
+      if (findings.length > 0) return { status: "fail", findings };
+      const note = describeSkipped(skipped);
       if (exercised === 0)
-        return {
-          status: "not-applicable",
-          reason: "No disclosure toggle in scope.",
-        };
-      return findings.length > 0
-        ? { status: "fail", findings }
-        : { status: "pass" };
+        return note
+          ? { status: "not-verified", reason: note }
+          : {
+              status: "not-applicable",
+              reason: "No disclosure toggle in scope.",
+            };
+      return note ? { status: "pass", note } : { status: "pass" };
     },
   },
   {

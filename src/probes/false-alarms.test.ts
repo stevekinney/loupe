@@ -1,7 +1,7 @@
 import { observeControls } from "./observations";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { type Browser, chromium } from "playwright";
-import { runProbes, selectProbes } from "../cli/run-probes";
+import { defaultProbes, runProbes, selectProbes } from "../cli/run-probes";
 import { allProbes } from "./all";
 
 // Regression: with --step, a probe can start on a form that was already submitted. UI-050 then read the error the
@@ -2252,3 +2252,237 @@ test("UI-298 puts the window size and every scroll offset back, so later rules m
     await page.close();
   }
 });
+
+// What the probes do to a page they measure. `visit` runs them on a real address in page mode and returns what `read`
+// finds on the page afterwards.
+async function visit<T>(
+  ids: string,
+  html: string,
+  read: (page: import("playwright").Page) => Promise<T>,
+  options: { width?: number; scope?: string; routes?: Record<string, () => Promise<string>> } = {},
+) {
+  const page = await browser.newPage({ viewport: { width: options.width ?? 1280, height: 900 } });
+  try {
+    await page.route("http://pages.test/**", async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      const answer = options.routes?.[path];
+      if (answer) return route.fulfill({ contentType: "application/json", body: await answer() });
+      return route.fulfill({
+        contentType: "text/html",
+        body: path === "/" ? `<!doctype html><html lang="en"><title>Page</title><body>${html}</body></html>` : "<title>Elsewhere</title>",
+      });
+    });
+    await page.goto("http://pages.test/");
+    const results = [];
+    for (const id of ids.split(","))
+      results.push(await selectProbes(id)[0]!.run({ page, scope: page.locator(options.scope ?? "body"), mode: "page" }));
+    return { results, seen: await read(page) };
+  } finally {
+    await page.close();
+  }
+}
+/** Every press the page heard, by the text of the control that got it. */
+const heard = `<script>window.presses = []; addEventListener("click", (event) => { const control = event.target.closest("button, a, summary, input"); presses.push(control ? (control.getAttribute("aria-label") || control.textContent.trim()) : "other") }, true)</script>`;
+const presses = (page: import("playwright").Page) => page.evaluate(() => (window as unknown as { presses: string[] }).presses);
+
+test("UI-296 never presses a command nested in a native disclosure", async () => {
+  // The button is in the middle of the row, right where a click on the row's center lands.
+  const nested = `${heard}<style>summary { display: flex; justify-content: space-between; width: 300px }</style>
+    <details><summary><span>Two chairs</span><button type="button">Cancel order</button><span>v</span></summary>Two chairs.</details>`;
+  const summary = await visit("UI-296", nested, presses);
+  expect(summary.seen).not.toContain("Cancel order");
+  expect(summary.seen.length).toBeGreaterThan(0);
+});
+
+test("UI-296 and UI-177 never press a command nested in a button row", async () => {
+  const row = `${heard}<div role="button" tabindex="0" aria-expanded="false" aria-controls="lines" style="display:flex;justify-content:space-between;width:300px" onclick="const open = this.getAttribute('aria-expanded') !== 'true'; this.setAttribute('aria-expanded', open); lines.hidden = !open"><span>Two chairs</span><button type="button">Cancel order</button><span>v</span></div><div id="lines" hidden>Two chairs.</div>`;
+  for (const id of ["UI-296", "UI-177"]) expect({ id, seen: (await visit(id, row, presses)).seen.includes("Cancel order") }).toEqual({ id, seen: false });
+});
+
+test("UI-296 never presses a command that appears under the pointer", async () => {
+  // The button shows only while the row is hovered, so nothing is there when the spot is chosen.
+  const hidden = `${heard}<style>summary { position: relative; width: 300px; height: 40px } summary button { position: absolute; inset: 0; display: none } summary:hover button { display: block }</style>
+    <details><summary>Two chairs<button type="button">Cancel order</button></summary>Oak.</details>`;
+  const { results, seen } = await visit("UI-296", hidden, presses);
+  expect(seen).toEqual([]);
+  expect(results[0]!.status).toBe("not-verified");
+});
+
+test("UI-296 and UI-177 never follow a link that says it expands something", async () => {
+  const link = `<a role="button" aria-expanded="false" aria-controls="products" href="/products">Products</a><div id="products" hidden>Chairs</div>`;
+  for (const id of ["UI-296", "UI-177"]) {
+    const { results, seen } = await visit(id, link, (page) => page.title());
+    expect({ id, seen }).toEqual({ id, seen: "Page" });
+    expect(results[0]!.status).toBe("not-verified");
+  }
+});
+
+test("UI-296 and UI-177 leave a disclosure with the name of a command, a submit button and a menu alone", async () => {
+  const commands = `${heard}<button type="button" aria-expanded="false" aria-controls="a">Delete account</button><div id="a" hidden>Sure?</div>
+    <form onsubmit="return false"><button aria-expanded="false" aria-controls="b">Continue</button></form><div id="b" hidden>Next</div>
+    <nav><button type="button" aria-expanded="false" aria-haspopup="menu" aria-controls="c">Account</button></nav><div id="c" role="menu" hidden>Settings</div>`;
+  for (const id of ["UI-296", "UI-177"]) {
+    const { results, seen } = await visit(id, commands, presses);
+    expect({ id, seen }).toEqual({ id, seen: [] });
+    expect(results[0]!.status).toBe("not-verified");
+  }
+});
+
+test("UI-296 opens a question that has a command's name in it", async () => {
+  const question = `${heard}<details><summary>How do I delete my account?</summary>Write to us.</details>`;
+  const { results, seen } = await visit("UI-296", question, presses);
+  expect(seen).toContain("How do I delete my account?");
+  expect(results[0]).toEqual({ status: "pass" });
+});
+
+test("UI-296 measures the closing movement and the 375px layout too", async () => {
+  const closing = disclosure(".turn { transition: none } [aria-expanded=false].used .turn { transition: transform 200ms }", {
+    script: `button.classList.add("used");`,
+  });
+  expect((await measure("UI-296", closing)).status).toBe("fail");
+  const narrow = disclosure("@media (min-width: 600px) { .row { padding-inline: 16px } }");
+  const { results } = await visit("UI-296", narrow, async () => null);
+  expect(results[0]).toMatchObject({ status: "fail" });
+  expect(JSON.stringify(results[0])).toContain("at 375px viewport");
+  expect(JSON.stringify(results[0])).not.toContain("at 1280px viewport");
+});
+
+test("UI-296 does not blame the page for a slide that its own change of width started", async () => {
+  const drawer = `<style>body { margin: 0 } .drawer { position: absolute; top: 0; right: 0; width: 200px; transition: transform 2s }
+    @media (max-width: 600px) { .drawer { animation: arrive 2s } @keyframes arrive { from { transform: translateX(100%) } } }</style>
+    <main><button type="button" aria-expanded="false" aria-controls="more" onclick="const open = this.getAttribute('aria-expanded') !== 'true'; this.setAttribute('aria-expanded', open); more.hidden = !open">Shipping</button><div id="more" hidden>Two days.</div></main><div class="drawer">Filters</div>`;
+  const { results } = await visit("UI-296", drawer, async () => null);
+  expect(results[0]).toEqual({ status: "pass" });
+});
+
+test("UI-296 says how many disclosures it did not measure", async () => {
+  const many = Array.from({ length: 15 }, (_, index) => `<details style="width:${200 + index * 10}px"><summary>Part ${index}</summary>Text</details>`).join("");
+  const past = await measure("UI-296", many);
+  expect(past.status === "pass" && past.note).toContain("3 disclosures were not measured");
+  // Each of the twelve is opened and closed, and each movement is watched for a moment.
+}, 20_000);
+
+test("UI-296 does not pass what is covered or folded away", async () => {
+  const covered = `<details><summary>Shipping</summary>Two days.</details><div style="position:fixed;inset:0;background:#fff"></div>`;
+  expect((await measure("UI-296", covered)).status).toBe("not-verified");
+  const nested = `<details><summary>Shipping</summary><details><summary>Abroad</summary>Ten days.</details></details>`;
+  const inner = await measure("UI-296", nested);
+  expect(inner.status === "pass" && inner.note).toContain("1 disclosure was not measured");
+});
+
+test("UI-296 leaves an endless spinner turning", async () => {
+  const spinner = `<style>body { margin: 0 } @keyframes turn { to { transform: rotate(1turn) } } .spin { width: 24px; height: 24px; margin: 8px; animation: turn 1s linear infinite }</style><div class="spin"></div>`;
+  const { seen } = await visit("UI-296", spinner, (page) =>
+    page.evaluate(async () => {
+      const [animation] = document.getAnimations();
+      const before = Number(animation!.currentTime);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      return { state: animation!.playState, moved: Number(animation!.currentTime) > before };
+    }),
+  );
+  expect(seen).toEqual({ state: "running", moved: true });
+});
+
+test("a frame that a rendered check scrolled is put back before the next rule reads it", async () => {
+  // UI-032 brings text over a gradient into view, and that moves the clipping frame around it.
+  const html = `<style>* { box-sizing: border-box } html, body { height: 100%; margin: 0; font: 16px/24px sans-serif } .region { height: 100%; overflow: hidden } h1 { margin: 0 }
+    .banner { position: absolute; background: linear-gradient(#123, #345); color: #fff; padding: 8px; top: 880px } .region { position: relative }</style>
+    <main class="region"><h1>Orders</h1><p class="banner">Sixty orders this week</p></main>`;
+  const { results, seen } = await visit("UI-032,UI-297", html, (page) => page.evaluate(() => document.querySelector(".region")!.scrollTop));
+  expect(seen).toBe(0);
+  expect(results[1]).toEqual({ status: "pass" });
+});
+
+test("no default check leaves a clipped frame scrolled", async () => {
+  const html = `<!doctype html><html lang="en"><title>Page</title><style>* { box-sizing: border-box } html, body { height: 100%; margin: 0; font: 16px/24px sans-serif } .region { position: relative; height: 100%; overflow: hidden } h1 { margin: 0 } .low { position: absolute; top: 880px }
+    .banner { background: linear-gradient(#123, #345); color: #fff }</style><main class="region"><h1>Orders</h1><p>Sixty orders this week.</p>
+    <div class="low"><p class="banner">Sixty orders this week</p><label>Name <input></label><button>Save</button><a href="#top">Up</a><div style="overflow:auto;height:40px;width:100px"><p>A longer line that scrolls inside its own panel.</p></div></div></main></html>`;
+  const rows = await runProbes(browser, `data:text/html,${encodeURIComponent(html)}`, [...defaultProbes(), ...selectProbes("UI-297")], {
+    scope: "body", width: 1280, height: 900,
+  });
+  expect(rows.at(-1)).toMatchObject({ id: "UI-297", status: "pass" });
+}, 30_000);
+
+test("UI-297 names a region once when the scope is that region", async () => {
+  const { results } = await visit("UI-297", frame(orders), async () => null, { scope: "main" });
+  expect(results[0]!.status === "fail" && results[0]!.findings.length).toBe(1);
+});
+
+test("UI-297 knows a pager by its shape, whatever its buttons say", async () => {
+  const short = { style: ".fill { height: 120% }", move: "document.querySelector('.region').scrollTop = 9999" };
+  const paged = (controls: string) => frame(orders, short).replace(`</main>`, `</main>${controls}`);
+  expect(await measure("UI-297", paged(`<div><button>Zurück</button><button>Weiter</button></div>`))).toEqual({ status: "pass" });
+  expect(await measure("UI-297", paged(`<div><button>Back</button><span>2 of 2</span><button disabled>Continue</button></div>`))).toEqual({ status: "pass" });
+  // A top bar with two buttons, a message form and a lone button do not page anything.
+  expect((await measure("UI-297", frame(orders, { outside: `<div><button>Share</button><button>Export</button></div>` }))).status).toBe("fail");
+  const form = `<form><textarea aria-label="Message"></textarea><div><button type="button">Attach</button><button type="button">Send</button></div></form>`;
+  expect((await measure("UI-297", frame(orders).replace("</main>", `</main>${form}`))).status).toBe("fail");
+  expect((await measure("UI-297", frame(orders).replace("</main>", `</main><div><button>Help</button></div>`))).status).toBe("fail");
+});
+
+test("UI-275 passes short text with room to spare beside it, at any scale", async () => {
+  const tagline = "We build calm tools for small teams that care about details.";
+  const footer = (link: string, style = "") => `<style>body { margin: 0; font: 16px/20px monospace } footer { display: flex; justify-content: space-between; width: 1200px; ${style} } p { width: 140px; margin: 0 }</style><footer><p>${tagline}</p>${link}</footer>`;
+  expect(await measure("UI-275", footer(`<a href="#help">Help</a>`))).toEqual({ status: "pass" });
+  expect(await measure("UI-275", footer(`<button>Help</button>`))).toEqual({ status: "pass" });
+  // Drawn at half size, the sentence still has the same share of its row.
+  const roomy = notice(`${chip}<p class="text">${sentence}</p>${update}`, ".notice { width: 460px; transform: scale(.5); transform-origin: 0 0 }");
+  expect(await measure("UI-275", roomy)).toEqual({ status: "pass" });
+  const squeezed = notice(`${chip}<p class="text">${sentence}</p>${update}`, ".notice { transform: scale(.5); transform-origin: 0 0 }");
+  expect((await measure("UI-275", squeezed)).status).toBe("fail");
+});
+
+test("UI-275 measures a sentence and its row in the same scale", async () => {
+  // At full size this sentence has over half of its row. Half the size, it still does.
+  const half = (style: string) => notice(`<p class="text">${sentence}</p>${update}`, `.notice { width: 280px; ${style} }`);
+  expect(await measure("UI-275", half(""))).toEqual({ status: "pass" });
+  expect(await measure("UI-275", half("transform: scale(.5); transform-origin: 0 0"))).toEqual({ status: "pass" });
+});
+
+test("UI-275 counts a link beside the sentence only when it is drawn as a button", async () => {
+  const beside = (style: string) => notice(`${chip}<p class="text">${sentence}</p><a href="#card" style="width:120px;${style}">Update card</a>`);
+  expect(await measure("UI-275", beside(""))).toEqual({ status: "pass" });
+  expect((await measure("UI-275", beside("background:#234;color:#fff"))).status).toBe("fail");
+});
+
+test("UI-145 waits for a video the page draws after a request, and says when it can't get the same page back", async () => {
+  const drawn = (attributes: string) => `<main></main><script>
+    fetch("/tour.json").then((answer) => answer.json()).then(({ show }) => { if (show) document.querySelector("main").innerHTML = '<article><video controls preload="none" ${attributes}></video></article>' })</script>`;
+  const poster = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"/>')}`;
+  const attributes = `style="width:640px;height:360px" poster="${poster}"`;
+  const slow = async () => (await Bun.sleep(300), `{"show":true}`);
+  const run = async (answers: (() => Promise<string>)[]) => {
+    let call = 0;
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    try {
+      await page.route("http://pages.test/**", async (route) =>
+        new URL(route.request().url()).pathname === "/tour.json"
+          ? route.fulfill({ contentType: "application/json", body: await answers[Math.min(call++, answers.length - 1)]!() })
+          : route.fulfill({ contentType: "text/html", body: `<!doctype html><title>Tour</title>${drawn(attributes)}` }),
+      );
+      await page.goto("http://pages.test/");
+      await page.locator("video").waitFor();
+      return await selectProbes("UI-145")[0]!.run({ page, scope: page.locator("body"), mode: "page" });
+    } finally {
+      await page.close();
+    }
+  };
+  expect(await run([slow])).toEqual({ status: "pass" });
+  const gone = await run([slow, async () => `{"show":false}`]);
+  expect(gone.status).toBe("not-verified");
+});
+
+test("UI-145 does not pass a poster that never answered", async () => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  try {
+    await page.route("http://pages.test/**", async (route) => {
+      if (new URL(route.request().url()).pathname === "/") return route.fulfill({ contentType: "text/html", body: `<!doctype html><title>Tour</title><article><video controls preload="none" style="width:640px;height:360px" poster="/slow.jpg"></video></article>` });
+      // The poster is never answered.
+    });
+    await page.goto("http://pages.test/", { waitUntil: "domcontentloaded" });
+    const result = await selectProbes("UI-145")[0]!.run({ page, scope: page.locator("body"), mode: "page" });
+    expect(result.status).toBe("not-verified");
+  } finally {
+    await page.close();
+  }
+}, 20_000);

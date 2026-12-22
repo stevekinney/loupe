@@ -7,6 +7,7 @@ import { join } from "node:path";
 import type { Browser, Page } from "playwright";
 import { categories, defects } from "../catalog/load";
 import { allProbes } from "../probes/all";
+import { rememberScroll } from "../probes/page-state";
 import type { Probe, ProbeResult } from "../probes/types";
 import { waitForExpectedState, waitForQuietDom, watchRequests } from "../verify/page-ready";
 import { closedPanels, expandPanels, type Panel } from "../verify/panels";
@@ -180,7 +181,7 @@ function describe(result: ProbeResult): string {
           `${finding.element ? `${finding.element}: ` : ""}${finding.message}`,
       )
       .join("; ");
-  if (result.status === "pass") return "";
+  if (result.status === "pass") return result.note ?? "";
   return result.reason;
 }
 
@@ -218,7 +219,14 @@ async function runProbe(
       };
     const scope = matches.first();
     const before = refusedResizes.get(page) ?? 0;
-    const result = await probe.run({ page, scope, mode: "page", peers: options.peers, stepped: Boolean(options.steps?.length || options.panels?.length) });
+    // The next rule reads the same page, so what this one brought into view goes back where it was.
+    const restoreScroll = page === shared ? await rememberScroll(page) : undefined;
+    let result: ProbeResult;
+    try {
+      result = await probe.run({ page, scope, mode: "page", peers: options.peers, stepped: Boolean(options.steps?.length || options.panels?.length) });
+    } finally {
+      await restoreScroll?.().catch(() => undefined);
+    }
     // A pass that depended on a rotation the board cannot take measured one layout twice, so it proves nothing.
     if (result.status === "pass" && (refusedResizes.get(page) ?? 0) > before)
       return {

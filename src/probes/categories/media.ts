@@ -1,4 +1,5 @@
 import type { LaunchOptions, Page } from "playwright";
+import { waitForQuietDom, watchRequests } from "../../verify/page-ready";
 import type { Finding, Probe, ProbeResult } from "../types";
 
 /**
@@ -298,6 +299,7 @@ export const probes: Probe[] = [
         broken: number;
         bare: number;
         video: boolean;
+        tag: string;
       };
       // A card is the nearest list item, article, figure, card-like or link ancestor of an image. It is
       // keyed by its child-index path from the scope, so it can be found again after a reload even when
@@ -354,6 +356,7 @@ export const probes: Probe[] = [
             broken: number;
             bare: number;
             video: boolean;
+            tag: string;
           }[] = [];
           for (const [key, card] of byKey) {
             const box = card.getBoundingClientRect();
@@ -403,12 +406,12 @@ export const probes: Probe[] = [
               broken,
               bare,
               video: card.matches("video"),
+              tag: card.tagName,
             });
           }
           return cards;
         }, keys);
-      // Let the baseline images settle before measuring.
-      await scope
+      const settleImages = () => scope
         .evaluate((root) =>
           Promise.race([
             Promise.all(
@@ -430,30 +433,82 @@ export const probes: Probe[] = [
           ]),
         )
         .catch(() => undefined);
+      // Let the images on the page settle before measuring.
+      await settleImages();
       // A video says nothing when its poster fails, and a server that answers a missing file with its home page
       // leaves no failed request either. Loading the same address as an image settles it.
-      const brokenPosters = await scope.evaluate((root) =>
+      const posters = await scope.evaluate((root) =>
         Promise.all(
           [...root.querySelectorAll<HTMLVideoElement>("video[poster]")]
             .filter((video) => video.poster !== "")
             .map(
               (video) =>
-                new Promise<string | null>((resolve) => {
+                new Promise<{
+                  address: string;
+                  state: "loaded" | "broken" | "waiting";
+                }>((resolve) => {
+                  const address = video.poster.slice(0, 200);
                   const image = new Image();
-                  image.onload = () => resolve(null);
-                  image.onerror = () => resolve(video.poster.slice(0, 200));
-                  setTimeout(() => resolve(null), 1500);
+                  image.onload = () => resolve({ address, state: "loaded" });
+                  image.onerror = () => resolve({ address, state: "broken" });
+                  setTimeout(
+                    () => resolve({ address, state: "waiting" }),
+                    1500,
+                  );
                   image.src = video.poster;
                 }),
             ),
         ),
       );
-      const before: Card[] = await measure(null);
-      if (before.length === 0 && brokenPosters.length === 0)
+      const live: Card[] = await measure(null);
+      if (live.length === 0 && posters.length === 0)
         return {
           status: "not-applicable",
           reason: "No img elements or video posters in scope.",
         };
+      const addresses = (state: "broken" | "waiting") => [
+        ...new Set(
+          posters
+            .filter((poster) => poster.state === state)
+            .map((poster) => poster.address),
+        ),
+      ];
+      const findings: Finding[] = addresses("broken").map((address) => ({
+        message: `the video poster ${address} did not load as an image`,
+        element: "video",
+      }));
+      const unanswered = addresses("waiting");
+      const keys = live.map((card) => card.key);
+      /** Reloads, waits for what the page draws from its own requests, and measures the same boxes again. */
+      const reloadAndMeasure = async (): Promise<Card[]> => {
+        const watch = watchRequests(page);
+        try {
+          await page.reload({ waitUntil: "domcontentloaded" });
+          await watch.settled();
+        } finally {
+          watch.stop();
+        }
+        await settleImages();
+        const cards = await measure(keys);
+        if (cards.length === keys.length) return cards;
+        await waitForQuietDom(page);
+        return measure(keys);
+      };
+      // A plain reload first. A page that doesn't come back the same way can't show what a failed image does to it.
+      const before = await reloadAndMeasure();
+      const lost = live.filter(
+        (card) =>
+          !before.some(
+            (again) => again.key === card.key && again.tag === card.tag,
+          ),
+      );
+      if (lost.length > 0)
+        return findings.length > 0
+          ? { status: "fail", findings }
+          : {
+              status: "not-verified",
+              reason: `${lost.length} of ${live.length} image cards and videos did not come back after a plain reload, so the page could not be measured with its images failing.`,
+            };
       const failImages = (route: {
         request(): { resourceType(): string };
         fulfill(options: { status: number; body: string }): Promise<void>;
@@ -465,17 +520,10 @@ export const probes: Probe[] = [
       await page.route("**/*", failImages);
       let after: Card[];
       try {
-        await page.reload({ waitUntil: "load" });
-        after = await measure(before.map((card) => card.key));
+        after = await reloadAndMeasure();
       } finally {
         await page.unroute("**/*", failImages);
       }
-      const findings: Finding[] = [
-        ...new Set(brokenPosters.filter((poster) => poster !== null)),
-      ].map((poster) => ({
-        message: `the video poster ${poster} did not load as an image`,
-        element: "video",
-      }));
       for (const card of before) {
         const failed = after.find((candidate) => candidate.key === card.key);
         if (!failed) {
@@ -498,6 +546,11 @@ export const probes: Probe[] = [
           });
         }
       }
+      if (findings.length === 0 && unanswered.length > 0)
+        return {
+          status: "not-verified",
+          reason: `No answer within 1.5 seconds for the video poster ${unanswered.join(", ")}.`,
+        };
       return verdict(findings);
     },
   },

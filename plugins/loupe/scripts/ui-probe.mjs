@@ -2169,7 +2169,7 @@ var defects_default = [
     fix: "Reserve the space with a width and height or an aspect ratio, and show a neutral placeholder when the image or poster fails.",
     detection: {
       tier: "behavior",
-      check: "Record each image card's bounding box, and the box of each video that has a poster and does not play by itself, on a normal load. Load each poster address as an image too, because a server that answers a missing file with a page reports no failure. Reload with `page.route` aborting or fulfilling every image request with a 404, then compare the boxes and check that no failed `img` is left bare.",
+      check: "Record each image card's bounding box, and the box of each video that has a poster and does not play by itself, on a normal load. Load each poster address as an image too, because a server that answers a missing file with a page reports no failure. Reload once as it is, to see that the same boxes come back, then reload with `page.route` aborting or fulfilling every image request with a 404, then compare the boxes and check that no failed `img` is left bare.",
       threshold: "Every video poster loads as an image. With failed images, each card's and each such video's width and height are within 1 CSS px of the baseline, and every `img` with `complete === true` and `naturalWidth === 0` has a visible fallback (placeholder element or styled background) rather than only the browser's broken-image rendering.",
       question: null,
       alternatives: []
@@ -2633,7 +2633,7 @@ var defects_default = [
     fix: "Update aria-expanded every time the panel opens or closes, and point aria-controls at the real panel.",
     detection: {
       tier: "behavior",
-      check: "Click and press Enter on each disclosure toggle, and after each toggle read `aria-expanded` and look up the element named by `aria-controls` with `document.getElementById`. Assert the attribute value, the target's existence and the target's visibility agree.",
+      check: "Click and press Enter on each disclosure toggle that is not a link, a submit button or named like a command, never on a control inside it, and after each toggle read `aria-expanded` and look up the element named by `aria-controls` with `document.getElementById`. Assert the attribute value, the target's existence and the target's visibility agree.",
       threshold: 'After every toggle, `aria-expanded` flips between "true" and "false", `document.getElementById(aria-controls)` is non-null, and the target is visible exactly when `aria-expanded === "true"`.',
       question: null,
       alternatives: [
@@ -4065,8 +4065,8 @@ var defects_default = [
     fix: "Give the text the width: stack the row, let the neighbour drop below, or set a min-width on the text so it wraps before it is squeezed.",
     detection: {
       tier: "dom",
-      check: "For each block of running text, group its ordinary words by rendered line using Range client rects, and count the lines that hold exactly one word. For a sentence that shares its row with a button and at most two other short items, also compare its width with the row's. Skip text in code, kbd, samp and pre, words that are not all letters or have a lowercase-to-uppercase step, scripts written without spaces between words (Chinese, Japanese, Korean, Thai), and blocks whose lines are set by `<br>` or preformatted white space.",
-      threshold: "No block of text with 4 or more rendered lines has 75% or more of them holding exactly one ordinary word. No sentence of 8 or more words beside a button has under half of the row's width while it wraps onto 4 or more lines averaging 3 words or fewer.",
+      check: "For each block of running text, group its ordinary words by rendered line using Range client rects, and count the lines that hold exactly one word. For a sentence that shares a full row with a button, or a link drawn as one, and at most two other short items, also compare its width with the row's. Skip text in code, kbd, samp and pre, words that are not all letters or have a lowercase-to-uppercase step, scripts written without spaces between words (Chinese, Japanese, Korean, Thai), and blocks whose lines are set by `<br>` or preformatted white space.",
+      threshold: "No block of text with 4 or more rendered lines has 75% or more of them holding exactly one ordinary word. No sentence of 8 or more words beside a button, in a row at least 85% full, has under half of the row's width while it wraps onto 4 or more lines averaging 3 words or fewer.",
       question: null,
       alternatives: []
     }
@@ -4319,7 +4319,7 @@ var defects_default = [
     fix: "Turn the drawing inside the icon, not the icon's box: put the transform on the svg's `path` with `transform-box: view-box` and `transform-origin: center`, and the svg clips it. Or leave end padding of at least a quarter of the icon's size.",
     detection: {
       tier: "behavior",
-      check: "Open and close each disclosure at the page's width and at 375px. Pause every animation the click starts, step it through its frames with `currentTime`, and compare scrollWidth with clientWidth on the page and on each panel that scrolls. Do the same for one turn of anything already moving, such as a spinner.",
+      check: "Open and close up to 12 different disclosures at the page's width and at 375px, once the change of width has settled. Never press a link, a submit button, anything in navigation, a toggle named like a command (delete, order, save) unless its name is a question, or a control inside the toggle, and say how many were left out. Pause every animation the click starts, step it through its frames with `currentTime`, and compare scrollWidth with clientWidth on the page and on each panel that scrolls. Do the same for one turn of anything already moving, such as a spinner.",
       threshold: "Wherever scrollWidth <= clientWidth + 1 before and after a movement, it holds at every frame of the movement too.",
       question: null,
       alternatives: []
@@ -4333,7 +4333,7 @@ var defects_default = [
     fix: "Remove the spacer or margin that overflows the frame, so there is nothing to scroll. `overflow: clip` also stops a script from moving it, but it cuts off whatever doesn't fit, so keep `overflow: auto` for windows too short to hold the content (UI-298).",
     detection: {
       tier: "dom",
-      check: "Load a page that brings something into view, such as a link to one row or a chat that opens at its end. For each region at least half the viewport's height with a computed overflow of hidden, read scrollTop and scrollLeft and look for text or controls cut off at its starting edge. Skip carousels, pagers, text fields, a page locked behind a modal, and any region with half a view or more left to scroll.",
+      check: "Load a page that brings something into view, such as a link to one row or a chat that opens at its end. For each region at least half the viewport's height with a computed overflow of hidden, read scrollTop and scrollLeft and look for text or controls cut off at its starting edge. Skip carousels, pagers, text fields, anything behind an open modal, and any region with half a view or more left to scroll. Skip the page itself while a menu, a drawer or any expanded control is open, because pages lock their scroll then.",
       threshold: "No such region has a scroll offset of 1px or more that cuts more than 1px off text or a control at its starting edge.",
       question: null,
       alternatives: []
@@ -7568,6 +7568,52 @@ var probes3 = [
   staleListProbe
 ].map(guarded);
 
+// src/probes/page-state.ts
+async function resizeAndFinish(page, size, handlerMilliseconds = 0) {
+  const running = await page.evaluateHandle(() => new Set(document.getAnimations()));
+  try {
+    await page.setViewportSize(size);
+    if (handlerMilliseconds > 0)
+      await page.waitForTimeout(handlerMilliseconds);
+    await page.evaluate(async (before) => {
+      const frame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
+      for (let round = 0;round < 10; round++) {
+        await frame();
+        await frame();
+        const started = document.getAnimations().filter((animation) => !before.has(animation) && animation.playState === "running" && animation.timeline instanceof DocumentTimeline && Number.isFinite(Number(animation.effect?.getComputedTiming().endTime)));
+        if (started.length === 0)
+          return;
+        for (const animation of started) {
+          try {
+            animation.finish();
+          } catch {
+            animation.cancel();
+          }
+        }
+      }
+    }, running);
+  } finally {
+    await running.dispose();
+  }
+}
+async function rememberScroll(page) {
+  const offsets = await page.evaluateHandle(() => new Map([...document.querySelectorAll("*")].map((element) => [
+    element,
+    [element.scrollLeft, element.scrollTop]
+  ])));
+  return async () => {
+    try {
+      await offsets.evaluate((recorded) => {
+        for (const [element, [left, top]] of recorded)
+          if (element.isConnected && (element.scrollLeft !== left || element.scrollTop !== top))
+            element.scrollTo({ left, top, behavior: "instant" });
+      });
+    } finally {
+      await offsets.dispose();
+    }
+  };
+}
+
 // src/probes/categories/color.ts
 function verdict3(findings, seen, noun) {
   if (findings.length > 0) {
@@ -7778,10 +7824,9 @@ var probes4 = [
     async run({ page, scope, mode }) {
       const viewport = await page.evaluate(() => ({
         width: innerWidth,
-        height: innerHeight,
-        x: scrollX,
-        y: scrollY
+        height: innerHeight
       }));
+      const restoreScroll = await rememberScroll(page);
       const widths = mode === "page" ? [375, 768, 1280] : [null];
       const findings = [];
       let seen = 0;
@@ -7807,7 +7852,7 @@ var probes4 = [
             height: viewport.height
           });
         }
-        await page.evaluate(({ x, y }) => scrollTo({ left: x, top: y, behavior: "instant" }), viewport);
+        await restoreScroll();
       }
       return verdict3(findings, seen, "text over a background image, img or video");
     }
@@ -10571,50 +10616,53 @@ var probes7 = [
   }
 ];
 
-// src/probes/page-state.ts
-async function resizeAndFinish(page, size, handlerMilliseconds = 0) {
-  const running = await page.evaluateHandle(() => new Set(document.getAnimations()));
-  try {
-    await page.setViewportSize(size);
-    if (handlerMilliseconds > 0)
-      await page.waitForTimeout(handlerMilliseconds);
-    await page.evaluate(async (before) => {
-      const frame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
-      for (let round = 0;round < 10; round++) {
-        await frame();
-        await frame();
-        const started = document.getAnimations().filter((animation) => !before.has(animation) && animation.playState === "running" && animation.timeline instanceof DocumentTimeline && Number.isFinite(Number(animation.effect?.getComputedTiming().endTime)));
-        if (started.length === 0)
-          return;
-        for (const animation of started) {
-          try {
-            animation.finish();
-          } catch {
-            animation.cancel();
-          }
-        }
-      }
-    }, running);
-  } finally {
-    await running.dispose();
-  }
-}
-async function rememberScroll(page) {
-  const offsets = await page.evaluateHandle(() => new Map([...document.querySelectorAll("*")].map((element) => [
-    element,
-    [element.scrollLeft, element.scrollTop]
-  ])));
-  return async () => {
-    try {
-      await offsets.evaluate((recorded) => {
-        for (const [element, [left, top]] of recorded)
-          if (element.isConnected && (element.scrollLeft !== left || element.scrollTop !== top))
-            element.scrollTo({ left, top, behavior: "instant" });
-      });
-    } finally {
-      await offsets.dispose();
-    }
+// src/probes/pager.ts
+function installPagerCheck() {
+  const names = /^(next|previous|prev|newer|older|(next|previous) (page|slide|item|section|step)|scroll (up|down|left|right|back|forward)|(page|slide) (up|down|\d+))$/i;
+  const buttons = "button, a, [role=button]";
+  const shown = (element) => element.checkVisibility({ visibilityProperty: true });
+  const isPair = (group, rest) => {
+    if (group.length !== 2)
+      return false;
+    if (!/^[^\d]{0,12}(\d+[^\d]{0,12}){0,2}$/.test(rest))
+      return false;
+    if (group.some((button) => button.matches("[aria-expanded], [aria-haspopup]")))
+      return false;
+    const [first, second] = group.map((button) => button.getBoundingClientRect());
+    return Math.abs(first.top - second.top) <= 4 || Math.abs(first.left - second.left) <= 4;
   };
+  const isPager = (region) => {
+    const whole = region === (document.scrollingElement ?? document.documentElement);
+    const around = whole ? document.body : region.parentElement;
+    if (!around)
+      return false;
+    const outside = (element) => whole || !region.contains(element);
+    for (const control of around.querySelectorAll(buttons)) {
+      if (!outside(control))
+        continue;
+      if (region.id !== "" && !control.hasAttribute("aria-expanded") && control.getAttribute("aria-controls") === region.id)
+        return true;
+      if (names.test((control.getAttribute("aria-label") ?? control.textContent ?? "").trim()))
+        return true;
+    }
+    const places = [...around.children].filter((place) => place !== region && !place.contains(region) && shown(place) && (!whole || getComputedStyle(place).position === "fixed"));
+    const loose = places.filter((place) => place.matches(buttons));
+    if (!whole && isPair(loose, ""))
+      return true;
+    return places.some((place) => {
+      if (place.matches(`${buttons}, header, [role=banner], form`) || place.querySelector("form, input, textarea, select, [contenteditable]"))
+        return false;
+      const group = [...place.querySelectorAll(buttons)].filter(shown);
+      let rest = place.textContent ?? "";
+      for (const button of group)
+        rest = rest.replace(button.textContent ?? "", "");
+      return isPair(group, rest.trim());
+    });
+  };
+  window.__loupePager = isPager;
+}
+function removePagerCheck() {
+  delete window.__loupePager;
 }
 
 // src/probes/categories/display.ts
@@ -10730,7 +10778,7 @@ function installShortWindow(root) {
       }
     return covered >= 5;
   };
-  const pager = /^(next|previous|prev|newer|older|(next|previous) (page|slide|item|section|step)|scroll (up|down|back|forward)|(page|slide) (up|down|\d+))$/i;
+  const isPager = window.__loupePager;
   const opener = /^(show|read|see|view|load) (more|all)\b|^expand\b/i;
   const movedAnotherWay = (box) => {
     if (box === page)
@@ -10744,12 +10792,11 @@ function installShortWindow(root) {
       return true;
     if (box.closest("[aria-roledescription], [role=application]"))
       return true;
+    if (box instanceof HTMLElement && isPager?.(box))
+      return true;
     return [
       ...(box.parentElement ?? box).querySelectorAll("button, a, summary, [role=button]")
-    ].some((control) => {
-      const name = nameOf(control);
-      return opener.test(name) || !box.contains(control) && (pager.test(name) || box.id !== "" && control.getAttribute("aria-controls") === box.id);
-    });
+    ].some((control) => opener.test(nameOf(control)));
   };
   let current = new Map;
   let tall = new Map;
@@ -10836,6 +10883,7 @@ var shortWindow = {
         reason: "No viewport size to restore after the short windows"
       };
     const restoreScroll = await rememberScroll(page);
+    await page.evaluate(installPagerCheck);
     const recorder = await scope.evaluateHandle(installShortWindow);
     const findings = [];
     let seen = 0;
@@ -10857,6 +10905,7 @@ var shortWindow = {
       await resizeAndFinish(page, original);
       await restoreScroll();
       await recorder.dispose();
+      await page.evaluate(removePagerCheck);
     }
     if (seen === 0)
       return {
@@ -12543,6 +12592,218 @@ var probes9 = [
   }
 ];
 
+// src/verify/panels.ts
+var triggers = "details > summary:first-of-type, button[aria-expanded]";
+var outsideContent = 'nav, [role="navigation"], [role="menu"], [role="listbox"], [role="tree"], [role="tablist"], [role="toolbar"], [popover]';
+var notDisclosures = ':disabled, [aria-disabled="true"], [aria-haspopup]:not([aria-haspopup="false"]), [popovertarget], [commandfor], [role]:not([role="button"])';
+var timeout = 5000;
+var heading = 'h1,h2,h3,h4,h5,h6,[role="heading"]';
+async function closedPanels(root) {
+  return root.locator(triggers).evaluateAll((elements, { excluded, notDisclosures }) => {
+    const modal = document.querySelector("dialog:modal") ?? [...document.querySelectorAll('[aria-modal="true"]')].find((el) => el.getClientRects().length);
+    return elements.flatMap((element, index) => {
+      if (modal && !modal.contains(element) || element.closest(excluded) || element.closest('[inert], [aria-hidden="true"]') || !element.checkVisibility({ visibilityProperty: true }))
+        return [];
+      const label = (element.getAttribute("aria-label") || element.textContent || "").trim().replace(/\s+/g, " ");
+      if (element.tagName === "SUMMARY")
+        return element.parentElement?.hasAttribute("open") ? [] : [{ index, label, kind: "details" }];
+      if (!(element instanceof HTMLButtonElement) || element.getAttribute("aria-expanded") !== "false" || element.matches(notDisclosures) || element.form && element.type !== "button")
+        return [];
+      const id = element.getAttribute("aria-controls");
+      const target = id && document.getElementById(id);
+      if (target) {
+        if (target.contains(element) || target.closest(excluded) || target.matches('dialog, [role="dialog"], [role="alertdialog"], [role="tooltip"], a, input, select, button'))
+          return [];
+      } else if (!element.closest('h1,h2,h3,h4,h5,h6,[role="heading"],[class*="collapsible" i],[class*="accordion" i],[class*="disclosure" i],[data-accordion-item]')) {
+        return [];
+      }
+      return [{ index, label, kind: "button" }];
+    });
+  }, { excluded: outsideContent, notDisclosures });
+}
+async function expandPanels(page, root, path) {
+  const steps = [];
+  for (const panel of path) {
+    const action = `expand ${panel.label || `panel ${panel.index + 1}`}`;
+    try {
+      const trigger = root.locator(triggers).nth(panel.index);
+      await trigger.waitFor({ state: "visible", timeout });
+      const match = (await closedPanels(root)).find((item) => item.index === panel.index);
+      if (match?.label !== panel.label || match.kind !== panel.kind)
+        throw new Error("The closed disclosure changed or disappeared before replay.");
+      const handle = await trigger.elementHandle({ timeout });
+      const sibling = await handle.evaluate((button, heading) => button.parentElement?.matches(heading), heading) ? trigger.locator("xpath=../following-sibling::*[1]") : trigger.locator("xpath=following-sibling::*[1]");
+      const previous = panel.kind === "button" && await sibling.isVisible() ? await sibling.elementHandle({ timeout }) : null;
+      await handle.click({ timeout });
+      if (panel.kind === "details") {
+        root = trigger.locator("xpath=parent::details[@open]");
+      } else {
+        const opened = await page.waitForFunction(({ button, heading, previous }) => {
+          if (button.getAttribute("aria-expanded") !== "true")
+            return;
+          const id = button.getAttribute("aria-controls");
+          if (id)
+            return document.getElementById(id) ? "#" + CSS.escape(id) : undefined;
+          const header = button.parentElement?.matches(heading) ? button.parentElement : button;
+          const next = header.nextElementSibling;
+          if (next !== previous && next?.checkVisibility({ visibilityProperty: true }))
+            return "sibling";
+        }, { button: handle, heading, previous }, { timeout });
+        const selector = await opened.jsonValue();
+        root = selector === "sibling" ? sibling : root.locator("css=" + selector);
+      }
+      await root.waitFor({ state: "visible", timeout });
+      await root.evaluate(async (element) => {
+        const transitions = element.getAnimations().filter((animation) => animation.playState === "running" && Number.isFinite(animation.effect?.getComputedTiming().endTime));
+        await Promise.allSettled(transitions.map((animation) => animation.finished));
+      }, undefined, { timeout });
+      steps.push({ action, ok: true });
+    } catch (error) {
+      steps.push({ action, ok: false, error: error.message.split(`
+`)[0] });
+      break;
+    }
+  }
+  return { root, steps };
+}
+
+// src/probes/disclosures.ts
+var DESTRUCTIVE = /\b(delete|remove|discard|pay|buy|purchase|order|checkout|check out|subscribe|sign in|log in|sign out|log out|logout|submit|send|publish|archive|confirm|save|add to cart|add to bag)\b/i;
+function refusalOf(toggle, options) {
+  return toggle.evaluate((element, { destructive, notDisclosures, outsideContent }) => {
+    const folded = () => {
+      const outer = element.matches("summary") ? element.parentElement?.parentElement : element.parentElement;
+      if (outer?.closest("details:not([open])"))
+        return true;
+      return [
+        ...document.querySelectorAll('[aria-expanded="false"][aria-controls]')
+      ].some((other) => other.getAttribute("aria-controls").split(/\s+/).some((id) => other !== element && document.getElementById(id)?.contains(element)));
+    };
+    if (!element.checkVisibility({ visibilityProperty: true }))
+      return folded() ? "inside a closed one" : "not-shown";
+    if (element.closest("[inert], [aria-hidden=true]"))
+      return "not-shown";
+    const modal = document.querySelector("dialog:modal") ?? [...document.querySelectorAll('[aria-modal="true"]')].find((candidate) => candidate.getClientRects().length > 0);
+    if (modal && !modal.contains(element))
+      return "not-shown";
+    if (element.closest("a[href]"))
+      return "a link";
+    if (!element.matches("summary") && element.matches(notDisclosures))
+      return "not-a-disclosure";
+    if (element instanceof HTMLButtonElement && element.form && element.type !== "button")
+      return "a submit button";
+    const own = element.cloneNode(true);
+    for (const nested of own.querySelectorAll("a, button, input, select, textarea, [role=button], [role=link], script, style"))
+      nested.remove();
+    const name = (element.getAttribute("aria-label") || own.textContent || "").trim();
+    if (!/[?？]$/.test(name) && new RegExp(destructive, "i").test(name))
+      return "named like a command";
+    if (outsideContent && element.closest(outsideContent))
+      return "in navigation, a menu or a toolbar";
+    return;
+  }, {
+    destructive: DESTRUCTIVE.source,
+    notDisclosures,
+    outsideContent: options.skipNavigation ? outsideContent : ""
+  });
+}
+async function pressDisclosure(page, toggle) {
+  await toggle.scrollIntoViewIfNeeded({ timeout: 1500 }).catch(() => {
+    return;
+  });
+  const guard = await toggle.evaluateHandle((element) => {
+    const interactive = "a, button, input, select, textarea, label, summary, video, audio, iframe, object, embed, [role=button], [role=link], [role=checkbox], [role=switch], [role=radio], [role=tab], [role=menuitem], [role=option], [role=combobox], [role=textbox], [role=slider], [contenteditable], [tabindex], [onclick]";
+    const controlOf = (start) => {
+      let node = start;
+      while (node) {
+        const control = node.closest(interactive);
+        if (control)
+          return control;
+        const top = node.getRootNode();
+        node = top instanceof ShadowRoot ? top.host : null;
+      }
+      return null;
+    };
+    const hitAt = (x, y) => {
+      let hit = document.elementFromPoint(x, y);
+      while (hit?.shadowRoot) {
+        const inner = hit.shadowRoot.elementFromPoint(x, y);
+        if (!inner || inner === hit)
+          break;
+        hit = inner;
+      }
+      return hit;
+    };
+    const isClear = (x, y) => element.isConnected && !element.closest("a[href]") && controlOf(hitAt(x, y)) === element;
+    const events = [
+      "pointerdown",
+      "mousedown",
+      "pointerup",
+      "mouseup",
+      "click"
+    ];
+    let stopped = false;
+    const check = (event) => {
+      const [target] = event.composedPath();
+      if (target instanceof Element && controlOf(target) === element)
+        return;
+      stopped = true;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    };
+    for (const name of events)
+      addEventListener(name, check, true);
+    return {
+      isClear,
+      pick() {
+        const box = element.getBoundingClientRect();
+        for (const down of [0.5, 0.25, 0.75])
+          for (const across of [0.5, 0.25, 0.75, 0.1, 0.9, 0.03, 0.97]) {
+            const x = box.left + box.width * across;
+            const y = box.top + box.height * down;
+            if (isClear(x, y))
+              return { x, y };
+          }
+        return null;
+      },
+      finish() {
+        for (const name of events)
+          removeEventListener(name, check, true);
+        return !stopped;
+      }
+    };
+  });
+  try {
+    let pressed = false;
+    for (let attempt = 0;attempt < 3 && !pressed; attempt++) {
+      const point = await guard.evaluate((held) => held.pick());
+      if (!point)
+        break;
+      await page.mouse.move(point.x, point.y);
+      const clear = await guard.evaluate(async (held, { x, y }) => {
+        for (let frame = 0;frame < 2; frame++)
+          await new Promise((resolve) => requestAnimationFrame(resolve));
+        return held.isClear(x, y);
+      }, point);
+      if (!clear)
+        continue;
+      await page.mouse.click(point.x, point.y);
+      pressed = true;
+    }
+    return await guard.evaluate((held) => held.finish()) && pressed;
+  } finally {
+    await guard.dispose().catch(() => {
+      return;
+    });
+  }
+}
+function describeSkipped(skipped) {
+  const total = [...skipped.values()].reduce((sum, count) => sum + count, 0);
+  if (total === 0)
+    return;
+  return `${total} ${total === 1 ? "disclosure was" : "disclosures were"} not measured: ${[...skipped].map(([reason, count]) => `${count} ${reason}`).join(", ")}.`;
+}
+
 // src/probes/categories/focus.ts
 var FOCUSABLE = 'a[href], button, input:not([type="hidden"]), select, textarea, summary, [tabindex]:not([tabindex="-1"]), [contenteditable=""], [contenteditable="true"]';
 var advance2 = (page, milliseconds) => page.clock.runFor(milliseconds).catch(() => {
@@ -12588,7 +12849,6 @@ async function quiet2(page, milliseconds, quietFor = 60) {
   }), { cap: milliseconds, quiet: quietFor }).catch(() => page.waitForTimeout(Math.min(milliseconds, 150)));
 }
 var OPENER_SELECTOR = 'button:not([type="submit"]), [role="button"], [aria-haspopup="dialog"], [aria-haspopup="true"], [popovertarget], [commandfor]';
-var DESTRUCTIVE = /\b(delete|remove|discard|pay|buy|purchase|order|checkout|check out|subscribe|sign in|log in|sign out|log out|logout|submit|send|publish|archive|confirm|save|add to cart|add to bag)\b/i;
 async function walkTabStops(page, scope, onStop, limit = 80) {
   const started = await scope.evaluate((root, selector) => {
     for (const element of root.querySelectorAll(selector)) {
@@ -13346,8 +13606,13 @@ var probeList = [
     },
     async run({ page, scope }) {
       const toggles = scope.locator('button[aria-expanded], [role="button"][aria-expanded], button[aria-controls], [role="button"][aria-controls]');
-      const total = Math.min(await toggles.count(), 8);
+      const present = await toggles.count();
+      const total = Math.min(present, 8);
       const findings = [];
+      const skipped = new Map;
+      const skipFor = (reason, count = 1) => skipped.set(reason, (skipped.get(reason) ?? 0) + count);
+      if (present > total)
+        skipFor("past the first 8", present - total);
       let exercised = 0;
       for (let index = 0;index < total; index++) {
         const toggle = toggles.nth(index);
@@ -13356,6 +13621,12 @@ var probeList = [
         const skip = await toggle.evaluate((element) => element.matches('[aria-haspopup]:not([aria-haspopup="false"]), [role="combobox"], [role="tab"], [role="menuitem"]'));
         if (skip)
           continue;
+        const handle = await toggle.elementHandle();
+        const refusal = handle && await refusalOf(handle, { skipNavigation: false });
+        if (refusal && !/^not-/.test(refusal)) {
+          skipFor(refusal);
+          continue;
+        }
         exercised++;
         let notDisclosure = false;
         const read = () => toggle.evaluate((element) => {
@@ -13376,9 +13647,13 @@ var probeList = [
         const label = (await toggle.getAttribute("aria-label") ?? await toggle.textContent() ?? "").trim().slice(0, 30);
         for (const method of ["click", "Enter"]) {
           const before = await read();
-          if (method === "click")
-            await toggle.click({ timeout: 1500 });
-          else {
+          if (method === "click") {
+            if (!handle || !await pressDisclosure(page, handle)) {
+              skipFor("covered, or with no clear spot to press");
+              notDisclosure = true;
+              break;
+            }
+          } else {
             await toggle.focus();
             await page.keyboard.press("Enter");
           }
@@ -13413,12 +13688,15 @@ var probeList = [
         if (notDisclosure)
           exercised--;
       }
+      if (findings.length > 0)
+        return { status: "fail", findings };
+      const note = describeSkipped(skipped);
       if (exercised === 0)
-        return {
+        return note ? { status: "not-verified", reason: note } : {
           status: "not-applicable",
           reason: "No disclosure toggle in scope."
         };
-      return findings.length > 0 ? { status: "fail", findings } : { status: "pass" };
+      return note ? { status: "pass", note } : { status: "pass" };
     }
   },
   {
@@ -15561,7 +15839,7 @@ function checkHiddenOffsets(root) {
     ...document.querySelectorAll("[role=dialog], [role=alertdialog], [role=menu], [role=listbox], [popover]:popover-open, [aria-expanded=true]")
   ].some(shown);
   const isLocked = (region) => lockMarked || modals.some((modal) => !modal.contains(region)) || region === viewport && layerOpen;
-  const pager = /^(next|previous|prev|newer|older|(next|previous) (page|slide|item|section|step)|scroll (up|down|left|right|back|forward)|(page|slide) (up|down|\d+))$/i;
+  const isPager = window.__loupePager;
   const movedOnPurpose = (region) => {
     const style = getComputedStyle(region);
     if (style.scrollSnapType !== "none")
@@ -15576,7 +15854,7 @@ function checkHiddenOffsets(root) {
     for (const child of [...region.children, ...around.children])
       if (child.matches("[role=scrollbar]") || /scroll-?bar([-_ ]|$)|ps__rail/i.test(child.getAttribute("class") ?? "") && /absolute|fixed|sticky/.test(getComputedStyle(child).position))
         return true;
-    return [...around.querySelectorAll("button, a, [role=button]")].some((control) => (region === viewport || !region.contains(control)) && (region.id !== "" && !control.hasAttribute("aria-expanded") && control.getAttribute("aria-controls") === region.id || pager.test((control.getAttribute("aria-label") ?? control.textContent ?? "").trim())));
+    return isPager?.(region) ?? false;
   };
   const isStrip = (region) => {
     const drawn = (element) => [...element.children].filter((child) => child.getClientRects().length > 0);
@@ -15586,12 +15864,12 @@ function checkHiddenOffsets(root) {
     const boxes = items.map((item) => item.getBoundingClientRect());
     return boxes.length > 1 && boxes.every((box) => Math.abs(box.width - boxes[0].width) <= 1 && Math.abs(box.top - boxes[0].top) <= 1);
   };
-  for (const region of [
+  for (const region of new Set([
     viewport,
     ...root === document.body ? [] : [root],
     ...document.body.querySelectorAll("*"),
     ...propagated || viewport === document.body ? [] : [document.body]
-  ]) {
+  ])) {
     const whole = region === viewport;
     if (!whole && region !== document.body && !root.contains(region))
       continue;
@@ -16404,12 +16682,87 @@ var probes14 = [
       representable: false,
       reason: "The rule measures a region that fills at least half of the viewport after a script has scrolled it; the specimen draws the result in miniature."
     },
-    async run({ scope }) {
-      const out = await scope.evaluate(checkHiddenOffsets);
+    async run({ page, scope }) {
+      await page.evaluate(installPagerCheck);
+      const out = await scope.evaluate(checkHiddenOffsets).finally(() => page.evaluate(removePagerCheck));
       return verdict8(out.findings, out.seen, "large region that hides its overflow");
     }
   }
 ];
+
+// src/verify/page-ready.ts
+var openEnded = new Set(["eventsource", "websocket", "media", "ping"]);
+function watchRequests(page) {
+  const inflight = new Set;
+  let waiters = [];
+  const done = (request) => {
+    inflight.delete(request);
+    if (inflight.size === 0) {
+      const ready = waiters;
+      waiters = [];
+      for (const resolve of ready)
+        resolve();
+    }
+  };
+  const started = (request) => {
+    if (!openEnded.has(request.resourceType()))
+      inflight.add(request);
+  };
+  page.on("request", started);
+  page.on("requestfinished", done);
+  page.on("requestfailed", done);
+  const idle = () => inflight.size === 0 ? Promise.resolve() : new Promise((resolve) => waiters.push(resolve));
+  const paint = () => page.evaluate(async () => {
+    await document.fonts.ready;
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  });
+  const settle = async () => {
+    do {
+      await idle();
+      await paint();
+    } while (inflight.size > 0);
+    return true;
+  };
+  return {
+    settled: () => {
+      let timer;
+      const bound = new Promise((resolve) => {
+        timer = setTimeout(() => resolve(false), 5000);
+      });
+      return Promise.race([settle().catch(() => false), bound]).finally(() => clearTimeout(timer));
+    },
+    stop: () => {
+      page.off("request", started);
+      page.off("requestfinished", done);
+      page.off("requestfailed", done);
+    }
+  };
+}
+async function waitForExpectedState(page, selector) {
+  return page.locator(selector).first().waitFor({ state: "visible", timeout: 5000 }).then(() => true, () => false);
+}
+async function waitForQuietDom(page) {
+  return page.evaluate(() => new Promise((resolve) => {
+    const finish = (settled) => {
+      observer.disconnect();
+      clearTimeout(quiet);
+      clearTimeout(deadline);
+      resolve(settled);
+    };
+    const deadline = setTimeout(() => finish(false), 5000);
+    let quiet = setTimeout(() => finish(true), 500);
+    const observer = new MutationObserver(() => {
+      clearTimeout(quiet);
+      quiet = setTimeout(() => finish(true), 500);
+    });
+    observer.observe(document.documentElement, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      characterData: true
+    });
+  })).catch(() => false);
+}
 
 // src/probes/categories/media.ts
 async function withLaunchedBrowser(page, options, work, beforeLoad) {
@@ -16657,12 +17010,13 @@ var probes15 = [
             height: box.height,
             broken,
             bare,
-            video: card.matches("video")
+            video: card.matches("video"),
+            tag: card.tagName
           });
         }
         return cards;
       }, keys);
-      await scope.evaluate((root) => Promise.race([
+      const settleImages = () => scope.evaluate((root) => Promise.race([
         Promise.all([...root.querySelectorAll("img")].map((image) => image.complete ? Promise.resolve() : new Promise((resolve) => {
           image.addEventListener("load", () => resolve(), {
             once: true
@@ -16675,34 +17029,60 @@ var probes15 = [
       ])).catch(() => {
         return;
       });
-      const brokenPosters = await scope.evaluate((root) => Promise.all([...root.querySelectorAll("video[poster]")].filter((video) => video.poster !== "").map((video) => new Promise((resolve) => {
+      await settleImages();
+      const posters = await scope.evaluate((root) => Promise.all([...root.querySelectorAll("video[poster]")].filter((video) => video.poster !== "").map((video) => new Promise((resolve) => {
+        const address = video.poster.slice(0, 200);
         const image = new Image;
-        image.onload = () => resolve(null);
-        image.onerror = () => resolve(video.poster.slice(0, 200));
-        setTimeout(() => resolve(null), 1500);
+        image.onload = () => resolve({ address, state: "loaded" });
+        image.onerror = () => resolve({ address, state: "broken" });
+        setTimeout(() => resolve({ address, state: "waiting" }), 1500);
         image.src = video.poster;
       }))));
-      const before = await measure(null);
-      if (before.length === 0 && brokenPosters.length === 0)
+      const live = await measure(null);
+      if (live.length === 0 && posters.length === 0)
         return {
           status: "not-applicable",
           reason: "No img elements or video posters in scope."
+        };
+      const addresses = (state) => [
+        ...new Set(posters.filter((poster) => poster.state === state).map((poster) => poster.address))
+      ];
+      const findings = addresses("broken").map((address) => ({
+        message: `the video poster ${address} did not load as an image`,
+        element: "video"
+      }));
+      const unanswered = addresses("waiting");
+      const keys = live.map((card) => card.key);
+      const reloadAndMeasure = async () => {
+        const watch = watchRequests(page);
+        try {
+          await page.reload({ waitUntil: "domcontentloaded" });
+          await watch.settled();
+        } finally {
+          watch.stop();
+        }
+        await settleImages();
+        const cards = await measure(keys);
+        if (cards.length === keys.length)
+          return cards;
+        await waitForQuietDom(page);
+        return measure(keys);
+      };
+      const before = await reloadAndMeasure();
+      const lost = live.filter((card) => !before.some((again) => again.key === card.key && again.tag === card.tag));
+      if (lost.length > 0)
+        return findings.length > 0 ? { status: "fail", findings } : {
+          status: "not-verified",
+          reason: `${lost.length} of ${live.length} image cards and videos did not come back after a plain reload, so the page could not be measured with its images failing.`
         };
       const failImages = (route) => route.request().resourceType() === "image" ? route.fulfill({ status: 404, body: "" }) : route.fallback();
       await page.route("**/*", failImages);
       let after;
       try {
-        await page.reload({ waitUntil: "load" });
-        after = await measure(before.map((card) => card.key));
+        after = await reloadAndMeasure();
       } finally {
         await page.unroute("**/*", failImages);
       }
-      const findings = [
-        ...new Set(brokenPosters.filter((poster) => poster !== null))
-      ].map((poster) => ({
-        message: `the video poster ${poster} did not load as an image`,
-        element: "video"
-      }));
       for (const card of before) {
         const failed = after.find((candidate) => candidate.key === card.key);
         if (!failed) {
@@ -16722,6 +17102,11 @@ var probes15 = [
           });
         }
       }
+      if (findings.length === 0 && unanswered.length > 0)
+        return {
+          status: "not-verified",
+          reason: `No answer within 1.5 seconds for the video poster ${unanswered.join(", ")}.`
+        };
       return verdict9(findings);
     }
   },
@@ -19208,7 +19593,7 @@ async function revealed(page, selector, milliseconds) {
 function verdict11(findings) {
   return findings.length > 0 ? { status: "fail", findings } : { status: "pass" };
 }
-async function acrossViewports2(page, mode, sizes, measure) {
+async function acrossViewports2(page, mode, sizes, measure, resizeHandlerMilliseconds = 0) {
   if (mode !== "page")
     return measure("current viewport");
   const original = page.viewportSize() ?? await page.evaluate(() => ({
@@ -19218,15 +19603,17 @@ async function acrossViewports2(page, mode, sizes, measure) {
   const findings = [];
   try {
     for (const size of sizes) {
-      await page.setViewportSize({
+      const target = {
         width: size.width,
         height: size.height ?? original.height
-      });
-      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => resolve())));
+      };
+      const current = page.viewportSize();
+      const same = current?.width === target.width && current.height === target.height;
+      await resizeAndFinish(page, target, same ? 0 : resizeHandlerMilliseconds);
       findings.push(...await measure(`${size.width}px viewport`));
     }
   } finally {
-    await page.setViewportSize(original);
+    await resizeAndFinish(page, original);
   }
   return findings;
 }
@@ -20392,6 +20779,8 @@ var recordMotion = (page, call) => page.evaluate(async (which) => {
     return await recorder?.sample({ looping: which === "load" }) ?? [];
   return [];
 }, call);
+var mostDisclosures = 12;
+var RESIZE_HANDLER_MILLISECONDS2 = 250;
 var movingOverflow = {
   id: "UI-296",
   tier: "behavior",
@@ -20404,36 +20793,43 @@ var movingOverflow = {
     const width = page.viewportSize()?.width ?? 375;
     const sizes = width === 375 ? [{ width }] : [{ width }, { width: 375 }];
     let measured = 0;
-    let blocked = 0;
     let animated = false;
+    let skipped = new Map;
     const findings = await acrossViewports2(page, mode, sizes, async (label) => {
       const found = [];
+      const skippedHere = new Map;
+      const skipFor = (reason) => skippedHere.set(reason, (skippedHere.get(reason) ?? 0) + 1);
       await page.evaluate(installMotionRecorder);
       try {
         animated ||= await page.evaluate(() => document.getAnimations().some((animation) => animation.playState === "running"));
         found.push(...await recordMotion(page, "load"));
         const seen = new Set;
-        for (const handle of await toggles.elementHandles()) {
-          const toggle = handle;
+        for (const toggle of await toggles.elementHandles()) {
+          const refusal = await refusalOf(toggle, { skipNavigation: true });
+          if (refusal) {
+            if (!/^not-/.test(refusal))
+              skipFor(refusal);
+            continue;
+          }
           const signature = await toggle.evaluate((element) => {
-            if (!element.checkVisibility({
-              visibilityProperty: true
-            }) || element.closest("[inert], [aria-hidden=true]") || element.matches(":disabled, [aria-disabled=true]") || element instanceof HTMLButtonElement && element.form && element.type !== "button")
-              return null;
             const box = element.getBoundingClientRect();
             return `${element.tagName} ${element.getAttribute("class")} ${Math.round(box.left)} ${Math.round(box.right)}`;
           });
-          if (signature === null || seen.has(signature) || seen.size >= 12)
+          if (seen.has(signature))
             continue;
           seen.add(signature);
+          if (seen.size > mostDisclosures) {
+            skipFor(`past the first ${mostDisclosures}`);
+            continue;
+          }
           for (const press of ["open", "close"]) {
             await recordMotion(page, "rest");
-            const clicked = await toggle.click({ timeout: 1500 }).then(() => true, () => false);
-            if (!clicked) {
-              await page.keyboard.press("Escape");
+            if (!await pressDisclosure(page, toggle)) {
+              if (press === "close")
+                await page.keyboard.press("Escape");
               await recordMotion(page, "click");
               if (press === "open")
-                blocked++;
+                skipFor("covered, or with no clear spot to press");
               break;
             }
             measured++;
@@ -20443,6 +20839,9 @@ var movingOverflow = {
       } finally {
         await recordMotion(page, "stop");
       }
+      const count = (reasons) => [...reasons.values()].reduce((sum, value) => sum + value, 0);
+      if (count(skippedHere) > count(skipped))
+        skipped = skippedHere;
       const reported = new Set;
       return found.filter(({ element = "" }) => {
         if (reported.has(element))
@@ -20453,16 +20852,20 @@ var movingOverflow = {
         ...finding,
         message: `${finding.message}, at ${label}`
       }));
-    });
-    if (findings.length === 0 && measured === 0 && !animated)
-      return blocked > 0 ? {
-        status: "not-verified",
-        reason: "No disclosure in scope could be clicked."
-      } : {
-        status: "not-applicable",
-        reason: "Nothing in scope opens or closes, and nothing is moving."
-      };
-    return verdict11(findings);
+    }, RESIZE_HANDLER_MILLISECONDS2);
+    if (findings.length > 0)
+      return verdict11(findings);
+    const note = describeSkipped(skipped);
+    if (measured === 0) {
+      if (note)
+        return { status: "not-verified", reason: note };
+      if (!animated)
+        return {
+          status: "not-applicable",
+          reason: "Nothing in scope opens or closes, and nothing is moving."
+        };
+    }
+    return note ? { status: "pass", note } : { status: "pass" };
   }
 };
 var probes18 = [...probeList3.map(withClock3), movingOverflow];
@@ -24830,15 +25233,25 @@ async function measureWords(scope, kind) {
           continue;
         }
         const button = "button, a[href], [role=button]";
+        const isButton = (part) => {
+          if (!part.matches("a[href]:not([role=button])"))
+            return true;
+          const drawn = getComputedStyle(part);
+          return !/^(transparent|rgba\(0, 0, 0, 0\))$/.test(drawn.backgroundColor) || drawn.borderTopStyle !== "none" && parseFloat(drawn.borderTopWidth) > 0;
+        };
         const short = (neighbor) => (neighbor.textContent ?? "").trim().split(/\s+/).length <= 5 && [
           neighbor,
           ...neighbor.querySelectorAll("img, svg, video, canvas, input")
         ].every((part) => !part.matches("img, svg, video, canvas, input") || part.getBoundingClientRect().width <= 48);
-        if (neighbors.length > 3 || !neighbors.every(short) || !neighbors.some((neighbor) => neighbor.matches(button) || neighbor.querySelector(button)))
+        if (neighbors.length > 3 || !neighbors.every(short) || !neighbors.some((neighbor) => [neighbor, ...neighbor.querySelectorAll(button)].some((part) => part.matches(button) && isButton(part))))
           return;
         const style = getComputedStyle(row);
-        const inner = row.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-        return inner > 0 ? box.width / inner : undefined;
+        const scale = row instanceof HTMLElement && row.offsetWidth > 0 ? row.getBoundingClientRect().width / row.offsetWidth : 1;
+        const inner = (row.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)) * scale;
+        if (!(inner > 0))
+          return;
+        const taken = [item, ...neighbors].reduce((sum, part) => sum + part.getBoundingClientRect().width, (parseFloat(style.columnGap) || 0) * scale * neighbors.length);
+        return taken >= inner * 0.85 ? box.width / inner : undefined;
       }
       return;
     };
@@ -26337,154 +26750,6 @@ var allProbes = [
   ...probes25
 ].sort((a, b) => a.id.localeCompare(b.id));
 
-// src/verify/page-ready.ts
-var openEnded = new Set(["eventsource", "websocket", "media", "ping"]);
-function watchRequests(page) {
-  const inflight = new Set;
-  let waiters = [];
-  const done = (request) => {
-    inflight.delete(request);
-    if (inflight.size === 0) {
-      const ready = waiters;
-      waiters = [];
-      for (const resolve of ready)
-        resolve();
-    }
-  };
-  const started = (request) => {
-    if (!openEnded.has(request.resourceType()))
-      inflight.add(request);
-  };
-  page.on("request", started);
-  page.on("requestfinished", done);
-  page.on("requestfailed", done);
-  const idle = () => inflight.size === 0 ? Promise.resolve() : new Promise((resolve) => waiters.push(resolve));
-  const paint = () => page.evaluate(async () => {
-    await document.fonts.ready;
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-  });
-  const settle = async () => {
-    do {
-      await idle();
-      await paint();
-    } while (inflight.size > 0);
-    return true;
-  };
-  return {
-    settled: () => {
-      let timer;
-      const bound = new Promise((resolve) => {
-        timer = setTimeout(() => resolve(false), 5000);
-      });
-      return Promise.race([settle().catch(() => false), bound]).finally(() => clearTimeout(timer));
-    },
-    stop: () => {
-      page.off("request", started);
-      page.off("requestfinished", done);
-      page.off("requestfailed", done);
-    }
-  };
-}
-async function waitForExpectedState(page, selector) {
-  return page.locator(selector).first().waitFor({ state: "visible", timeout: 5000 }).then(() => true, () => false);
-}
-async function waitForQuietDom(page) {
-  return page.evaluate(() => new Promise((resolve) => {
-    const finish = (settled) => {
-      observer.disconnect();
-      clearTimeout(quiet);
-      clearTimeout(deadline);
-      resolve(settled);
-    };
-    const deadline = setTimeout(() => finish(false), 5000);
-    let quiet = setTimeout(() => finish(true), 500);
-    const observer = new MutationObserver(() => {
-      clearTimeout(quiet);
-      quiet = setTimeout(() => finish(true), 500);
-    });
-    observer.observe(document.documentElement, {
-      subtree: true,
-      childList: true,
-      attributes: true,
-      characterData: true
-    });
-  })).catch(() => false);
-}
-
-// src/verify/panels.ts
-var triggers = "details > summary:first-of-type, button[aria-expanded]";
-var timeout = 5000;
-var heading = 'h1,h2,h3,h4,h5,h6,[role="heading"]';
-async function closedPanels(root) {
-  return root.locator(triggers).evaluateAll((elements) => {
-    const excluded = 'nav, [role="navigation"], [role="menu"], [role="listbox"], [role="tree"], [role="tablist"], [role="toolbar"], [popover]';
-    const modal = document.querySelector("dialog:modal") ?? [...document.querySelectorAll('[aria-modal="true"]')].find((el) => el.getClientRects().length);
-    return elements.flatMap((element, index) => {
-      if (modal && !modal.contains(element) || element.closest(excluded) || element.closest('[inert], [aria-hidden="true"]') || !element.checkVisibility({ visibilityProperty: true }))
-        return [];
-      const label = (element.getAttribute("aria-label") || element.textContent || "").trim().replace(/\s+/g, " ");
-      if (element.tagName === "SUMMARY")
-        return element.parentElement?.hasAttribute("open") ? [] : [{ index, label, kind: "details" }];
-      if (!(element instanceof HTMLButtonElement) || element.getAttribute("aria-expanded") !== "false" || element.matches(':disabled, [aria-disabled="true"], [aria-haspopup]:not([aria-haspopup="false"]), [popovertarget], [commandfor], [role]:not([role="button"])') || element.form && element.type !== "button")
-        return [];
-      const id = element.getAttribute("aria-controls");
-      const target = id && document.getElementById(id);
-      if (target) {
-        if (target.contains(element) || target.closest(excluded) || target.matches('dialog, [role="dialog"], [role="alertdialog"], [role="tooltip"], a, input, select, button'))
-          return [];
-      } else if (!element.closest('h1,h2,h3,h4,h5,h6,[role="heading"],[class*="collapsible" i],[class*="accordion" i],[class*="disclosure" i],[data-accordion-item]')) {
-        return [];
-      }
-      return [{ index, label, kind: "button" }];
-    });
-  });
-}
-async function expandPanels(page, root, path) {
-  const steps = [];
-  for (const panel of path) {
-    const action = `expand ${panel.label || `panel ${panel.index + 1}`}`;
-    try {
-      const trigger = root.locator(triggers).nth(panel.index);
-      await trigger.waitFor({ state: "visible", timeout });
-      const match = (await closedPanels(root)).find((item) => item.index === panel.index);
-      if (match?.label !== panel.label || match.kind !== panel.kind)
-        throw new Error("The closed disclosure changed or disappeared before replay.");
-      const handle = await trigger.elementHandle({ timeout });
-      const sibling = await handle.evaluate((button, heading) => button.parentElement?.matches(heading), heading) ? trigger.locator("xpath=../following-sibling::*[1]") : trigger.locator("xpath=following-sibling::*[1]");
-      const previous = panel.kind === "button" && await sibling.isVisible() ? await sibling.elementHandle({ timeout }) : null;
-      await handle.click({ timeout });
-      if (panel.kind === "details") {
-        root = trigger.locator("xpath=parent::details[@open]");
-      } else {
-        const opened = await page.waitForFunction(({ button, heading, previous }) => {
-          if (button.getAttribute("aria-expanded") !== "true")
-            return;
-          const id = button.getAttribute("aria-controls");
-          if (id)
-            return document.getElementById(id) ? "#" + CSS.escape(id) : undefined;
-          const header = button.parentElement?.matches(heading) ? button.parentElement : button;
-          const next = header.nextElementSibling;
-          if (next !== previous && next?.checkVisibility({ visibilityProperty: true }))
-            return "sibling";
-        }, { button: handle, heading, previous }, { timeout });
-        const selector = await opened.jsonValue();
-        root = selector === "sibling" ? sibling : root.locator("css=" + selector);
-      }
-      await root.waitFor({ state: "visible", timeout });
-      await root.evaluate(async (element) => {
-        const transitions = element.getAnimations().filter((animation) => animation.playState === "running" && Number.isFinite(animation.effect?.getComputedTiming().endTime));
-        await Promise.allSettled(transitions.map((animation) => animation.finished));
-      }, undefined, { timeout });
-      steps.push({ action, ok: true });
-    } catch (error) {
-      steps.push({ action, ok: false, error: error.message.split(`
-`)[0] });
-      break;
-    }
-  }
-  return { root, steps };
-}
-
 // src/verify/steps.ts
 var stepTimeout = 5000;
 async function runStep(page, step) {
@@ -26611,7 +26876,7 @@ function describe(result) {
   if (result.status === "fail")
     return result.findings.map((finding) => `${finding.element ? `${finding.element}: ` : ""}${finding.message}`).join("; ");
   if (result.status === "pass")
-    return "";
+    return result.note ?? "";
   return result.reason;
 }
 async function runProbe(browser, shared, probe, url, options) {
@@ -26640,7 +26905,15 @@ async function runProbe(browser, shared, probe, url, options) {
       };
     const scope = matches.first();
     const before = refusedResizes.get(page) ?? 0;
-    const result = await probe.run({ page, scope, mode: "page", peers: options.peers, stepped: Boolean(options.steps?.length || options.panels?.length) });
+    const restoreScroll = page === shared ? await rememberScroll(page) : undefined;
+    let result;
+    try {
+      result = await probe.run({ page, scope, mode: "page", peers: options.peers, stepped: Boolean(options.steps?.length || options.panels?.length) });
+    } finally {
+      await restoreScroll?.().catch(() => {
+        return;
+      });
+    }
     if (result.status === "pass" && (refusedResizes.get(page) ?? 0) > before)
       return {
         status: "not-verified",

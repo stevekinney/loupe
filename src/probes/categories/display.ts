@@ -1,5 +1,10 @@
 import type { Finding, Probe, ProbeResult } from "../types";
 import { rememberScroll, resizeAndFinish } from "../page-state";
+import {
+  installPagerCheck,
+  type PagerCheck,
+  removePagerCheck,
+} from "../pager";
 
 const done = (findings: Finding[]): ProbeResult =>
   findings.length > 0 ? { status: "fail", findings } : { status: "pass" };
@@ -258,8 +263,8 @@ function installShortWindow(root: Element): ShortWindow {
       }
     return covered >= 5;
   };
-  const pager =
-    /^(next|previous|prev|newer|older|(next|previous) (page|slide|item|section|step)|scroll (up|down|back|forward)|(page|slide) (up|down|\d+))$/i;
+  const isPager = (window as Window & { __loupePager?: PagerCheck })
+    .__loupePager;
   const opener = /^(show|read|see|view|load) (more|all)\b|^expand\b/i;
   /** A box that people move without a scrollbar, or that opens in full: a carousel, a map, a preview with Show more. */
   const movedAnotherWay = (box: Element) => {
@@ -269,19 +274,12 @@ function installShortWindow(root: Element): ShortWindow {
     if (/grab|move|all-scroll/.test(style.cursor)) return true;
     if (style.touchAction === "none") return true;
     if (box.closest("[aria-roledescription], [role=application]")) return true;
+    if (box instanceof HTMLElement && isPager?.(box)) return true;
     return [
       ...(box.parentElement ?? box).querySelectorAll(
         "button, a, summary, [role=button]",
       ),
-    ].some((control) => {
-      const name = nameOf(control);
-      return (
-        opener.test(name) ||
-        (!box.contains(control) &&
-          (pager.test(name) ||
-            (box.id !== "" && control.getAttribute("aria-controls") === box.id)))
-      );
-    });
+    ].some((control) => opener.test(nameOf(control)));
   };
 
   let current = new Map<Element, Reach>();
@@ -380,6 +378,7 @@ const shortWindow: Probe = {
         reason: "No viewport size to restore after the short windows",
       };
     const restoreScroll = await rememberScroll(page);
+    await page.evaluate(installPagerCheck);
     const recorder = await scope.evaluateHandle(installShortWindow);
     const findings: Finding[] = [];
     let seen = 0;
@@ -405,6 +404,7 @@ const shortWindow: Probe = {
       await resizeAndFinish(page, original);
       await restoreScroll();
       await recorder.dispose();
+      await page.evaluate(removePagerCheck);
     }
     if (seen === 0)
       return {

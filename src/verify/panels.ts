@@ -4,13 +4,16 @@ import type { StepOutcome } from "./steps";
 /** Index within the current panel, plus witnesses to avoid clicking a different control on replay. */
 export type Panel = { index: number; label: string; kind: "details" | "button" };
 const triggers = "details > summary:first-of-type, button[aria-expanded]";
+/** Regions whose toggles open menus and trees, not a panel of the page's own content. */
+export const outsideContent = 'nav, [role="navigation"], [role="menu"], [role="listbox"], [role="tree"], [role="tablist"], [role="toolbar"], [popover]';
+/** Buttons that can carry aria-expanded and still open something else, or nothing. */
+export const notDisclosures = ':disabled, [aria-disabled="true"], [aria-haspopup]:not([aria-haspopup="false"]), [popovertarget], [commandfor], [role]:not([role="button"])';
 const timeout = 5_000;
 const heading = 'h1,h2,h3,h4,h5,h6,[role="heading"]';
 
 /** Only inline disclosures. Some components mount the region and set aria-controls on the first expansion. */
 export async function closedPanels(root: Locator): Promise<Panel[]> {
-  return root.locator(triggers).evaluateAll((elements) => {
-    const excluded = 'nav, [role="navigation"], [role="menu"], [role="listbox"], [role="tree"], [role="tablist"], [role="toolbar"], [popover]';
+  return root.locator(triggers).evaluateAll((elements, { excluded, notDisclosures }) => {
     const modal = document.querySelector("dialog:modal") ??
       [...document.querySelectorAll('[aria-modal="true"]')].find((el) => el.getClientRects().length);
     return elements.flatMap<Panel>((element, index) => {
@@ -20,7 +23,7 @@ export async function closedPanels(root: Locator): Promise<Panel[]> {
       if (element.tagName === "SUMMARY")
         return element.parentElement?.hasAttribute("open") ? [] : [{ index, label, kind: "details" }];
       if (!(element instanceof HTMLButtonElement) || element.getAttribute("aria-expanded") !== "false" ||
-          element.matches(':disabled, [aria-disabled="true"], [aria-haspopup]:not([aria-haspopup="false"]), [popovertarget], [commandfor], [role]:not([role="button"])') ||
+          element.matches(notDisclosures) ||
           (element.form && element.type !== "button")) return [];
       const id = element.getAttribute("aria-controls");
       const target = id && document.getElementById(id);
@@ -32,7 +35,7 @@ export async function closedPanels(root: Locator): Promise<Panel[]> {
       }
       return [{ index, label, kind: "button" }];
     });
-  });
+  }, { excluded: outsideContent, notDisclosures });
 }
 
 /** Replay one route in a fresh page so opening an accordion sibling cannot erase a state we meant to check. */

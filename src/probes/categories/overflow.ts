@@ -1,4 +1,6 @@
 import type { ElementHandle, Page } from "playwright";
+import { describeSkipped, pressDisclosure, refusalOf } from "../disclosures";
+import { resizeAndFinish } from "../page-state";
 import type { Finding, Probe, ProbeResult } from "../types";
 
 /**
@@ -82,6 +84,7 @@ async function acrossViewports(
   mode: "fixture" | "page",
   sizes: { width: number; height?: number }[],
   measure: (label: string) => Promise<Finding[]>,
+  resizeHandlerMilliseconds = 0,
 ): Promise<Finding[]> {
   if (mode !== "page") return measure("current viewport");
   const original =
@@ -93,20 +96,19 @@ async function acrossViewports(
   const findings: Finding[] = [];
   try {
     for (const size of sizes) {
-      await page.setViewportSize({
+      const target = {
         width: size.width,
         height: size.height ?? original.height,
-      });
-      await page.evaluate(
-        () =>
-          new Promise<void>((resolve) =>
-            requestAnimationFrame(() => resolve()),
-          ),
-      );
+      };
+      const current = page.viewportSize();
+      const same =
+        current?.width === target.width && current.height === target.height;
+      // A slide that this change of width started is Loupe's doing, so it is over before anything is measured.
+      await resizeAndFinish(page, target, same ? 0 : resizeHandlerMilliseconds);
       findings.push(...(await measure(`${size.width}px viewport`)));
     }
   } finally {
-    await page.setViewportSize(original);
+    await resizeAndFinish(page, original);
   }
   return findings;
 }
@@ -1626,6 +1628,11 @@ const recordMotion = (page: Page, call: "rest" | "click" | "load" | "stop") =>
     return [];
   }, call);
 
+/** Each one takes about a second, open and closed at two widths. */
+const mostDisclosures = 12;
+/** Long enough for a page that lays itself out from a debounced resize handler. */
+const RESIZE_HANDLER_MILLISECONDS = 250;
+
 const movingOverflow: Probe = {
   id: "UI-296",
   tier: "behavior",
@@ -1642,10 +1649,13 @@ const movingOverflow: Probe = {
     const width = page.viewportSize()?.width ?? 375;
     const sizes = width === 375 ? [{ width }] : [{ width }, { width: 375 }];
     let measured = 0;
-    let blocked = 0;
     let animated = false;
+    let skipped = new Map<string, number>();
     const findings = await acrossViewports(page, mode, sizes, async (label) => {
       const found: Finding[] = [];
+      const skippedHere = new Map<string, number>();
+      const skipFor = (reason: string) =>
+        skippedHere.set(reason, (skippedHere.get(reason) ?? 0) + 1);
       await page.evaluate(installMotionRecorder);
       try {
         animated ||= await page.evaluate(() =>
@@ -1655,38 +1665,30 @@ const movingOverflow: Probe = {
         );
         found.push(...(await recordMotion(page, "load")));
         const seen = new Set<string>();
-        for (const handle of await toggles.elementHandles()) {
-          const toggle = handle as ElementHandle<HTMLElement>;
+        for (const toggle of (await toggles.elementHandles()) as ElementHandle<Element>[]) {
+          const refusal = await refusalOf(toggle, { skipNavigation: true });
+          if (refusal) {
+            if (!/^not-/.test(refusal)) skipFor(refusal);
+            continue;
+          }
           const signature = await toggle.evaluate((element) => {
-            if (
-              !element.checkVisibility({
-                visibilityProperty: true,
-              }) ||
-              element.closest("[inert], [aria-hidden=true]") ||
-              element.matches(":disabled, [aria-disabled=true]") ||
-              // A submit button that also expands something would send the form.
-              (element instanceof HTMLButtonElement &&
-                element.form &&
-                element.type !== "button")
-            )
-              return null;
             const box = element.getBoundingClientRect();
             return `${element.tagName} ${element.getAttribute("class")} ${Math.round(box.left)} ${Math.round(box.right)}`;
           });
-          if (signature === null || seen.has(signature) || seen.size >= 12)
-            continue;
+          if (seen.has(signature)) continue;
           seen.add(signature);
+          if (seen.size > mostDisclosures) {
+            skipFor(`past the first ${mostDisclosures}`);
+            continue;
+          }
           // Once to open and once to close: the way back can be a different movement.
           for (const press of ["open", "close"]) {
             await recordMotion(page, "rest");
-            const clicked = await toggle.click({ timeout: 1500 }).then(
-              () => true,
-              () => false,
-            );
-            if (!clicked) {
-              await page.keyboard.press("Escape");
+            if (!(await pressDisclosure(page, toggle))) {
+              if (press === "close") await page.keyboard.press("Escape");
               await recordMotion(page, "click");
-              if (press === "open") blocked++;
+              if (press === "open")
+                skipFor("covered, or with no clear spot to press");
               break;
             }
             measured++;
@@ -1696,6 +1698,10 @@ const movingOverflow: Probe = {
       } finally {
         await recordMotion(page, "stop");
       }
+      // The same disclosures are skipped at both widths, so the longer list stands for both.
+      const count = (reasons: Map<string, number>) =>
+        [...reasons.values()].reduce((sum, value) => sum + value, 0);
+      if (count(skippedHere) > count(skipped)) skipped = skippedHere;
       const reported = new Set<string>();
       return found
         .filter(({ element = "" }) => {
@@ -1707,18 +1713,18 @@ const movingOverflow: Probe = {
           ...finding,
           message: `${finding.message}, at ${label}`,
         }));
-    });
-    if (findings.length === 0 && measured === 0 && !animated)
-      return blocked > 0
-        ? {
-            status: "not-verified",
-            reason: "No disclosure in scope could be clicked.",
-          }
-        : {
-            status: "not-applicable",
-            reason: "Nothing in scope opens or closes, and nothing is moving.",
-          };
-    return verdict(findings);
+    }, RESIZE_HANDLER_MILLISECONDS);
+    if (findings.length > 0) return verdict(findings);
+    const note = describeSkipped(skipped);
+    if (measured === 0) {
+      if (note) return { status: "not-verified", reason: note };
+      if (!animated)
+        return {
+          status: "not-applicable",
+          reason: "Nothing in scope opens or closes, and nothing is moving.",
+        };
+    }
+    return note ? { status: "pass", note } : { status: "pass" };
   },
 };
 

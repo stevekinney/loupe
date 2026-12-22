@@ -299,6 +299,8 @@ export function assessReadiness(
     for (const row of run.rows)
       if (row.status === "not-verified")
         notVerified.push(`${row.id} on ${run.cell ?? run.page}: ${row.detail}`);
+      else if (row.status === "pass" && row.detail)
+        notVerified.push(`${row.id} on ${run.cell ?? run.page} passed in part: ${row.detail}`);
   for (const [origin, listener] of Object.entries(record.environment.listeners)) {
     if (!listener.checked)
       notVerified.push(`Which checkout serves ${origin}: ${listener.reason}`);

@@ -66,7 +66,7 @@ Focus that gets clipped, hidden, lost, or sent somewhere the person can't see. E
 
 - **Why it fails**: The panel is open, but the toggle still says aria-expanded=\"false\" and points aria-controls at an ID that no longer exists.
 - **Fix**: Update aria-expanded every time the panel opens or closes, and point aria-controls at the real panel.
-- **Check** (Scripted interaction): Click and press Enter on each disclosure toggle, and after each toggle read `aria-expanded` and look up the element named by `aria-controls` with `document.getElementById`. Assert the attribute value, the target's existence and the target's visibility agree.
+- **Check** (Scripted interaction): Click and press Enter on each disclosure toggle that is not a link, a submit button or named like a command, never on a control inside it, and after each toggle read `aria-expanded` and look up the element named by `aria-controls` with `document.getElementById`. Assert the attribute value, the target's existence and the target's visibility agree.
 - **Passes when**: After every toggle, `aria-expanded` flips between "true" and "false", `document.getElementById(aria-controls)` is non-null, and the target is visible exactly when `aria-expanded === "true"`.
 - **Also**: axe-core: aria-valid-attr-value (skips `aria-controls` ids when `aria-expanded="false"`, so it misses some stale ids)
 

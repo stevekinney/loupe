@@ -23,8 +23,8 @@ export type Finding = {
 };
 
 export type ProbeResult =
-  /** The check ran and every measured value met the pass condition. */
-  | { status: "pass" }
+  /** The check ran and every measured value met the pass condition. `note` says what it had to leave unmeasured. */
+  | { status: "pass"; note?: string }
   /** The check ran and at least one value broke the pass condition. */
   | { status: "fail"; findings: Finding[] }
   /** The scope has nothing this rule applies to (no buttons for a button rule). Never use this to hide a check that could not run. */
