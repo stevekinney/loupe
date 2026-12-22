@@ -4137,8 +4137,8 @@ var defects_default = [
     fix: "Put a container's actions in one group on one alignment line: a single row at the end of the container, or a stack that shares one left edge. Keep icon-only controls such as a menu button out of the count.",
     detection: {
       tier: "dom",
-      check: "Compare the edges of labeled actions across rows within one container. Inspect side-by-side columns separately. Separate a disclosure heading from its panel actions and check the expanded panel itself.",
-      threshold: "A container with actions in two or more rows has every row start at one left edge (within 2px) or end at one right edge (within 2px).",
+      check: "Check visible actions for overlapping hit areas, including nested groups. Compare row edges within each container. Inspect side-by-side columns separately. Separate a disclosure heading from its panel actions and check the expanded panel itself.",
+      threshold: "Beyond a shared border, actions must not cover each other. A container with actions in two or more rows has every row start at one left edge (within 2px) or end at one right edge (within 2px).",
       question: null,
       alternatives: []
     }
@@ -9469,6 +9469,7 @@ var probes5 = [
           return element.nextElementSibling === target || element.parentElement?.nextElementSibling === target || !!element.closest("h1,h2,h3,h4,h5,h6,[role=heading]");
         };
         const groups = new Map;
+        const visible = [];
         for (const element of root.querySelectorAll(actions)) {
           if (!element.checkVisibility({ visibilityProperty: true }) || element.closest(skipped) || label(element) === "")
             continue;
@@ -9491,11 +9492,35 @@ var probes5 = [
           }
           if (floating)
             continue;
+          if (rect.bottom > 0 && rect.top < innerHeight && rect.right > 0 && rect.left < innerWidth)
+            visible.push({ element, rect });
           const region = layoutRegionOf(element, container);
           groups.set(region, [...groups.get(region) ?? [], { element, rect }]);
         }
         const findings = [];
         let measured = 0;
+        visible.sort((a, b) => a.rect.top - b.rect.top);
+        for (const [index, first] of visible.entries()) {
+          for (let j = index + 1;j < visible.length; j++) {
+            const second = visible[j];
+            if (second.rect.top >= first.rect.bottom)
+              break;
+            const left = Math.max(0, first.rect.left, second.rect.left);
+            const right = Math.min(innerWidth, first.rect.right, second.rect.right);
+            const top = Math.max(0, second.rect.top);
+            const bottom = Math.min(innerHeight, first.rect.bottom, second.rect.bottom);
+            if (right - left <= 2 || bottom - top <= 2 || first.element.contains(second.element) || second.element.contains(first.element))
+              continue;
+            const stack = document.elementsFromPoint((left + right) / 2, (top + bottom) / 2);
+            if (!stack.includes(first.element) || !stack.includes(second.element))
+              continue;
+            findings.push({
+              element: name(first.element),
+              message: `Actions "${label(first.element)}" and "${label(second.element)}" overlap by ${(right - left).toFixed(1)} × ${(bottom - top).toFixed(1)}px`
+            });
+            measured++;
+          }
+        }
         for (const [container, members] of groups) {
           if (members.length < 2)
             continue;

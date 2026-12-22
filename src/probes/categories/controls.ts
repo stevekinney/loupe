@@ -937,7 +937,9 @@ export const probes: Probe[] = [
           return element.nextElementSibling === target || element.parentElement?.nextElementSibling === target ||
             !!element.closest("h1,h2,h3,h4,h5,h6,[role=heading]");
         };
-        const groups = new Map<Element, { element: Element; rect: DOMRect }[]>();
+        type Action = { element: Element; rect: DOMRect };
+        const groups = new Map<Element, Action[]>();
+        const visible: Action[] = [];
         for (const element of root.querySelectorAll(actions)) {
           if (
             !element.checkVisibility({ visibilityProperty: true }) ||
@@ -960,11 +962,36 @@ export const probes: Probe[] = [
             if (wrapper === "fixed" || wrapper === "absolute") floating = true;
           }
           if (floating) continue;
+          if (rect.bottom > 0 && rect.top < innerHeight && rect.right > 0 && rect.left < innerWidth)
+            visible.push({ element, rect });
           const region = layoutRegionOf(element, container);
           groups.set(region, [...(groups.get(region) ?? []), { element, rect }]);
         }
         const findings: { message: string; element: string }[] = [];
         let measured = 0;
+        // A nested control can paint outside its layout box and cover the next
+        // action even when their groups (or nominal columns) are distinct.
+        visible.sort((a, b) => a.rect.top - b.rect.top);
+        for (const [index, first] of visible.entries()) {
+          for (let j = index + 1; j < visible.length; j++) {
+            const second = visible[j]!;
+            if (second.rect.top >= first.rect.bottom) break;
+            const left = Math.max(0, first.rect.left, second.rect.left);
+            const right = Math.min(innerWidth, first.rect.right, second.rect.right);
+            const top = Math.max(0, second.rect.top);
+            const bottom = Math.min(innerHeight, first.rect.bottom, second.rect.bottom);
+            // Joined buttons can share a border. Require both hit targets inside it.
+            if (right - left <= 2 || bottom - top <= 2 ||
+                first.element.contains(second.element) || second.element.contains(first.element)) continue;
+            const stack = document.elementsFromPoint((left + right) / 2, (top + bottom) / 2);
+            if (!stack.includes(first.element) || !stack.includes(second.element)) continue;
+            findings.push({
+              element: name(first.element),
+              message: `Actions "${label(first.element)}" and "${label(second.element)}" overlap by ${(right - left).toFixed(1)} × ${(bottom - top).toFixed(1)}px`,
+            });
+            measured++;
+          }
+        }
         for (const [container, members] of groups) {
           if (members.length < 2) continue;
           measured++;
