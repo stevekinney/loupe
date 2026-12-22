@@ -231,7 +231,9 @@ test("UI-020 compares painted nested corners and distinguishes a floating surfac
 test("UI-020 follows media pixels even without a CSS background", async () => {
   await using page = await browser.newPage();
   const probe = allProbes.find((candidate) => candidate.id === "UI-020")!;
-  const image = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="64"><rect width="100" height="64" fill="navy"/></svg>');
+  const landscape = (height: number) => "data:image/svg+xml," +
+    encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="100" height="${height}"><rect width="100" height="${height}" fill="navy"/></svg>`);
+  const image = landscape(64);
   const media = async (radius: number, markup: string) => {
     await page.setContent(`<style>.card{width:100px;padding:8px;border-radius:16px;background:white}.card>*{display:block;width:100px;height:64px;border-radius:${radius}px}</style><div class="card">${markup}</div>`);
     return (await probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false })).status;
@@ -240,7 +242,15 @@ test("UI-020 follows media pixels even without a CSS background", async () => {
     expect(await media(16, markup)).toBe("fail");
     expect(await media(8, markup)).toBe("pass");
   }
+  const wide = landscape(24);
+  const fitted = (style: string) => media(16, `<img style="${style}" src="${wide}" alt="">`);
+  expect(await fitted("object-fit:contain")).toBe("not-applicable");
+  expect(await fitted("object-fit:scale-down")).toBe("not-applicable");
+  expect(await fitted("object-fit:contain;object-position:left top")).toBe("fail");
+  expect(await fitted("object-fit:cover")).toBe("fail");
+  expect(await fitted("object-fit:contain;background:navy")).toBe("fail");
   expect(await media(16, '<img alt="">')).toBe("not-applicable");
+  expect(await media(16, '<video poster="data:image/png,invalid"></video>')).toBe("not-applicable");
   expect(await media(16, `<img style="visibility:hidden" src="${image}" alt="">`)).toBe("not-applicable");
 });
 
