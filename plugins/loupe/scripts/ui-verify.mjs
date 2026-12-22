@@ -1092,13 +1092,12 @@ async function runSteps(page, steps) {
   if (steps.some(({ step }) => step.kind === "fill" || step.kind === "press")) {
     const observeEdits = () => {
       const state = window;
-      if (state.__loupeEditedFields)
-        return;
-      const edited = state.__loupeEditedFields = new WeakSet;
-      document.addEventListener("input", (event) => {
+      const edited = state.__loupeEditedFields ??= new WeakSet;
+      state.__loupeTrackInput ??= (event) => {
         if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement)
           edited.add(event.target);
-      }, true);
+      };
+      document.addEventListener("input", state.__loupeTrackInput, true);
     };
     await page.addInitScript(observeEdits);
     await page.evaluate(observeEdits);
