@@ -257,3 +257,19 @@ test("UI-264 distinguishes an outlined segmented group from an unrelated frame",
   ])
     expect((await runProbe("UI-264", example)).status).toBe("fail");
 });
+
+test("UI-264 measures radio rings inside rows without crediting arbitrary decoration", async () => {
+  const group = (edge: string, selected = "black", extra = "") =>
+    `<div role="radiogroup" style="background:white;display:grid">
+     ${[true, false].map((checked) => `<button role="radio" aria-checked="${checked}" style="display:flex;align-items:center;gap:8px;border:0;background:transparent">
+       <span aria-hidden="true" style="display:grid"><span style="display:block;width:16px;height:16px;border-radius:50%;border:1px solid ${edge};background:${checked ? selected : "white"};${extra}"></span></span>
+       ${checked ? "One" : "Two"}</button>`).join("")}</div>`;
+  expect((await runProbe("UI-264", group("#111"))).status).toBe("pass");
+  for (const example of [
+    group("#ddd"),
+    group("#111", "white"),
+    group("#111", "black", "opacity:0"),
+    group("#111", "black", "transform:translateX(500px)"),
+    group("#111", "black", "border-radius:0"),
+  ]) expect((await runProbe("UI-264", example)).status).toBe("fail");
+});
