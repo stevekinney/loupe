@@ -441,6 +441,7 @@ export const probes: Probe[] = [
     calibration: { representable: true },
     async run({ page, scope, mode }) {
       let applicable = false;
+      let ambiguousIndicator = false;
       const findings = await acrossViewports(
         page,
         mode,
@@ -548,6 +549,7 @@ export const probes: Probe[] = [
             }
             const out: { message: string; element: string }[] = [];
             let checked = 0;
+            let ambiguous = false;
             const actionSelector = ':is(button,[role=button],input:is([type=button],[type=submit],[type=reset],[type=image]))';
             const caption = (action: HTMLElement) => {
               const label = action.getAttribute("aria-label") || action.title;
@@ -637,19 +639,148 @@ export const probes: Probe[] = [
                 });
               }
             }
-            return { checked, findings: out };
+            // Choice indicators belong to the first line of their label. Measuring the
+            // whole label box misses the common wrapped-label defect: the indicator is
+            // centered against all lines while the visible square sits beside line one.
+            // Do this here rather than in the field-edge pass because the indicator and
+            // its label are one control, not two stacked fields.
+            const choiceSelector = 'input[type="checkbox"],input[type="radio"],[role="checkbox"],[role="radio"]';
+            const suppressed = (element: Element) => {
+              for (let current: Element | null = element; current; current = current.parentElement) {
+                if (current.hasAttribute("hidden") || current.hasAttribute("inert") || current.getAttribute("aria-hidden") === "true") return true;
+                const style = getComputedStyle(current);
+                if (style.display === "none" || style.visibility === "hidden" || style.contentVisibility === "hidden") return true;
+              }
+              return false;
+            };
+            // Text ranges keep their layout bounds even inside a fully clipped
+            // screen-reader description. A partial inset still paints text.
+            const fullyClipped = (element: Element) => {
+              for (let node: Element | null = element; node; node = node.parentElement) {
+                const style = getComputedStyle(node);
+                if (style.clip.startsWith("rect(") && (style.position === "absolute" || style.position === "fixed")) {
+                  const [top, right, bottom, left] = style.clip.slice(5, -1).split(/[\s,]+/).map(parseFloat);
+                  if (right! <= left! || bottom! <= top!) return true;
+                }
+                if (!style.clipPath.startsWith("inset(")) continue;
+                const edges = style.clipPath.slice(6, -1).split(" round ")[0]!.trim().split(/\s+/);
+                if (edges.some((edge) => !/^-?[\d.]+(?:%|px)$/.test(edge))) continue;
+                const [top, right = top, bottom = top, left = right] = edges;
+                const box = node.getBoundingClientRect();
+                const inset = (edge: string, size: number) => parseFloat(edge) * (edge.endsWith("%") ? size / 100 : 1);
+                if (inset(top!, box.height) + inset(bottom!, box.height) >= box.height ||
+                    inset(left!, box.width) + inset(right!, box.width) >= box.width) return true;
+              }
+              return false;
+            };
+            const painted = (element: Element) => {
+              const rect = element.getBoundingClientRect();
+              return rect.width > 1 && rect.height > 1 && !fullyClipped(element) && element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+            };
+            const rendered = (element: Element) => !suppressed(element) && painted(element);
+            const labelsFor = (control: Element): Element[] => {
+              if (control instanceof HTMLInputElement) {
+                const labels = [...(control.labels ?? [])].filter(rendered);
+                if (labels.length) return labels;
+              }
+              const labelledBy = control.getAttribute("aria-labelledby");
+              if (labelledBy) {
+                const labels = labelledBy.split(/\s+/)
+                  .map((id) => document.getElementById(id))
+                  .filter((element): element is HTMLElement => !!element && rendered(element));
+                if (labels.length) return labels;
+              }
+              const nearest = control.closest("label");
+              return nearest instanceof HTMLLabelElement && rendered(nearest) ? [nearest] : [];
+            };
+            const firstTextLine = (labels: Element[]) => {
+              const fragments: DOMRect[] = [];
+              for (const label of labels) {
+                const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
+                for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+                  if (!node.textContent?.trim()) continue;
+                  const parent = node.parentElement;
+                  if (!parent || suppressed(parent) || fullyClipped(parent) || !parent.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+                  const range = document.createRange();
+                  range.selectNodeContents(node);
+                  fragments.push(...[...range.getClientRects()].filter((rect) => rect.width > 0 && rect.height > 0));
+                }
+              }
+              // Raised markers share a line with the caption. Measure the median
+              // text center by painted width, so a footnote cannot set the baseline.
+              const top = fragments.sort((a, b) => a.top - b.top)[0];
+              if (!top) return;
+              const line = fragments.filter(rect =>
+                Math.min(rect.bottom, top.bottom) - rect.top >= Math.min(rect.height, top.height) / 2
+              );
+              const halfway = line.reduce((total, rect) => total + rect.width, 0) / 2;
+              let width = 0;
+              for (const rect of line.sort((a, b) => a.top + a.bottom - b.top - b.bottom)) {
+                width += rect.width;
+                if (width >= halfway) return (rect.top + rect.bottom) / 2;
+              }
+            };
+            const indicatorFor = (control: Element, labels: Element[]) => {
+              // A semantic widget that owns its caption also encloses its
+              // indicator. Its full hit area cannot stand in for the visible box.
+              const ownsCaption = labels.some(label => control.contains(label));
+              if (!ownsCaption && rendered(control)) return control.getBoundingClientRect();
+              // A transparent input can sit inside the painted box or beside it.
+              // Only consider a text-free decoration in that same label, never a
+              // separate action, nested control, caption badge or the label itself.
+              const parent = ownsCaption ? control : control.parentElement;
+              if (!parent || (!ownsCaption && !labels.some(label => label.contains(control)))) return null;
+              const interactive = 'button,input,select,textarea,a[href],summary,[contenteditable],[tabindex],[role]:not([role="none"],[role="presentation"],[role="img"])';
+              const candidates = [parent, ...parent.children]
+                .filter(element => element !== control && !labels.includes(element) && !element.textContent?.trim())
+                .filter(element => !element.matches(interactive) &&
+                  ![...element.querySelectorAll(interactive)].some(child => child !== control))
+                // Painted decoration often hides from the accessibility tree.
+                .filter(painted)
+                .map(element => ({ rect: element.getBoundingClientRect(), style: getComputedStyle(element) }))
+                .filter(({ rect, style }) => rect.width <= 48 && rect.height <= 48 &&
+                  (parseFloat(style.borderWidth) > 0 || style.backgroundColor !== "rgba(0, 0, 0, 0)"));
+              if (candidates.length > 1) ambiguous = true;
+              return candidates.length === 1 ? candidates[0]!.rect : null;
+            };
+            const choices = [root, ...root.querySelectorAll<Element>(choiceSelector)]
+              .filter((element) => element.matches(choiceSelector));
+            for (const control of choices) {
+              if (suppressed(control)) continue;
+              const labels = labelsFor(control);
+              if (!labels.length) continue;
+              const lineCenter = firstTextLine(labels);
+              const indicator = indicatorFor(control, labels);
+              if (lineCenter === undefined || !indicator) continue;
+              checked++;
+              const indicatorCenter = (indicator.top + indicator.bottom) / 2;
+              const difference = Math.abs(indicatorCenter - lineCenter);
+              if (difference > 2) {
+                out.push({
+                  element: name(control),
+                  message: `choice indicator center ${indicatorCenter.toFixed(1)}px differs from the first label line center ${lineCenter.toFixed(1)}px by ${difference.toFixed(1)}px > 2px`,
+                });
+              }
+            }
+            return { checked, ambiguous, findings: out };
           }, mode === "page");
           if (outcome.checked > 0) applicable = true;
+          if (outcome.ambiguous) ambiguousIndicator = true;
           return outcome.findings.map((finding) => ({
             ...finding,
             message: `${finding.message} at ${label}`,
           }));
         },
       );
+      if (!findings.length && ambiguousIndicator)
+        return {
+          status: "not-verified",
+          reason: "Multiple painted siblings could be the checkbox or radio indicator.",
+        };
       if (!applicable)
         return {
           status: "not-applicable",
-          reason: "No form with two or more stacked fields in scope.",
+          reason: "No comparable field rows, actions or visible choice labels in scope.",
         };
       return verdict(findings);
     },
@@ -1009,11 +1140,34 @@ export const probes: Probe[] = [
               const heights = row.map(
                 (card) => card.getBoundingClientRect().height,
               );
-              const bottoms = row.map((card) => {
-                const actions = card.querySelectorAll(actionSelector);
-                return actions[actions.length - 1]!.getBoundingClientRect()
-                  .bottom;
-              });
+              const actions = row.map((card) => [...card.querySelectorAll(actionSelector)]);
+              let footers = actions.map((buttons) => buttons.at(-1)!);
+              // Some cards append another setting after the shared segmented control.
+              // Compare the same choices at the same position. A later command button
+              // or an unmatched set must still use the ordinary last-action check.
+              if (footers.every((button) => button.matches('[role="radio"]'))) {
+                const groups = actions.map((buttons) =>
+                  [...new Set(buttons.map((button) => button.closest('[role="radiogroup"]')).filter(Boolean))],
+                );
+                const index = Math.min(...groups.map((list) => list.length)) - 1;
+                if (index >= 0) {
+                  const matches = groups.map((list) => [...list[index]!.querySelectorAll('[role="radio"]')]);
+                  const signatures = matches.map((items) =>
+                    JSON.stringify(items.map((item) => (item.getAttribute("aria-label") || item.textContent)?.trim())),
+                  );
+                  const comparable = matches.every((items, i) => {
+                    const last = items.at(-1);
+                    return items.length > 1 && signatures[i] === signatures[0] &&
+                      items.every((item) => item.checkVisibility() && (item.textContent?.trim() || item.getAttribute("aria-label"))) &&
+                      !!last && actions[i]!.includes(last) &&
+                      actions[i]!.slice(actions[i]!.indexOf(last) + 1).every((button) =>
+                        button.matches('[role="radio"]') && button.closest('[role="radiogroup"]'),
+                      );
+                  });
+                  if (comparable) footers = matches.map((items) => items.at(-1)!);
+                }
+              }
+              const bottoms = footers.map((button) => button.getBoundingClientRect().bottom);
               const heightSpread = Math.max(...heights) - Math.min(...heights);
               const bottomSpread = Math.max(...bottoms) - Math.min(...bottoms);
               if (heightSpread > 1) {

@@ -4,6 +4,7 @@
  * the order given, after the page loads and before it is captured.
  */
 import type { Page } from "playwright";
+import { readyTarget } from "./page-ready";
 
 export type Step =
   | { kind: "click" | "hover" | "focus" | "wait"; selector: string }
@@ -89,7 +90,7 @@ export function parseSteps(
 
 async function runStep(page: Page, step: Step): Promise<void> {
   if (step.kind === "press") return page.keyboard.press(step.key);
-  const target = page.locator(step.selector).first();
+  const target = readyTarget(page, step.selector);
   switch (step.kind) {
     case "click":
       return target.click({ timeout: stepTimeout });

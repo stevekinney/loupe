@@ -161,6 +161,24 @@ export const probes: Probe[] = [
               element.hasAttribute("tabindex") &&
               rovingRoles.has(role));
           if (interactiveRoles.has(role) && focusable) continue;
+          // A presentation caption may be the visible activation surface for one
+          // sibling switch. Accept that relationship only when the caption is
+          // explicitly named by exactly one enabled, reachable button[role=switch]
+          // with aria-checked. Nearby text or a shared click handler is not enough.
+          const owners = parent && element.id && ["presentation", "none"].includes(role)
+            ? [...parent.children].filter((sibling) =>
+                sibling.getAttribute("aria-labelledby")?.split(/\s+/).includes(element.id),
+              )
+            : [];
+          if (owners.length === 1 && !element.hasAttribute("tabindex") && element.innerText.trim() &&
+              !element.querySelector('button,input,select,textarea,a[href],[role],[tabindex]')) {
+            const owner = owners[0];
+            if (owner instanceof HTMLButtonElement &&
+                owner.matches('button:enabled[role="switch"]:is([aria-checked="true"],[aria-checked="false"])') &&
+                owner.tabIndex >= 0 && owner.checkVisibility({ visibilityProperty: true, opacityProperty: true }) &&
+                !owner.closest('[inert],[hidden],[aria-disabled="true"],[aria-hidden="true"]') &&
+                document.querySelectorAll(`#${CSS.escape(element.id)}`).length === 1) continue;
+          }
           // A styled indicator can wrap the only control and inherit its pointer target.
           if (!role && !element.hasAttribute("tabindex") && !element.innerText.trim()) {
             const controls = element.querySelectorAll("button,input,select,textarea,a[href],[role],[tabindex]");
@@ -199,7 +217,8 @@ export const probes: Probe[] = [
                 target.matches(':disabled,[tabindex^="-"]') ||
                 target.closest('[inert],[aria-disabled="true"],[aria-hidden="true"]') !== null,
             );
-            if (targets.length === 1 && allTargets.length === 1 && !hasDisabledNative && !hasDirectText) continue;
+            // A wrapper that names a sibling cannot also delegate to an unrelated child.
+            if (!owners.length && targets.length === 1 && allTargets.length === 1 && !hasDisabledNative && !hasDirectText) continue;
           }
           // A drop target can delegate browsing to its own keyboard-accessible file picker.
           if (role === "group" && element.querySelector('input[type="file"]:enabled')) {
