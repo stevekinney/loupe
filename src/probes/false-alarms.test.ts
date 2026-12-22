@@ -250,7 +250,7 @@ test("UI-300 measures the outside frame around numbered and floating code", asyn
 
 test("UI-300 finds a shared frame when the copy button names the displayed data", async () => {
   const block = (label: string, edge: string, floating: boolean) =>
-    `<section style="background:#111823;padding:20px"><div style="position:relative;background:#111823;border:1px solid ${edge}"><div style="${floating ? "position:absolute;right:0;top:0" : "display:flex;justify-content:space-between"}">${floating ? "" : "<span>json</span>"}<button aria-label="${label}">Copy</button></div><div style="background:#111823"><div><pre style="background:#111823;margin:0;padding:24px"><code>{"enabled":true}</code></pre></div></div></div></section>`;
+    `<section style="background:#111823;padding:20px"><div style="position:relative;background:#111823;border:1px solid ${edge}"><div style="${floating ? "position:absolute;right:0;top:0" : "display:flex;justify-content:space-between"}">${floating ? "" : "<span>json</span>"}<button aria-label="${label}">Copy</button><span role="tooltip" aria-hidden="true" hidden>${label}</span></div><div style="background:#111823"><div><pre style="background:#111823;margin:0;padding:24px"><code>{"enabled":true}</code></pre></div></div></div></section>`;
   for (const [label, floating] of [["Copy client configuration", true], ["Copy Input JSON Schema", false]] as const) {
     expect((await runProbe(block(label, "white", floating), false, "UI-300")).status).toBe("pass");
     expect((await runProbe(block(label, "#111823", floating), false, "UI-300")).status).toBe("fail");

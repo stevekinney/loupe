@@ -10288,6 +10288,8 @@ var probes4 = [
                   return true;
                 const other = sibling.cloneNode(true);
                 other.querySelector('button, [role="button"]')?.remove();
+                for (const tooltip of other.querySelectorAll('[role="tooltip"][aria-hidden="true"]'))
+                  tooltip.remove();
                 return !other.querySelector('button, [role="button"], a[href], input, select, textarea') && /^\S*$/.test(other.textContent?.trim() ?? "");
               };
               const bar = toolbar && !action || codeCopy(name) || embeddedCopy() || toolbar && /^copy$/i.test(name.trim());

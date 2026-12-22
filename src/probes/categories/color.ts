@@ -560,6 +560,8 @@ export const probes: Probe[] = [
                 // heading with its own navigation belongs to another surface.
                 const other = sibling.cloneNode(true) as Element;
                 other.querySelector('button, [role="button"]')?.remove();
+                for (const tooltip of other.querySelectorAll('[role="tooltip"][aria-hidden="true"]'))
+                  tooltip.remove();
                 return !other.querySelector('button, [role="button"], a[href], input, select, textarea') &&
                   /^\S*$/.test(other.textContent?.trim() ?? "");
               };
