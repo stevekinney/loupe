@@ -1,4 +1,5 @@
 import type { Page } from "playwright";
+import { type OpenCheckWindow, withOpenCheck } from "../open-layers";
 import type { Finding, Probe, ProbeResult } from "../types";
 
 const done = (findings: Finding[]): ProbeResult =>
@@ -34,14 +35,15 @@ export const probes: Probe[] = [
       reason:
         "The specimen dialogs are plain divs with no dialog element, open attribute or dialog/alertdialog role, so role-based selection finds no dialog in either stage.",
     },
-    async run({ scope }) {
-      const result = await scope.evaluate((root) => {
+    async run({ page, scope }) {
+      const result = await withOpenCheck(page, () => scope.evaluate((root) => {
+        const isOpen = (window as OpenCheckWindow).__loupeIsOpen;
         const generic = /^(ok|okay|yes|no|confirm|continue|submit)$/i;
         const dialogs = Array.from(
           root.querySelectorAll(
             'dialog[open], [role="dialog"], [role="alertdialog"]',
           ),
-        ).filter((dialog) => (dialog as HTMLElement).checkVisibility());
+        ).filter((dialog) => isOpen?.(dialog));
         const findings: { message: string; element: string }[] = [];
         for (const dialog of dialogs) {
           for (const button of Array.from(
@@ -69,7 +71,7 @@ export const probes: Probe[] = [
           }
         }
         return { findings, count: dialogs.length };
-      });
+      }));
       if (result.count === 0)
         return { status: "not-applicable", reason: "No dialog in scope" };
       return done(result.findings);

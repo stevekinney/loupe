@@ -2,7 +2,7 @@ import type { Finding, Probe, ProbeResult } from "../types";
 import { rememberScroll, resizeAndFinish } from "../page-state";
 import {
   installOpenCheck,
-  type OpenCheck,
+  type OpenCheckWindow,
   removeOpenCheck,
 } from "../open-layers";
 import {
@@ -239,7 +239,7 @@ function installShortWindow(root: Element): ShortWindow {
     return { name: nameOf(control), top: rect.top, bottom: rect.bottom, cut };
   };
 
-  const isOpen = (window as Window & { __loupeIsOpen?: OpenCheck })
+  const isOpen = (window as OpenCheckWindow)
     .__loupeIsOpen;
   /** The page behind an open modal or a full-screen drawer waits for it to close, so it owes nobody a scroll. */
   const isCovered = (control: Element, box: Element) => {

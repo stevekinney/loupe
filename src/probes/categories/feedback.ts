@@ -1,5 +1,6 @@
 import { inspectEmptyCollections } from "../workspace";
 import type { Page, Route } from "playwright";
+import { isLayerOpen } from "../open-layers";
 import type { Finding, Probe, ProbeResult } from "../types";
 
 function verdict(findings: Finding[]): ProbeResult {
@@ -551,11 +552,18 @@ export const probes: Probe[] = [
           reason: `The delete control could not be activated within 3 seconds (${(error as Error).message.split("\n")[0]}).`,
         };
       }
-      const confirm = page
+      // Only a dialog that is open now asks about this item. The button in a closed one deletes something else.
+      for (const dialog of await page
         .locator("[role=alertdialog], dialog[open]")
-        .getByRole("button", { name: /^(delete|remove|confirm|yes)/i })
-        .first();
-      if (await confirm.isVisible().catch(() => false)) await confirm.click();
+        .all()) {
+        if (!(await isLayerOpen(page, dialog))) continue;
+        const confirm = dialog
+          .getByRole("button", { name: /^(delete|remove|confirm|yes)/i })
+          .first();
+        if (!(await confirm.isVisible().catch(() => false))) continue;
+        await confirm.click();
+        break;
+      }
       const toast = scope
         .locator(
           "[role=status], [aria-live]:not([aria-live=off]), [role=alertdialog], [role=alert]",

@@ -392,15 +392,43 @@ function installOpenCheck() {
     });
     if (!shown(layer) || layer.closest("[inert], [aria-hidden=true]"))
       return false;
+    const page = document.scrollingElement ?? document.documentElement;
+    const isPinned = (element) => {
+      for (let node = element;node; node = node.parentElement)
+        if (getComputedStyle(node).position === "fixed")
+          return true;
+      return false;
+    };
     return [layer, ...layer.querySelectorAll("*")].some((element) => {
       const box = element.getBoundingClientRect();
-      return box.width > 0 && box.height > 0 && box.right > 0 && box.bottom > 0 && box.left < innerWidth && box.top < innerHeight && shown(element);
+      if (box.width === 0 || box.height === 0 || !shown(element))
+        return false;
+      const meets = (left, top, right, bottom) => box.right > left && box.bottom > top && box.left < right && box.top < bottom;
+      if (meets(0, 0, innerWidth, innerHeight))
+        return true;
+      return meets(-page.scrollLeft, -page.scrollTop, page.scrollWidth - page.scrollLeft, page.scrollHeight - page.scrollTop) && !isPinned(element);
     });
   };
   window.__loupeIsOpen = isOpen;
 }
 function removeOpenCheck() {
   delete window.__loupeIsOpen;
+}
+async function withOpenCheck(page, body) {
+  await page.evaluate(installOpenCheck);
+  try {
+    return await body();
+  } finally {
+    await page.evaluate(removeOpenCheck).catch(() => {
+      return;
+    });
+  }
+}
+var countOpen = (page, selector, scope = page.locator("html")) => withOpenCheck(page, () => scope.evaluate((root, layers) => [...root.querySelectorAll(layers)].filter((layer) => window.__loupeIsOpen?.(layer)).length, selector));
+async function isLayerOpen(page, layer) {
+  if ("count" in layer && await layer.count() === 0)
+    return false;
+  return withOpenCheck(page, () => layer.evaluate((element) => window.__loupeIsOpen?.(element) ?? false)).catch(() => false);
 }
 
 // src/probes/disclosures.ts
@@ -1062,12 +1090,7 @@ async function runSteps(page, steps) {
 var captureHeight = 900;
 var sliceOverlap = 100;
 var maximumSlices = 12;
-async function isModalOpen(tab) {
-  return tab.evaluate(() => [...document.querySelectorAll('dialog:modal, [aria-modal="true"]')].some((element) => {
-    const rect = element.getBoundingClientRect();
-    return rect.width > 0 && rect.height > 0 && getComputedStyle(element).visibility !== "hidden";
-  }));
-}
+var isModalOpen = async (tab) => await countOpen(tab, 'dialog:modal, [aria-modal="true"]') > 0;
 function sliceTops(pageHeight) {
   if (pageHeight <= captureHeight)
     return [];
@@ -6302,7 +6325,7 @@ var probes = [
         await tick();
         const minute = Math.round(step * 10 / 6) / 10;
         const dialog = page.locator(dialogSelector).filter({ hasText: sessionText }).first();
-        if (!await dialog.isVisible().catch(() => false)) {
+        if (!await isLayerOpen(page, dialog)) {
           const ended = await sessionEnd();
           if (ended)
             return {
@@ -8333,7 +8356,7 @@ var leaveGuardProbe = {
         return;
       });
     };
-    const visibleDialogs = () => scope.locator('[role="dialog"], [role="alertdialog"]').filter({ visible: true }).count();
+    const visibleDialogs = () => countOpen(page, '[role="dialog"], [role="alertdialog"]', scope);
     page.on("dialog", onDialog);
     try {
       const findings = [];
@@ -8825,14 +8848,16 @@ var lookalikeDisabledProbe = {
       if (!request.url().startsWith("data:"))
         requests.push(request.url());
     };
-    const stateOf = () => scope.evaluate((root) => ({
-      url: location.href,
-      states: Array.from(root.querySelectorAll("[aria-pressed], [aria-checked], [aria-expanded], [aria-selected]")).map((element) => `${element.getAttribute("aria-pressed")}|${element.getAttribute("aria-checked")}|${element.getAttribute("aria-expanded")}|${element.getAttribute("aria-selected")}`),
-      checked: Array.from(root.querySelectorAll("input")).map((input) => `${input.checked}|${input.value}`),
-      dialogs: root.querySelectorAll('[role="dialog"], [role="alertdialog"]').length,
-      lines: (root.innerText ?? "").split(`
+    const stateOf = async () => ({
+      dialogs: await countOpen(page, '[role="dialog"], [role="alertdialog"]', scope),
+      ...await scope.evaluate((root) => ({
+        url: location.href,
+        states: Array.from(root.querySelectorAll("[aria-pressed], [aria-checked], [aria-expanded], [aria-selected]")).map((element) => `${element.getAttribute("aria-pressed")}|${element.getAttribute("aria-checked")}|${element.getAttribute("aria-expanded")}|${element.getAttribute("aria-selected")}`),
+        checked: Array.from(root.querySelectorAll("input")).map((input) => `${input.checked}|${input.value}`),
+        lines: (root.innerText ?? "").split(`
 `).map((line) => line.trim()).filter(Boolean)
-    }));
+      }))
+    });
     const explanation = /\b(disabled|unavailable|not available|required|can.?t|cannot|unable|must|first|need|until|please|add a|enter a|select a|to (publish|save|continue|submit))\b/i;
     page.on("request", onRequest);
     try {
@@ -9802,10 +9827,11 @@ var probes5 = [
       representable: false,
       reason: "The specimen dialogs are plain divs with no dialog element, open attribute or dialog/alertdialog role, so role-based selection finds no dialog in either stage."
     },
-    async run({ scope }) {
-      const result = await scope.evaluate((root) => {
+    async run({ page, scope }) {
+      const result = await withOpenCheck(page, () => scope.evaluate((root) => {
+        const isOpen = window.__loupeIsOpen;
         const generic = /^(ok|okay|yes|no|confirm|continue|submit)$/i;
-        const dialogs = Array.from(root.querySelectorAll('dialog[open], [role="dialog"], [role="alertdialog"]')).filter((dialog) => dialog.checkVisibility());
+        const dialogs = Array.from(root.querySelectorAll('dialog[open], [role="dialog"], [role="alertdialog"]')).filter((dialog) => isOpen?.(dialog));
         const findings = [];
         for (const dialog of dialogs) {
           for (const button of Array.from(dialog.querySelectorAll('button, [role="button"], input[type=submit], input[type=button]'))) {
@@ -9819,7 +9845,7 @@ var probes5 = [
           }
         }
         return { findings, count: dialogs.length };
-      });
+      }));
       if (result.count === 0)
         return { status: "not-applicable", reason: "No dialog in scope" };
       return done(result.findings);
@@ -13741,9 +13767,15 @@ var probes9 = [
 `)[0]}).`
         };
       }
-      const confirm = page.locator("[role=alertdialog], dialog[open]").getByRole("button", { name: /^(delete|remove|confirm|yes)/i }).first();
-      if (await confirm.isVisible().catch(() => false))
+      for (const dialog of await page.locator("[role=alertdialog], dialog[open]").all()) {
+        if (!await isLayerOpen(page, dialog))
+          continue;
+        const confirm = dialog.getByRole("button", { name: /^(delete|remove|confirm|yes)/i }).first();
+        if (!await confirm.isVisible().catch(() => false))
+          continue;
         await confirm.click();
+        break;
+      }
       const toast = scope.locator("[role=status], [aria-live]:not([aria-live=off]), [role=alertdialog], [role=alert]").filter({ hasText: /undo/i });
       let appeared = false;
       for (let attempt = 0;attempt < 10 && !appeared; attempt += 1) {
@@ -17172,7 +17204,8 @@ var probes14 = [
     tier: "behavior",
     calibration: { representable: true },
     async run({ page, scope }) {
-      const out = await scope.evaluate(async (root) => {
+      const out = await withOpenCheck(page, () => scope.evaluate(async (root) => {
+        const isOpen = window.__loupeIsOpen;
         const findings = [];
         const settle = () => new Promise((resolve) => setTimeout(resolve, 150));
         const opened = [];
@@ -17189,7 +17222,7 @@ var probes14 = [
         }) ?? true;
         const menus = new Set;
         for (const menu of root.querySelectorAll("[role=menu], [role=listbox], [popover]")) {
-          if (visible(menu))
+          if (isOpen?.(menu))
             menus.add(menu);
         }
         for (const element of root.querySelectorAll("*")) {
@@ -17246,7 +17279,7 @@ var probes14 = [
             trigger.click();
         }
         return { findings, seen };
-      });
+      }));
       await page.keyboard.press("Escape");
       return verdict8(out.findings, out.seen, "open menu or dropdown");
     }
@@ -18508,16 +18541,17 @@ function tagModals(root, options) {
     return hasCoveringAncestor(element);
   };
   const selector = 'dialog[open], [role="dialog"], [role="alertdialog"], [aria-modal="true"]';
+  const isOpen = window.__loupeIsOpen;
   const candidates = [
     ...root.matches(selector) ? [root] : [],
     ...root.querySelectorAll(selector)
-  ].filter(isVisible);
+  ].filter((element) => isOpen?.(element));
   const tagged = candidates.filter((element) => !options.modalOnly || isModal(element));
   if (tagged.length === 0) {
     for (const element of root.querySelectorAll("*")) {
       if (!isVisible(element) || !coversContainer(element))
         continue;
-      if (!isDimmed(element))
+      if (!isDimmed(element) || !isOpen?.(element))
         continue;
       const hasSurface = (child) => {
         const style = getComputedStyle(child);
@@ -18610,7 +18644,7 @@ function tagToasts(root) {
   return toasts.size;
 }
 async function withModals(scope, modalOnly, body) {
-  const count = await scope.evaluate(tagModals, { modalOnly });
+  const count = await withOpenCheck(scope.page(), () => scope.evaluate(tagModals, { modalOnly }));
   if (count === 0) {
     return {
       status: "not-applicable",
@@ -18803,7 +18837,7 @@ var probeList2 = [
         await settle6(page, 400);
         for (let index = 0;index < count; index++) {
           const dialog = modals.nth(index);
-          if (await dialog.isVisible().catch(() => false)) {
+          if (await isLayerOpen(page, dialog)) {
             findings.push({
               message: "dialog is still visible after pressing Escape",
               element: await describeLocator(modals, index).catch(() => "dialog")
@@ -18862,13 +18896,7 @@ var probeList2 = [
           await settle6(page, 300);
           return true;
         };
-        const visibleDialogCount = () => page.evaluate(() => [
-          ...document.querySelectorAll('dialog[open], [role="dialog"], [role="alertdialog"]')
-        ].filter((element) => {
-          const box = element.getBoundingClientRect();
-          const style = getComputedStyle(element);
-          return box.width > 0 && box.height > 0 && style.visibility !== "hidden" && style.display !== "none";
-        }).length);
+        const visibleDialogCount = () => countOpen(page, 'dialog[open], [role="dialog"], [role="alertdialog"]');
         const dialogsBefore = await visibleDialogCount();
         if (!await clickOutside()) {
           return {
@@ -18877,7 +18905,7 @@ var probeList2 = [
           };
         }
         const findings = [];
-        const stillOpen = await dialog.isVisible().catch(() => false);
+        const stillOpen = await isLayerOpen(page, dialog);
         if (stillOpen && await visibleDialogCount() > dialogsBefore) {
           const kept = await read();
           if (kept !== typed) {
@@ -18907,7 +18935,7 @@ var probeList2 = [
             element.textContent = "";
         });
         await clickOutside();
-        if (await dialog.isVisible().catch(() => false)) {
+        if (await isLayerOpen(page, dialog)) {
           findings.push({
             message: "dialog stayed open after a backdrop click on an empty form (limit: closes)"
           });
@@ -18969,7 +18997,8 @@ var probeList2 = [
           reason: "The page has no emulated viewport size to restore."
         };
       }
-      const count = await scope.evaluate(tagModals, { modalOnly: false });
+      const tag = () => withOpenCheck(page, () => scope.evaluate(tagModals, { modalOnly: false }));
+      const count = await tag();
       if (count === 0) {
         return { status: "not-applicable", reason: "No open dialog in scope." };
       }
@@ -18981,7 +19010,7 @@ var probeList2 = [
         ]) {
           await page.setViewportSize(size);
           await settle6(page, 200);
-          await scope.evaluate(tagModals, { modalOnly: false });
+          await tag();
           const issues = await scope.evaluate((root, viewport) => {
             const out = [];
             const scrollsWithin = (element, dialog) => {
@@ -19835,16 +19864,10 @@ var probes17 = [
       reason: "The specimen stacks two plain divs styled as dialogs with no dialog element, role or aria-modal, and nothing to click; the check counts open modals after driving the page's own triggers."
     },
     async run({ page, scope }) {
-      const countModals = () => page.evaluate(() => {
-        const shown = (el) => {
-          const style = getComputedStyle(el);
-          const rect = el.getBoundingClientRect();
-          return style.display !== "none" && style.visibility !== "hidden" && rect.width > 0 && rect.height > 0 && rect.right > 0 && rect.bottom > 0 && rect.left < innerWidth && rect.top < innerHeight && !el.closest("[inert], [aria-hidden=true]");
-        };
-        return [
-          ...document.querySelectorAll("dialog:modal, [role=dialog][aria-modal=true], [role=alertdialog]")
-        ].filter(shown).length;
-      });
+      const countModals = async () => {
+        await nextFrame2(page);
+        return countOpen(page, "dialog:modal, [role=dialog][aria-modal=true], [role=alertdialog]");
+      };
       const triggerSelector = '[aria-haspopup="dialog"], [aria-controls], [commandfor], [data-bs-toggle="modal"], [data-toggle="modal"]';
       const triggers = scope.locator(triggerSelector);
       const total = Math.min(await triggers.count(), 60);
@@ -22348,11 +22371,12 @@ var probes19 = [
           reason: "The page clock could not be installed."
         };
       }
-      const findings = await scope.evaluate((root, isPage) => {
+      const findings = await withOpenCheck(page, () => scope.evaluate((root, isPage) => {
+        const isOpen = window.__loupeIsOpen;
         const found = [];
         const dialogs = root.querySelectorAll("dialog[open], [role=dialog], [role=alertdialog], [aria-modal=true]");
         for (const dialog of dialogs) {
-          if (!dialog.checkVisibility())
+          if (!isOpen?.(dialog))
             continue;
           found.push({
             message: "a dialog is visible within 10 seconds of arrival, before any interaction",
@@ -22376,7 +22400,7 @@ var probes19 = [
           }
         }
         return found;
-      }, mode === "page");
+      }, mode === "page"));
       return verdict12(findings);
     }
   },
@@ -23331,7 +23355,8 @@ var probes20 = [
         }
         await fresh.clock.fastForward(30000);
         await settle7(fresh);
-        const matches = await fresh.evaluate(() => {
+        const matches = await withOpenCheck(fresh, () => fresh.evaluate(() => {
+          const isOpen = window.__loupeIsOpen;
           const added = window.__loupePrompts ?? [];
           const ask = /enjoying|rate (us|the app|your)|how (are we|was)|\bnps\b|recommend/i;
           const askOrFeedback = /enjoying|rate (us|the app|your)|how (are we|was)|feedback|\bnps\b|recommend/i;
@@ -23344,6 +23369,8 @@ var probes20 = [
             if (style.display === "none" || style.visibility === "hidden" || box.width === 0 || box.height === 0)
               continue;
             const dialog = element.closest('[role="dialog"], [role="alertdialog"], dialog[open]');
+            if (dialog && !isOpen?.(dialog))
+              continue;
             let floating = false;
             for (let current = element;current && current !== document.body; current = current.parentElement) {
               if (["fixed", "sticky"].includes(getComputedStyle(current).position))
@@ -23354,7 +23381,7 @@ var probes20 = [
               seen.push(text.trim().replace(/\s+/g, " ").slice(0, 60));
           }
           return seen;
-        });
+        }));
         return result2(matches.length > 0 ? [
           {
             message: `${matches.length} survey or rating prompt(s) added during the flow (limit 0): "${matches[0]}"`,

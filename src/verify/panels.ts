@@ -1,5 +1,5 @@
 import type { ElementHandle, Locator, Page } from "playwright";
-import { installOpenCheck, type OpenCheck, removeOpenCheck } from "../probes/open-layers";
+import { installOpenCheck, type OpenCheckWindow, removeOpenCheck } from "../probes/open-layers";
 import { notDisclosures, outsideContent, pressToggle, refusalOf } from "../probes/disclosures";
 import type { StepOutcome } from "./steps";
 
@@ -14,7 +14,7 @@ export async function closedPanels(root: Locator): Promise<Panel[]> {
   const page = root.page();
   await page.evaluate(installOpenCheck);
   return root.locator(triggers).evaluateAll((elements, { excluded, notDisclosures }) => {
-    const isOpen = (window as Window & { __loupeIsOpen?: OpenCheck }).__loupeIsOpen;
+    const isOpen = (window as OpenCheckWindow).__loupeIsOpen;
     const modal = document.querySelector("dialog:modal") ??
       [...document.querySelectorAll('[aria-modal="true"]')].find((layer) => isOpen?.(layer));
     return elements.flatMap<Panel>((element, index) => {

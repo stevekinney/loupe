@@ -1,4 +1,10 @@
 import type { Locator, Page } from "playwright";
+import {
+  countOpen,
+  isLayerOpen,
+  type OpenCheckWindow,
+  withOpenCheck,
+} from "../open-layers";
 import type { Finding, Probe, ProbeResult } from "../types";
 
 /*
@@ -80,17 +86,18 @@ function tagModals(root: Element, options: { modalOnly: boolean }): number {
 
   const selector =
     'dialog[open], [role="dialog"], [role="alertdialog"], [aria-modal="true"]';
+  const isOpen = (window as OpenCheckWindow).__loupeIsOpen;
   const candidates = [
     ...(root.matches(selector) ? [root] : []),
     ...root.querySelectorAll(selector),
-  ].filter(isVisible);
+  ].filter((element) => isOpen?.(element));
   const tagged = candidates.filter(
     (element) => !options.modalOnly || isModal(element),
   );
   if (tagged.length === 0) {
     for (const element of root.querySelectorAll("*")) {
       if (!isVisible(element) || !coversContainer(element)) continue;
-      if (!isDimmed(element)) continue;
+      if (!isDimmed(element) || !isOpen?.(element)) continue;
       // The dialog is the overlay's child that looks like a surface: an opaque background, a shadow or a border.
       // It may be taller than the overlay, which is the very defect UI-105 looks for, so size cannot be the test.
       const hasSurface = (child: Element) => {
@@ -278,7 +285,9 @@ async function withModals(
   modalOnly: boolean,
   body: (modals: Locator) => Promise<ProbeResult>,
 ): Promise<ProbeResult> {
-  const count = await scope.evaluate(tagModals, { modalOnly });
+  const count = await withOpenCheck(scope.page(), () =>
+    scope.evaluate(tagModals, { modalOnly }),
+  );
   if (count === 0) {
     return {
       status: "not-applicable",
@@ -533,7 +542,7 @@ const probeList: Probe[] = [
         await settle(page, 400);
         for (let index = 0; index < count; index++) {
           const dialog = modals.nth(index);
-          if (await dialog.isVisible().catch(() => false)) {
+          if (await isLayerOpen(page, dialog)) {
             findings.push({
               message: "dialog is still visible after pressing Escape",
               element: await describeLocator(modals, index).catch(
@@ -610,22 +619,9 @@ const probeList: Probe[] = [
           return true;
         };
         const visibleDialogCount = () =>
-          page.evaluate(
-            () =>
-              [
-                ...document.querySelectorAll(
-                  'dialog[open], [role="dialog"], [role="alertdialog"]',
-                ),
-              ].filter((element) => {
-                const box = element.getBoundingClientRect();
-                const style = getComputedStyle(element);
-                return (
-                  box.width > 0 &&
-                  box.height > 0 &&
-                  style.visibility !== "hidden" &&
-                  style.display !== "none"
-                );
-              }).length,
+          countOpen(
+            page,
+            'dialog[open], [role="dialog"], [role="alertdialog"]',
           );
         const dialogsBefore = await visibleDialogCount();
         if (!(await clickOutside())) {
@@ -635,7 +631,7 @@ const probeList: Probe[] = [
           };
         }
         const findings: Finding[] = [];
-        const stillOpen = await dialog.isVisible().catch(() => false);
+        const stillOpen = await isLayerOpen(page, dialog);
         if (stillOpen && (await visibleDialogCount()) > dialogsBefore) {
           // The page asked for confirmation instead of discarding the draft, which the rule allows. The
           // empty-form half cannot be checked cleanly with that prompt in the way.
@@ -669,7 +665,7 @@ const probeList: Probe[] = [
           } else element.textContent = "";
         });
         await clickOutside();
-        if (await dialog.isVisible().catch(() => false)) {
+        if (await isLayerOpen(page, dialog)) {
           findings.push({
             message:
               "dialog stayed open after a backdrop click on an empty form (limit: closes)",
@@ -743,7 +739,11 @@ const probeList: Probe[] = [
           reason: "The page has no emulated viewport size to restore.",
         };
       }
-      const count = await scope.evaluate(tagModals, { modalOnly: false });
+      const tag = () =>
+        withOpenCheck(page, () =>
+          scope.evaluate(tagModals, { modalOnly: false }),
+        );
+      const count = await tag();
       if (count === 0) {
         return { status: "not-applicable", reason: "No open dialog in scope." };
       }
@@ -755,7 +755,7 @@ const probeList: Probe[] = [
         ]) {
           await page.setViewportSize(size);
           await settle(page, 200);
-          await scope.evaluate(tagModals, { modalOnly: false });
+          await tag();
           const issues = await scope.evaluate((root, viewport) => {
             const out: string[] = [];
             // Reachable by scrolling: the element sits in a scrollable box inside the dialog, or the dialog itself

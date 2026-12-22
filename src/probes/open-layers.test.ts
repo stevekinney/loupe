@@ -1,0 +1,148 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { type Browser, chromium } from "playwright";
+import { selectProbes } from "../cli/run-probes";
+import { captureCell, isModalOpen } from "../verify/capture-cell";
+
+let browser: Browser;
+beforeAll(async () => {
+  browser = await chromium.launch();
+});
+afterAll(async () => {
+  await browser.close();
+});
+
+/** Ways a closed drawer stays in the page, and ways an open one is built. */
+const closed = {
+  invisible: "visibility:hidden;position:fixed;inset:0",
+  "faded out": "opacity:0;pointer-events:none;position:fixed;inset:0",
+  "off the left": "position:fixed;inset:0;transform:translateX(-100%)",
+  "off the bottom": "position:fixed;inset:0;transform:translateY(100%)",
+};
+const open = {
+  "over the page": "position:fixed;inset:0;background:white",
+  "at one side": "position:fixed;inset:0 auto 0 0;width:200px;background:white",
+  "further down the page": "margin-top:2000px",
+};
+const drawer = (style: string, content = "Menu", attributes = "") =>
+  `<div role="dialog" aria-modal="true" aria-label="Menu" ${attributes} style="${style}">${content}</div>`;
+
+/** Runs one rule on a page with an address, so it can reload, and returns what the rule and the page say. */
+async function run(id: string, html: string) {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  try {
+    await page.route("http://pages.test/**", (route) =>
+      route.fulfill({
+        contentType: "text/html",
+        body: `<!doctype html><html lang="en"><title>Page</title><script>window.presses = []; addEventListener("click", (event) => presses.push(event.target.closest("button")?.textContent), true)</script><body>${html}</body></html>`,
+      }),
+    );
+    await page.goto("http://pages.test/");
+    const result = await selectProbes(id)[0]!.run({ page, scope: page.locator("body"), mode: "page" });
+    return { ...result, presses: await page.evaluate(() => (window as unknown as { presses?: string[] }).presses ?? []) };
+  } finally {
+    await page.close();
+  }
+}
+
+describe("a capture", () => {
+  const capture = async (style: string) => {
+    const folder = mkdtempSync(join(tmpdir(), "loupe-open-"));
+    try {
+      mkdirSync(join(folder, "captures"));
+      mkdirSync(join(folder, "boxes"));
+      const html = `<!doctype html><body style="margin:0"><div style="height:3000px">Orders</div>${drawer(style)}`;
+      const cell = await captureCell(browser, folder, { name: "orders", url: "data:text/html," + encodeURIComponent(html) }, 375, "light");
+      return { viewportOnly: cell.viewportOnly ?? false, sliced: (cell.slices ?? []).length > 1 };
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  };
+  for (const [state, style] of Object.entries(closed))
+    test(`takes the full page behind a drawer that is ${state}`, async () => {
+      expect(await capture(style)).toEqual({ viewportOnly: false, sliced: true });
+    });
+  for (const state of ["over the page", "at one side"] as const)
+    test(`keeps to the window when a drawer is open ${state}`, async () => {
+      expect(await capture(open[state])).toEqual({ viewportOnly: true, sliced: false });
+    });
+});
+
+test("a layer counts as open when it can be seen, wherever it is on the page", async () => {
+  const page = await browser.newPage();
+  const states = async (styles: Record<string, string>) => {
+    const found: Record<string, boolean> = {};
+    for (const [state, style] of Object.entries(styles)) {
+      await page.setContent(`<p>Orders</p>${drawer(style)}`);
+      found[state] = await isModalOpen(page);
+    }
+    return found;
+  };
+  const all = (styles: Record<string, string>, value: boolean) =>
+    Object.fromEntries(Object.keys(styles).map((state) => [state, value]));
+  try {
+    expect(await states(closed)).toEqual(all(closed, false));
+    expect(await states(open)).toEqual(all(open, true));
+    await page.setContent(drawer("", `<div style="${open["at one side"]}">Menu</div>`));
+    expect(await isModalOpen(page)).toBe(true);
+    await page.setContent(drawer(open["over the page"], "Menu", "inert"));
+    expect(await isModalOpen(page)).toBe(false);
+  } finally {
+    await page.close();
+  }
+});
+
+// Each of these rules looks for an open dialog. A closed one gave it a false alarm, or hid a real defect.
+describe("a dialog that is closed but still in the page", () => {
+  const away = closed["off the left"];
+  const faded = closed["faded out"];
+
+  test("is not a dialog on screen to UI-051, UI-096 and UI-105", async () => {
+    const buttons = "<h2>Delete plan?</h2><button>OK</button><button>Cancel</button>";
+    expect((await run("UI-051", drawer(open["over the page"], buttons))).status).toBe("fail");
+    expect((await run("UI-051", drawer(away, buttons))).status).toBe("not-applicable");
+    expect((await run("UI-096", drawer(open["over the page"]))).status).toBe("fail");
+    expect((await run("UI-096", `<main>Orders</main>${drawer(away)}`)).status).toBe("pass");
+    expect((await run("UI-105", drawer("opacity:0;position:fixed;top:0;height:2000px;width:300px"))).status).toBe("not-applicable");
+  });
+
+  test("is not one of two open dialogs to UI-075", async () => {
+    const buttons = `<button aria-haspopup="dialog" onclick="document.getElementById('one').style.cssText = 'position:fixed;top:0'">Edit</button>`;
+    const dialogs = `<div id="one" role="alertdialog" style="${faded}">One</div><div role="alertdialog" style="${faded}">Two</div>`;
+    expect((await run("UI-075", buttons + dialogs)).status).toBe("pass");
+  });
+
+  test("has closed on Escape, for UI-102", async () => {
+    const slides = `${drawer(open["over the page"], '<button style="height:32px">Close menu</button>', 'id="menu"')}<script>addEventListener("keydown", (event) => { if (event.key === "Escape") document.getElementById("menu").style.transform = "translateX(-100%)" })</script>`;
+    expect(await run("UI-102", slides)).toMatchObject({ status: "pass" });
+  });
+
+  test("has not warned that the session ends, for UI-119", async () => {
+    const session = `<textarea>Note</textarea>${drawer(faded, "Your session is about to expire <button>Stay signed in</button>")}<script>setTimeout(() => { document.querySelector("textarea").value = "" }, 60000)</script>`;
+    expect(await run("UI-119", session)).toMatchObject({
+      status: "fail",
+      findings: [{ message: expect.stringContaining("with no dialog warning") }],
+    });
+  });
+
+  test("counts as asking once it opens, for UI-192 and UI-196", async () => {
+    const show = "document.getElementById('ask').style.cssText = 'position:fixed;top:0'";
+    const ask = `<div id="ask" role="dialog" style="${faded}">Are you sure?</div>`;
+    expect((await run("UI-196", `<button aria-disabled="true" style="cursor:not-allowed" onclick="${show}">Publish</button>${ask}`)).status).toBe("fail");
+    const { status: _, presses: __, ...leaving } = await run("UI-192", `<textarea>Note</textarea><button onclick="${show}">Back</button>${ask}`);
+    expect(JSON.stringify(leaving)).not.toContain("A leave control showed no confirmation");
+  });
+
+  test("gets no press on its Delete button from UI-065", async () => {
+    const row = `<ul><li><span>Q3 plan</span> <button onclick="this.closest('li').remove()">Remove</button></li></ul>`;
+    const { presses } = await run("UI-065", `${row}<div role="alertdialog" style="opacity:0;position:fixed;top:300px;left:0">Delete workspace? <button>Delete</button></div>`);
+    expect(presses).toEqual(["Remove"]);
+  });
+
+  test("is not a menu under something else to UI-224", async () => {
+    const menu = `<div role="menu" style="opacity:0;pointer-events:none;position:absolute;top:0;left:0"><button role="menuitem">Rename</button></div>`;
+    expect((await run("UI-224", menu + `<main style="height:300px">Orders</main>`)).status).toBe("not-applicable");
+  });
+});

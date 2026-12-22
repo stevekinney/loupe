@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { Browser, Page } from "playwright";
 import { collectBoxes } from "./boxes";
 import { waitForExpectedState, waitForQuietDom } from "./page-ready";
+import { countOpen } from "../probes/open-layers";
 import { expandPanels, openablePanels, type Panel } from "./panels";
 import { cellId, type Cell, type Column, type Slice, type Theme } from "./record";
 import { type Step, runSteps } from "./steps";
@@ -16,17 +17,11 @@ export const sliceOverlap = 100;
 export const maximumSlices = 12;
 
 /**
- * True when a modal covers the viewport: a native dialog opened with showModal(), or a visible aria-modal element.
+ * True when a modal is open: a native dialog opened with showModal(), or an aria-modal element that can be seen.
  * A dialog opened with show() or the open attribute is not modal, and the page around it is still in use.
  */
-export async function isModalOpen(tab: Page): Promise<boolean> {
-  return tab.evaluate(() =>
-    [...document.querySelectorAll('dialog:modal, [aria-modal="true"]')].some((element) => {
-      const rect = element.getBoundingClientRect();
-      return rect.width > 0 && rect.height > 0 && getComputedStyle(element).visibility !== "hidden";
-    }),
-  );
-}
+export const isModalOpen = async (tab: Page): Promise<boolean> =>
+  (await countOpen(tab, 'dialog:modal, [aria-modal="true"]')) > 0;
 
 /**
  * Where to cut a page into viewport-height slices. A model reading a tall full-page image sees it scaled down

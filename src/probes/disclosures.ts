@@ -6,7 +6,7 @@
 import type { ElementHandle, JSHandle, Page } from "playwright";
 import {
   installOpenCheck,
-  type OpenCheck,
+  type OpenCheckWindow,
   removeOpenCheck,
 } from "./open-layers";
 
@@ -71,7 +71,7 @@ function installGuard(
     outsideContent: string;
   },
 ): Guard {
-  const isOpen = (window as Window & { __loupeIsOpen?: OpenCheck })
+  const isOpen = (window as OpenCheckWindow)
     .__loupeIsOpen;
   const command = new RegExp(config.command, "i");
   const question = new RegExp(config.question, "i");

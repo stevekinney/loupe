@@ -1,4 +1,5 @@
 import type { Locator, Page } from "playwright";
+import { type OpenCheckWindow, withOpenCheck } from "../open-layers";
 import type { Finding, Probe, ProbeResult } from "../types";
 
 const result = (findings: Finding[]): ProbeResult =>
@@ -952,7 +953,8 @@ export const probes: Probe[] = [
         }
         await fresh.clock.fastForward(30000);
         await settle(fresh);
-        const matches = await fresh.evaluate(() => {
+        const matches = await withOpenCheck(fresh, () => fresh.evaluate(() => {
+          const isOpen = (window as OpenCheckWindow).__loupeIsOpen;
           const added =
             (window as unknown as { __loupePrompts?: Element[] })
               .__loupePrompts ?? [];
@@ -975,6 +977,7 @@ export const probes: Probe[] = [
             const dialog = element.closest(
               '[role="dialog"], [role="alertdialog"], dialog[open]',
             );
+            if (dialog && !isOpen?.(dialog)) continue;
             let floating = false;
             for (
               let current: Element | null = element;
@@ -996,7 +999,7 @@ export const probes: Probe[] = [
               seen.push(text.trim().replace(/\s+/g, " ").slice(0, 60));
           }
           return seen;
-        });
+        }));
         return result(
           matches.length > 0
             ? [

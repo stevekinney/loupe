@@ -6,6 +6,7 @@ import type {
   Request,
   Route,
 } from "playwright";
+import { countOpen } from "../open-layers";
 import type { Finding, Probe, ProbeResult } from "../types";
 
 /**
@@ -626,10 +627,7 @@ const leaveGuardProbe: Probe = {
       void dialog.dismiss().catch(() => undefined);
     };
     const visibleDialogs = () =>
-      scope
-        .locator('[role="dialog"], [role="alertdialog"]')
-        .filter({ visible: true })
-        .count();
+      countOpen(page, '[role="dialog"], [role="alertdialog"]', scope);
     page.on("dialog", onDialog);
     try {
       const findings: Finding[] = [];
@@ -1292,8 +1290,13 @@ const lookalikeDisabledProbe: Probe = {
       if (!request.url().startsWith("data:")) requests.push(request.url());
     };
     // Everything a click could change besides text: toggled states and open dialogs.
-    const stateOf = () =>
-      scope.evaluate((root) => ({
+    const stateOf = async () => ({
+      dialogs: await countOpen(
+        page,
+        '[role="dialog"], [role="alertdialog"]',
+        scope,
+      ),
+      ...(await scope.evaluate((root) => ({
         url: location.href,
         states: Array.from(
           root.querySelectorAll(
@@ -1306,13 +1309,12 @@ const lookalikeDisabledProbe: Probe = {
         checked: Array.from(
           root.querySelectorAll<HTMLInputElement>("input"),
         ).map((input) => `${input.checked}|${input.value}`),
-        dialogs: root.querySelectorAll('[role="dialog"], [role="alertdialog"]')
-          .length,
         lines: ((root as HTMLElement).innerText ?? "")
           .split("\n")
           .map((line) => line.trim())
           .filter(Boolean),
-      }));
+      }))),
+    });
     // Text that explains why the control is unavailable is the allowed response to activation.
     const explanation =
       /\b(disabled|unavailable|not available|required|can.?t|cannot|unable|must|first|need|until|please|add a|enter a|select a|to (publish|save|continue|submit))\b/i;

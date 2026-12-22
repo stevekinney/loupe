@@ -7,8 +7,9 @@ import {
 } from "../pager";
 import {
   installOpenCheck,
-  type OpenCheck,
+  type OpenCheckWindow,
   removeOpenCheck,
+  withOpenCheck,
 } from "../open-layers";
 import type { Finding, Probe, ProbeResult } from "../types";
 
@@ -139,8 +140,7 @@ function checkHiddenOffsets(root: Element): { findings: Raw[]; seen: number } {
   const propagated = viewportStyle !== htmlStyle;
   // An open modal stops what is behind it from scrolling, and gives the scroll back when it closes. A page also locks
   // its own scroll under an open menu or drawer, which a script can mark in fewer ways.
-  const isOpen = (window as Window & { __loupeIsOpen?: OpenCheck })
-    .__loupeIsOpen;
+  const isOpen = (window as OpenCheckWindow).__loupeIsOpen;
   const modals = [
     ...document.querySelectorAll("dialog:modal, [aria-modal=true]"),
   ].filter((layer) => isOpen?.(layer));
@@ -322,7 +322,8 @@ export const probes: Probe[] = [
     tier: "behavior",
     calibration: { representable: true },
     async run({ page, scope }) {
-      const out = await scope.evaluate(async (root) => {
+      const out = await withOpenCheck(page, () => scope.evaluate(async (root) => {
+        const isOpen = (window as OpenCheckWindow).__loupeIsOpen;
         const findings: { message: string; element: string }[] = [];
         const settle = () =>
           new Promise<void>((resolve) => setTimeout(resolve, 150));
@@ -344,7 +345,7 @@ export const probes: Probe[] = [
         for (const menu of root.querySelectorAll<HTMLElement>(
           "[role=menu], [role=listbox], [popover]",
         )) {
-          if (visible(menu)) menus.add(menu);
+          if (isOpen?.(menu)) menus.add(menu);
         }
         // A menu with no ARIA: a floating, positioned list of two or more sibling items.
         for (const element of root.querySelectorAll<HTMLElement>("*")) {
@@ -421,7 +422,7 @@ export const probes: Probe[] = [
           if (trigger.getAttribute("aria-expanded") === "true") trigger.click();
         }
         return { findings, seen };
-      });
+      }));
       await page.keyboard.press("Escape");
       return verdict(out.findings, out.seen, "open menu or dropdown");
     },

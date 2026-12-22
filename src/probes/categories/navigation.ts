@@ -1,6 +1,7 @@
 import { navigationMoved, observeControls } from "../observations";
 import { checkCollectionWidth, checkDestinations } from "../workspace";
 import type { Locator, Page } from "playwright";
+import { countOpen } from "../open-layers";
 import type { Finding, Probe, ProbeResult } from "../types";
 
 /**
@@ -605,29 +606,14 @@ export const probes: Probe[] = [
         "The specimen stacks two plain divs styled as dialogs with no dialog element, role or aria-modal, and nothing to click; the check counts open modals after driving the page's own triggers.",
     },
     async run({ page, scope }) {
-      const countModals = (): Promise<number> =>
-        page.evaluate(() => {
-          const shown = (el: Element) => {
-            const style = getComputedStyle(el);
-            const rect = el.getBoundingClientRect();
-            return (
-              style.display !== "none" &&
-              style.visibility !== "hidden" &&
-              rect.width > 0 &&
-              rect.height > 0 &&
-              rect.right > 0 &&
-              rect.bottom > 0 &&
-              rect.left < innerWidth &&
-              rect.top < innerHeight &&
-              !el.closest("[inert], [aria-hidden=true]")
-            );
-          };
-          return [
-            ...document.querySelectorAll(
-              "dialog:modal, [role=dialog][aria-modal=true], [role=alertdialog]",
-            ),
-          ].filter(shown).length;
-        });
+      const countModals = async (): Promise<number> => {
+        // A dialog that fades or slides in is not on screen until the frame after the press.
+        await nextFrame(page);
+        return countOpen(
+          page,
+          "dialog:modal, [role=dialog][aria-modal=true], [role=alertdialog]",
+        );
+      };
       const triggerSelector =
         '[aria-haspopup="dialog"], [aria-controls], [commandfor], [data-bs-toggle="modal"], [data-toggle="modal"]';
       const triggers = scope.locator(triggerSelector);
