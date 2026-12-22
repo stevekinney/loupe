@@ -5161,7 +5161,9 @@ var probes2 = [
           return { left: box.left + left, right: box.right - right };
         };
         const divider = (element) => rule(element, "::after") ?? rule(element);
-        for (const current of root.querySelectorAll(currentSelector)) {
+        for (const current of [root, ...root.querySelectorAll(currentSelector)]) {
+          if (current === root && !root.matches(currentSelector))
+            continue;
           const row = current.closest('li,[role="listitem"]');
           const list = row?.parentElement;
           if (!row || !list || !visible(current))
@@ -8174,18 +8176,18 @@ var probes4 = [
           const inset = (value) => parseFloat(value) || 0;
           return box.height <= inside.height + inset(style.paddingTop) + inset(style.paddingBottom) + inset(style.borderTopWidth) + inset(style.borderBottomWidth) + 2 && box.width <= inside.width + inset(style.paddingLeft) + inset(style.paddingRight) + inset(style.borderLeftWidth) + inset(style.borderRightWidth) + 2;
         };
-        for (const pre of root.querySelectorAll("pre")) {
+        for (const pre of root.matches("pre") ? [root] : root.querySelectorAll("pre")) {
           if (!pre.checkVisibility({ visibilityProperty: true }) || !pre.textContent?.trim())
             continue;
           let panel = pre;
-          while (panel.parentElement && root.contains(panel.parentElement) && color(getComputedStyle(panel).backgroundColor)[3] === 0 && !hasEdge(panel) && owns(panel.parentElement, panel, pre))
+          while (panel.parentElement && panel.parentElement !== document.body && color(getComputedStyle(panel).backgroundColor)[3] === 0 && !hasEdge(panel) && owns(panel.parentElement, panel, pre))
             panel = panel.parentElement;
-          if (!panel.parentElement || panel === root)
+          if (!panel.parentElement)
             continue;
           if (color(getComputedStyle(panel).backgroundColor)[3] === 0 && !hasEdge(panel))
             continue;
           const initial = getComputedStyle(panel).backgroundColor;
-          for (let ancestor = panel.parentElement;ancestor && ancestor !== root; ancestor = ancestor.parentElement) {
+          for (let ancestor = panel.parentElement;ancestor && ancestor !== document.body; ancestor = ancestor.parentElement) {
             if (hasEdge(panel))
               break;
             if (!owns(ancestor, panel, pre))

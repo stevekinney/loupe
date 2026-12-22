@@ -348,14 +348,15 @@ export const probes: Probe[] = [
           return box.height <= inside.height + inset(style.paddingTop) + inset(style.paddingBottom) + inset(style.borderTopWidth) + inset(style.borderBottomWidth) + 2 &&
             box.width <= inside.width + inset(style.paddingLeft) + inset(style.paddingRight) + inset(style.borderLeftWidth) + inset(style.borderRightWidth) + 2;
         };
-        for (const pre of root.querySelectorAll("pre")) {
+        // Scope selects the code. Its painted frame and backdrop can be outside it.
+        for (const pre of root.matches("pre") ? [root] : root.querySelectorAll("pre")) {
           if (!pre.checkVisibility({ visibilityProperty: true }) || !pre.textContent?.trim()) continue;
           let panel: Element = pre;
-          while (panel.parentElement && root.contains(panel.parentElement) && color(getComputedStyle(panel).backgroundColor)[3] === 0 && !hasEdge(panel) && owns(panel.parentElement, panel, pre)) panel = panel.parentElement;
-          if (!panel.parentElement || panel === root) continue;
+          while (panel.parentElement && panel.parentElement !== document.body && color(getComputedStyle(panel).backgroundColor)[3] === 0 && !hasEdge(panel) && owns(panel.parentElement, panel, pre)) panel = panel.parentElement;
+          if (!panel.parentElement) continue;
           if (color(getComputedStyle(panel).backgroundColor)[3] === 0 && !hasEdge(panel)) continue;
           const initial = getComputedStyle(panel).backgroundColor;
-          for (let ancestor: Element | null = panel.parentElement; ancestor && ancestor !== root; ancestor = ancestor.parentElement) {
+          for (let ancestor: Element | null = panel.parentElement; ancestor && ancestor !== document.body; ancestor = ancestor.parentElement) {
             if (hasEdge(panel)) break;
             if (!owns(ancestor, panel, pre)) break;
             const fill = color(getComputedStyle(ancestor).backgroundColor);

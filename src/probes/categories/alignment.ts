@@ -75,7 +75,8 @@ export const probes: Probe[] = [
           return { left: box.left + left, right: box.right - right };
         };
         const divider = (element: Element) => rule(element, "::after") ?? rule(element);
-        for (const current of root.querySelectorAll(currentSelector)) {
+        for (const current of [root, ...root.querySelectorAll(currentSelector)]) {
+          if (current === root && !root.matches(currentSelector)) continue;
           const row = current.closest('li,[role="listitem"]');
           const list = row?.parentElement;
           if (!row || !list || !visible(current)) continue;

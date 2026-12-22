@@ -64,6 +64,7 @@ const insetList = (rows: string) => `<!doctype html><ul style="margin:0;padding:
 test("UI-299 distinguishes three edges from consistent full-bleed rules", async () => {
   const collection = (groupInset: number, rowInset: number) => `<div style="width:200px"><div class="heading">Today</div><ul><li><a href="#" aria-current="page">Selected</a></li><li>Other</li></ul></div><style>ul{padding:0;list-style:none}.heading,li{position:relative}.heading:after,li:first-child:after{content:'';position:absolute;bottom:0;border-bottom:1px solid}.heading:after{left:${groupInset}px;right:${groupInset}px}li:first-child:after{left:${rowInset}px;right:${rowInset}px}li:first-child{background:#ddd}</style>`;
   expect((await runProbe(collection(8, 14), false, "UI-299")).status).toBe("fail");
+  expect((await runProbe(collection(8, 14), false, "UI-299", "[aria-current]")).status).toBe("fail");
   expect((await runProbe(collection(14, 14), false, "UI-299")).status).toBe("pass");
   const nested = collection(8, 14) + "<style>li{background:white!important}a{display:block;margin:0 8px;background:blue}</style>";
   expect((await runProbe(nested, false, "UI-299")).status).toBe("pass");
@@ -84,10 +85,15 @@ test("UI-300 reads modern colors and accepts a clear fill or border", async () =
   const panel = (fill: string, border: string) => `<section style="background:oklch(18% .02 250);padding:10px"><pre style="width:80%;background:${fill};border:1px solid ${border}">output</pre></section>`;
   expect((await runProbe(panel("oklch(18.1% .02 250)", "oklch(18.2% .02 250)"), false, "UI-300")).status).toBe("fail");
   expect((await runProbe(panel("white", "white"), false, "UI-300")).status).toBe("pass");
+  expect((await runProbe(panel("oklch(18.1% .02 250)", "transparent"), false, "UI-300", "pre")).status).toBe("fail");
   expect((await runProbe(panel("oklch(18.1% .02 250)", "white"), false, "UI-300")).status).toBe("pass");
   const wrapped = (edge: string) => `<section style="background:#0d131d"><div style="padding:10px"><div class="panel" style="position:relative;background:#0f1521"><div style="background:#0f1521"><pre style="margin:0;background:#0f1521">output</pre></div></div></div></section><style>.panel:after{content:'';position:absolute;inset:0;box-shadow:inset 0 0 0 1px ${edge}}</style>`;
   expect((await runProbe(wrapped("#111823"), false, "UI-300")).status).toBe("fail");
   expect((await runProbe(wrapped("white"), false, "UI-300")).status).toBe("pass");
+  for (const scope of ["pre", ".panel"]) {
+    expect((await runProbe(wrapped("#111823"), false, "UI-300", scope)).status).toBe("fail");
+    expect((await runProbe(wrapped("white"), false, "UI-300", scope)).status).toBe("pass");
+  }
   for (const hidden of ["display:none", "visibility:hidden", "opacity:0", "opacity:.01"]) {
     const invisible = wrapped("white") + "<style>.panel:after{" + hidden + "}</style>";
     expect((await runProbe(invisible, false, "UI-300")).status).toBe("fail");
