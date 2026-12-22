@@ -8185,6 +8185,7 @@ async function measureTextOverImage(page, scope) {
     return { findings: [], seen: 0 };
   const findings = [];
   let unmeasured = false;
+  let measuredCount = 0;
   await scope.evaluate((root, candidates) => {
     const saved = [];
     const properties = ["color", "-webkit-text-fill-color", "text-shadow", "background-image", "background-color"];
@@ -8227,7 +8228,7 @@ async function measureTextOverImage(page, scope) {
   }, candidates);
   try {
     for (const candidate of candidates) {
-      const geometry = await scope.evaluate((root, index) => {
+      const geometry = await scope.evaluate(async (root, index) => {
         const element = root.querySelector(`[data-loupe-text="${index}"]`);
         if (!element)
           return null;
@@ -8236,8 +8237,18 @@ async function measureTextOverImage(page, scope) {
           inline: "center",
           behavior: "instant"
         });
+        const visible = await new Promise((resolve) => {
+          const observer = new IntersectionObserver(([entry]) => {
+            if (!entry)
+              return;
+            observer.disconnect();
+            resolve(entry.intersectionRect);
+          });
+          observer.observe(element);
+        });
+        if (visible.width < 1 || visible.height < 1)
+          return null;
         const range = document.createRange();
-        let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
         const fragments = [];
         for (const child of element.childNodes) {
           if (child.nodeType !== Node.TEXT_NODE || !(child.textContent ?? "").trim())
@@ -8246,14 +8257,10 @@ async function measureTextOverImage(page, scope) {
           for (const rect of range.getClientRects()) {
             if (rect.width === 0 || rect.height === 0)
               continue;
-            left = Math.min(left, rect.left);
-            top = Math.min(top, rect.top);
-            right = Math.max(right, rect.right);
-            bottom = Math.max(bottom, rect.bottom);
-            const x = Math.max(0, rect.left);
-            const y = Math.max(0, rect.top);
-            const fragmentRight = Math.min(innerWidth, rect.right);
-            const fragmentBottom = Math.min(innerHeight, rect.bottom);
+            const x = Math.ceil(Math.max(visible.left, rect.left));
+            const y = Math.ceil(Math.max(visible.top, rect.top));
+            const fragmentRight = Math.floor(Math.min(visible.right, rect.right));
+            const fragmentBottom = Math.floor(Math.min(visible.bottom, rect.bottom));
             if (fragmentRight - x >= 1 && fragmentBottom - y >= 1) {
               fragments.push({
                 x,
@@ -8264,11 +8271,13 @@ async function measureTextOverImage(page, scope) {
             }
           }
         }
-        const x = Math.max(0, left);
-        const y = Math.max(0, top);
-        const width = Math.min(right, innerWidth) - x;
-        const height = Math.min(bottom, innerHeight) - y;
-        return Number.isFinite(left) && width >= 1 && height >= 1 ? { box: { x, y, width, height }, fragments } : null;
+        if (!fragments.length)
+          return null;
+        const x = Math.min(...fragments.map((r) => r.x));
+        const y = Math.min(...fragments.map((r) => r.y));
+        const width = Math.max(...fragments.map((r) => r.x + r.width)) - x;
+        const height = Math.max(...fragments.map((r) => r.y + r.height)) - y;
+        return { box: { x, y, width, height }, fragments };
       }, candidate.index);
       if (!geometry)
         continue;
@@ -8388,6 +8397,7 @@ async function measureTextOverImage(page, scope) {
         unmeasured = true;
         continue;
       }
+      measuredCount++;
       const large = candidate.size >= 24 || candidate.size >= 18.66 && candidate.weight >= 700;
       const limit = large ? 3 : 4.5;
       if (measured.worst < limit) {
@@ -8414,7 +8424,7 @@ async function measureTextOverImage(page, scope) {
       root.querySelectorAll("[data-loupe-text]").forEach((element) => element.removeAttribute("data-loupe-text"));
     });
   }
-  return { findings, seen: candidates.length, unmeasured };
+  return { findings, seen: measuredCount, unmeasured };
 }
 var probes4 = [
   {

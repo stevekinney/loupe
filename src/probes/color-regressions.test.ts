@@ -52,6 +52,9 @@ test("UI-032 measures gradient ink against the surface behind the glyphs", async
   const inherited = (color: string) => `<div style="background:linear-gradient(${color},${color});background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent"><p>Inherited gradient label</p></div>`;
   expect((await runProbe(inherited("white"), "UI-032")).status).toBe("fail");
   expect((await runProbe(inherited("black"), "UI-032")).status).toBe("pass");
+});
+
+test("UI-032 measures a descendant fill and a gradient inherited outside the scope", async () => {
   const opaque = `<p style="color:black;-webkit-text-fill-color:black;background:linear-gradient(white,white);background-clip:text;-webkit-background-clip:text">Opaque text fill</p>`;
   expect((await runProbe(opaque, "UI-032")).status).toBe("pass");
   const filled = (fill: string) => opaque.replace("fill-color:black", "fill-color:" + fill);
@@ -208,4 +211,14 @@ test("UI-032 measures clipped fallback color as ink and restores the original pa
   } finally {
     await page.close();
   }
+});
+
+test("UI-032 samples only visible ink through a transformed clipping ancestor", async () => {
+  const sample = (color: string, width: number) =>
+    `<div style="width:${width}px;overflow:hidden;transform:scale(.85);transform-origin:left;border:2px solid white">
+      <span style="white-space:nowrap;background:linear-gradient(${color},${color});background-clip:text;color:transparent">A long label past the visible right edge</span>
+    </div>`;
+  expect((await runProbe(sample("black", 65), "UI-032")).status).toBe("pass");
+  expect((await runProbe(sample("#eee", 65), "UI-032")).status).toBe("fail");
+  expect((await runProbe(sample("black", 0), "UI-032")).status).toBe("not-applicable");
 });

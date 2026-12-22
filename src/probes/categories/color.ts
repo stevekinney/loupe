@@ -128,6 +128,7 @@ async function measureTextOverImage(
 
   const findings: Raw[] = [];
   let unmeasured = false;
+  let measuredCount = 0;
   // Make every piece of text under the scope transparent so the screenshot shows only what is behind it.
   await scope.evaluate((root, candidates) => {
     const saved: [HTMLElement, string[]][] = [];
@@ -176,7 +177,7 @@ async function measureTextOverImage(
   }, candidates);
   try {
     for (const candidate of candidates) {
-      const geometry = await scope.evaluate((root, index) => {
+      const geometry = await scope.evaluate(async (root, index) => {
         const element = root.querySelector<HTMLElement>(
           `[data-loupe-text="${index}"]`,
         );
@@ -186,11 +187,18 @@ async function measureTextOverImage(
           inline: "center",
           behavior: "instant",
         });
+        // Ask the browser for the intersection through all clipping ancestors,
+        // including transformed scrollports. A range can extend far beyond it.
+        const visible = await new Promise<DOMRectReadOnly>((resolve) => {
+          const observer = new IntersectionObserver(([entry]) => {
+            if (!entry) return;
+            observer.disconnect();
+            resolve(entry.intersectionRect);
+          });
+          observer.observe(element);
+        });
+        if (visible.width < 1 || visible.height < 1) return null;
         const range = document.createRange();
-        let left = Infinity,
-          top = Infinity,
-          right = -Infinity,
-          bottom = -Infinity;
         const fragments: { x: number; y: number; width: number; height: number }[] = [];
         for (const child of element.childNodes) {
           if (
@@ -201,14 +209,12 @@ async function measureTextOverImage(
           range.selectNodeContents(child);
           for (const rect of range.getClientRects()) {
             if (rect.width === 0 || rect.height === 0) continue;
-            left = Math.min(left, rect.left);
-            top = Math.min(top, rect.top);
-            right = Math.max(right, rect.right);
-            bottom = Math.max(bottom, rect.bottom);
-            const x = Math.max(0, rect.left);
-            const y = Math.max(0, rect.top);
-            const fragmentRight = Math.min(innerWidth, rect.right);
-            const fragmentBottom = Math.min(innerHeight, rect.bottom);
+            // Inward rounding keeps fractional edges from admitting a pixel
+            // in which the browser drew neither the label nor its fill.
+            const x = Math.ceil(Math.max(visible.left, rect.left));
+            const y = Math.ceil(Math.max(visible.top, rect.top));
+            const fragmentRight = Math.floor(Math.min(visible.right, rect.right));
+            const fragmentBottom = Math.floor(Math.min(visible.bottom, rect.bottom));
             if (fragmentRight - x >= 1 && fragmentBottom - y >= 1) {
               fragments.push({
                 x,
@@ -219,13 +225,12 @@ async function measureTextOverImage(
             }
           }
         }
-        const x = Math.max(0, left);
-        const y = Math.max(0, top);
-        const width = Math.min(right, innerWidth) - x;
-        const height = Math.min(bottom, innerHeight) - y;
-        return Number.isFinite(left) && width >= 1 && height >= 1
-          ? { box: { x, y, width, height }, fragments }
-          : null;
+        if (!fragments.length) return null;
+        const x = Math.min(...fragments.map(r => r.x));
+        const y = Math.min(...fragments.map(r => r.y));
+        const width = Math.max(...fragments.map(r => r.x + r.width)) - x;
+        const height = Math.max(...fragments.map(r => r.y + r.height)) - y;
+        return { box: { x, y, width, height }, fragments };
       }, candidate.index);
       if (!geometry) continue;
       const clips = candidate.gradientText ? geometry.fragments : [geometry.box];
@@ -355,6 +360,7 @@ async function measureTextOverImage(
         unmeasured = true;
         continue;
       }
+      measuredCount++;
       const large =
         candidate.size >= 24 ||
         (candidate.size >= 18.66 && candidate.weight >= 700);
@@ -390,7 +396,7 @@ async function measureTextOverImage(
         .forEach((element) => element.removeAttribute("data-loupe-text"));
     });
   }
-  return { findings, seen: candidates.length, unmeasured };
+  return { findings, seen: measuredCount, unmeasured };
 }
 
 export const probes: Probe[] = [
