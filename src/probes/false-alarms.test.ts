@@ -61,6 +61,34 @@ async function runProbe(html: string, submitFirst: boolean, id = "UI-050", scope
 
 const insetList = (rows: string) => `<!doctype html><ul style="margin:0;padding:0;list-style:none">${rows}</ul>`;
 
+test("UI-299 distinguishes three edges from consistent full-bleed rules", async () => {
+  const collection = (groupInset: number, rowInset: number) => `<div style="width:200px"><div class="heading">Today</div><ul><li><a href="#" aria-current="page">Selected</a></li><li>Other</li></ul></div><style>ul{padding:0;list-style:none}.heading,li{position:relative}.heading:after,li:first-child:after{content:'';position:absolute;bottom:0;border-bottom:1px solid}.heading:after{left:${groupInset}px;right:${groupInset}px}li:first-child:after{left:${rowInset}px;right:${rowInset}px}li:first-child{background:#ddd}</style>`;
+  expect((await runProbe(collection(8, 14), false, "UI-299")).status).toBe("fail");
+  expect((await runProbe(collection(14, 14), false, "UI-299")).status).toBe("pass");
+  expect((await runProbe(`<ul><li><a aria-current="page">Selected</a></li></ul>`, false, "UI-299")).status).toBe("not-applicable");
+});
+
+test("UI-300 reads modern colors and accepts a clear fill or border", async () => {
+  const panel = (fill: string, border: string) => `<section style="background:oklch(18% .02 250);padding:10px"><pre style="width:80%;background:${fill};border:1px solid ${border}">output</pre></section>`;
+  expect((await runProbe(panel("oklch(18.1% .02 250)", "oklch(18.2% .02 250)"), false, "UI-300")).status).toBe("fail");
+  expect((await runProbe(panel("white", "white"), false, "UI-300")).status).toBe("pass");
+  expect((await runProbe(panel("oklch(18.1% .02 250)", "white"), false, "UI-300")).status).toBe("pass");
+});
+
+test("UI-301 finds a first line under a mask without moving the scroll position", async () => {
+  const page = await browser.newPage();
+  try {
+    await page.setContent(`<div id="scroll" style="height:60px;overflow:auto;mask-image:linear-gradient(black calc(100% - 24px),transparent)"><div style="height:45px"></div><pre style="margin:0">output</pre><div style="height:80px"></div></div>`);
+    const probe = allProbes.find((candidate) => candidate.id === "UI-301")!;
+    const run = () => probe.run({ page, scope: page.locator("body"), mode: "fixture" });
+    expect((await run()).status).toBe("fail");
+    expect(await page.locator("#scroll").evaluate((node) => node.scrollTop)).toBe(0);
+    await page.locator("#scroll").evaluate((node) => { node.scrollTop = 30; });
+    expect((await run()).status).toBe("pass");
+    expect(await page.locator("#scroll").evaluate((node) => node.scrollTop)).toBe(30);
+  } finally { await page.close(); }
+});
+
 test("UI-012 allows balanced outer caps but catches an interior inset mismatch", async () => {
   const balanced = insetList(
     `<li style="padding:8px 8px 2px">One</li><li style="padding:2px 8px 8px">Two</li>`,

@@ -85,3 +85,10 @@ Color that hides information or carries it alone. Each rule names the defect, th
 - **Fix**: Give each control's edge, icon and checked mark at least 3:1 contrast against what sits behind it.
 - **Check** (Rendered measurement): For every enabled text field, select, textarea and custom checkbox, radio or switch, compute the contrast of its border, outline, shadow and fill against the surface behind it. An icon or a checked mark inside a control that has no text of its own is not measured: judge it by eye against the same 3:1.
 - **Passes when**: Each control has a border, outline, shadow or fill with contrast >= 3:1 against the surface behind it (WCAG 1.4.11 Non-text Contrast). Disabled controls are exempt.
+
+### UI-300 An inset code panel disappears into its surroundings
+
+- **Why it fails**: Near-identical surfaces and a faint border leave the extent of the output hard to see.
+- **Fix**: Give the panel a distinct fill or a visible border.
+- **Check** (Rendered measurement): Compare an inset code panel's rendered fill and border with its surrounding surface.
+- **Passes when**: The fill reaches 1.2:1 or the border reaches 1.5:1 against the surrounding surface.

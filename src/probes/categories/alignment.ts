@@ -41,6 +41,58 @@ async function acrossViewports(
 
 export const probes: Probe[] = [
   {
+    id: "UI-299",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const outcome = await scope.evaluate((root) => {
+        const findings: { message: string; element: string }[] = [];
+        let measured = 0;
+        for (const current of root.querySelectorAll('[aria-current]:not([aria-current="false"])')) {
+          const row = current.closest('li,[role="listitem"]');
+          const list = row?.parentElement;
+          if (!row || !list || !row.checkVisibility()) continue;
+          const paint = [current, ...(() => {
+            const ancestors: Element[] = [];
+            for (let node = current.parentElement; node && list.contains(node); node = node.parentElement) ancestors.push(node);
+            return ancestors;
+          })()].find((element) => {
+            const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+            if (!canvas) return false;
+            canvas.fillStyle = getComputedStyle(element).backgroundColor;
+            canvas.fillRect(0, 0, 1, 1);
+            return canvas.getImageData(0, 0, 1, 1).data[3]! > 0;
+          });
+          if (!paint) continue;
+          const edge = (element: Element, pseudo?: string) => {
+            const box = element.getBoundingClientRect();
+            const style = getComputedStyle(element, pseudo);
+            if (pseudo && (style.content === "none" || style.content === "normal" || style.borderBottomStyle === "none")) return null;
+            if (!pseudo && style.borderBottomStyle === "none") return null;
+            const left = pseudo ? parseFloat(style.left) : 0;
+            const right = pseudo ? parseFloat(style.right) : 0;
+            if (!Number.isFinite(left) || !Number.isFinite(right)) return null;
+            return { left: box.left + left, right: box.right - right };
+          };
+          const rowEdge = [...list.children].flatMap((item) => [edge(item, "::after"), edge(item)]).find((value) => value !== null);
+          const group = list.parentElement;
+          if (!group) continue;
+          const groupEdge = [...group.children].filter((item) => item !== list && !item.contains(list)).flatMap((item) => [edge(item, "::after"), edge(item)]).find((value) => value !== null);
+          if (!rowEdge || !groupEdge) continue;
+          const box = paint.getBoundingClientRect();
+          measured++;
+          const differs = (a: number, b: number) => Math.abs(a - b) > 2;
+          if ((differs(box.left, rowEdge.left) && differs(box.left, groupEdge.left) && differs(rowEdge.left, groupEdge.left)) ||
+              (differs(box.right, rowEdge.right) && differs(box.right, groupEdge.right) && differs(rowEdge.right, groupEdge.right))) {
+            findings.push({ element: row.tagName.toLowerCase(), message: `selected paint, group rule and row rule have three different edges (left ${box.left.toFixed(1)}, ${groupEdge.left.toFixed(1)}, ${rowEdge.left.toFixed(1)}; right ${box.right.toFixed(1)}, ${groupEdge.right.toFixed(1)}, ${rowEdge.right.toFixed(1)})` });
+          }
+        }
+        return { findings, measured };
+      });
+      return outcome.findings.length ? verdict(outcome.findings) : outcome.measured ? { status: "pass" } : { status: "not-applicable", reason: "No selected list row with group and row rules in scope." };
+    },
+  },
+  {
     id: "UI-011",
     tier: "dom",
     calibration: { representable: true },

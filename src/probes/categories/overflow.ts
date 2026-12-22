@@ -136,6 +136,48 @@ const fixtureViewportReason =
 
 const probeList: Probe[] = [
   {
+    id: "UI-301",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const out = await scope.evaluate((root) => {
+        const findings: { message: string; element: string }[] = [];
+        let seen = 0;
+        for (const pre of root.querySelectorAll("pre")) {
+          if (!pre.checkVisibility({ visibilityProperty: true })) continue;
+          const walker = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT);
+          let line: DOMRect | undefined;
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            if (!node.textContent?.trim()) continue;
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            line = [...range.getClientRects()].find((rect) => rect.width > 0 && rect.height > 0);
+            if (line) break;
+          }
+          if (!line) continue;
+          for (let ancestor = pre.parentElement; ancestor && root.contains(ancestor); ancestor = ancestor.parentElement) {
+            const style = getComputedStyle(ancestor);
+            if (!["auto", "scroll", "hidden", "clip"].includes(style.overflowY)) continue;
+            const rect = ancestor.getBoundingClientRect();
+            const top = rect.top + ancestor.clientTop, bottom = top + ancestor.clientHeight;
+            // Only a line that actually intersects this viewport is measured: scrolled-away content is normal.
+            if (line.bottom <= top || line.top >= bottom) break;
+            seen++;
+            const mask = style.maskImage;
+            const end = mask.match(/calc\(100% - ([\d.]+)px\)\s*,\s*(?:transparent|rgba\([^)]*,\s*0\))/i);
+            const fade = end ? Number(end[1]) : 0;
+            if (line.bottom > bottom + 1 || (fade > 0 && line.bottom > bottom - fade + 1)) {
+              findings.push({ element: "pre", message: `first output line ends at ${line.bottom.toFixed(1)}px; visible edge ${bottom.toFixed(1)}px and bottom fade begins at ${(bottom - fade).toFixed(1)}px` });
+            }
+            break;
+          }
+        }
+        return { findings, seen };
+      });
+      return out.findings.length ? verdict(out.findings) : out.seen ? { status: "pass" } : { status: "not-applicable", reason: "No visible first output line in a clipped or scrollable region." };
+    },
+  },
+  {
     id: "UI-001",
     tier: "dom",
     calibration: { representable: true },

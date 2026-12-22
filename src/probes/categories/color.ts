@@ -274,6 +274,64 @@ async function measureTextOverImage(
 
 export const probes: Probe[] = [
   {
+    id: "UI-300",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const out = await scope.evaluate((root) => {
+        const findings: { message: string; element: string }[] = [];
+        let seen = 0;
+        const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+        if (!canvas) return { findings, seen };
+        const color = (value: string) => {
+          canvas.clearRect(0, 0, 1, 1);
+          canvas.fillStyle = "transparent";
+          canvas.fillStyle = value;
+          canvas.fillRect(0, 0, 1, 1);
+          return [...canvas.getImageData(0, 0, 1, 1).data];
+        };
+        const blend = (top: number[], bottom: number[]) => {
+          const alpha = (top[3] ?? 0) / 255;
+          return [0, 1, 2].map((i) => (top[i] ?? 0) * alpha + (bottom[i] ?? 255) * (1 - alpha));
+        };
+        const backdrop = (node: Element | null): number[] => {
+          if (!node) return [255, 255, 255];
+          const fill = color(getComputedStyle(node).backgroundColor);
+          return blend(fill, backdrop(node.parentElement));
+        };
+        const luminance = (rgb: number[]) => rgb.reduce((sum, value, index) => {
+          const channel = value / 255;
+          return sum + (index === 0 ? 0.2126 : index === 1 ? 0.7152 : 0.0722) * (channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4);
+        }, 0);
+        const contrast = (a: number[], b: number[]) => {
+          const x = luminance(a), y = luminance(b);
+          return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+        };
+        for (const pre of root.querySelectorAll("pre")) {
+          if (!pre.checkVisibility({ visibilityProperty: true }) || !pre.textContent?.trim()) continue;
+          let panel: Element = pre;
+          while (panel.parentElement && root.contains(panel.parentElement) && color(getComputedStyle(panel).backgroundColor)[3] === 0) panel = panel.parentElement;
+          if (!panel.parentElement || panel === root) continue;
+          const box = panel.getBoundingClientRect(), parent = panel.parentElement.getBoundingClientRect();
+          if (box.width <= 1 || box.height <= 1 || box.width >= parent.width - 2) continue;
+          const outside = backdrop(panel.parentElement);
+          const inside = backdrop(panel);
+          const style = getComputedStyle(panel);
+          const border = ["Top", "Right", "Bottom", "Left"].map((side) => {
+            const values = style as unknown as Record<string, string>;
+            if (values[`border${side}Style`] === "none" || parseFloat(values[`border${side}Width`] ?? "0") < 1) return 1;
+            return contrast(blend(color(values[`border${side}Color`] ?? "transparent"), inside), outside);
+          });
+          seen++;
+          const fillRatio = contrast(inside, outside), edgeRatio = Math.min(...border);
+          if (fillRatio < 1.2 && edgeRatio < 1.5) findings.push({ element: panel.tagName.toLowerCase(), message: `inset code panel fill is ${fillRatio.toFixed(2)}:1 against its surroundings and its weakest border is ${edgeRatio.toFixed(2)}:1` });
+        }
+        return { findings, seen };
+      });
+      return verdict(out.findings, out.seen, "inset code panel");
+    },
+  },
+  {
     id: "UI-032",
     tier: "dom",
     calibration: {

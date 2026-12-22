@@ -4352,6 +4352,48 @@ var defects_default = [
       question: null,
       alternatives: []
     }
+  },
+  {
+    id: "UI-299",
+    category: "alignment",
+    title: "Three competing edges in a selected list",
+    why: "The selected row, group rule and row rule end at different insets, making the collection look misaligned.",
+    fix: "Align the group and row rules, or align them with the selected surface.",
+    detection: {
+      tier: "dom",
+      check: "Compare the painted selected row and its own collection's group and row rule edges. Allow two pixels for rounding.",
+      threshold: "The three edges are not all distinct by more than two pixels.",
+      question: null,
+      alternatives: []
+    }
+  },
+  {
+    id: "UI-300",
+    category: "color",
+    title: "An inset code panel disappears into its surroundings",
+    why: "Near-identical surfaces and a faint border leave the extent of the output hard to see.",
+    fix: "Give the panel a distinct fill or a visible border.",
+    detection: {
+      tier: "dom",
+      check: "Compare an inset code panel's rendered fill and border with its surrounding surface.",
+      threshold: "The fill reaches 1.2:1 or the border reaches 1.5:1 against the surrounding surface.",
+      question: null,
+      alternatives: []
+    }
+  },
+  {
+    id: "UI-301",
+    category: "overflow",
+    title: "An output's first line falls under a scroll fade",
+    why: "The first line is only partly visible or fades into the scrolling region's edge.",
+    fix: "Bring the first line fully into the unfaded area when the output opens.",
+    detection: {
+      tier: "dom",
+      check: "Measure the first visible output line against its clipping scroll region and bottom mask fade without scrolling it.",
+      threshold: "The first line remains inside the unfaded visible region, allowing one pixel for rounding.",
+      question: null,
+      alternatives: []
+    }
   }
 ];
 
@@ -5072,6 +5114,66 @@ async function acrossViewports(page, mode, widths, measure) {
   return findings;
 }
 var probes2 = [
+  {
+    id: "UI-299",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const outcome = await scope.evaluate((root) => {
+        const findings = [];
+        let measured = 0;
+        for (const current of root.querySelectorAll('[aria-current]:not([aria-current="false"])')) {
+          const row = current.closest('li,[role="listitem"]');
+          const list = row?.parentElement;
+          if (!row || !list || !row.checkVisibility())
+            continue;
+          const paint = [current, ...(() => {
+            const ancestors = [];
+            for (let node = current.parentElement;node && list.contains(node); node = node.parentElement)
+              ancestors.push(node);
+            return ancestors;
+          })()].find((element) => {
+            const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+            if (!canvas)
+              return false;
+            canvas.fillStyle = getComputedStyle(element).backgroundColor;
+            canvas.fillRect(0, 0, 1, 1);
+            return canvas.getImageData(0, 0, 1, 1).data[3] > 0;
+          });
+          if (!paint)
+            continue;
+          const edge = (element, pseudo) => {
+            const box = element.getBoundingClientRect();
+            const style = getComputedStyle(element, pseudo);
+            if (pseudo && (style.content === "none" || style.content === "normal" || style.borderBottomStyle === "none"))
+              return null;
+            if (!pseudo && style.borderBottomStyle === "none")
+              return null;
+            const left = pseudo ? parseFloat(style.left) : 0;
+            const right = pseudo ? parseFloat(style.right) : 0;
+            if (!Number.isFinite(left) || !Number.isFinite(right))
+              return null;
+            return { left: box.left + left, right: box.right - right };
+          };
+          const rowEdge = [...list.children].flatMap((item) => [edge(item, "::after"), edge(item)]).find((value) => value !== null);
+          const group = list.parentElement;
+          if (!group)
+            continue;
+          const groupEdge = [...group.children].filter((item) => item !== list && !item.contains(list)).flatMap((item) => [edge(item, "::after"), edge(item)]).find((value) => value !== null);
+          if (!rowEdge || !groupEdge)
+            continue;
+          const box = paint.getBoundingClientRect();
+          measured++;
+          const differs = (a, b) => Math.abs(a - b) > 2;
+          if (differs(box.left, rowEdge.left) && differs(box.left, groupEdge.left) && differs(rowEdge.left, groupEdge.left) || differs(box.right, rowEdge.right) && differs(box.right, groupEdge.right) && differs(rowEdge.right, groupEdge.right)) {
+            findings.push({ element: row.tagName.toLowerCase(), message: `selected paint, group rule and row rule have three different edges (left ${box.left.toFixed(1)}, ${groupEdge.left.toFixed(1)}, ${rowEdge.left.toFixed(1)}; right ${box.right.toFixed(1)}, ${groupEdge.right.toFixed(1)}, ${rowEdge.right.toFixed(1)})` });
+          }
+        }
+        return { findings, measured };
+      });
+      return outcome.findings.length ? verdict2(outcome.findings) : outcome.measured ? { status: "pass" } : { status: "not-applicable", reason: "No selected list row with group and row rules in scope." };
+    }
+  },
   {
     id: "UI-011",
     tier: "dom",
@@ -7967,6 +8069,72 @@ async function measureTextOverImage(page, scope) {
   return { findings, seen: candidates.length };
 }
 var probes4 = [
+  {
+    id: "UI-300",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const out = await scope.evaluate((root) => {
+        const findings = [];
+        let seen = 0;
+        const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+        if (!canvas)
+          return { findings, seen };
+        const color = (value) => {
+          canvas.clearRect(0, 0, 1, 1);
+          canvas.fillStyle = "transparent";
+          canvas.fillStyle = value;
+          canvas.fillRect(0, 0, 1, 1);
+          return [...canvas.getImageData(0, 0, 1, 1).data];
+        };
+        const blend = (top, bottom) => {
+          const alpha = (top[3] ?? 0) / 255;
+          return [0, 1, 2].map((i) => (top[i] ?? 0) * alpha + (bottom[i] ?? 255) * (1 - alpha));
+        };
+        const backdrop = (node) => {
+          if (!node)
+            return [255, 255, 255];
+          const fill = color(getComputedStyle(node).backgroundColor);
+          return blend(fill, backdrop(node.parentElement));
+        };
+        const luminance = (rgb) => rgb.reduce((sum, value, index) => {
+          const channel = value / 255;
+          return sum + (index === 0 ? 0.2126 : index === 1 ? 0.7152 : 0.0722) * (channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4);
+        }, 0);
+        const contrast = (a, b) => {
+          const x = luminance(a), y = luminance(b);
+          return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+        };
+        for (const pre of root.querySelectorAll("pre")) {
+          if (!pre.checkVisibility({ visibilityProperty: true }) || !pre.textContent?.trim())
+            continue;
+          let panel = pre;
+          while (panel.parentElement && root.contains(panel.parentElement) && color(getComputedStyle(panel).backgroundColor)[3] === 0)
+            panel = panel.parentElement;
+          if (!panel.parentElement || panel === root)
+            continue;
+          const box = panel.getBoundingClientRect(), parent = panel.parentElement.getBoundingClientRect();
+          if (box.width <= 1 || box.height <= 1 || box.width >= parent.width - 2)
+            continue;
+          const outside = backdrop(panel.parentElement);
+          const inside = backdrop(panel);
+          const style = getComputedStyle(panel);
+          const border = ["Top", "Right", "Bottom", "Left"].map((side) => {
+            const values = style;
+            if (values[`border${side}Style`] === "none" || parseFloat(values[`border${side}Width`] ?? "0") < 1)
+              return 1;
+            return contrast(blend(color(values[`border${side}Color`] ?? "transparent"), inside), outside);
+          });
+          seen++;
+          const fillRatio = contrast(inside, outside), edgeRatio = Math.min(...border);
+          if (fillRatio < 1.2 && edgeRatio < 1.5)
+            findings.push({ element: panel.tagName.toLowerCase(), message: `inset code panel fill is ${fillRatio.toFixed(2)}:1 against its surroundings and its weakest border is ${edgeRatio.toFixed(2)}:1` });
+        }
+        return { findings, seen };
+      });
+      return verdict3(out.findings, out.seen, "inset code panel");
+    }
+  },
   {
     id: "UI-032",
     tier: "dom",
@@ -19980,6 +20148,53 @@ async function documentScrollFindings(page, label) {
 }
 var fixtureViewportReason = "This rule is measured at a phone-sized viewport, and a specimen stage cannot resize the viewport it sits in. Run it in page mode.";
 var probeList3 = [
+  {
+    id: "UI-301",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const out = await scope.evaluate((root) => {
+        const findings = [];
+        let seen = 0;
+        for (const pre of root.querySelectorAll("pre")) {
+          if (!pre.checkVisibility({ visibilityProperty: true }))
+            continue;
+          const walker = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT);
+          let line;
+          for (let node = walker.nextNode();node; node = walker.nextNode()) {
+            if (!node.textContent?.trim())
+              continue;
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            line = [...range.getClientRects()].find((rect) => rect.width > 0 && rect.height > 0);
+            if (line)
+              break;
+          }
+          if (!line)
+            continue;
+          for (let ancestor = pre.parentElement;ancestor && root.contains(ancestor); ancestor = ancestor.parentElement) {
+            const style = getComputedStyle(ancestor);
+            if (!["auto", "scroll", "hidden", "clip"].includes(style.overflowY))
+              continue;
+            const rect = ancestor.getBoundingClientRect();
+            const top = rect.top + ancestor.clientTop, bottom = top + ancestor.clientHeight;
+            if (line.bottom <= top || line.top >= bottom)
+              break;
+            seen++;
+            const mask = style.maskImage;
+            const end = mask.match(/calc\(100% - ([\d.]+)px\)\s*,\s*(?:transparent|rgba\([^)]*,\s*0\))/i);
+            const fade = end ? Number(end[1]) : 0;
+            if (line.bottom > bottom + 1 || fade > 0 && line.bottom > bottom - fade + 1) {
+              findings.push({ element: "pre", message: `first output line ends at ${line.bottom.toFixed(1)}px; visible edge ${bottom.toFixed(1)}px and bottom fade begins at ${(bottom - fade).toFixed(1)}px` });
+            }
+            break;
+          }
+        }
+        return { findings, seen };
+      });
+      return out.findings.length ? verdict11(out.findings) : out.seen ? { status: "pass" } : { status: "not-applicable", reason: "No visible first output line in a clipped or scrollable region." };
+    }
+  },
   {
     id: "UI-001",
     tier: "dom",
