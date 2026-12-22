@@ -858,8 +858,10 @@ export const probes: Probe[] = [
           )
             runs.push(node as Text);
         }
-        // Text scrolled or clipped out of its box is not on screen, so it cannot overlap anything.
-        const onScreen = (box: DOMRect, node: Text) => {
+        // A partially scrolled line still has its full Range rectangle. Only its
+        // painted portion can collide with text beyond the scrolling viewport.
+        const visiblePart = (box: DOMRect, node: Text) => {
+          let { left, right, top, bottom } = box;
           for (
             let ancestor = node.parentElement;
             ancestor && ancestor !== root.parentElement;
@@ -869,21 +871,23 @@ export const probes: Probe[] = [
             if (style.overflowX === "visible" && style.overflowY === "visible")
               continue;
             const bounds = ancestor.getBoundingClientRect();
-            if (
-              box.right <= bounds.left ||
-              box.left >= bounds.right ||
-              box.bottom <= bounds.top ||
-              box.top >= bounds.bottom
-            )
-              return false;
+            if (style.overflowX !== "visible") {
+              left = Math.max(left, bounds.left);
+              right = Math.min(right, bounds.right);
+            }
+            if (style.overflowY !== "visible") {
+              top = Math.max(top, bounds.top);
+              bottom = Math.min(bottom, bounds.bottom);
+            }
+            if (left >= right || top >= bottom) break;
           }
-          return true;
+          return { left, right, top, bottom };
         };
         const lineBoxes = (node: Text) => {
           const range = document.createRange();
           range.selectNodeContents(node);
-          return Array.from(range.getClientRects()).filter(
-            (box) => box.width > 0 && box.height > 0 && onScreen(box, node),
+          return Array.from(range.getClientRects(), (box) => visiblePart(box, node)).filter(
+            (box) => box.right > box.left && box.bottom > box.top,
           );
         };
         const overlapping = () => {
@@ -902,10 +906,9 @@ export const probes: Probe[] = [
                     2,
               );
               if (hit) {
-                result.set(
-                  index,
-                  `${Math.round(hit.width)}x${Math.round(hit.height)}`,
-                );
+                const width = Math.min(first.right, hit.right) - Math.max(first.left, hit.left);
+                const height = Math.min(first.bottom, hit.bottom) - Math.max(first.top, hit.top);
+                result.set(index, `${Math.round(width)}x${Math.round(height)}`);
                 break;
               }
             }

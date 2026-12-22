@@ -567,7 +567,11 @@ export const probes: Probe[] = [
             if (!node.textContent?.trim()) continue;
             // Range rectangles include the unclipped glyphs of screen reader text.
             const parent = node.parentElement!;
-            if (!parent.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+            let boxed = parent;
+            while (boxed !== button && boxed.parentElement && getComputedStyle(boxed).display === "contents")
+              boxed = boxed.parentElement;
+            if (getComputedStyle(parent).visibility !== "visible" ||
+                !boxed.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
             let clipped = false;
             for (let part: Element | null = parent; part && part !== button; part = part.parentElement) {
               const rect = part.getBoundingClientRect();
