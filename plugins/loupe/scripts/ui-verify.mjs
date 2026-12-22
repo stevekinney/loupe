@@ -9809,7 +9809,7 @@ async function measureTextOverImage(page, scope) {
   }, candidates);
   try {
     for (const candidate of candidates) {
-      const geometry = await scope.evaluate(async (root, index) => {
+      const geometry = await scope.evaluate((root, index) => {
         const element = root.querySelector(`[data-loupe-text="${index}"]`);
         if (!element)
           return null;
@@ -9818,17 +9818,30 @@ async function measureTextOverImage(page, scope) {
           inline: "center",
           behavior: "instant"
         });
-        const visible = await new Promise((resolve) => {
-          const observer = new IntersectionObserver(([entry]) => {
-            if (!entry)
-              return;
-            observer.disconnect();
-            resolve(entry.intersectionRect);
-          });
-          observer.observe(element);
-        });
-        if (visible.width < 1 || visible.height < 1)
-          return null;
+        const visible = { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
+        for (let box = element;box; box = box.parentElement) {
+          const style = getComputedStyle(box);
+          if (style.display === "contents" || style.display === "inline")
+            continue;
+          const paint = /\b(paint|content|strict)\b/.test(style.contain);
+          const clipsX = paint || style.overflowX !== "visible";
+          const clipsY = paint || style.overflowY !== "visible";
+          if (!clipsX && !clipsY)
+            continue;
+          const rect = box.getBoundingClientRect();
+          if (clipsX) {
+            const scale = box.offsetWidth ? rect.width / box.offsetWidth : 1;
+            const left = rect.left + box.clientLeft * scale;
+            visible.left = Math.max(visible.left, left);
+            visible.right = Math.min(visible.right, left + box.clientWidth * scale);
+          }
+          if (clipsY) {
+            const scale = box.offsetHeight ? rect.height / box.offsetHeight : 1;
+            const top = rect.top + box.clientTop * scale;
+            visible.top = Math.max(visible.top, top);
+            visible.bottom = Math.min(visible.bottom, top + box.clientHeight * scale);
+          }
+        }
         const range = document.createRange();
         const fragments = [];
         for (const child of element.childNodes) {

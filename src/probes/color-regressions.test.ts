@@ -225,3 +225,13 @@ test("UI-032 samples only visible ink through a transformed clipping ancestor", 
   expect((await runProbe(sample("#eee", 65), "UI-032")).status).toBe("fail");
   expect((await runProbe(sample("black", 0), "UI-032")).status).toBe("not-applicable");
 });
+
+test("UI-032 follows visible text outside its label box up to the actual clip", async () => {
+  const sample = (overflow: string, container: string) =>
+    `<div style="width:100px;background:linear-gradient(black,black);overflow:${container}">
+      <div style="width:50px;font:16px monospace;color:white;white-space:nowrap;overflow:${overflow}">This line crosses onto white</div>
+    </div>`;
+  expect((await runProbe(sample("visible", "visible"), "UI-032")).status).toBe("fail");
+  expect((await runProbe(sample("hidden", "visible"), "UI-032")).status).toBe("pass");
+  expect((await runProbe(sample("visible", "hidden"), "UI-032")).status).toBe("pass");
+});
