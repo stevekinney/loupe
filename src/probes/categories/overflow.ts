@@ -364,18 +364,38 @@ const probeList: Probe[] = [
         // A compact action sharing a navigation row with icons should get
         // enough space for its short label before text enlargement or translation.
         for (const button of buttons) {
-          if (!button.closest('nav,header,[role=navigation],[role=toolbar]') ||
-              !button.querySelector("svg,img") || button.querySelector("br")) continue;
+          if (
+            !button.closest("nav,header,[role=navigation],[role=toolbar]") ||
+            !button.querySelector("svg,img") ||
+            button.querySelector("br")
+          )
+            continue;
           const words = button.innerText.trim().split(/\s+/);
           if (words.length < 2 || words.length > 3) continue;
-          const walker = document.createTreeWalker(button, NodeFilter.SHOW_TEXT);
+          const walker = document.createTreeWalker(
+            button,
+            NodeFilter.SHOW_TEXT,
+          );
           for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-            if (!node.textContent?.trim() || visuallyHidden(node.parentElement) || node.parentElement?.closest("svg")) continue;
+            if (
+              !node.textContent?.trim() ||
+              visuallyHidden(node.parentElement) ||
+              node.parentElement?.closest("svg")
+            )
+              continue;
             const range = document.createRange();
             range.selectNodeContents(node);
-            const lines = [...range.getClientRects()].filter((rect) => rect.width > 0);
-            if (lines.length && lines.some((line) => line.top >= lines[0]!.bottom - 1)) {
-              findings.push({ element: name(button), message: `Short navigation label “${words.join(" ")}” wraps beside its icon at the original text size. Give the action its intrinsic width.` });
+            const lines = [...range.getClientRects()].filter(
+              (rect) => rect.width > 0,
+            );
+            if (
+              lines.length &&
+              lines.some((line) => line.top >= lines[0]!.bottom - 1)
+            ) {
+              findings.push({
+                element: name(button),
+                message: `Short navigation label “${words.join(" ")}” wraps beside its icon at the original text size. Give the action its intrinsic width.`,
+              });
               break;
             }
           }
@@ -1476,11 +1496,23 @@ type MotionRecorder = {
  * Runs in the page. Freezes every animation in the moment it starts, then steps it through its frames, so a movement
  * that lasts 150 ms is measured frame by frame and never raced. For each frame it compares `scrollWidth` with
  * `clientWidth` on the page and on every panel that scrolls, and reports the ones that overflow only on the way.
+ *
+ * What already moves outside `scope` is another region's business and keeps running. What a click in the scope moves
+ * counts wherever it is.
  */
-function installMotionRecorder(): void {
+function installMotionRecorder(scope: Element): void {
   const frames = 24;
   const frozen = new Set<Animation>();
+  /** Animations that keep running and are not measured again. */
   const looping = new WeakSet<Animation>();
+  let elsewhere = false;
+  if (!scope.contains(document.body))
+    for (const animation of document.getAnimations()) {
+      const target = (animation.effect as KeyframeEffect | null)?.target;
+      if (target && scope.contains(target)) continue;
+      looping.add(animation);
+      elsewhere = true;
+    }
   const page = document.documentElement;
   const name = (element: Element) =>
     `${element.tagName.toLowerCase()}${element.id ? `#${element.id}` : ""}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
@@ -1545,7 +1577,7 @@ function installMotionRecorder(): void {
       const lowest = new Map<Element, number>();
       let quiet = 0;
       const started = performance.now();
-      for (let round = 0; round < 12 && quiet < 8; ) {
+      for (let round = 0; round < 12 && quiet < 8;) {
         freeze();
         const batch = [...frozen];
         frozen.clear();
@@ -1616,9 +1648,15 @@ function installMotionRecorder(): void {
       const findings: Finding[] = [];
       for (const [element, peak] of peaks) {
         // Overflow that is there at rest belongs to UI-005 and UI-221, and a panel that scrolls by design is no defect.
+        // Something moving elsewhere stands still while the frames are stepped, so what it adds is in every one of them.
+        const throughout = lowest.get(element) ?? 0;
         const rest = endless
-          ? (lowest.get(element) ?? 0)
-          : Math.max(before.get(element) ?? 0, excess(element));
+          ? throughout
+          : Math.max(
+              before.get(element) ?? 0,
+              excess(element),
+              elsewhere ? throughout : 0,
+            );
         if (rest > 1) continue;
         findings.push({
           message: `${element === page ? "the page" : `<${name(element)}>`} scrolls sideways only while ${peak.mover ? `<${name(peak.mover)}>` : "an animation"} moves: scrollWidth ${peak.width} > clientWidth ${peak.client} + 1 at ${peak.at}% of the movement, no overflow at rest`,
@@ -1642,8 +1680,7 @@ const recordMotion = (page: Page, call: "rest" | "click" | "load" | "stop") =>
       .__loupeMotion;
     if (which === "rest") recorder?.rest();
     else if (which === "stop") recorder?.stop();
-    else
-      return (await recorder?.sample({ looping: which === "load" })) ?? [];
+    else return (await recorder?.sample({ looping: which === "load" })) ?? [];
     return [];
   }, call);
 
@@ -1670,71 +1707,85 @@ const movingOverflow: Probe = {
     let measured = 0;
     let animated = false;
     let skipped = new Map<string, number>();
-    const findings = await acrossViewports(page, mode, sizes, async (label) => {
-      const found: Finding[] = [];
-      const skippedHere = new Map<string, number>();
-      const skipFor = (reason: string) =>
-        skippedHere.set(reason, (skippedHere.get(reason) ?? 0) + 1);
-      await page.evaluate(installMotionRecorder);
-      try {
-        animated ||= await page.evaluate(() =>
-          document
-            .getAnimations()
-            .some((animation) => animation.playState === "running"),
-        );
-        found.push(...(await recordMotion(page, "load")));
-        const seen = new Set<string>();
-        for (const toggle of (await toggles.elementHandles()) as ElementHandle<Element>[]) {
-          const refusal = await refusalOf(toggle, { contentOnly: true });
-          if (refusal) {
-            if (!/^not-/.test(refusal)) skipFor(refusal);
-            continue;
-          }
-          const signature = await toggle.evaluate((element) => {
-            const box = element.getBoundingClientRect();
-            return `${element.tagName} ${element.getAttribute("class")} ${Math.round(box.left)} ${Math.round(box.right)}`;
-          });
-          if (seen.has(signature)) continue;
-          seen.add(signature);
-          if (seen.size > mostDisclosures) {
-            skipFor(`past the first ${mostDisclosures}`);
-            continue;
-          }
-          // Once to open and once to close: the way back can be a different movement.
-          for (const press of ["open", "close"]) {
-            await recordMotion(page, "rest");
-            const refused = await pressToggle(page, toggle, "click", {
-              contentOnly: true,
-            });
-            if (refused) {
-              if (press === "close") await page.keyboard.press("Escape");
-              await recordMotion(page, "click");
-              skipFor(press === "open" ? refused : `not closed again (${refused})`);
-              break;
+    const findings = await acrossViewports(
+      page,
+      mode,
+      sizes,
+      async (label) => {
+        const found: Finding[] = [];
+        const skippedHere = new Map<string, number>();
+        const skipFor = (reason: string) =>
+          skippedHere.set(reason, (skippedHere.get(reason) ?? 0) + 1);
+        await scope.evaluate(installMotionRecorder);
+        try {
+          animated ||= await scope.evaluate((region) =>
+            document.getAnimations().some((animation) => {
+              const target = (animation.effect as KeyframeEffect | null)
+                ?.target;
+              return (
+                animation.playState === "running" &&
+                (region.contains(document.body) ||
+                  (!!target && region.contains(target)))
+              );
+            }),
+          );
+          found.push(...(await recordMotion(page, "load")));
+          const seen = new Set<string>();
+          for (const toggle of (await toggles.elementHandles()) as ElementHandle<Element>[]) {
+            const refusal = await refusalOf(toggle, { contentOnly: true });
+            if (refusal) {
+              if (!/^not-/.test(refusal)) skipFor(refusal);
+              continue;
             }
-            measured++;
-            found.push(...(await recordMotion(page, "click")));
+            const signature = await toggle.evaluate((element) => {
+              const box = element.getBoundingClientRect();
+              return `${element.tagName} ${element.getAttribute("class")} ${Math.round(box.left)} ${Math.round(box.right)}`;
+            });
+            if (seen.has(signature)) continue;
+            seen.add(signature);
+            if (seen.size > mostDisclosures) {
+              skipFor(`past the first ${mostDisclosures}`);
+              continue;
+            }
+            // Once to open and once to close: the way back can be a different movement.
+            for (const press of ["open", "close"]) {
+              await recordMotion(page, "rest");
+              const refused = await pressToggle(page, toggle, "click", {
+                contentOnly: true,
+              });
+              if (refused) {
+                if (press === "close") await page.keyboard.press("Escape");
+                await recordMotion(page, "click");
+                skipFor(
+                  press === "open" ? refused : `not closed again (${refused})`,
+                );
+                break;
+              }
+              measured++;
+              found.push(...(await recordMotion(page, "click")));
+            }
           }
+        } finally {
+          await recordMotion(page, "stop");
         }
-      } finally {
-        await recordMotion(page, "stop");
-      }
-      // The same disclosures are skipped at both widths, so the longer list stands for both.
-      const count = (reasons: Map<string, number>) =>
-        [...reasons.values()].reduce((sum, value) => sum + value, 0);
-      if (count(skippedHere) > count(skipped)) skipped = skippedHere;
-      const reported = new Set<string>();
-      return found
-        .filter(({ element = "" }) => {
-          if (reported.has(element)) return false;
-          reported.add(element);
-          return true;
-        })
-        .map((finding) => ({
-          ...finding,
-          message: `${finding.message}, at ${label}`,
-        }));
-    }, RESIZE_HANDLER_MILLISECONDS);
+        // The same disclosures are skipped at both widths, so the longer list stands for both.
+        const count = (reasons: Map<string, number>) =>
+          [...reasons.values()].reduce((sum, value) => sum + value, 0);
+        if (count(skippedHere) > count(skipped)) skipped = skippedHere;
+        const reported = new Set<string>();
+        return found
+          .filter(({ element = "" }) => {
+            if (reported.has(element)) return false;
+            reported.add(element);
+            return true;
+          })
+          .map((finding) => ({
+            ...finding,
+            message: `${finding.message}, at ${label}`,
+          }));
+      },
+      RESIZE_HANDLER_MILLISECONDS,
+    );
     if (findings.length > 0) return verdict(findings);
     const note = describeSkipped(skipped);
     if (measured === 0) {

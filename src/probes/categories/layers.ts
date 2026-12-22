@@ -218,16 +218,23 @@ function checkHiddenOffsets(root: Element): { findings: Raw[]; seen: number } {
       if (isLocked(region) || movedOnPurpose(region)) continue;
       if (axis === "x" && isStrip(region)) continue;
       const box = region.getBoundingClientRect();
+      // A transform changes the size the region is drawn at, but not its client sizes or its scroll offset.
+      const drawn = whole
+        ? 1
+        : axis === "y"
+          ? box.height / (region.offsetHeight || box.height || 1)
+          : box.width / (region.offsetWidth || box.width || 1);
+      const scale = Math.abs(drawn - 1) < 0.01 ? 1 : drawn;
       const fromEnd = axis === "x" && style.direction === "rtl";
       const edge = whole
         ? fromEnd
           ? innerWidth
           : 0
         : axis === "y"
-          ? box.top + region.clientTop
+          ? box.top + region.clientTop * scale
           : fromEnd
-            ? box.left + region.clientLeft + region.clientWidth
-            : box.left + region.clientLeft;
+            ? box.left + (region.clientLeft + region.clientWidth) * scale
+            : box.left + region.clientLeft * scale;
       /** How far `rect` sticks out past the starting edge, once every box between it and the region has clipped it. */
       const hiddenPart = (rect: DOMRect, owner: Element) => {
         let { top, bottom, left, right } = rect;
@@ -251,7 +258,7 @@ function checkHiddenOffsets(root: Element): { findings: Raw[]; seen: number } {
         const past =
           axis === "y" ? edge - top : fromEnd ? right - edge : edge - left;
         // Content placed outside the region on purpose, such as a skip link, was not visible before the scroll either.
-        return past - Math.abs(offset) > 1 ? 0 : past;
+        return past - Math.abs(offset) * scale > 1 ? 0 : past;
       };
       let cut: { text: string; past: number } | null = null;
       const walker = document.createTreeWalker(
@@ -322,107 +329,113 @@ export const probes: Probe[] = [
     tier: "behavior",
     calibration: { representable: true },
     async run({ page, scope }) {
-      const out = await withOpenCheck(page, () => scope.evaluate(async (root) => {
-        const isOpen = (window as OpenCheckWindow).__loupeIsOpen;
-        const findings: { message: string; element: string }[] = [];
-        const settle = () =>
-          new Promise<void>((resolve) => setTimeout(resolve, 150));
-        // Open the menus the page offers behind a trigger.
-        const opened: HTMLElement[] = [];
-        for (const trigger of root.querySelectorAll<HTMLElement>(
-          "[aria-haspopup]:not([aria-haspopup=false]):not([aria-haspopup=dialog])",
-        )) {
-          if (trigger.getAttribute("aria-expanded") === "true") continue;
-          trigger.click();
-          opened.push(trigger);
-        }
-        if (opened.length > 0) await settle();
-        const visible = (element: Element) =>
-          (element as HTMLElement).checkVisibility?.({
-            checkVisibilityCSS: true,
-          }) ?? true;
-        const menus = new Set<HTMLElement>();
-        for (const menu of root.querySelectorAll<HTMLElement>(
-          "[role=menu], [role=listbox], [popover]",
-        )) {
-          if (isOpen?.(menu)) menus.add(menu);
-        }
-        // A menu with no ARIA: a floating, positioned list of two or more sibling items.
-        for (const element of root.querySelectorAll<HTMLElement>("*")) {
-          const position = getComputedStyle(element).position;
-          if (position !== "absolute" && position !== "fixed") continue;
-          if (!visible(element)) continue;
-          const children = [...element.children].filter(
-            (child) => (child.textContent ?? "").trim() !== "",
-          );
-          if (
-            children.length >= 2 &&
-            children.every((child) => child.tagName === children[0]?.tagName) &&
-            children.every(
-              (child) => (child.textContent ?? "").trim().length < 40,
-            )
-          ) {
-            menus.add(element);
+      const out = await withOpenCheck(page, () =>
+        scope.evaluate(async (root) => {
+          const isOpen = (window as OpenCheckWindow).__loupeIsOpen;
+          const findings: { message: string; element: string }[] = [];
+          const settle = () =>
+            new Promise<void>((resolve) => setTimeout(resolve, 150));
+          // Open the menus the page offers behind a trigger.
+          const opened: HTMLElement[] = [];
+          for (const trigger of root.querySelectorAll<HTMLElement>(
+            "[aria-haspopup]:not([aria-haspopup=false]):not([aria-haspopup=dialog])",
+          )) {
+            if (trigger.getAttribute("aria-expanded") === "true") continue;
+            trigger.click();
+            opened.push(trigger);
           }
-        }
-        let seen = 0;
-        for (const menu of menus) {
-          const items = [
-            ...menu.querySelectorAll<HTMLElement>(
-              "[role=menuitem], [role=menuitemcheckbox], [role=menuitemradio], [role=option]",
-            ),
-          ];
-          const targets =
-            items.length > 0 ? items : ([...menu.children] as HTMLElement[]);
-          for (const item of targets) {
-            const rect = item.getBoundingClientRect();
-            if (rect.width === 0 || rect.height === 0) continue;
-            const x = rect.left + rect.width / 2;
-            const y = rect.top + rect.height / 2;
-            if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) continue;
-            // An item cut off by a clipping ancestor is clipped, not layered under something.
-            let clipped = false;
-            for (
-              let ancestor = item.parentElement;
-              ancestor && ancestor !== document.body;
-              ancestor = ancestor.parentElement
-            ) {
-              const ancestorStyle = getComputedStyle(ancestor);
-              if (
-                ancestorStyle.overflowX === "visible" &&
-                ancestorStyle.overflowY === "visible"
+          if (opened.length > 0) await settle();
+          const visible = (element: Element) =>
+            (element as HTMLElement).checkVisibility?.({
+              checkVisibilityCSS: true,
+            }) ?? true;
+          const menus = new Set<HTMLElement>();
+          for (const menu of root.querySelectorAll<HTMLElement>(
+            "[role=menu], [role=listbox], [popover]",
+          )) {
+            if (isOpen?.(menu)) menus.add(menu);
+          }
+          // A menu with no ARIA: a floating, positioned list of two or more sibling items.
+          for (const element of root.querySelectorAll<HTMLElement>("*")) {
+            const position = getComputedStyle(element).position;
+            if (position !== "absolute" && position !== "fixed") continue;
+            if (!visible(element)) continue;
+            const children = [...element.children].filter(
+              (child) => (child.textContent ?? "").trim() !== "",
+            );
+            if (
+              children.length >= 2 &&
+              children.every(
+                (child) => child.tagName === children[0]?.tagName,
+              ) &&
+              children.every(
+                (child) => (child.textContent ?? "").trim().length < 40,
               )
+            ) {
+              menus.add(element);
+            }
+          }
+          let seen = 0;
+          for (const menu of menus) {
+            const items = [
+              ...menu.querySelectorAll<HTMLElement>(
+                "[role=menuitem], [role=menuitemcheckbox], [role=menuitemradio], [role=option]",
+              ),
+            ];
+            const targets =
+              items.length > 0 ? items : ([...menu.children] as HTMLElement[]);
+            for (const item of targets) {
+              const rect = item.getBoundingClientRect();
+              if (rect.width === 0 || rect.height === 0) continue;
+              const x = rect.left + rect.width / 2;
+              const y = rect.top + rect.height / 2;
+              if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight)
                 continue;
-              const box = ancestor.getBoundingClientRect();
-              if (
-                x < box.left ||
-                x > box.right ||
-                y < box.top ||
-                y > box.bottom
+              // An item cut off by a clipping ancestor is clipped, not layered under something.
+              let clipped = false;
+              for (
+                let ancestor = item.parentElement;
+                ancestor && ancestor !== document.body;
+                ancestor = ancestor.parentElement
               ) {
-                clipped = true;
-                break;
+                const ancestorStyle = getComputedStyle(ancestor);
+                if (
+                  ancestorStyle.overflowX === "visible" &&
+                  ancestorStyle.overflowY === "visible"
+                )
+                  continue;
+                const box = ancestor.getBoundingClientRect();
+                if (
+                  x < box.left ||
+                  x > box.right ||
+                  y < box.top ||
+                  y > box.bottom
+                ) {
+                  clipped = true;
+                  break;
+                }
+              }
+              if (clipped) continue;
+              seen++;
+              const hit = document.elementFromPoint(x, y);
+              if (!hit || !menu.contains(hit)) {
+                const name = hit
+                  ? `${hit.tagName.toLowerCase()}${hit.id ? `#${hit.id}` : ""}`
+                  : "nothing";
+                findings.push({
+                  message: `menu item "${(item.textContent ?? "").trim().slice(0, 30)}" center (${Math.round(x)}, ${Math.round(y)}) hit-tests to ${name}, not the menu`,
+                  element: item.tagName.toLowerCase(),
+                });
               }
             }
-            if (clipped) continue;
-            seen++;
-            const hit = document.elementFromPoint(x, y);
-            if (!hit || !menu.contains(hit)) {
-              const name = hit
-                ? `${hit.tagName.toLowerCase()}${hit.id ? `#${hit.id}` : ""}`
-                : "nothing";
-              findings.push({
-                message: `menu item "${(item.textContent ?? "").trim().slice(0, 30)}" center (${Math.round(x)}, ${Math.round(y)}) hit-tests to ${name}, not the menu`,
-                element: item.tagName.toLowerCase(),
-              });
-            }
           }
-        }
-        for (const trigger of opened) {
-          if (trigger.getAttribute("aria-expanded") === "true") trigger.click();
-        }
-        return { findings, seen };
-      }));
+          for (const trigger of opened) {
+            if (trigger.getAttribute("aria-expanded") === "true")
+              trigger.click();
+          }
+          return { findings, seen };
+        }),
+      );
       await page.keyboard.press("Escape");
       return verdict(out.findings, out.seen, "open menu or dropdown");
     },
@@ -1289,12 +1302,10 @@ export const probes: Probe[] = [
     async run({ page, scope }) {
       await page.evaluate(installPagerCheck);
       await page.evaluate(installOpenCheck);
-      const out = await scope
-        .evaluate(checkHiddenOffsets)
-        .finally(async () => {
-          await page.evaluate(removePagerCheck);
-          await page.evaluate(removeOpenCheck);
-        });
+      const out = await scope.evaluate(checkHiddenOffsets).finally(async () => {
+        await page.evaluate(removePagerCheck);
+        await page.evaluate(removeOpenCheck);
+      });
       return verdict(
         out.findings,
         out.seen,

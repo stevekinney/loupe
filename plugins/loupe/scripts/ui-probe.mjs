@@ -16179,8 +16179,10 @@ function checkHiddenOffsets(root) {
       if (axis === "x" && isStrip(region))
         continue;
       const box = region.getBoundingClientRect();
+      const drawn = whole ? 1 : axis === "y" ? box.height / (region.offsetHeight || box.height || 1) : box.width / (region.offsetWidth || box.width || 1);
+      const scale = Math.abs(drawn - 1) < 0.01 ? 1 : drawn;
       const fromEnd = axis === "x" && style.direction === "rtl";
-      const edge = whole ? fromEnd ? innerWidth : 0 : axis === "y" ? box.top + region.clientTop : fromEnd ? box.left + region.clientLeft + region.clientWidth : box.left + region.clientLeft;
+      const edge = whole ? fromEnd ? innerWidth : 0 : axis === "y" ? box.top + region.clientTop * scale : fromEnd ? box.left + (region.clientLeft + region.clientWidth) * scale : box.left + region.clientLeft * scale;
       const hiddenPart = (rect, owner) => {
         let { top, bottom, left, right } = rect;
         for (let element = owner;element && element !== region; element = element.parentElement) {
@@ -16198,7 +16200,7 @@ function checkHiddenOffsets(root) {
         if (bottom - top <= 2 || right - left <= 2)
           return 0;
         const past = axis === "y" ? edge - top : fromEnd ? right - edge : edge - left;
-        return past - Math.abs(offset) > 1 ? 0 : past;
+        return past - Math.abs(offset) * scale > 1 ? 0 : past;
       };
       let cut = null;
       const walker = document.createTreeWalker(region, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
@@ -20168,7 +20170,10 @@ var probeList3 = [
             range.selectNodeContents(node);
             const lines = [...range.getClientRects()].filter((rect) => rect.width > 0);
             if (lines.length && lines.some((line) => line.top >= lines[0].bottom - 1)) {
-              findings.push({ element: name(button), message: `Short navigation label “${words.join(" ")}” wraps beside its icon at the original text size. Give the action its intrinsic width.` });
+              findings.push({
+                element: name(button),
+                message: `Short navigation label “${words.join(" ")}” wraps beside its icon at the original text size. Give the action its intrinsic width.`
+              });
               break;
             }
           }
@@ -20998,10 +21003,19 @@ ${"x".repeat(200)}`);
     }
   }
 ];
-function installMotionRecorder() {
+function installMotionRecorder(scope) {
   const frames = 24;
   const frozen = new Set;
   const looping = new WeakSet;
+  let elsewhere = false;
+  if (!scope.contains(document.body))
+    for (const animation of document.getAnimations()) {
+      const target = animation.effect?.target;
+      if (target && scope.contains(target))
+        continue;
+      looping.add(animation);
+      elsewhere = true;
+    }
   const page = document.documentElement;
   const name = (element) => `${element.tagName.toLowerCase()}${element.id ? `#${element.id}` : ""}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
   const endOf = (animation) => {
@@ -21111,7 +21125,8 @@ function installMotionRecorder() {
       }
       const findings = [];
       for (const [element, peak] of peaks) {
-        const rest = endless ? lowest.get(element) ?? 0 : Math.max(before.get(element) ?? 0, excess(element));
+        const throughout = lowest.get(element) ?? 0;
+        const rest = endless ? throughout : Math.max(before.get(element) ?? 0, excess(element), elsewhere ? throughout : 0);
         if (rest > 1)
           continue;
         findings.push({
@@ -21157,9 +21172,12 @@ var movingOverflow = {
       const found = [];
       const skippedHere = new Map;
       const skipFor = (reason) => skippedHere.set(reason, (skippedHere.get(reason) ?? 0) + 1);
-      await page.evaluate(installMotionRecorder);
+      await scope.evaluate(installMotionRecorder);
       try {
-        animated ||= await page.evaluate(() => document.getAnimations().some((animation) => animation.playState === "running"));
+        animated ||= await scope.evaluate((region) => document.getAnimations().some((animation) => {
+          const target = animation.effect?.target;
+          return animation.playState === "running" && (region.contains(document.body) || !!target && region.contains(target));
+        }));
         found.push(...await recordMotion(page, "load"));
         const seen = new Set;
         for (const toggle of await toggles.elementHandles()) {

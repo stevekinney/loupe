@@ -2904,3 +2904,31 @@ test("UI-298 measures an enlarged or shrunk frame at the size it is drawn", asyn
   const shrunk = `<div style="height:80vh;overflow:hidden;transform:scale(0.5);transform-origin:top left;width:400px"><div style="height:400px"></div><button style="display:block;height:60px">Attach</button></div>`;
   expect((await measure("UI-298", shrunk)).status).toBe("fail");
 });
+
+const sibling = `<style>body { margin: 0 } @keyframes spin { to { transform: rotate(1turn) } } .spin { width: 60px; height: 60px; margin-left: auto; animation: spin 900ms linear infinite }</style><aside><div class="spin"></div></aside>`;
+const statusIn = async (html: string, scope: string) =>
+  (await visit("UI-296", html, async () => null, { scope })).results[0]!.status;
+
+test("UI-296 checks only its region for things that move by themselves", async () => {
+  const still = `${sibling}<form><label>Name <input></label></form>`;
+  expect(await statusIn(still, "aside")).toBe("fail");
+  expect(await statusIn(still, "body")).toBe("fail");
+  expect(await statusIn(still, "form")).toBe("not-applicable");
+});
+
+test("UI-296 measures a disclosure while something outside its region pokes past the edge", async () => {
+  const opens = `<form><button type="button" aria-expanded="false" aria-controls="more" onclick="const open = this.getAttribute('aria-expanded') !== 'true'; this.setAttribute('aria-expanded', open); document.getElementById('more').hidden = !open; this.animate([{ opacity: 0.5 }, { opacity: 1 }], 150)">More</button><p id="more" hidden>12</p></form>`;
+  expect(await statusIn(`${sibling}${opens}`, "form")).toBe("pass");
+});
+
+test("UI-296 follows what a click moves outside its region", async () => {
+  const elsewhere = `<style>body { margin: 0 } #icon { width: 60px; height: 60px; margin-left: auto; transition: transform 150ms } #icon.on { transform: rotate(180deg) }</style><div id="icon"></div><form><button type="button" aria-expanded="false" onclick="this.setAttribute('aria-expanded', document.getElementById('icon').classList.toggle('on'))">More</button></form>`;
+  expect(await statusIn(elsewhere, "form")).toBe("fail");
+});
+
+test("UI-297 finds what scrolled out of an enlarged frame", async () => {
+  const enlarged = (move: string) =>
+    `<style>body { margin: 0 }</style><div id="frame" style="width:600px;height:450px;overflow:hidden;transform:scale(2);transform-origin:top left"><button style="display:block;height:20px">Back</button><div style="height:480px">Orders</div></div><script>document.getElementById("frame").scrollTop = ${move}</script>`;
+  expect((await measure("UI-297", enlarged("20"))).status).toBe("fail");
+  expect(await measure("UI-297", enlarged("0"))).toEqual({ status: "pass" });
+});
