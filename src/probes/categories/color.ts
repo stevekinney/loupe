@@ -660,8 +660,12 @@ export const probes: Probe[] = [
               element.closest("svg")
             )
               continue;
-            if (!element.checkVisibility()) continue;
+            if (!element.checkVisibility({checkOpacity:true,visibilityProperty:true})) continue;
+            // A fully inset clip paints no pixels. Partial clips and focused links still count.
             const style = getComputedStyle(element);
+            const bounds = element.getBoundingClientRect();
+            if (!bounds.width || !bounds.height) continue;
+            if (/^inset\(50%\)$/.test(style.clipPath)) continue;
             const own = parse(style.backgroundColor);
             if (!own || own.alpha < 0.99) continue;
             seen++;
@@ -1048,6 +1052,75 @@ export const probes: Probe[] = [
               break;
             box = wrapper;
             ratios = [...ratios, ...edges(box, backdrop(box.parentElement))];
+          }
+          // An editable numeric readout can sit directly over the slider that
+          // controls it. Require the explicit link, the shared center and an
+          // actual painted boundary around the digits, not a nearby widget.
+          if (field.matches('input[type="number"][id]') && getComputedStyle(field).pointerEvents === "none") {
+            const slider = root.querySelector<HTMLElement>(`[role="slider"][aria-controls~="${CSS.escape(field.id)}"]`);
+            if (slider && shown(slider) && !off(slider)) {
+              const cx = fieldRect.left + fieldRect.width / 2;
+              const cy = fieldRect.top + fieldRect.height / 2;
+              for (const dial of [slider, ...slider.querySelectorAll<HTMLElement>("*")]) {
+                if (!shown(dial)) continue;
+                const rect = dial.getBoundingClientRect();
+                if (Math.abs(rect.left + rect.width / 2 - cx) > 1 ||
+                    Math.abs(rect.top + rect.height / 2 - cy) > 1 ||
+                    rect.width < fieldRect.height || rect.height < fieldRect.height ||
+                    rect.width > fieldRect.width * 2 || rect.height > fieldRect.width * 2) continue;
+                ratios.push(...edges(dial, backdrop(dial.parentElement)));
+              }
+            }
+          }
+          const group = field.parentElement;
+          if (field.matches('button[role="radio"][aria-checked]') && group?.matches('[role="radiogroup"]')) {
+            const options = [...group.children].filter((item) => item.getClientRects().length);
+            // Some radio rows wrap the actual ring and its label in one button.
+            // Require a matching column of visible rings with a distinct selected
+            // fill. A decorative dot or an outer panel cannot stand in for them.
+            const rings = options.map((option) => {
+              if (!option.matches('button[role="radio"][aria-checked]') || !option.textContent?.trim()) return;
+              const row = option.getBoundingClientRect();
+              return [...option.querySelectorAll<HTMLElement>(':scope > [aria-hidden="true"], :scope > [aria-hidden="true"] > *')].find((part) => {
+                const rect = part.getBoundingClientRect();
+                const marker = part.closest('[aria-hidden="true"]')!.getBoundingClientRect();
+                const radius = getComputedStyle(part).borderRadius;
+                return part.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
+                  !part.textContent?.trim() && rect.width >= 10 && rect.width <= row.height &&
+                  Math.abs(rect.width - rect.height) <= 1 && rect.left >= row.left && rect.right <= row.right &&
+                  rect.left >= marker.left && rect.right <= marker.right &&
+                  Math.min(rect.left - row.left, row.right - rect.right) <= rect.width &&
+                  Math.abs(rect.top + rect.height / 2 - row.top - row.height / 2) <= 2 &&
+                  (radius === "50%" || (radius.endsWith("px") && parseFloat(radius) >= rect.width / 2));
+              });
+            });
+            const ring = rings[options.indexOf(field)];
+            const on = options.findIndex((item) => item.getAttribute("aria-checked") === "true");
+            if (ring && options.length > 1 && on >= 0 && rings[on] &&
+                options.filter((item) => item.getAttribute("aria-checked") === "true").length === 1 &&
+                rings.every((part, index) => part &&
+                  Math.abs(part.getBoundingClientRect().left - ring.getBoundingClientRect().left) <= 1 &&
+                  Math.abs(part.getBoundingClientRect().width - ring.getBoundingClientRect().width) <= 1 &&
+                  (index === on || contrast(backdrop(part), backdrop(rings[on]!)) >= 3)))
+              ratios.push(...edges(ring, backdrop(ring.parentElement)));
+          }
+          // A tightly packed, labelled radio strip has a shared outside edge.
+          // Verify both its perimeter and the selected segment independently.
+          if (field.matches('button[role="radio"][aria-checked="false"]') &&
+              group?.matches('[role="radiogroup"]')) {
+            const options = [...group.children].filter((item) => item.getClientRects().length);
+            const selected = options.filter((item) => item.matches('[aria-checked="true"]'));
+            const bounds = group.getBoundingClientRect();
+            const rectangles = options.map((item) => item.getBoundingClientRect()).sort((a,b) => a.left - b.left);
+            const tight = options.length > 1 && options.every((item) =>
+              item.matches('button[role="radio"]') && item.textContent?.trim()) &&
+              rectangles.every((r, index) =>
+                Math.abs(r.top - bounds.top) <= 2 && Math.abs(r.bottom - bounds.bottom) <= 2 &&
+                Math.abs(r.left - (rectangles[index - 1]?.right ?? bounds.left)) <= 2) &&
+              Math.abs(bounds.right - rectangles.at(-1)!.right) <= 2;
+            if (tight && selected.length === 1 &&
+                Math.max(0, ...edges(selected[0]!, backdrop(group))) >= 3)
+              ratios.push(...edges(group, backdrop(group.parentElement)));
           }
           const best = Math.max(0, ...ratios);
           if (best < 3)

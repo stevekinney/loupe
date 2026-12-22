@@ -1,7 +1,7 @@
 import { navigationMoved, observeControls } from "../observations";
 import { checkCollectionWidth, checkDestinations } from "../workspace";
 import type { Locator, Page } from "playwright";
-import { countOpen } from "../open-layers";
+import { countOpen, isLayerOpen } from "../open-layers";
 import type { Finding, Probe, ProbeResult } from "../types";
 
 /**
@@ -1205,30 +1205,45 @@ export const probes: Probe[] = [
         "The specimen's menu is always-open static markup (a span list inside a positioned div, with no role=menu, aria-haspopup or trigger), so there is no open action to drive before sampling points.",
     },
     async run({ page, scope }) {
-      const triggerSelector =
-        '[aria-haspopup]:not([aria-haspopup="false"]):not([aria-haspopup="dialog"]), [aria-expanded][aria-controls]';
-      const total = await scope.locator(triggerSelector).count();
+      const triggers = await scope.locator(
+        '[aria-haspopup]:not([aria-haspopup="false"]):not([aria-haspopup="dialog"]), [aria-expanded][aria-controls]',
+      ).elementHandles();
       const findings: Finding[] = [];
       let tested = 0;
-      for (let index = 0; index < Math.min(total, 6); index += 1) {
-        const trigger = scope.locator(triggerSelector).nth(index);
-        const menuHandle = await trigger.evaluateHandle((el) => {
-          const id = el.getAttribute("aria-controls");
-          return (
-            (id ? document.getElementById(id) : null) ??
-            el.parentElement?.querySelector<HTMLElement>(
-              "[role=menu], [role=listbox], [popover]",
-            ) ??
-            null
+      let candidates = 0;
+      for (const trigger of triggers) {
+        const target = await trigger.evaluate((button) => {
+          if (!(button instanceof Element) || !button.isConnected || !button.checkVisibility()) return null;
+          const id = button.getAttribute("aria-controls");
+          const menu = id ? document.getElementById(id) : null;
+          const announced = /^(true|menu|listbox|tree|grid)$/.test(
+            button.getAttribute("aria-haspopup") ?? "",
           );
+          if (!announced && !menu?.matches('[role="menu"], [role="listbox"], [popover]'))
+            return null;
+          return { id };
         });
-        try {
-          await trigger.click({ timeout: 1500 });
-        } catch {
-          continue;
+        if (!target) continue;
+        if (candidates >= 6) break;
+        const index = candidates++;
+        // The trigger can mount a new portal. Resolve its own popup again after activation.
+        const popup = async () => (await trigger.evaluateHandle((button, id) =>
+          id ? document.getElementById(id) :
+          button.parentElement?.querySelector('[role="menu"], [role="listbox"], [popover]') ?? null,
+          target.id,
+        )).asElement();
+        const initial = await popup();
+        const alreadyOpen = initial && await isLayerOpen(page, initial);
+        if (!alreadyOpen) {
+          try {
+            await trigger.click({ timeout: 1500 });
+            await quiet(page, 500, 80);
+          } catch {
+            continue;
+          }
         }
-        const element = menuHandle.asElement();
-        if (element) {
+        const element = alreadyOpen ? initial : await popup();
+        if (element && (alreadyOpen || await isLayerOpen(page, element))) {
           // Chromium hit-tests rounded corners, so the 2px corner inset the catalog names would land outside any
           // menu with a border radius. The inset grows by 30% of the radius, which is where a corner curve
           // starts to cover the point.
@@ -1269,16 +1284,18 @@ export const probes: Probe[] = [
                 [rect.right - inset, rect.bottom - inset],
               ];
               const misses: string[] = [];
+              let sampled = false;
               for (const [x, y] of points) {
                 if (x < 0 || y < 0 || x > innerWidth || y > innerHeight)
                   continue;
+                sampled = true;
                 const hit = document.elementFromPoint(x, y);
                 if (!hit || !menu.contains(hit))
                   misses.push(
                     `${label}: elementFromPoint at (${Math.round(x)}, ${Math.round(y)}) returned ${hit ? hit.tagName.toLowerCase() : "nothing"}, which is outside the menu (corner inset ${inset.toFixed(1)}px for a ${Math.round(radius)}px radius)`,
                   );
               }
-              return misses;
+              return sampled ? misses : null;
             },
             `menu ${index + 1}`,
           );
@@ -1287,12 +1304,12 @@ export const probes: Probe[] = [
             for (const message of outcome) findings.push({ message });
           }
         }
-        await page.keyboard.press("Escape");
+        if (!alreadyOpen) await page.keyboard.press("Escape");
       }
-      if (tested === 0)
+      if (!findings.length && (!candidates || tested !== candidates))
         return {
-          status: "not-applicable",
-          reason: "No menu trigger in scope opened a visible menu.",
+          status: candidates ? "not-verified" : "not-applicable",
+          reason: candidates ? "Could not observe the announced menu." : "No menu trigger in scope.",
         };
       return verdict(findings);
     },

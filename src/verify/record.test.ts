@@ -1,3 +1,4 @@
+import { renderReport } from "./report";
 import { describe, expect, test } from "bun:test";
 import { diffBoxes } from "./boxes";
 import {
@@ -7,7 +8,6 @@ import {
   assessReadiness,
   coverageGaps,
   findWeakenedChecks,
-  renderReport,
 } from "./record";
 
 const cell = (id: string, overrides: Partial<Cell> = {}): Cell => ({

@@ -703,3 +703,17 @@ test("closed disclosures get distinct screenshots and scoped probes, including l
   expect(check.out).toContain('step "expand Broken" failed');
   expect(check.out).toContain(`UI-013 failed on ${cells[4]?.id}`);
 }, 30_000);
+
+test("expected 404s must name HTTP pages once and only at capture time", () => {
+  const named = ["--page", "lost=http://localhost:3000/missing"];
+  for (const args of [
+    ["capture", ...named, "--expect-404", "other"],
+    ["capture", ...named, "--expect-404", "lost", "--expect-404", "lost"],
+    ["capture", "--page", "lost=" + page, "--expect-404", "lost"],
+    ["check", "--expect-404", "lost"],
+  ]) {
+    const result = verify(...args);
+    expect(result.code).toBe(2);
+    expect(result.error).toContain("--expect-404");
+  }
+});
