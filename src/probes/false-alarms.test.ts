@@ -214,6 +214,15 @@ test("UI-226 measures every visible child and ignores unconstrained auto contain
   } finally { await classic.close(); }
 });
 
+test("UI-015 separates floating overlays from positioned row labels", async () => {
+  const rows = (role: string, position: string) =>
+    `<ul style="list-style:none;font:16px/20px sans-serif"><li style="height:20px;position:relative">First<div role="${role}" style="position:${position};top:20px;left:0"><span>Details</span></div></li><li>Second item</li></ul>`;
+  for (const role of ["tooltip", "menu", "listbox", "dialog"])
+    expect((await runProbe(rows(role, "absolute"), false, "UI-015")).status).toBe("pass");
+  expect((await runProbe(rows("note", "absolute"), false, "UI-015")).status).toBe("fail");
+  expect((await runProbe(rows("menu", "static"), false, "UI-015")).status).toBe("fail");
+});
+
 test("UI-015 detects visible text intersecting adjacent list items", async () => {
   const rows = (height: number, extra = "") => `<ul style="padding:0;list-style:none"><li style="height:${height}px"><div>First item</div><div>Schedule details</div></li><li><div>Second item</div><div>More details</div></li></ul>${extra}`;
   expect((await runProbe(rows(25), false, "UI-015")).status).toBe("fail");

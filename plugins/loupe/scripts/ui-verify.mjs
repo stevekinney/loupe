@@ -7344,6 +7344,9 @@ var probes2 = [
               for (let node = walker.nextNode();node; node = walker.nextNode()) {
                 if (!node.textContent?.trim() || !node.parentElement?.checkVisibility({ visibilityProperty: true, opacityProperty: true }))
                   continue;
+                const overlay = node.parentElement.closest('[role="tooltip"],[role="menu"],[role="listbox"],[role="dialog"],[role="alertdialog"],dialog[open],:popover-open');
+                if (overlay && item.contains(overlay) && overlay !== item && ["absolute", "fixed"].includes(getComputedStyle(overlay).position))
+                  continue;
                 const range = document.createRange();
                 range.selectNodeContents(node);
                 for (const box of range.getClientRects()) {
