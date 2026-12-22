@@ -8276,22 +8276,22 @@ async function measureTextOverImage(page, scope) {
         });
       }
       if (candidate.gradientText) {
-        const owner = await scope.evaluateHandle((root, { index, depth }) => {
-          let node = root.querySelector(`[data-loupe-text="${index}"]`);
-          for (let i = 0;node && i < depth; i++)
-            node = node.parentElement;
-          return node;
-        }, candidate);
-        const saved = await owner.evaluate((node, paint) => {
-          if (!node || paint === "none")
+        const element = scope.locator(`[data-loupe-text="${candidate.index}"]`);
+        const saved = await element.evaluate((text, { paint, depth, color }) => {
+          let owner = text;
+          for (let i = 0;owner && i < depth; i++)
+            owner = owner.parentElement;
+          if (!owner || paint === "none")
             return null;
-          const previous = node.style.cssText;
-          node.style.setProperty("transition", "none", "important");
-          node.style.setProperty("background-clip", "border-box", "important");
-          node.style.setProperty("background-color", "transparent", "important");
-          node.style.setProperty("background-image", paint, "important");
+          const previous = { owner: owner.style.cssText, text: text.style.cssText };
+          owner.style.setProperty("transition", "none", "important");
+          owner.style.setProperty("background-clip", "border-box", "important");
+          owner.style.setProperty("background-color", "transparent", "important");
+          owner.style.setProperty("background-image", paint, "important");
+          text.style.setProperty("transition", "none", "important");
+          text.style.setProperty("box-shadow", `inset 0 0 0 100vmax ${color}`, "important");
           return previous;
-        }, candidate.paint);
+        }, candidate);
         try {
           if (saved === null) {
             unmeasured = true;
@@ -8302,11 +8302,14 @@ async function measureTextOverImage(page, scope) {
           }
         } finally {
           if (saved !== null)
-            await owner.evaluate((node, previous) => {
-              if (node)
-                node.style.cssText = previous;
-            }, saved);
-          await owner.dispose();
+            await element.evaluate((text, { previous, depth }) => {
+              let owner = text;
+              for (let i = 0;owner && i < depth; i++)
+                owner = owner.parentElement;
+              text.style.cssText = previous.text;
+              if (owner)
+                owner.style.cssText = previous.owner;
+            }, { previous: saved, depth: candidate.depth });
         }
       }
       const measured = await page.evaluate(async ({ samples, color }) => {
@@ -8338,8 +8341,6 @@ async function measureTextOverImage(page, scope) {
             const foreground = await createImageBitmap(new Blob([pixels], { type: "image/png" }));
             context.drawImage(foreground, 0, 0);
             foreground.close();
-            context.fillStyle = color;
-            context.fillRect(0, 0, canvas.width, canvas.height);
             const painted = context.getImageData(0, 0, canvas.width, canvas.height).data;
             let worst = Infinity;
             for (let offset = 0;offset < data.length; offset += 4) {

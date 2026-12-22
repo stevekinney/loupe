@@ -177,3 +177,12 @@ test("UI-038 finishes dark surface transitions after starting in dark mode", asy
   const probe = allProbes.find(candidate => candidate.id === "UI-038")!;
   expect((await probe.run({ page, scope: page.locator("body"), mode: "page" })).status).toBe("fail");
 });
+
+test("UI-032 composites gradient text fill before element and ancestor opacity", async () => {
+  const sample = (surface: string, label: string, paint = "white") =>
+    `<div style="opacity:${surface}"><p style="font:16px sans-serif;opacity:${label};color:black;background:linear-gradient(${paint},${paint});background-clip:text">Gradient with fill</p></div>`;
+  expect((await runProbe(sample("1", "0.2"), "UI-032")).status).toBe("fail");
+  expect((await runProbe(sample("0.2", "1"), "UI-032")).status).toBe("fail");
+  expect((await runProbe(sample("0.6", "0.6", "black"), "UI-032")).status).toBe("fail");
+  expect((await runProbe(sample("0.9", "0.9"), "UI-032")).status).toBe("pass");
+});

@@ -234,20 +234,23 @@ async function measureTextOverImage(
       if (candidate.gradientText) {
         // Ask the browser to paint the gradient over the same pixels without
         // its glyph mask. Endpoints alone miss low-contrast interpolated colors.
-        const owner = await scope.evaluateHandle((root, { index, depth }) => {
-          let node = root.querySelector<HTMLElement>(`[data-loupe-text="${index}"]`);
-          for (let i = 0; node && i < depth; i++) node = node.parentElement;
-          return node;
-        }, candidate);
-        const saved = await owner.evaluate((node, paint) => {
-          if (!node || paint === "none") return null;
-          const previous = node.style.cssText;
-          node.style.setProperty("transition", "none", "important");
-          node.style.setProperty("background-clip", "border-box", "important");
-          node.style.setProperty("background-color", "transparent", "important");
-          node.style.setProperty("background-image", paint, "important");
+        const element = scope.locator(`[data-loupe-text="${candidate.index}"]`);
+        const saved = await element.evaluate((text, { paint, depth, color }) => {
+          let owner: HTMLElement | null = text as HTMLElement;
+          for (let i = 0; owner && i < depth; i++) owner = owner.parentElement;
+          if (!owner || paint === "none") return null;
+          const previous = { owner: owner.style.cssText, text: text.style.cssText };
+          owner.style.setProperty("transition", "none", "important");
+          owner.style.setProperty("background-clip", "border-box", "important");
+          owner.style.setProperty("background-color", "transparent", "important");
+          owner.style.setProperty("background-image", paint, "important");
+          // Paint the fill above the gradient but inside the text element's
+          // compositing group. The browser applies fill alpha, then the element
+          // and ancestor opacities once, including when a child overrides fill.
+          text.style.setProperty("transition", "none", "important");
+          text.style.setProperty("box-shadow", `inset 0 0 0 100vmax ${color}`, "important");
           return previous;
-        }, candidate.paint);
+        }, candidate);
         try {
           if (saved === null) {
             unmeasured = true;
@@ -257,8 +260,12 @@ async function measureTextOverImage(
             baseline[index]!.ink = (await page.screenshot({ clip: clips[index]! })).toString("base64");
           }
         } finally {
-          if (saved !== null) await owner.evaluate((node, previous) => { if (node) node.style.cssText = previous; }, saved);
-          await owner.dispose();
+          if (saved !== null) await element.evaluate((text, { previous, depth }) => {
+            let owner: HTMLElement | null = text as HTMLElement;
+            for (let i = 0; owner && i < depth; i++) owner = owner.parentElement;
+            text.style.cssText = previous.text;
+            if (owner) owner.style.cssText = previous.owner;
+          }, { previous: saved, depth: candidate.depth });
         }
       }
       const measured = await page.evaluate(
@@ -301,10 +308,6 @@ async function measureTextOverImage(
               const foreground = await createImageBitmap(new Blob([pixels], { type: "image/png" }));
               context.drawImage(foreground, 0, 0);
               foreground.close();
-              // Text fill paints over the clipped background, including partial
-              // alpha and a descendant overriding its parent's transparent fill.
-              context.fillStyle = color;
-              context.fillRect(0, 0, canvas.width, canvas.height);
               const painted = context.getImageData(0, 0, canvas.width, canvas.height).data;
               let worst = Infinity;
               for (let offset = 0; offset < data.length; offset += 4) {
