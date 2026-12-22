@@ -1090,7 +1090,7 @@ async function runStep(page, step) {
 }
 async function runSteps(page, steps) {
   if (steps.some(({ step }) => step.kind === "fill" || step.kind === "press")) {
-    await page.evaluate(() => {
+    const observeEdits = () => {
       const state = window;
       if (state.__loupeEditedFields)
         return;
@@ -1099,7 +1099,9 @@ async function runSteps(page, steps) {
         if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement)
           edited.add(event.target);
       }, true);
-    });
+    };
+    await page.addInitScript(observeEdits);
+    await page.evaluate(observeEdits);
   }
   const outcomes = [];
   for (const { action, step } of steps) {
