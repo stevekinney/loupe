@@ -1,4 +1,5 @@
 import type { Locator, Page, Request } from "playwright";
+import { trackNumberFields } from "../observations";
 import type { Finding, Probe, ProbeResult } from "../types";
 
 const result = (findings: Finding[]): ProbeResult =>
@@ -1064,60 +1065,72 @@ export const probes: Probe[] = [
       const inputs = scope
         .locator('input[type="number"]:enabled:not([readonly]):not([inert] *)')
         .filter({ visible: true });
-      const total = await inputs.count();
-      if (!total) return notApplicable("No editable number input in scope.");
+      const originals = await inputs.elementHandles();
+      if (!originals.length) return notApplicable("No editable number input in scope.");
       const findings: Finding[] = [];
       let missed = 0;
-      for (let index = 0; index < total; index++) {
-        const input = inputs.nth(index);
-        if (!(await input.count())) {
-          missed += total - index;
-          break;
+      const find = await scope.evaluateHandle(trackNumberFields, originals);
+      try {
+        for (let index = 0; index < originals.length; index++) {
+          const target = { find, index };
+          const position = await inputs.evaluateAll((fields, { find, index }) => {
+            const current = find(fields, index);
+            return current ? fields.indexOf(current) : -1;
+          }, target);
+          if (position === -1) {
+            missed++;
+            continue;
+          }
+          const input = inputs.nth(position);
+          await input.scrollIntoViewIfNeeded();
+          await input.focus();
+          const box = await input.boundingBox();
+          if (!box || !(await inputs.evaluateAll((fields, { find, index }) =>
+            document.activeElement === find(fields, index), target))) {
+            missed++;
+            continue;
+          }
+          const observe = await input.evaluateHandle((field: HTMLInputElement) => {
+            const initial = field.value;
+            let reached = false;
+            let changed = false;
+            const wheel = () => { reached = true; };
+            const check = () => { if (field.value !== initial) changed = true; };
+            field.addEventListener("wheel", wheel, { capture: true, passive: true });
+            field.addEventListener("input", check, true);
+            field.addEventListener("change", check, true);
+            return () => {
+              check();
+              field.removeEventListener("wheel", wheel, true);
+              field.removeEventListener("input", check, true);
+              field.removeEventListener("change", check, true);
+              return { initial, reached, changed };
+            };
+          });
+          const element = await describeElement(input);
+          await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+          await page.mouse.wheel(0, 100);
+          await settle(page, 120);
+          // Resolve again after each event. Blur can remove or reorder fields.
+          const beforeBlur = await inputs.evaluateAll((fields, { find, index }) => {
+            const current = find(fields, index);
+            const value = current?.value;
+            current?.blur();
+            return value;
+          }, target);
+          const afterBlur = await inputs.evaluateAll((fields, { find, index }) =>
+            find(fields, index)?.value, target);
+          const { initial, changed, reached } = await observe.evaluate(finish => finish());
+          await observe.dispose();
+          if (changed || [beforeBlur, afterBlur].some(value => value !== undefined && value !== initial))
+            findings.push({ message: "The value changed during a wheel event or blur on a focused number field.", element });
+          if (!reached || beforeBlur === undefined || afterBlur === undefined) missed++;
         }
-        await input.scrollIntoViewIfNeeded();
-        await input.focus();
-        const box = await input.boundingBox();
-        if (!box || !(await input.evaluate(field => document.activeElement === field))) {
-          missed++;
-          continue;
-        }
-        const observe = await input.evaluateHandle((field: HTMLInputElement) => {
-          const initial = field.value;
-          let reached = false;
-          let changed = false;
-          const wheel = () => { reached = true; };
-          const check = () => { if (field.value !== initial) changed = true; };
-          field.addEventListener("wheel", wheel, { capture: true, passive: true });
-          field.addEventListener("input", check, true);
-          field.addEventListener("change", check, true);
-          return () => {
-            check();
-            field.removeEventListener("wheel", wheel, true);
-            field.removeEventListener("input", check, true);
-            field.removeEventListener("change", check, true);
-            return { initial, reached, changed };
-          };
-        });
-        const element = await describeElement(input);
-        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-        await page.mouse.wheel(0, 100);
-        await settle(page, 120);
-        // A wheel or blur handler may replace the node. Read the live locator at
-        // both boundaries while the listener catches transient edits on the original.
-        const beforeBlur = await input.evaluateAll(matches => {
-          const current = matches[0] as HTMLInputElement | undefined;
-          const value = current?.value;
-          current?.blur();
-          return value;
-        });
-        const afterBlur = await input.evaluateAll(matches => (matches[0] as HTMLInputElement | undefined)?.value);
-        const { initial, changed, reached } = await observe.evaluate(finish => finish());
-        await observe.dispose();
-        if (changed || [beforeBlur, afterBlur].some(value => value !== undefined && value !== initial))
-          findings.push({ message: "The value changed during a wheel event or blur on a focused number field.", element });
-        if (!reached || beforeBlur === undefined || afterBlur === undefined) missed++;
+      } finally {
+        await find.dispose();
+        await Promise.all(originals.map(node => node.dispose()));
       }
-      if (missed && !findings.length) return { status: "not-verified", reason: `Could not focus or deliver a wheel event to ${missed} number field(s).` };
+      if (missed && !findings.length) return { status: "not-verified", reason: `Could not track ${missed} number field(s) through focus, wheel and blur.` };
       return result(findings);
     },
   },

@@ -3592,7 +3592,7 @@ test("UI-240 never mistakes the next field for a closed inline editor", async ()
 test("UI-240 follows the same field through a reorder and a keyed replacement on blur", async () => {
   await using page = await browser.newPage();
   const measure = fixtureProbe(page, "UI-240");
-  for (const [value, status] of [["5", "pass"], ["4", "fail"]]) {
+  for (const [value, status] of [["5", "pass"], ["4", "fail"]] as const) {
     const html = `<input id="gain" type="number" value="5" onwheel="event.preventDefault()"
         onblur="const next = document.createElement('input'); next.type='number'; next.id=this.id;
         next.value='${value}'; this.remove(); document.body.append(next)">

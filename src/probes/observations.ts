@@ -220,3 +220,37 @@ export async function inspectContextualHelp(scope: Locator): Promise<ProbeResult
   const findings = [...missingTopic, ...result.findings];
   return findings.length ? { status: "fail", findings } : { status: "pass" };
 }
+
+// Playwright's nth() follows a position. After blur that position may belong to
+// an unrelated field. Retain the original nodes and identify replacements in
+// the inspected document without exporting their values or tagging the DOM.
+export function trackNumberFields(_root: Element, nodes: Node[]) {
+  const originals = nodes as Element[];
+  const identity = (node: Element) => {
+    const field = node as HTMLInputElement;
+    const caption = field.getAttribute("aria-label") || field.labels?.[0]?.textContent?.trim();
+    if (field.id) return "id:" + field.id;
+    if (field.name) return "name:" + field.name;
+    if (caption) return "label:" + caption;
+    return undefined;
+  };
+  const keys = originals.map(identity);
+  return (fields: Element[], index: number): HTMLInputElement | undefined => {
+    const node = originals[index];
+    if (!node) return;
+    if (fields.includes(node)) return node as HTMLInputElement;
+    const key = keys[index];
+    if (!key) {
+      // A lone anonymous input can be cloned by a wheel handler. Never
+      // infer a match from its position among multiple anonymous fields.
+      if (originals.length === 1 && fields.length === 1 && node.isEqualNode(fields[0]!))
+        return fields[0] as HTMLInputElement;
+      return;
+    }
+    if (keys.indexOf(key) !== keys.lastIndexOf(key)) return;
+    const matches = fields.filter(field => identity(field) === key);
+    const replacement = matches[0];
+    if (matches.length === 1 && replacement && !originals.includes(replacement))
+      return replacement as HTMLInputElement;
+  };
+}

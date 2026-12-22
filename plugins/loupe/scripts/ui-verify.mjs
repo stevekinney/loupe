@@ -231,6 +231,40 @@ async function inspectContextualHelp(scope) {
   const findings = [...missingTopic, ...result.findings];
   return findings.length ? { status: "fail", findings } : { status: "pass" };
 }
+function trackNumberFields(_root, nodes) {
+  const originals = nodes;
+  const identity = (node) => {
+    const field = node;
+    const caption = field.getAttribute("aria-label") || field.labels?.[0]?.textContent?.trim();
+    if (field.id)
+      return "id:" + field.id;
+    if (field.name)
+      return "name:" + field.name;
+    if (caption)
+      return "label:" + caption;
+    return;
+  };
+  const keys = originals.map(identity);
+  return (fields, index) => {
+    const node = originals[index];
+    if (!node)
+      return;
+    if (fields.includes(node))
+      return node;
+    const key = keys[index];
+    if (!key) {
+      if (originals.length === 1 && fields.length === 1 && node.isEqualNode(fields[0]))
+        return fields[0];
+      return;
+    }
+    if (keys.indexOf(key) !== keys.lastIndexOf(key))
+      return;
+    const matches = fields.filter((field) => identity(field) === key);
+    const replacement = matches[0];
+    if (matches.length === 1 && replacement && !originals.includes(replacement))
+      return replacement;
+  };
+}
 
 // src/verify/capture-cell.ts
 import { createHash } from "node:crypto";
@@ -25129,66 +25163,77 @@ var probes21 = [
     },
     async run({ page, scope }) {
       const inputs = scope.locator('input[type="number"]:enabled:not([readonly]):not([inert] *)').filter({ visible: true });
-      const total = await inputs.count();
-      if (!total)
+      const originals = await inputs.elementHandles();
+      if (!originals.length)
         return notApplicable2("No editable number input in scope.");
       const findings = [];
       let missed = 0;
-      for (let index = 0;index < total; index++) {
-        const input = inputs.nth(index);
-        if (!await input.count()) {
-          missed += total - index;
-          break;
+      const find = await scope.evaluateHandle(trackNumberFields, originals);
+      try {
+        for (let index = 0;index < originals.length; index++) {
+          const target = { find, index };
+          const position = await inputs.evaluateAll((fields, { find, index }) => {
+            const current = find(fields, index);
+            return current ? fields.indexOf(current) : -1;
+          }, target);
+          if (position === -1) {
+            missed++;
+            continue;
+          }
+          const input = inputs.nth(position);
+          await input.scrollIntoViewIfNeeded();
+          await input.focus();
+          const box = await input.boundingBox();
+          if (!box || !await inputs.evaluateAll((fields, { find, index }) => document.activeElement === find(fields, index), target)) {
+            missed++;
+            continue;
+          }
+          const observe = await input.evaluateHandle((field) => {
+            const initial = field.value;
+            let reached = false;
+            let changed = false;
+            const wheel = () => {
+              reached = true;
+            };
+            const check = () => {
+              if (field.value !== initial)
+                changed = true;
+            };
+            field.addEventListener("wheel", wheel, { capture: true, passive: true });
+            field.addEventListener("input", check, true);
+            field.addEventListener("change", check, true);
+            return () => {
+              check();
+              field.removeEventListener("wheel", wheel, true);
+              field.removeEventListener("input", check, true);
+              field.removeEventListener("change", check, true);
+              return { initial, reached, changed };
+            };
+          });
+          const element = await describeElement(input);
+          await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+          await page.mouse.wheel(0, 100);
+          await settle8(page, 120);
+          const beforeBlur = await inputs.evaluateAll((fields, { find, index }) => {
+            const current = find(fields, index);
+            const value = current?.value;
+            current?.blur();
+            return value;
+          }, target);
+          const afterBlur = await inputs.evaluateAll((fields, { find, index }) => find(fields, index)?.value, target);
+          const { initial, changed, reached } = await observe.evaluate((finish) => finish());
+          await observe.dispose();
+          if (changed || [beforeBlur, afterBlur].some((value) => value !== undefined && value !== initial))
+            findings.push({ message: "The value changed during a wheel event or blur on a focused number field.", element });
+          if (!reached || beforeBlur === undefined || afterBlur === undefined)
+            missed++;
         }
-        await input.scrollIntoViewIfNeeded();
-        await input.focus();
-        const box = await input.boundingBox();
-        if (!box || !await input.evaluate((field) => document.activeElement === field)) {
-          missed++;
-          continue;
-        }
-        const observe = await input.evaluateHandle((field) => {
-          const initial = field.value;
-          let reached = false;
-          let changed = false;
-          const wheel = () => {
-            reached = true;
-          };
-          const check = () => {
-            if (field.value !== initial)
-              changed = true;
-          };
-          field.addEventListener("wheel", wheel, { capture: true, passive: true });
-          field.addEventListener("input", check, true);
-          field.addEventListener("change", check, true);
-          return () => {
-            check();
-            field.removeEventListener("wheel", wheel, true);
-            field.removeEventListener("input", check, true);
-            field.removeEventListener("change", check, true);
-            return { initial, reached, changed };
-          };
-        });
-        const element = await describeElement(input);
-        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-        await page.mouse.wheel(0, 100);
-        await settle8(page, 120);
-        const beforeBlur = await input.evaluateAll((matches) => {
-          const current = matches[0];
-          const value = current?.value;
-          current?.blur();
-          return value;
-        });
-        const afterBlur = await input.evaluateAll((matches) => matches[0]?.value);
-        const { initial, changed, reached } = await observe.evaluate((finish) => finish());
-        await observe.dispose();
-        if (changed || [beforeBlur, afterBlur].some((value) => value !== undefined && value !== initial))
-          findings.push({ message: "The value changed during a wheel event or blur on a focused number field.", element });
-        if (!reached || beforeBlur === undefined || afterBlur === undefined)
-          missed++;
+      } finally {
+        await find.dispose();
+        await Promise.all(originals.map((node) => node.dispose()));
       }
       if (missed && !findings.length)
-        return { status: "not-verified", reason: `Could not focus or deliver a wheel event to ${missed} number field(s).` };
+        return { status: "not-verified", reason: `Could not track ${missed} number field(s) through focus, wheel and blur.` };
       return result3(findings);
     }
   },
