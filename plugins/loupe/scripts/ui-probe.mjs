@@ -181,7 +181,7 @@ var defects_default = [
     fix: "One padding value for every item in the list.",
     detection: {
       tier: "dom",
-      check: "Compare computed padding on sibling items. Two matching outer caps may finish a row or column when every internal seam and cross-axis inset agrees. Repeated named navigation sublists can share a section gap if their side insets match the links. In a two-row navigation bar compare the visible starts of the rows, including icons.",
+      check: "Compare sibling padding. Allow paired outer caps with equal inner seams and cross-axis insets. Named navigation sublists may share a gap with aligned sides. Compare both navigation rows’ visible starts, including icons.",
       threshold: "One padding tuple after accounting for symmetric outer caps. Report a single shifted interior or outer edge. Allow at most 2px between visible navigation row starts.",
       question: null,
       alternatives: []
@@ -11961,6 +11961,13 @@ var probes8 = [
             return element.style.height || declared;
           };
           const findings = [];
+          const clientBounds = (element, rect = element.getBoundingClientRect()) => {
+            const scaleX = element.offsetWidth ? rect.width / element.offsetWidth : 1;
+            const scaleY = element.offsetHeight ? rect.height / element.offsetHeight : 1;
+            const left = rect.left + element.clientLeft * scaleX;
+            const top = rect.top + element.clientTop * scaleY;
+            return { left, top, right: left + element.clientWidth * scaleX, bottom: top + element.clientHeight * scaleY };
+          };
           for (const bar of bars) {
             const name = `${bar.tagName.toLowerCase()}${bar.id ? `#${bar.id}` : ""}`;
             const rect = bar.getBoundingClientRect();
@@ -11970,10 +11977,11 @@ var probes8 = [
             const fixedScrollY = scrollsY && /^[\d.]+px$/.test(declaredHeight(bar));
             const clipsY = fixedScrollY || /hidden|clip/.test(style.overflowY);
             const clipsX = /hidden|clip/.test(style.overflowX);
-            const left = clipsX ? rect.left + bar.clientLeft : 0;
-            const right = clipsX ? left + bar.clientWidth : document.documentElement.clientWidth;
-            const top = clipsY ? rect.top + bar.clientTop : rect.top;
-            const bottom = clipsY ? top + bar.clientHeight : rect.bottom;
+            const bounds = clientBounds(bar, rect);
+            const left = clipsX ? bounds.left : 0;
+            const right = clipsX ? bounds.right : document.documentElement.clientWidth;
+            const top = clipsY ? bounds.top : rect.top;
+            const bottom = clipsY ? bounds.bottom : rect.bottom;
             for (const child of [bar, ...bar.querySelectorAll("*")]) {
               if (!child.checkVisibility({ visibilityProperty: true }))
                 continue;
@@ -11992,14 +12000,14 @@ var probes8 = [
                   const css = getComputedStyle(inner);
                   if (css.display === "contents" || css.display === "inline")
                     continue;
-                  const frame = inner.getBoundingClientRect();
+                  const frame = clientBounds(inner);
                   if (clips(css.overflowX)) {
-                    left = Math.max(left, frame.left + inner.clientLeft);
-                    right = Math.min(right, frame.left + inner.clientLeft + inner.clientWidth);
+                    left = Math.max(left, frame.left);
+                    right = Math.min(right, frame.right);
                   }
                   if (clips(css.overflowY)) {
-                    top = Math.max(top, frame.top + inner.clientTop);
-                    bottom = Math.min(bottom, frame.top + inner.clientTop + inner.clientHeight);
+                    top = Math.max(top, frame.top);
+                    bottom = Math.min(bottom, frame.bottom);
                   }
                 }
                 if (right > left && bottom > top)
@@ -19194,7 +19202,7 @@ var probeList2 = [
               const ancestors = [];
               let box = element;
               while (box) {
-                box = box instanceof HTMLElement && getComputedStyle(box).position === "fixed" ? box.offsetParent : box.parentElement;
+                box = box instanceof HTMLElement && ["absolute", "fixed"].includes(getComputedStyle(box).position) ? box.offsetParent : box.parentElement;
                 if (!box || box === document.body)
                   break;
                 ancestors.push(box);

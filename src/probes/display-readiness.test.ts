@@ -33,6 +33,16 @@ test("UI-214 ignores empty overflow while detecting clipped text and controls", 
   expect((await measure("UI-214", bar('<button style="margin-top:38px">Go</button>'))).status).toBe("fail");
 });
 
+test("UI-214 scales both axes of bars and their nested scrollports", async () => {
+  const bar = (scale: number, body: string) =>
+    `<header style="width:200px;border:2px solid;${scale < 1 ? "height:40px;" : ""}overflow:hidden;transform:scale(${scale});transform-origin:top left">${body}</header>`;
+  expect((await measure("UI-214", bar(2, "<span>Title</span>"))).status).toBe("pass");
+  const buttons = '<button style="width:150px">Action</button>'.repeat(5);
+  expect((await measure("UI-214", bar(2, `<div style="white-space:nowrap;width:180px;overflow:auto">${buttons}</div>`))).status).toBe("pass");
+  expect((await measure("UI-214", bar(0.5, '<button style="margin-top:35px">Exit</button>'))).status).toBe("fail");
+  expect((await measure("UI-214", bar(0.5, '<button style="margin-left:210px">Exit</button>'))).status).toBe("fail");
+});
+
 test("UI-214 measures nested scrolling controls through the viewport that paints them", async () => {
   const buttons = '<button style="width:150px">Action</button>'.repeat(5);
   const bar = (css: string) => `<header><div style="white-space:nowrap;width:200px;${css}">${buttons}</div></header>`;

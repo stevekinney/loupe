@@ -39,6 +39,14 @@ test("UI-105 follows a fixed dialog's actual containing block across overflow wr
   expect((await run("UI-105", `<div style="transform:translateZ(0)">${shell("")}</div>`)).status).toBe("pass");
 });
 
+test("UI-105 skips only the wrappers outside an absolute dialog's containing block", async () => {
+  const dialog = drawer("position:absolute;top:16px;left:12px;height:120px;width:180px", "<button>Accept</button>");
+  const shell = (css: string) => `<div style="height:0;overflow:hidden;${css}">${dialog}</div>`;
+  expect((await run("UI-105", shell(""))).status).toBe("pass");
+  expect((await run("UI-105", shell("position:relative"))).status).toBe("fail");
+  expect((await run("UI-105", `<div style="position:relative;height:0;overflow:hidden">${shell("")}</div>`)).status).toBe("fail");
+});
+
 test("UI-105 measures scaled clipping in viewport pixels and scrolls in layout pixels", async () => {
   const scaled = (scale: number, overflow: string, gap: number) =>
     drawer(`position:fixed;top:0;left:0;width:150px;height:105px;transform-origin:0 0;transform:scale(${scale})`,

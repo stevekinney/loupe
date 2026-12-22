@@ -516,6 +516,15 @@ export const probes: Probe[] = [
             return element.style.height || declared;
           };
           const findings: { message: string; element: string }[] = [];
+          // Both the bar and nested scrollports can inherit a transform.
+          // Text and controls already report their painted coordinates.
+          const clientBounds = (element: HTMLElement, rect = element.getBoundingClientRect()) => {
+            const scaleX = element.offsetWidth ? rect.width / element.offsetWidth : 1;
+            const scaleY = element.offsetHeight ? rect.height / element.offsetHeight : 1;
+            const left = rect.left + element.clientLeft * scaleX;
+            const top = rect.top + element.clientTop * scaleY;
+            return { left, top, right: left + element.clientWidth * scaleX, bottom: top + element.clientHeight * scaleY };
+          };
           for (const bar of bars) {
             const name = `${bar.tagName.toLowerCase()}${bar.id ? `#${bar.id}` : ""}`;
             const rect = bar.getBoundingClientRect();
@@ -529,10 +538,11 @@ export const probes: Probe[] = [
             // With visible horizontal overflow the limit is the viewport, not
             // the bar's own width. A wider title can still be fully readable.
             const clipsX = /hidden|clip/.test(style.overflowX);
-            const left = clipsX ? rect.left + bar.clientLeft : 0;
-            const right = clipsX ? left + bar.clientWidth : document.documentElement.clientWidth;
-            const top = clipsY ? rect.top + bar.clientTop : rect.top;
-            const bottom = clipsY ? top + bar.clientHeight : rect.bottom;
+            const bounds = clientBounds(bar, rect);
+            const left = clipsX ? bounds.left : 0;
+            const right = clipsX ? bounds.right : document.documentElement.clientWidth;
+            const top = clipsY ? bounds.top : rect.top;
+            const bottom = clipsY ? bounds.bottom : rect.bottom;
             for (const child of [bar, ...bar.querySelectorAll<HTMLElement>("*")]) {
               if (!child.checkVisibility({ visibilityProperty: true }))
                 continue;
@@ -558,14 +568,14 @@ export const probes: Probe[] = [
                 for (let inner: HTMLElement | null = control ? child.parentElement : child; inner && inner !== bar; inner = inner.parentElement) {
                   const css = getComputedStyle(inner);
                   if (css.display === "contents" || css.display === "inline") continue;
-                  const frame = inner.getBoundingClientRect();
+                  const frame = clientBounds(inner);
                   if (clips(css.overflowX)) {
-                    left = Math.max(left, frame.left + inner.clientLeft);
-                    right = Math.min(right, frame.left + inner.clientLeft + inner.clientWidth);
+                    left = Math.max(left, frame.left);
+                    right = Math.min(right, frame.right);
                   }
                   if (clips(css.overflowY)) {
-                    top = Math.max(top, frame.top + inner.clientTop);
-                    bottom = Math.min(bottom, frame.top + inner.clientTop + inner.clientHeight);
+                    top = Math.max(top, frame.top);
+                    bottom = Math.min(bottom, frame.bottom);
                   }
                 }
                 if (right > left && bottom > top)

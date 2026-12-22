@@ -173,7 +173,7 @@
     "fix": "One padding value for every item in the list.",
     "detection": {
       "tier": "dom",
-      "check": "Compare computed padding on sibling items. Two matching outer caps may finish a row or column when every internal seam and cross-axis inset agrees. Repeated named navigation sublists can share a section gap if their side insets match the links. In a two-row navigation bar compare the visible starts of the rows, including icons.",
+      "check": "Compare sibling padding. Allow paired outer caps with equal inner seams and cross-axis insets. Named navigation sublists may share a gap with aligned sides. Compare both navigation rows’ visible starts, including icons.",
       "threshold": "One padding tuple after accounting for symmetric outer caps. Report a single shifted interior or outer edge. Allow at most 2px between visible navigation row starts.",
       "question": null,
       "alternatives": []
