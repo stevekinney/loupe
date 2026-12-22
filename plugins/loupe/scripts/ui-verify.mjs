@@ -1564,7 +1564,7 @@ var plugin_default = {
   name: "loupe",
   displayName: "Loupe",
   icon: "./assets/icon.png",
-  version: "0.20.1",
+  version: "0.20.2",
   description: "Plan interfaces before building them, check rendered screens against a catalog of known defects, and review screenshots of each state. Every rule includes a fix and a way to verify it.",
   author: {
     name: "Lost Gradient",
@@ -10336,13 +10336,26 @@ var probes4 = [
               const name = action?.getAttribute("aria-label") || action?.textContent || action?.getAttribute("title") || "";
               const numbers = sibling.getAttribute("aria-hidden") === "true" && /^[\d\s]+$/.test(sibling.textContent ?? "");
               const toolbar = sibling.matches('[role="toolbar"], figcaption');
-              const bar = toolbar && (!action || /^copy$/i.test(name.trim()) || codeCopy(name)) || codeCopy(name);
+              const bounds = sibling.getBoundingClientRect();
+              const overSample = getComputedStyle(sibling).position === "absolute" && bounds.top >= inside.top - 1 && bounds.bottom <= inside.bottom + 1;
+              const heading = bounds.bottom <= inside.top + 2 && Math.abs(bounds.width - inside.width) <= 2;
+              const embeddedCopy = () => {
+                if (!action || !/^copy\b/i.test(name.trim()) || !(heading || overSample) || bounds.left < inside.left - 1 || bounds.right > inside.right + 1)
+                  return false;
+                if (sibling === action)
+                  return true;
+                const other = sibling.cloneNode(true);
+                other.querySelector('button, [role="button"]')?.remove();
+                for (const tooltip of other.querySelectorAll('[role="tooltip"][aria-hidden="true"]'))
+                  tooltip.remove();
+                return !other.querySelector('button, [role="button"], a[href], input, select, textarea') && /^\S*$/.test(other.textContent?.trim() ?? "");
+              };
+              const bar = toolbar && !action || codeCopy(name) || embeddedCopy() || toolbar && /^copy$/i.test(name.trim());
               const label = copy && sibling.matches("span") && !sibling.children.length && (sibling.textContent?.trim().length ?? 0) <= 20;
               if (!numbers && !bar && !label)
                 return false;
               if (sibling.matches("article, section, p, pre") || sibling.querySelector("p, pre, article, section, ul, ol, table"))
                 return false;
-              const bounds = sibling.getBoundingClientRect();
               if (bounds.height <= 0)
                 return false;
               if (bounds.bottom <= inside.top + 2)
@@ -30853,10 +30866,11 @@ async function openDisclosures(page, options) {
 }
 async function runProbes(browser, url, probes, options, discover) {
   options = { ...options, projectRules: options.projectRules ?? readProjectRules() };
-  const shared = await browser.newPage({
+  const openPage = () => browser.newPage({
     viewport: { width: options.width, height: options.height },
     colorScheme: options.colorScheme
   });
+  let shared = await openPage();
   const rows = [];
   try {
     let missingState = await reachState(shared, url, options, discover);
@@ -30865,6 +30879,8 @@ async function runProbes(browser, url, probes, options, discover) {
     let restore = false;
     for (const probe of probes) {
       if (restore && probe.tier === "dom") {
+        await shared.close();
+        shared = await openPage();
         missingState = await reachState(shared, url, options);
         restore = false;
       }

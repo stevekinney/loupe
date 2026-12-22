@@ -1,4 +1,5 @@
 import type { Page } from "playwright";
+import { measureVideoPosters } from "../observations";
 import type { Finding, Probe, ProbeResult } from "../types";
 
 function verdict(findings: Finding[]): ProbeResult {
@@ -1281,7 +1282,9 @@ export const probes: Probe[] = [
     tier: "dom",
     calibration: { representable: true },
     async run({ scope }) {
-      const outcome = await scope.evaluate((root) => {
+      const posters = (await measureVideoPosters(scope))
+        .filter((poster) => poster.state === "loaded");
+      const outcome = await scope.evaluate((root, loadedPosters) => {
         const name = (element: Element) =>
           `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
         const corners = [
@@ -1298,13 +1301,45 @@ export const probes: Probe[] = [
           canvas.fillRect(0, 0, 1, 1);
           return canvas.getImageData(0, 0, 1, 1).data[3]!;
         };
-        const painted = (style: CSSStyleDeclaration) =>
-          alpha(style.backgroundColor) > 0 || style.backgroundImage !== "none" || style.boxShadow !== "none" ||
+        const painted = (style: CSSStyleDeclaration) => {
+          return alpha(style.backgroundColor) > 0 || style.backgroundImage !== "none" || style.boxShadow !== "none" ||
           (["Top", "Right", "Bottom", "Left"] as const).some((side) => {
             const values = style as unknown as Record<string, string>;
             return parseFloat(values[`border${side}Width`]!) > 0 &&
               !["none", "hidden"].includes(values[`border${side}Style`]!) && alpha(values[`border${side}Color`]!) > 0;
           });
+        };
+        // Letterboxing can keep the entire image clear of the rounded corners.
+        const mediaInsets = (element: Element, style: CSSStyleDeclaration) => {
+          if (!(element instanceof HTMLImageElement || element instanceof HTMLVideoElement)) return;
+          const media = element instanceof HTMLImageElement
+            ? { width: element.naturalWidth, height: element.naturalHeight }
+            : element.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA
+              ? { width: element.videoWidth, height: element.videoHeight }
+              : loadedPosters.find((poster) => poster.address === element.poster);
+          if (!media?.width || !media.height) return;
+          const left = parseFloat(style.paddingLeft), right = parseFloat(style.paddingRight);
+          const top = parseFloat(style.paddingTop), bottom = parseFloat(style.paddingBottom);
+          const width = element.clientWidth - left - right, height = element.clientHeight - top - bottom;
+          if (width <= 0 || height <= 0) return;
+          const contain = Math.min(width / media.width, height / media.height);
+          const scale = style.objectFit === "contain" ? contain
+            : style.objectFit === "scale-down" ? Math.min(1, contain)
+            : style.objectFit === "cover" ? Math.max(width / media.width, height / media.height) : 1;
+          const gapX = style.objectFit === "fill" ? 0 : width - media.width * scale;
+          const gapY = style.objectFit === "fill" ? 0 : height - media.height * scale;
+          const [x, y] = style.objectPosition.match(/calc\([^)]+\)|[^ ]+/g) ?? [];
+          const offset = (value: string | undefined, gap: number) => {
+            if (!value) return gap / 2;
+            const lengths = value.replaceAll(" ", "").match(/[+-]?[\d.]+(?:%|px)/g);
+            return lengths?.reduce((sum, part) => sum + parseFloat(part) * (part.endsWith("%") ? gap / 100 : 1), 0) ?? gap / 2;
+          };
+          const dx = offset(x, gapX), dy = offset(y, gapY);
+          return {
+            Left: left + Math.max(0, dx), Right: right + Math.max(0, gapX - dx),
+            Top: top + Math.max(0, dy), Bottom: bottom + Math.max(0, gapY - dy),
+          };
+        };
         const px = (
           style: CSSStyleDeclaration,
           property: string,
@@ -1331,14 +1366,17 @@ export const probes: Probe[] = [
         ]) {
           const parentStyle = getComputedStyle(parent);
           const parentRect = parent.getBoundingClientRect();
-          if (parentRect.width === 0 || !painted(parentStyle)) continue;
+          if (parentRect.width === 0 || !painted(parentStyle) || !parent.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
           for (const child of parent.children) {
             const childStyle = getComputedStyle(child);
             const childRect = child.getBoundingClientRect();
             // A shadowed surface over a translucent backdrop floats above that backdrop.
             const backdropAlpha = alpha(parentStyle.backgroundColor);
-            if (childRect.width === 0 || !painted(childStyle) ||
+            if (childRect.width === 0 || !child.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) ||
                 (childStyle.boxShadow !== "none" && backdropAlpha > 0 && backdropAlpha < 255)) continue;
+            const hasPaint = painted(childStyle);
+            const media = hasPaint ? undefined : mediaInsets(child, childStyle);
+            if (!hasPaint && !media) continue;
             for (const corner of corners) {
               const parentRadius = px(parentStyle, corner.radius, parentRect);
               const childRadius = px(childStyle, corner.radius, childRect);
@@ -1373,6 +1411,12 @@ export const probes: Probe[] = [
                   : parentRect.bottom - childRect.bottom;
               // Only a child that sits in the parent's corner nests with it.
               if (dx > insetX + 1 || dy > insetY + 1) continue;
+              if (media) {
+                // Only the part of the quarter circle outside the media box is transparent.
+                const x = Math.max(0, childRadius - media[horizontal]);
+                const y = Math.max(0, childRadius - media[vertical]);
+                if (Math.hypot(x, y) <= childRadius) continue;
+              }
               pairs++;
               // With unequal padding on the two sides of a corner, either inset gives a defensible nested radius.
               const expected = Math.max(
@@ -1397,7 +1441,7 @@ export const probes: Probe[] = [
           }
         }
         return { pairs, findings };
-      });
+      }, posters);
       if (outcome.pairs === 0)
         return {
           status: "not-applicable",
