@@ -176,7 +176,10 @@ export const probes: Probe[] = [
           // keyboard-operable descendant. Require exactly one enabled target
           // with native or interactive semantics before treating the wrapper
           // as a proxy rather than a div pretending to be a button.
-          if (!role && !element.hasAttribute("tabindex")) {
+          if (
+            (!role && !element.hasAttribute("tabindex")) ||
+            ["group", "presentation", "none"].includes(role)
+          ) {
             const hasDirectText = [...element.childNodes].some(
               (node) => node.nodeType === Node.TEXT_NODE && !!node.textContent?.trim(),
             );

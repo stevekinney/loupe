@@ -176,9 +176,13 @@ export const probes: Probe[] = [
           (element) =>
             `${element.tagName.toLowerCase()}${element.getAttribute("role") ? `[role=${element.getAttribute("role")}]` : ""} "${(element.textContent ?? "").trim().slice(0, 30)}"`,
         );
-        if (rest.cursor !== "pointer")
+        const keyboardSlider =
+          (await control.getAttribute("role")) === "slider" &&
+          (await control.getAttribute("tabindex")) !== null &&
+          ["grab", "grabbing"].includes(rest.cursor);
+        if (rest.cursor !== "pointer" && !keyboardSlider)
           findings.push({
-            message: `computed cursor "${rest.cursor}" is not "pointer"`,
+            message: `computed cursor "${rest.cursor}" is not "pointer"${keyboardSlider ? " or a keyboard-operable slider grab cursor" : ""}`,
             element: label,
           });
         try {
