@@ -3069,3 +3069,28 @@ test("UI-214 measures navigation bars without treating visually hidden headers a
   expect((await runProbe(header(1), false, "UI-214")).status).toBe("pass");
   expect((await runProbe(header(24), false, "UI-214")).status).toBe("fail");
 });
+
+test("UI-003 checks the painted option in a closed native select, including its padding", async () => {
+  const select = (width: number, chosen: boolean) =>
+    `<select style="font: bold 17px/1.3 sans-serif; width:${width}px; appearance:none; padding-inline:12px 36px">
+       <option>Mix</option><option ${chosen ? "selected" : ""} label="Movement Effect volume">Gain</option>
+     </select>`;
+  expect((await runProbe(select(130, true), false, "UI-003")).status).toBe("fail");
+  expect((await runProbe(select(130, false), false, "UI-003")).status).toBe("pass");
+  expect((await runProbe(select(430, true), false, "UI-003")).status).toBe("pass");
+});
+
+test("UI-032 samples an image even when the page disallows data URLs", async () => {
+  const content = (color: string) =>
+    `<meta http-equiv="Content-Security-Policy" content="img-src 'self'"><p style="color:${color}; background:linear-gradient(white,#fff)">Label</p>`;
+  expect((await runProbe(content("black"), false, "UI-032")).status).toBe("pass");
+  expect((await runProbe(content("white"), false, "UI-032")).status).toBe("fail");
+});
+
+test("UI-178 checks hidden associations without clicking and reports blocked visible labels", async () => {
+  const clipped = '<label for="x" style="position:absolute;clip-path:inset(50%);width:1px;height:1px">Name</label>';
+  expect((await runProbe(clipped + '<input id="x">', false, "UI-178")).status).toBe("pass");
+  expect((await runProbe(clipped, false, "UI-178")).status).toBe("fail");
+  const covered = '<label for="x">Name</label><input id="x"><div style="position:fixed;inset:0"></div>';
+  expect((await runProbe(covered, false, "UI-178")).status).toBe("not-verified");
+});

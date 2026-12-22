@@ -144,6 +144,31 @@ describe("runProbes on a page that fills in after load", () => {
   const panelOptions = { scope: "main", width: 800, height: 600 };
   const panelUrl = (html: string) => `data:text/html,${encodeURIComponent(`<main>${html}</main>`)}`;
 
+  test("a resize cannot silently replace an expanded state for later measurements", async () => {
+    const rotate: Probe = {
+      id: "UI-005", tier: "dom", calibration: { representable: true },
+      run: async ({ page }) => {
+        await page.setViewportSize({ width: 375, height: 800 });
+        await page.locator("details:not([open])").waitFor({ state: "visible" });
+        await page.setViewportSize({ width: 800, height: 600 });
+        return { status: "pass" };
+      },
+    };
+    const inspect: Probe = {
+      id: "UI-021", tier: "dom", calibration: { representable: true },
+      run: async ({ scope }) => await scope.locator("details[open] input").isVisible()
+        ? { status: "pass" }
+        : { status: "fail", findings: [{ message: "wrong state" }] },
+    };
+    const url = panelUrl(`<details><summary>Details</summary><input></details>
+      <script>addEventListener("resize", () => { if (innerWidth < 600) document.querySelector("details").open = false; })</script>`);
+    const rows = await runProbes(browser, url, [rotate, inspect], {
+      ...panelOptions, panels: [{ index: 0, kind: "details", label: "Details" }],
+    });
+    expect(rows.map(row => row.status)).toEqual(["not-verified", "pass"]);
+    expect(rows[0]?.detail).toContain("Details");
+  });
+
   test("keeps what a pass left out when only an opened panel has it", async () => {
     const partly: Probe = {
       id: "UI-296",
