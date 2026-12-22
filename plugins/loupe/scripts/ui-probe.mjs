@@ -265,11 +265,11 @@ var defects_default = [
     category: "alignment",
     title: "Labels and fields on ragged edges",
     why: "Fields start wherever their labels end, especially when a segmented control sits beside shorter labels.",
-    fix: "Put labels in a shared column or stack them above the fields. Align checkboxes and radios to the first line of text. Enlarge the whole hit area together.",
+    fix: "Align labels or stack fields. Center checkboxes and radios on the first line.",
     detection: {
       tier: "dom",
-      check: "Compare stacked controls at phone and desktop widths, including segmented fields and expanded panels. Compare adjacent actions with the actual input or group of choices, excluding its label, even when disabled. Compare each visible checkbox and radio indicator with its first line of label text, including wrapped labels.",
-      threshold: "Stacked field edges differ by at most 1px. Actions on the same row align at the top, center or bottom within 2px. Choice indicators and first-line text centers differ by at most 2px.",
+      check: "Compare phone and desktop fields, including segmented and expanded controls. Align actions with inputs or groups of choices, excluding labels, even when disabled. Check indicators against the first line, including wrapped labels.",
+      threshold: "Field edges within 1px. Action tops, centers or bottoms and first-line indicator centers within 2px.",
       question: null,
       alternatives: []
     }
