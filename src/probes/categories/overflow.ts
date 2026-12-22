@@ -1128,6 +1128,14 @@ const probeList: Probe[] = [
                 parseFloat(style.paddingBottom);
               const expected = clamp * lineHeight;
               if (Math.abs(content - expected) > 1) {
+                // A clamp is a ceiling. Font metrics and generated decoration can
+                // overhang one complete line even when no second line exists.
+                if (!element.childElementCount && Math.abs(content - lineHeight) <= 1) {
+                  const range = document.createRange();
+                  range.selectNodeContents(element);
+                  const lines = [...range.getClientRects()].filter((rect) => rect.width && rect.height);
+                  if (lines.length === 1) continue;
+                }
                 findings.push({
                   message: `clamped to ${clamp} lines but the visible height ${content.toFixed(1)}px is not ${clamp} x lineHeight ${lineHeight.toFixed(1)} = ${expected.toFixed(1)}px (limit 1px): a line is sliced`,
                   element: name(element),

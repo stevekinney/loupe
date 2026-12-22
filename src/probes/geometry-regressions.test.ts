@@ -62,6 +62,24 @@ test("UI-004 distinguishes empty overflow from a clipped text line", async () =>
   expect((await run('<div style="height:10px;overflow:hidden;line-height:30px">Clipped text</div>')).status).toBe("fail");
 });
 
+test("UI-004 treats a line clamp as a maximum when the heading fits on one line", async () => {
+  await using page = await browser.newPage();
+  const probe = allProbes.find((candidate) => candidate.id === "UI-004")!;
+  const read = async (content: string, height: string) => {
+    await page.setContent(`<style>
+      h1{position:relative;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
+         overflow:hidden;font:1rem/1.25 sans-serif;height:${height};width:12em}
+      h1::after{content:"";position:absolute;inset:0 0 -4px}
+      </style><h1>${content}</h1>`);
+    const result = await probe.run({ page, scope: page.locator("body"), mode: "fixture" });
+    return result.status;
+  };
+  expect(await read("Reports", "auto")).toBe("pass");
+  expect(await read("Reports", "0.75em")).toBe("fail");
+  expect(await read("Reports<br>Settings", "1.25em")).toBe("fail");
+  expect(await read("Reports and settings for the whole workspace", "1.25em")).toBe("fail");
+});
+
 test("UI-162 compares independent controls, not inset actions", async () => {
   await using page = await browser.newPage();
   const probe = allProbes.find((candidate) => candidate.id === "UI-162")!;
