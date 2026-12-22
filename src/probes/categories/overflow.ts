@@ -257,16 +257,30 @@ const probeList: Probe[] = [
           const outcome = await scope.evaluate((root) => {
             const name = (element: Element) =>
               `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
+            const paintedScale = (element: Element, box: DOMRect) =>
+              element instanceof HTMLElement && element.offsetWidth ? box.width / element.offsetWidth : 1;
+            const clientRight = (element: Element, box = element.getBoundingClientRect()) =>
+              box.left + (element.clientLeft + element.clientWidth) * paintedScale(element, box);
             /** The right edge of the content that flows inside `element`, ignoring out-of-flow children such as badges and menus. */
             const contentRight = (element: HTMLElement) => {
               let max = -Infinity;
-              const visit = (node: Node) => {
+              const parentRight = clientRight(element);
+              let scrollportRight = window.innerWidth;
+              for (let ancestor: Element | null = element.parentElement; ancestor; ancestor = ancestor.parentElement) {
+                const style = getComputedStyle(ancestor);
+                if (style.display === "inline" || style.display === "contents") continue;
+                if (["hidden", "clip", "auto", "scroll"].includes(style.overflowX)) {
+                  const box = ancestor.getBoundingClientRect();
+                  scrollportRight = Math.min(scrollportRight, clientRight(ancestor, box));
+                }
+              }
+              const visit = (node: Node, clipRight = Infinity, bleed = 0) => {
                 if (node.nodeType === Node.TEXT_NODE) {
                   if (!node.textContent?.trim()) return;
                   const range = document.createRange();
                   range.selectNodeContents(node);
                   for (const line of range.getClientRects())
-                    if (line.width > 0) max = Math.max(max, line.right);
+                    if (line.width > 0) max = Math.max(max, Math.min(line.right, clipRight));
                   return;
                 }
                 if (!(
@@ -281,10 +295,46 @@ const probeList: Probe[] = [
                 )
                   return;
                 const rect = node.getBoundingClientRect();
-                if (rect.width > 0) max = Math.max(max, rect.right);
+                const paddingLeft = parseFloat(style.paddingLeft), paddingRight = parseFloat(style.paddingRight);
+                const marginLeft = parseFloat(style.marginLeft), marginRight = parseFloat(style.marginRight);
+                const transparent = style.backgroundColor === "rgba(0, 0, 0, 0)" && style.backgroundImage === "none" && style.borderLeftStyle === "none" && style.borderRightStyle === "none" && style.boxShadow === "none";
+                const clips = style.display !== "inline" && style.display !== "contents" && style.overflowX !== "visible";
+                const branch = node.childNodes.length > 0 && !node.matches('img,svg,video,canvas,picture,input,select,textarea');
+                // Balanced list gutters can overlap the padding of a scrollport. Still
+                // inspect the rows, and count any content lost at the list's own edge.
+                const scale = paintedScale(node, rect);
+                const edgeBleed = branch && transparent && marginLeft < 0 &&
+                  Math.abs(marginLeft - marginRight) < 0.01 &&
+                  rect.right <= Math.min(scrollportRight, parentRight - marginRight * scale) + 1 &&
+                  rect.left >= element.getBoundingClientRect().left + marginLeft * scale - 1 &&
+                  (!clips || node.scrollWidth <= node.clientWidth + 1);
+                if (edgeBleed) {
+                  const limit = clips ? Math.min(clipRight, clientRight(node, rect)) : clipRight;
+                  for (const child of node.childNodes) visit(child, limit, -marginRight * scale);
+                  return;
+                }
+                const insetBleed = bleed > 0 && transparent && branch && !clips && rect.right <= Math.min(scrollportRight, parentRight + bleed) + 1 &&
+                  (!node.matches('a,button,[role="button"]') || (paddingLeft * scale >= bleed && paddingRight * scale >= bleed));
+                if (insetBleed) {
+                  for (const child of node.childNodes) visit(child, clipRight, bleed);
+                  return;
+                }
+                const compensated = node instanceof HTMLElement && clips &&
+                  paddingRight > 0 && Math.abs(parseFloat(style.marginRight) + paddingRight) < 0.01 &&
+                  Math.abs(parseFloat(style.marginLeft) + paddingLeft) < 0.01 &&
+                  style.backgroundColor === "rgba(0, 0, 0, 0)" && style.backgroundImage === "none" &&
+                  style.borderRightStyle === "none" && style.boxShadow === "none";
+                if (compensated) {
+                  // Only the transparent, compensated padding is empty. Measure
+                  // the visible descendants within the clipping edge instead.
+                  const limit = Math.min(clipRight, clientRight(node, rect));
+                  for (const child of node.childNodes) visit(child, limit);
+                  return;
+                }
+                if (rect.width > 0) max = Math.max(max, Math.min(rect.right, clipRight));
                 // A child that clips or scrolls its own overflow contains it.
-                if (style.overflowX !== "visible") return;
-                for (const child of node.childNodes) visit(child);
+                if (clips) return;
+                for (const child of node.childNodes) visit(child, clipRight, bleed);
               };
               for (const child of element.childNodes) visit(child);
               return max;
@@ -338,8 +388,7 @@ const probeList: Probe[] = [
               if (rect.width <= 2 || rect.height <= 2) continue;
               containers++;
               if (element.scrollWidth <= element.clientWidth + 1) continue;
-              const limit =
-                rect.left + element.clientLeft + element.clientWidth;
+              const limit = clientRight(element, rect);
               const right = contentRight(element);
               if (right > limit + 1 && !visuallyHidden(element)) {
                 findings.push({
@@ -768,6 +817,36 @@ const probeList: Probe[] = [
         const findings: { message: string; element: string }[] = [];
         const documentElement = document.documentElement;
         const previous = documentElement.style.fontSize;
+        // A scroller can reserve space for focus rings with padding that a
+        // negative margin pulls outside the shell. Only discount empty space.
+        const onlyScrollPadding = (container: HTMLElement) => {
+          const bounds = container.getBoundingClientRect();
+          if (Math.abs(bounds.height - container.offsetHeight) > 1) return false;
+          const bottom = bounds.top + container.clientTop + container.clientHeight;
+          const range = document.createRange();
+          let padding = false;
+          const fits = (parent: Element): boolean => {
+            for (const child of parent.childNodes) {
+              if (child instanceof Text) {
+                if (!child.data.trim()) continue;
+                range.selectNodeContents(child);
+                if ([...range.getClientRects()].some(rect => rect.bottom > bottom + 1)) return false;
+              } else if (child instanceof Element) {
+                const style = getComputedStyle(child);
+                const extra = child.getBoundingClientRect().bottom - bottom;
+                if (style.overflowY === "auto" || style.overflowY === "scroll") {
+                  if (extra <= 1) continue;
+                  if (extra > parseFloat(style.paddingBottom) + 1 || extra > -parseFloat(style.marginBottom) + 1) return false;
+                  range.selectNodeContents(child);
+                  if ([...range.getClientRects()].some(rect => rect.bottom > bottom + 1)) return false;
+                  padding = true;
+                } else if (extra > 1 || !fits(child)) return false;
+              }
+            }
+            return true;
+          };
+          return fits(container) && padding;
+        };
         /** The height of one line, measured with a probe element when the computed line-height is `normal`. */
         const lineHeightOf = (element: HTMLElement) => {
           const computed = parseFloat(getComputedStyle(element).lineHeight);
@@ -805,7 +884,7 @@ const probeList: Probe[] = [
                   element: name(element),
                 });
               }
-            } else if (cut) {
+            } else if (cut && !onlyScrollPadding(element)) {
               findings.push({
                 message: `scrollHeight ${element.scrollHeight} > clientHeight ${element.clientHeight} + 1 at 200% text size`,
                 element: name(element),

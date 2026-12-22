@@ -397,23 +397,36 @@ export const probes: Probe[] = [
           const inset = (value: string) => parseFloat(value) || 0;
           // A language label and copy action can share the panel's fill. Measure
           // that panel against its surroundings, not its viewport against itself.
-          let barHeight = 0;
-          if (wrapper.textContent?.trim() !== pre.textContent?.trim()) {
-            const bar = child.previousElementSibling;
-            if (wrapper.children.length !== 2 || !bar || child.textContent?.trim() !== pre.textContent?.trim()) return false;
+          let extraHeight = 0;
+          let extraWidth = 0;
+          if (wrapper.children.length > 1 || wrapper.textContent?.trim() !== pre.textContent?.trim()) {
             if ([...wrapper.childNodes].some(node => node.nodeType === Node.TEXT_NODE && node.textContent?.trim())) return false;
-            // Require an explicit association. A short message and a Reply
-            // button can have exactly the same geometry as a language bar.
-            const action = bar.querySelector('button, [role="button"]');
-            const name = action?.getAttribute("aria-label") || action?.textContent || action?.getAttribute("title") || "";
-            if (!bar.matches('[role="toolbar"], figcaption') && !/^copy\b.*\bcode\b/i.test(name.trim())) return false;
-            if (bar.matches("article, section, p, pre") || bar.querySelector("p, pre, article, section, ul, ol, table")) return false;
-            const bounds = bar.getBoundingClientRect();
-            if (bounds.height <= 0 || Math.abs(bounds.bottom - inside.top) > 2) return false;
-            barHeight = bounds.height;
+            const codeCopy = (name: string) => /^copy\b.*\bcode\b/i.test(name.trim());
+            const copy = [...wrapper.querySelectorAll('button, [role="button"]')].some((action) => codeCopy(action.getAttribute("aria-label") || action.textContent || action.getAttribute("title") || ""));
+            for (const sibling of wrapper.children) {
+              if (sibling === child) continue;
+              const action = sibling.matches('button, [role="button"]') ? sibling : sibling.querySelector('button, [role="button"]');
+              const name = action?.getAttribute("aria-label") || action?.textContent || action?.getAttribute("title") || "";
+              const numbers = sibling.getAttribute("aria-hidden") === "true" && /^[\d\s]+$/.test(sibling.textContent ?? "");
+              const toolbar = sibling.matches('[role="toolbar"], figcaption');
+              const bar = (toolbar && (!action || /^copy$/i.test(name.trim()) || codeCopy(name))) || codeCopy(name);
+              const label = copy && sibling.matches("span") && !sibling.children.length && (sibling.textContent?.trim().length ?? 0) <= 20;
+              if (!numbers && !bar && !label) return false;
+              if (sibling.matches("article, section, p, pre") || sibling.querySelector("p, pre, article, section, ul, ol, table")) return false;
+              const bounds = sibling.getBoundingClientRect();
+              if (bounds.height <= 0) return false;
+              if (bounds.bottom <= inside.top + 2) extraHeight += bounds.height;
+              else if (!numbers && !label && getComputedStyle(sibling).position !== "absolute" && getComputedStyle(sibling).float === "none") return false;
+              if (bar && getComputedStyle(sibling).position === "absolute" && bounds.bottom > inside.top && bounds.top < inside.bottom) {
+                const left = box.left + inset(style.borderLeftWidth) + inset(style.paddingLeft);
+                const right = box.right - inset(style.borderRightWidth) - inset(style.paddingRight);
+                if (Math.abs(bounds.left - inside.right) <= 2 && Math.abs(bounds.right - right) <= 2) extraWidth += bounds.width;
+                else if (Math.abs(bounds.right - inside.left) <= 2 && Math.abs(bounds.left - left) <= 2) extraWidth += bounds.width;
+              }
+            }
           }
-          return box.height <= barHeight + inside.height + inset(style.paddingTop) + inset(style.paddingBottom) + inset(style.borderTopWidth) + inset(style.borderBottomWidth) + 2 &&
-            box.width <= inside.width + inset(style.paddingLeft) + inset(style.paddingRight) + inset(style.borderLeftWidth) + inset(style.borderRightWidth) + 2;
+          return box.height <= extraHeight + inside.height + inset(style.paddingTop) + inset(style.paddingBottom) + inset(style.borderTopWidth) + inset(style.borderBottomWidth) + 2 &&
+            box.width <= extraWidth + inside.width + inset(style.paddingLeft) + inset(style.paddingRight) + inset(style.borderLeftWidth) + inset(style.borderRightWidth) + 2;
         };
         // Scope selects the code. Its painted frame and backdrop can be outside it.
         for (const pre of root.matches("pre") ? [root] : root.querySelectorAll("pre")) {
@@ -431,16 +444,17 @@ export const probes: Probe[] = [
           if (!panel.parentElement) continue;
           if (getComputedStyle(panel).backgroundImage === "none" && color(getComputedStyle(panel).backgroundColor)[3] === 0 && !hasEdge(panel)) continue;
           const initial = getComputedStyle(panel).backgroundColor;
+          let contained = panel;
           for (let ancestor: Element | null = panel.parentElement; ancestor && ancestor !== document.body; ancestor = ancestor.parentElement) {
-            if (hasEdge(panel)) break;
-            if (!owns(ancestor, panel, pre)) break;
+            if (!owns(ancestor, contained, pre)) break;
+            contained = ancestor;
             const fill = color(getComputedStyle(ancestor).backgroundColor);
             if ((fill[3] ?? 0) === 0) {
               if (hasEdge(ancestor)) { panel = ancestor; break; }
               continue;
             }
             if (getComputedStyle(ancestor).backgroundColor !== initial) break;
-            panel = ancestor;
+            if (hasEdge(ancestor) || !hasEdge(panel)) panel = ancestor;
           }
           if (!panel.parentElement) continue;
           const box = panel.getBoundingClientRect();
@@ -631,6 +645,7 @@ export const probes: Probe[] = [
           };
           const findings: { message: string; element: string }[] = [];
           let seen = 0;
+          let indicators = 0;
           // A background-color transition would be caught half way after the scheme switch; jump to its end.
           for (const animation of document.getAnimations()) {
             try {
@@ -647,23 +662,77 @@ export const probes: Probe[] = [
               continue;
             if (!element.checkVisibility({checkOpacity:true,visibilityProperty:true})) continue;
             // A fully inset clip paints no pixels. Partial clips and focused links still count.
+            const style = getComputedStyle(element);
             const bounds = element.getBoundingClientRect();
             if (!bounds.width || !bounds.height) continue;
-            if (/^inset\(50%\)$/.test(getComputedStyle(element).clipPath)) continue;
-            const own = parse(getComputedStyle(element).backgroundColor);
+            if (/^inset\(50%\)$/.test(style.clipPath)) continue;
+            const own = parse(style.backgroundColor);
             if (!own || own.alpha < 0.99) continue;
             seen++;
             if (own.luminance < 0.5) continue;
             const surround = opaqueSurface(element.parentElement);
             if (surround !== null && surround < 0.18) {
+              // Keep measuring bright dots, but distinguish decorative
+              // status marks from the surfaces that hold interactive content.
+              const box = bounds;
+              // Font sizes and corner radii are layout lengths. Compare them with
+              // layout dimensions, retaining painted bounds for shape and containment.
+              const layoutWidth = element instanceof HTMLElement ? element.offsetWidth : box.width;
+              const link = element.closest('a[href]');
+              const linkText = !link || (() => {
+                const walker = document.createTreeWalker(link, NodeFilter.SHOW_TEXT);
+                for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+                  if (!node.textContent?.trim() || !node.parentElement?.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+                  const range = document.createRange();
+                  range.selectNodeContents(node);
+                  const rect = range.getBoundingClientRect();
+                  if (rect.width > 1 && rect.height > 1) return true;
+                }
+                return false;
+              })();
+              // A small bar painted within a labelled chart is data, even if the
+              // whole chart belongs to a selectable row. Its track and any
+              // focusable descendants still get their own surface checks.
+              const chart = element.parentElement;
+              if (
+                chart?.matches('span[role="img"][aria-label]') &&
+                chart.getAttribute("aria-label")?.trim() &&
+                element.matches('span:empty:not([tabindex], [role], [contenteditable], [onclick])')
+              ) {
+                const track = chart.getBoundingClientRect();
+                if (
+                  track.height > 0 && chart instanceof HTMLElement && chart.offsetHeight <= parseFloat(style.fontSize) &&
+                  track.width > track.height && box.width > 0 &&
+                  box.left >= track.left && box.right <= track.right &&
+                  box.top === track.top && box.bottom === track.bottom
+                ) {
+                  indicators++;
+                  continue;
+                }
+              }
+              if (
+                element.matches('span[aria-hidden="true"]:empty') &&
+                linkText &&
+                !element.matches('[role="button"], [tabindex]') &&
+                (element.parentElement?.matches('[role="img"][aria-label]') ||
+                  !element.closest('button, input, select, textarea, [role="button"], [tabindex]:not([role="tabpanel"])')) &&
+                box.width > 0 && box.width === box.height && layoutWidth <= parseFloat(style.fontSize) &&
+                [style.borderTopLeftRadius, style.borderTopRightRadius, style.borderBottomLeftRadius, style.borderBottomRightRadius]
+                  .every(radius => radius.endsWith("%") ? parseFloat(radius) >= 50 : parseFloat(radius) >= layoutWidth / 2)
+              ) {
+                indicators++;
+                continue;
+              }
               findings.push({
                 message: `opaque background luminance ${own.luminance.toFixed(2)} >= 0.5 sits on a dark surface of luminance ${surround.toFixed(3)} < 0.18`,
                 element: `${element.tagName.toLowerCase()}${element.className && typeof element.className === "string" ? `.${element.className.split(" ").filter(Boolean).join(".")}` : ""}`,
               });
             }
           }
-          return { findings, seen };
+          return { findings, seen, indicators };
         });
+        if (!out.findings.length && out.indicators)
+          return { status: "pass", note: "Measured bright status dots or chart marks on dark surfaces (" + out.indicators + ")." };
         return verdict(
           out.findings,
           out.seen,

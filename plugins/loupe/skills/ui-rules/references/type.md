@@ -31,7 +31,7 @@ Text that is harder to read than it needs to be. Each rule names the defect, the
 - **Why it fails**: Five sizes, three weights, and two accent colors with no system, so nothing reads as most important.
 - **Fix**: A short scale: one title, one body size, one muted size for metadata.
 - **Check** (Rendered measurement): Count distinct size and weight pairs for visible text. Check the shared navigation and page chrome together, then all content together including nested headings, navigation and loose text.
-- **Passes when**: At most six pairs in either group. Never reset the count for each card or section.
+- **Passes when**: At most six pairs in either group unless the project explicitly sets a type hierarchy limit in the Values section of ui.rules.md. Never reset the count for each card or section.
 
 ### UI-025 Centered paragraphs
 

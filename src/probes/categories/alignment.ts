@@ -207,6 +207,17 @@ export const probes: Probe[] = [
             texts = textNodesOf(neighbour);
             after = neighbour === next;
           }
+          // A clipped accessible name still has a full-sized text Range.
+          // It cannot supply a visible baseline for an icon-only action.
+          texts = texts.filter(text => {
+            for (let node = text.parentElement; node && node !== owner; node = node.parentElement) {
+              const style = getComputedStyle(node);
+              const rect = node.getBoundingClientRect();
+              if (rect.width <= 1 && rect.height <= 1 &&
+                (style.overflow === "hidden" || style.clipPath === "inset(50%)")) return false;
+            }
+            return true;
+          });
           if (texts.length === 0) continue;
           const target = (after ? texts[0] : texts[texts.length - 1])!;
           const range = document.createRange();
@@ -319,6 +330,19 @@ export const probes: Probe[] = [
             };
             const column = boxes.every((box, i) => !i || box.top >= boxes[i - 1]!.bottom - 1);
             const row = boxes.every((box, i) => !i || box.left >= boxes[i - 1]!.right - 1);
+            // A named sublist can have a section gap before it. Require a
+            // repeated pattern, identical link padding and aligned side insets.
+            if (column && parent.closest('nav,[role="navigation"]')) {
+              const sections = items.map(item =>
+                item.children.length === 1 &&
+                item.firstElementChild?.matches('ul[aria-label],ol[aria-label],[role="list"][aria-label]') &&
+                !Array.from(item.childNodes).some(n => n.nodeType === Node.TEXT_NODE && n.textContent?.trim()));
+              const gap = values[sections.indexOf(true)]?.[0];
+              const base = values[sections.indexOf(false)];
+              if (sections.filter(Boolean).length >= 2 && base && gap && parseFloat(gap) > parseFloat(base[0]!) &&
+                values.every((tuple, i) => tuple.every((value, side) =>
+                  value === (sections[i] && side === 0 ? gap : base[side])))) continue;
+            }
             if (!(column && balanced(0, 2)) && !(row && balanced(3, 1))) {
               findings.push({
                 message: `${items.length} sibling items have ${tuples.size} distinct padding tuples (${[...tuples.keys()].join(" | ")}), expected exactly 1`,
@@ -724,6 +748,51 @@ export const probes: Probe[] = [
         let lists = 0;
         for (const parent of [root, ...root.querySelectorAll<Element>("*")]) {
           const semantic = parent.matches("ul,ol,menu,[role=list]");
+          if (semantic) {
+            const items = [...parent.children].filter((item) => item.matches('li,[role="listitem"]') && item.checkVisibility({ visibilityProperty: true, opacityProperty: true }));
+            const textRects = (item: Element) => {
+              const rects: { left: number; right: number; top: number; bottom: number }[] = [];
+              const walker = document.createTreeWalker(item, NodeFilter.SHOW_TEXT);
+              for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+                if (!node.textContent?.trim() || !node.parentElement?.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+                // The menu may deliberately cover the next row. Measure its
+                // own list items separately, and keep positioned row captions.
+                const overlay = node.parentElement.closest('[role="tooltip"],[role="menu"],[role="listbox"],[role="dialog"],[role="alertdialog"],dialog[open],:popover-open');
+                if (overlay && item.contains(overlay) && overlay !== item &&
+                  ["absolute", "fixed"].includes(getComputedStyle(overlay).position)) continue;
+                const range = document.createRange();
+                range.selectNodeContents(node);
+                for (const box of range.getClientRects()) {
+                  let { left, right, top, bottom } = box;
+                  for (let ancestor: Element | null = node.parentElement; ancestor; ancestor = ancestor.parentElement) {
+                    const style = getComputedStyle(ancestor);
+                    if (style.display === "contents" || style.display === "inline") continue;
+                    const clip = ancestor.getBoundingClientRect();
+                    if (["hidden", "clip", "auto", "scroll"].includes(style.overflowX)) {
+                      const scale = ancestor instanceof HTMLElement && ancestor.offsetWidth ? clip.width / ancestor.offsetWidth : 1;
+                      const start = clip.left + ancestor.clientLeft * scale;
+                      left = Math.max(left, start);
+                      right = Math.min(right, start + ancestor.clientWidth * scale);
+                    }
+                    if (["hidden", "clip", "auto", "scroll"].includes(style.overflowY)) {
+                      const scale = ancestor instanceof HTMLElement && ancestor.offsetHeight ? clip.height / ancestor.offsetHeight : 1;
+                      const start = clip.top + ancestor.clientTop * scale;
+                      top = Math.max(top, start);
+                      bottom = Math.min(bottom, start + ancestor.clientHeight * scale);
+                    }
+                  }
+                  if (right > left && bottom > top) rects.push({ left, right, top, bottom });
+                }
+              }
+              return rects;
+            };
+            if (items.length >= 2) lists++;
+            for (let index = 1; index < items.length; index++) {
+              const previous = textRects(items[index - 1]!), current = textRects(items[index]!);
+              if (previous.some((a) => current.some((b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1)))
+                findings.push({ element: name(parent), message: "Visible text in adjacent list items overlaps." });
+            }
+          }
           // Pills often wrap as inline boxes, with word spacing between columns
           // but no space at all between lines. Variant classes need not match.
           const pills = [...parent.children].filter((child) =>
@@ -790,7 +859,33 @@ export const probes: Probe[] = [
             const gaps = rects
               .slice(1)
               .map((rect, index) => rect.top - rects[index]!.bottom);
-            const spread = Math.max(...gaps) - Math.min(...gaps);
+            // A flex auto margin consumes available space and intentionally anchors
+            // a group. A fixed margin does not grow when the container grows.
+            const parentStyle = getComputedStyle(parent);
+            const anchored = new Set<number>();
+            if (parent instanceof HTMLElement && parentStyle.display === "flex" && parentStyle.flexDirection === "column") {
+              const height = parseFloat(parentStyle.height);
+              const beforeHeight = parent.getBoundingClientRect().height;
+              const margins = items.map((item) => ({ top: parseFloat(getComputedStyle(item).marginTop), bottom: parseFloat(getComputedStyle(item).marginBottom) }));
+              const previous = parent.getAttribute("style");
+              try {
+                if (Number.isFinite(height)) {
+                  parent.style.setProperty("min-height", `${height + 20}px`, "important");
+                  const growth = parent.getBoundingClientRect().height - beforeHeight;
+                  if (growth > 1) for (let index = 1; index < items.length; index++) {
+                    const top = parseFloat(getComputedStyle(items[index]!).marginTop) - margins[index]!.top;
+                    const bottom = parseFloat(getComputedStyle(items[index - 1]!).marginBottom) - margins[index - 1]!.bottom;
+                    const gap = items[index]!.getBoundingClientRect().top - items[index - 1]!.getBoundingClientRect().bottom;
+                    if (top + bottom > 1 && Math.abs((gap - gaps[index - 1]!) - (top + bottom)) <= 1) anchored.add(index - 1);
+                  }
+                }
+              } finally {
+                if (previous !== null) parent.setAttribute("style", previous);
+                else parent.removeAttribute("style");
+              }
+            }
+            const comparable = gaps.filter((_, index) => !anchored.has(index));
+            const spread = comparable.length > 1 ? Math.max(...comparable) - Math.min(...comparable) : 0;
             if (spread > 1) {
               findings.push({
                 message: `gaps between stacked items are ${gaps.map((gap) => gap.toFixed(1)).join(", ")}px: max minus min ${spread.toFixed(1)}px > 1px`,

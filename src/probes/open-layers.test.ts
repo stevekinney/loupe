@@ -29,6 +29,62 @@ const open = {
 const drawer = (style: string, content = "Menu", attributes = "") =>
   `<div role="dialog" aria-modal="true" aria-label="Menu" ${attributes} style="${style}">${content}</div>`;
 
+test("UI-105 follows a fixed dialog's actual containing block across overflow wrappers", async () => {
+  const panel = drawer("position:fixed;top:16px;left:12px;height:120px;width:180px", "<button>Accept</button>");
+  const shell = (style: string) => `<div style="height:0;overflow:hidden;${style}">${panel}</div>`;
+  expect((await run("UI-105", shell(""))).status).toBe("pass");
+  expect((await run("UI-105", shell("position:relative"))).status).toBe("pass");
+  expect((await run("UI-105", shell("transform:translateZ(0)"))).status).toBe("fail");
+  expect((await run("UI-105", shell("contain:paint"))).status).toBe("fail");
+  expect((await run("UI-105", `<div style="transform:translateZ(0)">${shell("")}</div>`)).status).toBe("pass");
+});
+
+test("UI-105 skips only the wrappers outside an absolute dialog's containing block", async () => {
+  const dialog = drawer("position:absolute;top:16px;left:12px;height:120px;width:180px", "<button>Accept</button>");
+  const shell = (css: string) => `<div style="height:0;overflow:hidden;${css}">${dialog}</div>`;
+  expect((await run("UI-105", shell(""))).status).toBe("pass");
+  expect((await run("UI-105", shell("position:relative"))).status).toBe("fail");
+  expect((await run("UI-105", `<div style="position:relative;height:0;overflow:hidden">${shell("")}</div>`)).status).toBe("fail");
+});
+
+test("UI-105 measures scaled clipping in viewport pixels and scrolls in layout pixels", async () => {
+  const scaled = (scale: number, overflow: string, gap: number) =>
+    drawer(`position:fixed;top:0;left:0;width:150px;height:105px;transform-origin:0 0;transform:scale(${scale})`,
+      `<div style="height:100px;overflow:${overflow};border:2px solid"><div style="height:${gap}px"></div><button style="display:block;height:20px">Accept</button><div style="height:180px"></div></div>`);
+  expect((await run("UI-105", scaled(2, "hidden", 60))).status).toBe("pass");
+  expect((await run("UI-105", scaled(0.5, "hidden", 125))).status).toBe("fail");
+  for (const scale of [0.5, 2])
+    expect((await run("UI-105", scaled(scale, "auto", 200))).status).toBe("pass");
+});
+
+test("UI-105 uses the visible part of an oversized inner scrollport", async () => {
+  const clipped = (tail: number, overflow = "hidden") =>
+    drawer(`position:fixed;top:0;left:8px;width:200px;height:100px;overflow:${overflow}`,
+      `<div style="height:200px;overflow:auto"><div style="height:120px"></div><button style="display:block;height:20px">Accept</button><div style="height:${tail}px"></div></div>`);
+  expect((await run("UI-105", clipped(200))).status).toBe("pass");
+  expect((await run("UI-105", clipped(90))).status).toBe("fail");
+  expect((await run("UI-105", clipped(0, "auto"))).status).toBe("pass");
+});
+
+test("UI-105 requires enough scroll travel for dialog links and buttons", async () => {
+  const clipped = drawer("position:fixed;top:50px;height:240px;width:280px;overflow:auto", '<div style="height:208px"></div><a href="#" style="display:block;height:20px">Footer</a><div style="height:14px"></div>');
+  const result = await run("UI-105", clipped);
+  expect(result.status).toBe("fail");
+  expect(JSON.stringify(result)).toContain("Footer");
+  const nested = drawer("position:fixed;top:0;height:240px;width:280px", '<div style="height:200px;overflow:auto;scroll-behavior:smooth"><div style="height:300px"></div><a href="#">Footer</a><button>Accept</button></div>');
+  expect((await run("UI-105", nested)).status).toBe("pass");
+  const distant = drawer("position:fixed;top:0;height:200px;width:280px;overflow:auto",
+    '<div style="height:700px"></div><div style="height:120px;overflow:auto"><div style="height:20px"></div><button>Accept</button><div style="height:500px"></div></div>');
+  expect((await run("UI-105", distant)).status).toBe("pass");
+  const wrapped = (display: string) => drawer(
+    "position:fixed;top:0;height:240px;width:280px",
+    '<span style="display:' + display + ';height:1px;overflow:hidden"><button>Accept</button></span>',
+  );
+  expect((await run("UI-105", wrapped("inline"))).status).toBe("pass");
+  expect((await run("UI-105", wrapped("contents"))).status).toBe("pass");
+  expect((await run("UI-105", wrapped("block"))).status).toBe("fail");
+});
+
 /** Runs one rule on a page with an address, so it can reload, and returns what the rule and the page say. */
 async function run(id: string, html: string) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });

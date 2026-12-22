@@ -781,24 +781,78 @@ const probeList: Probe[] = [
             const out: string[] = [];
             // Reachable by scrolling: the element sits in a scrollable box inside the dialog, or the dialog itself
             // sits in a scrollable fixed overlay (the pattern where the overlay, not the dialog, scrolls).
-            const scrollsWithin = (element: Element, dialog: Element) => {
-              let inside = true;
-              for (
-                let current: Element | null = element;
-                current && current !== document.body;
-                current = current.parentElement
-              ) {
-                const style = getComputedStyle(current);
-                if (
-                  (inside || style.position === "fixed") &&
-                  (style.overflowY === "auto" ||
-                    style.overflowY === "scroll") &&
-                  current.scrollHeight > current.clientHeight + 1
-                )
-                  return true;
-                if (current === dialog) inside = false;
+            const reachable = (element: Element, checkBottomOnly = false) => {
+              // Chromium exposes a positioned box's containing block as its offset
+              // parent (null for the viewport). Intervening wrappers can
+              // neither scroll nor clip it. Use the same chain for both reads.
+              const ancestors: Element[] = [];
+              let box: Element | null = element;
+              while (box) {
+                box = box instanceof HTMLElement && ["absolute", "fixed"].includes(getComputedStyle(box).position)
+                  ? box.offsetParent
+                  : box.parentElement;
+                if (!box || box === document.body) break;
+                ancestors.push(box);
               }
-              return false;
+              // A transform scales the visible client area, while scrollBy still
+              // takes layout pixels. Measure again after each inner scroll.
+              const verticalBounds = (current: Element) => {
+                const rect = current.getBoundingClientRect();
+                const scale = current instanceof HTMLElement && current.offsetHeight && rect.height
+                  ? rect.height / current.offsetHeight : 1;
+                const top = rect.top + current.clientTop * scale;
+                return { top, bottom: top + current.clientHeight * scale, scale };
+              };
+              const initial = element.getBoundingClientRect();
+              const start = checkBottomOnly ? initial.bottom : initial.top;
+              // Track how far the target can move upward while remaining
+              // inside every inner clip. A scroller adds travel, then its
+              // client area and all outer clips constrain that travel.
+              const saved: { element: Element; top: number; scale: number; low: number; high: number }[] = [];
+              let low = 0, high = 0;
+              for (const current of ancestors) {
+                const style = getComputedStyle(current);
+                if (style.display === "inline" || style.display === "contents") continue;
+                if (!["auto", "scroll", "hidden", "clip"].includes(style.overflowY)) continue;
+                const { top, bottom, scale } = verticalBounds(current);
+                if (["auto", "scroll"].includes(style.overflowY)) {
+                  saved.push({ element: current, top: current.scrollTop, scale, low, high });
+                  low -= current.scrollTop * scale;
+                  high += (current.scrollHeight - current.clientHeight - current.scrollTop) * scale;
+                }
+                low = Math.max(low, initial.bottom - bottom);
+                high = Math.min(high, start - top);
+                if (low > high + 0.5) return false;
+              }
+              low = Math.max(low, initial.bottom - innerHeight);
+              high = Math.min(high, start);
+              if (low > high + 0.5) return false;
+              try {
+                // Work back from the viewport to distribute movement across
+                // nested scrollports. Verify actual geometry after scrolling.
+                let shift = low <= 0 && high >= 0 ? 0 : (low + high) / 2;
+                for (const entry of saved.toReversed()) {
+                  const inner = Math.max(entry.low, Math.min(shift, entry.high));
+                  const amount = (shift - inner) / entry.scale;
+                  if (amount) entry.element.scrollBy({ top: amount, behavior: "instant" });
+                  shift = inner;
+                }
+                const target = element.getBoundingClientRect();
+                let top = 0, bottom = innerHeight;
+                for (const current of ancestors) {
+                  const style = getComputedStyle(current);
+                  if (style.display === "inline" || style.display === "contents") continue;
+                  if (!["auto", "scroll", "hidden", "clip"].includes(style.overflowY)) continue;
+                  const clip = verticalBounds(current);
+                  top = Math.max(top, clip.top);
+                  bottom = Math.min(bottom, clip.bottom);
+                }
+                if (checkBottomOnly) return target.bottom >= top && target.bottom <= bottom + 0.5;
+                return target.top >= top - 0.5 && target.bottom <= bottom + 0.5 && target.left >= -0.5 && target.right <= innerWidth + 0.5;
+              } finally {
+                for (const entry of saved)
+                  entry.element.scrollTo({ top: entry.top, behavior: "instant" });
+              }
             };
             for (const dialog of root.querySelectorAll("[data-loupe-modal]")) {
               const box = dialog.getBoundingClientRect();
@@ -806,22 +860,17 @@ const probeList: Probe[] = [
                 out.push(`dialog top ${Math.round(box.top)} < 0`);
               if (
                 box.bottom > innerHeight + 0.5 &&
-                !scrollsWithin(dialog, dialog)
+                !reachable(dialog, true)
               )
                 out.push(
                   `dialog bottom ${Math.round(box.bottom)} > innerHeight ${innerHeight} and it does not scroll`,
                 );
               for (const button of dialog.querySelectorAll(
-                'button, [role="button"], input[type="submit"]',
+                'button, [role="button"], input[type="submit"], a[href]',
               )) {
                 const buttonBox = button.getBoundingClientRect();
                 if (buttonBox.width === 0 || buttonBox.height === 0) continue;
-                const inside =
-                  buttonBox.top >= -0.5 &&
-                  buttonBox.bottom <= innerHeight + 0.5 &&
-                  buttonBox.left >= -0.5 &&
-                  buttonBox.right <= innerWidth + 0.5;
-                if (!inside && !scrollsWithin(button, dialog)) {
+                if (!reachable(button)) {
                   const name = (
                     button.getAttribute("aria-label") ??
                     button.textContent ??
@@ -830,7 +879,7 @@ const probeList: Probe[] = [
                     .trim()
                     .slice(0, 30);
                   out.push(
-                    `button "${name}" spans ${Math.round(buttonBox.top)} to ${Math.round(buttonBox.bottom)} outside 0 to ${innerHeight} and is not reachable by scrolling`,
+                    `${button.matches("a[href]") ? "link" : "button"} "${name}" spans ${Math.round(buttonBox.top)} to ${Math.round(buttonBox.bottom)} and cannot be scrolled fully into view within 0 to ${innerHeight}`,
                   );
                 }
               }
