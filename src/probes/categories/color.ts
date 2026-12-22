@@ -322,26 +322,27 @@ export const probes: Probe[] = [
           const values = style as unknown as Record<string, string>;
           return ["Top", "Right", "Bottom", "Left"].some((side) => values[`border${side}Style`] !== "none" && parseFloat(values[`border${side}Width`] ?? "0") >= 1 && (color(values[`border${side}Color`] ?? "transparent")[3] ?? 0) > 0) || shadowEdge(element) !== null;
         };
+        const owns = (wrapper: Element, child: Element, pre: Element) => {
+          if (wrapper.textContent?.trim() !== pre.textContent?.trim()) return false;
+          const box = wrapper.getBoundingClientRect(), inside = child.getBoundingClientRect();
+          const style = getComputedStyle(wrapper);
+          const inset = (value: string) => parseFloat(value) || 0;
+          return box.height <= inside.height + inset(style.paddingTop) + inset(style.paddingBottom) + inset(style.borderTopWidth) + inset(style.borderBottomWidth) + 2 &&
+            box.width <= inside.width + inset(style.paddingLeft) + inset(style.paddingRight) + inset(style.borderLeftWidth) + inset(style.borderRightWidth) + 2;
+        };
         for (const pre of root.querySelectorAll("pre")) {
           if (!pre.checkVisibility({ visibilityProperty: true }) || !pre.textContent?.trim()) continue;
           let panel: Element = pre;
-          while (panel.parentElement && root.contains(panel.parentElement) && color(getComputedStyle(panel).backgroundColor)[3] === 0 && !hasEdge(panel)) panel = panel.parentElement;
+          while (panel.parentElement && root.contains(panel.parentElement) && color(getComputedStyle(panel).backgroundColor)[3] === 0 && !hasEdge(panel) && owns(panel.parentElement, panel, pre)) panel = panel.parentElement;
           if (!panel.parentElement || panel === root) continue;
+          if (color(getComputedStyle(panel).backgroundColor)[3] === 0 && !hasEdge(panel)) continue;
           const initial = getComputedStyle(panel).backgroundColor;
           for (let ancestor: Element | null = panel.parentElement; ancestor && ancestor !== root; ancestor = ancestor.parentElement) {
             if (hasEdge(panel)) break;
+            if (!owns(ancestor, panel, pre)) break;
             const fill = color(getComputedStyle(ancestor).backgroundColor);
             if ((fill[3] ?? 0) === 0) {
-              if (hasEdge(ancestor) && ancestor.textContent?.trim() === pre.textContent?.trim()) {
-                const wrapper = ancestor.getBoundingClientRect(), child = panel.getBoundingClientRect();
-                const style = getComputedStyle(ancestor);
-                const inset = (value: string) => parseFloat(value) || 0;
-                if (wrapper.height <= child.height + inset(style.paddingTop) + inset(style.paddingBottom) + inset(style.borderTopWidth) + inset(style.borderBottomWidth) + 2 &&
-                    wrapper.width <= child.width + inset(style.paddingLeft) + inset(style.paddingRight) + inset(style.borderLeftWidth) + inset(style.borderRightWidth) + 2) {
-                  panel = ancestor;
-                  break;
-                }
-              }
+              if (hasEdge(ancestor)) { panel = ancestor; break; }
               continue;
             }
             if (getComputedStyle(ancestor).backgroundColor !== initial) break;

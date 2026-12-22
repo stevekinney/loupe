@@ -9562,28 +9562,35 @@ var probes4 = [
           const values = style;
           return ["Top", "Right", "Bottom", "Left"].some((side) => values[`border${side}Style`] !== "none" && parseFloat(values[`border${side}Width`] ?? "0") >= 1 && (color(values[`border${side}Color`] ?? "transparent")[3] ?? 0) > 0) || shadowEdge(element) !== null;
         };
+        const owns = (wrapper, child, pre) => {
+          if (wrapper.textContent?.trim() !== pre.textContent?.trim())
+            return false;
+          const box = wrapper.getBoundingClientRect(), inside = child.getBoundingClientRect();
+          const style = getComputedStyle(wrapper);
+          const inset = (value) => parseFloat(value) || 0;
+          return box.height <= inside.height + inset(style.paddingTop) + inset(style.paddingBottom) + inset(style.borderTopWidth) + inset(style.borderBottomWidth) + 2 && box.width <= inside.width + inset(style.paddingLeft) + inset(style.paddingRight) + inset(style.borderLeftWidth) + inset(style.borderRightWidth) + 2;
+        };
         for (const pre of root.querySelectorAll("pre")) {
           if (!pre.checkVisibility({ visibilityProperty: true }) || !pre.textContent?.trim())
             continue;
           let panel = pre;
-          while (panel.parentElement && root.contains(panel.parentElement) && color(getComputedStyle(panel).backgroundColor)[3] === 0 && !hasEdge(panel))
+          while (panel.parentElement && root.contains(panel.parentElement) && color(getComputedStyle(panel).backgroundColor)[3] === 0 && !hasEdge(panel) && owns(panel.parentElement, panel, pre))
             panel = panel.parentElement;
           if (!panel.parentElement || panel === root)
+            continue;
+          if (color(getComputedStyle(panel).backgroundColor)[3] === 0 && !hasEdge(panel))
             continue;
           const initial = getComputedStyle(panel).backgroundColor;
           for (let ancestor = panel.parentElement;ancestor && ancestor !== root; ancestor = ancestor.parentElement) {
             if (hasEdge(panel))
               break;
+            if (!owns(ancestor, panel, pre))
+              break;
             const fill = color(getComputedStyle(ancestor).backgroundColor);
             if ((fill[3] ?? 0) === 0) {
-              if (hasEdge(ancestor) && ancestor.textContent?.trim() === pre.textContent?.trim()) {
-                const wrapper = ancestor.getBoundingClientRect(), child = panel.getBoundingClientRect();
-                const style = getComputedStyle(ancestor);
-                const inset = (value) => parseFloat(value) || 0;
-                if (wrapper.height <= child.height + inset(style.paddingTop) + inset(style.paddingBottom) + inset(style.borderTopWidth) + inset(style.borderBottomWidth) + 2 && wrapper.width <= child.width + inset(style.paddingLeft) + inset(style.paddingRight) + inset(style.borderLeftWidth) + inset(style.borderRightWidth) + 2) {
-                  panel = ancestor;
-                  break;
-                }
+              if (hasEdge(ancestor)) {
+                panel = ancestor;
+                break;
               }
               continue;
             }
@@ -21121,26 +21128,34 @@ var probeList3 = [
           }
           if (!line)
             continue;
+          let measured = false;
+          let offscreen = false;
+          const pending = [];
           for (let ancestor = pre;ancestor && root.contains(ancestor); ancestor = ancestor.parentElement) {
             const style = getComputedStyle(ancestor);
-            if (!["auto", "scroll", "hidden", "clip"].includes(style.overflowY))
+            if (!["auto", "scroll", "hidden", "clip"].includes(style.overflowY) && style.maskImage === "none")
               continue;
             const rect = ancestor.getBoundingClientRect();
             const top = rect.top + ancestor.clientTop, bottom = top + ancestor.clientHeight;
-            if (line.bottom <= top || line.top >= bottom)
+            if (line.bottom <= top || line.top >= bottom) {
+              offscreen = true;
               break;
+            }
             const mask = style.maskImage;
             const end = mask.match(/calc\(100% - ([\d.]+)px\)\s*,\s*(?:transparent|rgba\([^)]*,\s*0\))/i);
             const fade = end ? Number(end[1]) : 0;
-            if (!fade && ancestor.scrollTop > 0)
+            if (!fade && ancestor.scrollTop > 0) {
+              offscreen = true;
               break;
-            if (!fade && line.bottom <= bottom + 1)
-              continue;
-            seen++;
-            if (line.bottom > bottom + 1 || fade > 0 && line.bottom > bottom - fade + 1) {
-              findings.push({ element: "pre", message: `first output line ends at ${line.bottom.toFixed(1)}px; visible edge ${bottom.toFixed(1)}px and bottom fade begins at ${(bottom - fade).toFixed(1)}px` });
             }
-            break;
+            measured = true;
+            if (line.bottom > bottom + 1 || fade > 0 && line.bottom > bottom - fade + 1) {
+              pending.push({ element: "pre", message: `first output line ends at ${line.bottom.toFixed(1)}px; visible edge ${bottom.toFixed(1)}px and bottom fade begins at ${(bottom - fade).toFixed(1)}px` });
+            }
+          }
+          if (!offscreen && measured) {
+            seen++;
+            findings.push(...pending);
           }
         }
         return { findings, seen };

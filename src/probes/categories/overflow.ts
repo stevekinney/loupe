@@ -159,24 +159,26 @@ const probeList: Probe[] = [
             if (line) break;
           }
           if (!line) continue;
+          let measured = false;
+          let offscreen = false;
+          const pending: { message: string; element: string }[] = [];
           for (let ancestor: Element | null = pre; ancestor && root.contains(ancestor); ancestor = ancestor.parentElement) {
             const style = getComputedStyle(ancestor);
-            if (!["auto", "scroll", "hidden", "clip"].includes(style.overflowY)) continue;
+            if (!["auto", "scroll", "hidden", "clip"].includes(style.overflowY) && style.maskImage === "none") continue;
             const rect = ancestor.getBoundingClientRect();
             const top = rect.top + ancestor.clientTop, bottom = top + ancestor.clientHeight;
             // Only a line that actually intersects this viewport is measured: scrolled-away content is normal.
-            if (line.bottom <= top || line.top >= bottom) break;
+            if (line.bottom <= top || line.top >= bottom) { offscreen = true; break; }
             const mask = style.maskImage;
             const end = mask.match(/calc\(100% - ([\d.]+)px\)\s*,\s*(?:transparent|rgba\([^)]*,\s*0\))/i);
             const fade = end ? Number(end[1]) : 0;
-            if (!fade && ancestor.scrollTop > 0) break;
-            if (!fade && line.bottom <= bottom + 1) continue;
-            seen++;
+            if (!fade && ancestor.scrollTop > 0) { offscreen = true; break; }
+            measured = true;
             if (line.bottom > bottom + 1 || (fade > 0 && line.bottom > bottom - fade + 1)) {
-              findings.push({ element: "pre", message: `first output line ends at ${line.bottom.toFixed(1)}px; visible edge ${bottom.toFixed(1)}px and bottom fade begins at ${(bottom - fade).toFixed(1)}px` });
+              pending.push({ element: "pre", message: `first output line ends at ${line.bottom.toFixed(1)}px; visible edge ${bottom.toFixed(1)}px and bottom fade begins at ${(bottom - fade).toFixed(1)}px` });
             }
-            break;
           }
+          if (!offscreen && measured) { seen++; findings.push(...pending); }
         }
         return { findings, seen };
       });
