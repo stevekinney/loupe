@@ -783,8 +783,20 @@ const probeList: Probe[] = [
             // sits in a scrollable fixed overlay (the pattern where the overlay, not the dialog, scrolls).
             const reachable = (element: Element, checkBottomOnly = false) => {
               const saved: { element: Element; top: number }[] = [];
+              // Chromium exposes a fixed box's containing block as its offset
+              // parent (null for the viewport). Intervening wrappers can
+              // neither scroll nor clip it. Use the same chain for both reads.
+              const ancestors: Element[] = [];
+              let box: Element | null = element;
+              while (box) {
+                box = box instanceof HTMLElement && getComputedStyle(box).position === "fixed"
+                  ? box.offsetParent
+                  : box.parentElement;
+                if (!box || box === document.body) break;
+                ancestors.push(box);
+              }
               try {
-                for (let current = element.parentElement; current && current !== document.body; current = current.parentElement) {
+                for (const current of ancestors) {
                   const style = getComputedStyle(current);
                   if (style.display === "inline" || style.display === "contents") continue;
                   if (!["auto", "scroll"].includes(style.overflowY)) continue;
@@ -801,7 +813,7 @@ const probeList: Probe[] = [
                 }
                 const target = element.getBoundingClientRect();
                 let top = 0, bottom = innerHeight;
-                for (let current = element.parentElement; current && current !== document.body; current = current.parentElement) {
+                for (const current of ancestors) {
                   const style = getComputedStyle(current);
                   if (style.display === "inline" || style.display === "contents") continue;
                   if (!["auto", "scroll", "hidden", "clip"].includes(style.overflowY)) continue;

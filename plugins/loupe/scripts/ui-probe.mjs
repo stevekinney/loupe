@@ -19028,8 +19028,16 @@ var probeList2 = [
             const out = [];
             const reachable = (element, checkBottomOnly = false) => {
               const saved = [];
+              const ancestors = [];
+              let box = element;
+              while (box) {
+                box = box instanceof HTMLElement && getComputedStyle(box).position === "fixed" ? box.offsetParent : box.parentElement;
+                if (!box || box === document.body)
+                  break;
+                ancestors.push(box);
+              }
               try {
-                for (let current = element.parentElement;current && current !== document.body; current = current.parentElement) {
+                for (const current of ancestors) {
                   const style = getComputedStyle(current);
                   if (style.display === "inline" || style.display === "contents")
                     continue;
@@ -19046,7 +19054,7 @@ var probeList2 = [
                 }
                 const target = element.getBoundingClientRect();
                 let top = 0, bottom = innerHeight;
-                for (let current = element.parentElement;current && current !== document.body; current = current.parentElement) {
+                for (const current of ancestors) {
                   const style = getComputedStyle(current);
                   if (style.display === "inline" || style.display === "contents")
                     continue;

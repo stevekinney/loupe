@@ -29,6 +29,16 @@ const open = {
 const drawer = (style: string, content = "Menu", attributes = "") =>
   `<div role="dialog" aria-modal="true" aria-label="Menu" ${attributes} style="${style}">${content}</div>`;
 
+test("UI-105 follows a fixed dialog's actual containing block across overflow wrappers", async () => {
+  const panel = drawer("position:fixed;top:16px;left:12px;height:120px;width:180px", "<button>Accept</button>");
+  const shell = (style: string) => `<div style="height:0;overflow:hidden;${style}">${panel}</div>`;
+  expect((await run("UI-105", shell(""))).status).toBe("pass");
+  expect((await run("UI-105", shell("position:relative"))).status).toBe("pass");
+  expect((await run("UI-105", shell("transform:translateZ(0)"))).status).toBe("fail");
+  expect((await run("UI-105", shell("contain:paint"))).status).toBe("fail");
+  expect((await run("UI-105", `<div style="transform:translateZ(0)">${shell("")}</div>`)).status).toBe("pass");
+});
+
 test("UI-105 requires enough scroll travel for dialog links and buttons", async () => {
   const clipped = drawer("position:fixed;top:50px;height:240px;width:280px;overflow:auto", '<div style="height:208px"></div><a href="#" style="display:block;height:20px">Footer</a><div style="height:14px"></div>');
   const result = await run("UI-105", clipped);
