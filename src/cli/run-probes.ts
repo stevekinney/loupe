@@ -2,9 +2,9 @@
  * The probe-running loop shared by ui-probe and ui-verify: load the project's Playwright, pick probes by rule or
  * category, and run them against one URL in an open browser.
  */
+import { readProjectRules, type ProjectRules } from "./project-rules";
 import { createRequire } from "node:module";
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import type { Browser, Page } from "playwright";
 import { categories, defects } from "../catalog/load";
 import { allProbes } from "../probes/all";
@@ -23,6 +23,7 @@ export type ProbeRow = {
 
 export type ProbeOptions = {
   scope: string;
+  projectRules?: ProjectRules;
   strictScope?: boolean;
   peers?: import("../probes/observations").Observations[];
   panels?: Panel[];
@@ -37,34 +38,6 @@ export type ProbeOptions = {
   /** Hears about each closed panel that discovery left closed, and why. */
   leftClosed?: (note: string) => void;
 };
-
-/** Read the one executable taste override from the project's root, if it is unambiguous. */
-function typeHierarchyLimit(): number | undefined {
-  const cwd = process.cwd();
-  let root = cwd;
-  while (!existsSync(join(root, ".git")) && dirname(root) !== root) root = dirname(root);
-  if (!existsSync(join(root, ".git"))) root = cwd;
-  const path = join(root, "ui.rules.md");
-  if (!existsSync(path)) return undefined;
-  const lines: string[] = [];
-  let fence: { marker: string; length: number } | undefined;
-  for (const line of readFileSync(path, "utf8").split(/\r?\n/)) {
-    const mark = line.match(/^ {0,3}(`{3,}|~{3,})/);
-    if (mark) {
-      const token = mark[1]!;
-      if (!fence) fence = { marker: token[0]!, length: token.length };
-      else if (token[0] === fence.marker && token.length >= fence.length) fence = undefined;
-      continue;
-    }
-    if (!fence) lines.push(line);
-  }
-  const sections = lines.join("\n").split(/^## /m);
-  const values = sections.filter(section => /^Values\s*(?:\n|$)/.test(section));
-  if (values.length !== 1 || (values[0]!.match(/\bUI-024\b/g) ?? []).length !== 1) return undefined;
-  const match = values[0]!.match(/^- UI-024, type hierarchy: at most ([1-9]\d*) distinct font-size and font-weight pairs on a page, not 6(?:\.[ \t]+[^\r\n]+|\.?)[ \t]*$/m);
-  const limit = Number(match?.[1]);
-  return Number.isSafeInteger(limit) && limit > 0 ? limit : undefined;
-}
 
 /** Rotations a fixed-width board refused, counted per page, so a probe that needed one is not passed. */
 const refusedResizes = new WeakMap<Page, number>();
@@ -225,13 +198,13 @@ async function runProbe(
   probe: Probe,
   url: string,
   options: ProbeOptions,
-  hierarchyLimit?: number,
 ): Promise<ProbeResult> {
   const page =
-    probe.tier === "behavior"
+    probe.tier === "behavior" || probe.isolatedPage
       ? await browser.newPage({
           viewport: { width: options.width, height: options.height },
           colorScheme: options.colorScheme,
+          ...probe.isolatedPage,
         })
       : shared;
   const release = options.fixedWidth ? holdContextWidth(browser, page) : undefined;
@@ -258,7 +231,7 @@ async function runProbe(
     const restoreScroll = page === shared ? await rememberScroll(page) : undefined;
     let result: ProbeResult;
     try {
-      result = await probe.run({ page, scope, mode: "page", peers: options.peers, stepped: Boolean(options.steps?.length || options.panels?.length), typeHierarchyLimit: hierarchyLimit });
+      result = await probe.run({ page, scope, mode: "page", replay: (target) => reachState(target, url, options), projectRules: options.projectRules, peers: options.peers, stepped: Boolean(options.steps?.length || options.panels?.length) });
     } finally {
       await restoreScroll?.().catch(() => undefined);
     }
@@ -298,12 +271,12 @@ export async function runProbes(
   options: ProbeOptions,
   discover?: (panel: Panel) => void,
 ): Promise<ProbeRow[]> {
+  options = { ...options, projectRules: options.projectRules ?? readProjectRules() };
   const shared = await browser.newPage({
     viewport: { width: options.width, height: options.height },
     colorScheme: options.colorScheme,
   });
   const rows: ProbeRow[] = [];
-  const hierarchyLimit = probes.some(probe => probe.id === "UI-024") ? typeHierarchyLimit() : undefined;
   try {
     let missingState = await reachState(shared, url, options, discover);
     const watchState = options.panels?.length || options.steps?.length || options.readySelector;
@@ -318,7 +291,7 @@ export async function runProbes(
         await shared.emulateMedia({ colorScheme: options.colorScheme });
       }
       let result = missingState === undefined
-        ? await runProbe(browser, shared, probe, url, options, hierarchyLimit)
+        ? await runProbe(browser, shared, probe, url, options)
         : ({ status: "not-verified", reason: missingState } satisfies ProbeResult);
       if (!missingState && watchState && probe.tier === "dom") {
         const visible = expected.length ? await openDisclosures(shared, options) : [];

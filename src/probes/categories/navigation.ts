@@ -528,6 +528,12 @@ export const probes: Probe[] = [
                 )
                   continue;
                 const rect = element.getBoundingClientRect();
+                // A picker panel is transient, even when it is docked to the viewport.
+                const list = element.matches("[role=listbox]") ? element : element.querySelector("[role=listbox]");
+                if (list?.id) {
+                  const trigger = document.querySelector(`[aria-expanded=true][aria-controls~="${CSS.escape(list.id)}"]`);
+                  if (trigger && (element.contains(document.activeElement) || trigger === document.activeElement)) continue;
+                }
                 if (rect.width < width * 0.5 || rect.height <= 0) continue;
                 if (rect.height >= height * 0.9) continue;
                 const topOffset = parseFloat(style.top);

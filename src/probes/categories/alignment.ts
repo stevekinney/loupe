@@ -123,10 +123,24 @@ export const probes: Probe[] = [
       const outcome = await scope.evaluate((root) => {
         const name = (element: Element) =>
           `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
+        const visibleText = (node: Node) => {
+          if (!node.textContent?.trim() || !node.parentElement) return false;
+          for (let element: Element | null = node.parentElement; element && element !== root.parentElement; element = element.parentElement) {
+            const style = getComputedStyle(element);
+            const box = element.getBoundingClientRect();
+            const clip = style.clip.startsWith("rect(") ? style.clip.slice(5, -1).split(/[\s,]+/).map(parseFloat) : [];
+            const clipped = clip.length === 4 && (clip[1]! - clip[3]! <= 2 || clip[2]! - clip[0]! <= 2);
+            if (!element.checkVisibility({ visibilityProperty: true, opacityProperty: true }) ||
+              /inset\(\s*(50|100)%/.test(style.clipPath) ||
+              (style.position === "absolute" && clipped) ||
+              ((style.overflowX !== "visible" || style.overflowY !== "visible") && (box.width <= 2 || box.height <= 2))) return false;
+          }
+          return true;
+        };
         const ownText = (element: Element) =>
           [...element.childNodes].filter(
             (node): node is Text =>
-              node.nodeType === Node.TEXT_NODE && !!node.textContent?.trim(),
+              node.nodeType === Node.TEXT_NODE && visibleText(node),
           );
         const textNodesOf = (element: Element) => {
           const walker = document.createTreeWalker(
@@ -135,7 +149,7 @@ export const probes: Probe[] = [
           );
           const nodes: Text[] = [];
           for (let node = walker.nextNode(); node; node = walker.nextNode())
-            if (node.textContent?.trim()) nodes.push(node as Text);
+            if (visibleText(node)) nodes.push(node as Text);
           return nodes;
         };
         const icons = [
@@ -165,7 +179,7 @@ export const probes: Probe[] = [
             owner &&
             owner !== root.parentElement &&
             depth < 3 &&
-            !owner.textContent?.trim();
+            textNodesOf(owner).length === 0 && !owner.querySelector("label");
             depth++
           ) {
             anchor = owner;
@@ -184,9 +198,9 @@ export const probes: Probe[] = [
             // The label is an adjacent element, as in an icon followed by a span.
             const next = anchor.nextElementSibling;
             const previous = anchor.previousElementSibling;
-            const neighbour = next?.textContent?.trim()
+            const neighbour = next && (textNodesOf(next).length || next instanceof HTMLLabelElement)
               ? next
-              : previous?.textContent?.trim()
+              : previous && (textNodesOf(previous).length || previous instanceof HTMLLabelElement)
                 ? previous
                 : null;
             if (!neighbour) continue;
@@ -312,7 +326,15 @@ export const probes: Probe[] = [
             lists++;
             const values = items.map((item) => {
               const style = getComputedStyle(item);
-              return [style.paddingTop, style.paddingRight, style.paddingBottom, style.paddingLeft];
+              const sides = [style.paddingTop, style.paddingRight, style.paddingBottom, style.paddingLeft];
+              // Hanging indentation adds padding and gives it back on the first line.
+              // Compare that line's inset, not the continuation line's indentation.
+              const indent = parseFloat(style.textIndent);
+              if (Number.isFinite(indent) && indent < 0 && style.whiteSpace.includes("wrap")) {
+                const side = style.direction === "rtl" ? 1 : 3;
+                sides[side] = `${parseFloat(sides[side]!) + indent}px`;
+              }
+              return sides;
             });
             const tuples = new Set(values.map((row) => row.join(" ")));
             if (tuples.size === 1) continue;
@@ -484,7 +506,11 @@ export const probes: Probe[] = [
             for (const field of fields) {
               // Wrappers inside one declared form do not split its column. A sidebar still does.
               const owner = field.parentElement?.closest(landmarks + "," + forms);
-              const nearest = owner?.matches(forms) ? owner : field.parentElement?.closest(boundaries);
+              // A display:contents fieldset can disable an entire workbench without
+              // laying out its columns. Keep sections inside it independent.
+              const nearest = owner?.matches(forms) && getComputedStyle(owner).display !== "contents"
+                ? owner
+                : field.parentElement?.closest(boundaries + "," + forms);
               const region = nearest && root.contains(nearest) ? nearest : root;
               const members = regions.get(region) ?? [];
               members.push(field);
@@ -715,9 +741,17 @@ export const probes: Probe[] = [
             contentBottom = Math.max(contentBottom, rect.bottom);
           }
           const contentCenter = (contentTop + contentBottom) / 2;
+          // A flex item supplies the line box around its text. Glyph range
+          // rectangles can be asymmetric within that box even when the item
+          // itself is centered by the browser.
+          const labels = [...button.children].filter((child) => child.textContent?.trim() &&
+            child.checkVisibility({ visibilityProperty: true, opacityProperty: true }));
+          const labelBox = style.display.includes("flex") && labels.length === 1 && labels[0]!.children.length === 0
+            ? labels[0]!.getBoundingClientRect() : null;
           const difference = Math.min(
             Math.abs(labelCenter - boxCenter),
             Math.abs(contentCenter - boxCenter),
+            labelBox ? Math.abs((labelBox.top + labelBox.bottom) / 2 - boxCenter) : Infinity,
           );
           if (difference > 1) {
             findings.push({
@@ -824,6 +858,12 @@ export const probes: Probe[] = [
             if (!(child instanceof HTMLElement)) continue;
             const style = getComputedStyle(child);
             const rect = child.getBoundingClientRect();
+            if (child.matches('hr,[role="separator"],[aria-hidden="true"]') && !child.textContent?.trim()) {
+              if (run.length > 0) runs.push(run);
+              run = [];
+              runKey = "";
+              continue;
+            }
             if (
               style.display === "none" ||
               style.display === "inline" ||
@@ -1250,6 +1290,21 @@ export const probes: Probe[] = [
           { radius: "borderBottomRightRadius", sides: ["Bottom", "Right"] },
           { radius: "borderBottomLeftRadius", sides: ["Bottom", "Left"] },
         ] as const;
+        const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+        const alpha = (color: string) => {
+          if (!canvas) return 255;
+          canvas.clearRect(0, 0, 1, 1);
+          canvas.fillStyle = color;
+          canvas.fillRect(0, 0, 1, 1);
+          return canvas.getImageData(0, 0, 1, 1).data[3]!;
+        };
+        const painted = (style: CSSStyleDeclaration) =>
+          alpha(style.backgroundColor) > 0 || style.backgroundImage !== "none" || style.boxShadow !== "none" ||
+          (["Top", "Right", "Bottom", "Left"] as const).some((side) => {
+            const values = style as unknown as Record<string, string>;
+            return parseFloat(values[`border${side}Width`]!) > 0 &&
+              !["none", "hidden"].includes(values[`border${side}Style`]!) && alpha(values[`border${side}Color`]!) > 0;
+          });
         const px = (
           style: CSSStyleDeclaration,
           property: string,
@@ -1276,11 +1331,14 @@ export const probes: Probe[] = [
         ]) {
           const parentStyle = getComputedStyle(parent);
           const parentRect = parent.getBoundingClientRect();
-          if (parentRect.width === 0) continue;
+          if (parentRect.width === 0 || !painted(parentStyle)) continue;
           for (const child of parent.children) {
             const childStyle = getComputedStyle(child);
             const childRect = child.getBoundingClientRect();
-            if (childRect.width === 0) continue;
+            // A shadowed surface over a translucent backdrop floats above that backdrop.
+            const backdropAlpha = alpha(parentStyle.backgroundColor);
+            if (childRect.width === 0 || !painted(childStyle) ||
+                (childStyle.boxShadow !== "none" && backdropAlpha > 0 && backdropAlpha < 255)) continue;
             for (const corner of corners) {
               const parentRadius = px(parentStyle, corner.radius, parentRect);
               const childRadius = px(childStyle, corner.radius, childRect);
@@ -1426,9 +1484,38 @@ export const probes: Probe[] = [
             else lines.push([control]);
           }
           for (const line of lines) {
-            if (line.length < 2) continue;
+            const style = getComputedStyle(parent);
+            const framed = [style.borderTopWidth, style.borderRightWidth, style.borderBottomWidth, style.borderLeftWidth]
+              .filter((width) => parseFloat(width) > 0).length >= 3;
+            const field = line.filter((control) => control.matches('input:not([type="button"]):not([type="submit"]),select,textarea,[role="combobox"],[role="textbox"],[role="searchbox"]'));
+            const actions = line.filter((control) => control.matches('button,[role="button"]'));
+            const composite = framed && field.length === 1 && actions.length > 0 &&
+              line.length === field.length + actions.length &&
+              [...parent.children].every((part) => line.some((control) => part === control || part.contains(control)) ||
+                part.matches('svg,img') || !part.textContent?.trim());
+            const innerHeight = parent.getBoundingClientRect().height -
+              parseFloat(style.borderTopWidth) - parseFloat(style.borderBottomWidth) -
+              parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+            const primary = framed && actions.find((control) =>
+              control.getBoundingClientRect().height >= innerHeight - 1 && !!control.textContent?.trim());
+            const iconAction = (control: Element) => !control.textContent?.trim() && !!control.querySelector("svg,img");
+            // An inset action belongs to the field it overlays, not to a row
+            // of independently sized controls beside that field.
+            const independent = line.filter((control) => {
+              if (composite && actions.includes(control)) return false;
+              if (primary && control !== primary && actions.includes(control) && iconAction(control)) return false;
+              const box = control.getBoundingClientRect();
+              return !line.some((other) => {
+                if (other === control) return false;
+                const outer = other.getBoundingClientRect();
+                return box.left >= outer.left && box.right <= outer.right &&
+                  box.top >= outer.top && box.bottom <= outer.bottom &&
+                  (box.width < outer.width || box.height < outer.height);
+              });
+            });
+            if (independent.length < 2) continue;
             rows++;
-            const heights = line.map(
+            const heights = independent.map(
               (control) => control.getBoundingClientRect().height,
             );
             const spread = Math.max(...heights) - Math.min(...heights);
@@ -1613,6 +1700,14 @@ export const probes: Probe[] = [
           // A frame around a single field that fills its height is the field's own edge, however tall the field.
           const fields = element.querySelectorAll(field);
           if (fields.length === 1) {
+            // A field frame can also contain its icon and an inset clear or close action.
+            // Those siblings are parts of the same control, not a second nested card.
+            const fieldElement = fields[0]!;
+            const parts = [...element.children];
+            const fieldPart = parts.find((part) => part === fieldElement || part.contains(fieldElement));
+            if (fieldPart && parts.some((part) => part.matches('button,[role="button"]')) && parts.every((part) => part === fieldPart ||
+              part.matches('svg,img,button,[role="button"]') ||
+              (!part.textContent?.trim() && !part.querySelector(field)))) return false;
             const inner =
               rect.height -
               parseFloat(style.borderTopWidth) -
@@ -1873,8 +1968,20 @@ export const probes: Probe[] = [
         // A row that is a choice, or holds one, shows its frame as the selected state, and one that holds a picture is a card.
         const choiceSelector =
           "input[type='checkbox'], input[type='radio'], [role='checkbox'], [role='radio'], [role='option']";
+        const namedContentGroup = (element: Element) => {
+          // Individually named complementary regions are standalone notices,
+          // not repeated rows. A plain bordered aside is still a candidate.
+          if (element.matches('aside,[role="complementary"]') && element.getAttribute("aria-label")?.trim()) return true;
+          if (!element.matches('article,[role="group"],[role="article"]')) return false;
+          const labels = (element.getAttribute("aria-labelledby") ?? "").trim().split(/\s+/).filter(Boolean);
+          return labels.length >= 2 && labels.every((id) => {
+            const part = document.getElementById(id);
+            return !!part && element.contains(part) && !!part.textContent?.trim();
+          });
+        };
         const isRow = (element: Element) =>
           !element.matches("tr, td, th, label") &&
+          !namedContentGroup(element) &&
           element.getBoundingClientRect().height <= 96 &&
           !element.matches(choiceSelector) &&
           !element.querySelector(choiceSelector) &&

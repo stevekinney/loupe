@@ -22,11 +22,16 @@ function verdict(findings: Raw[], seen: number, noun: string): ProbeResult {
 async function measureTextOverImage(
   page: Page,
   scope: Locator,
-): Promise<{ findings: Raw[]; seen: number }> {
+): Promise<{ findings: Raw[]; seen: number; unmeasured?: boolean }> {
   const candidates = await scope.evaluate((root) => {
     const hasMediaBehind = (element: HTMLElement, rect: DOMRect) => {
       let image = false;
       let gradient = false;
+      let inheritedTextPaint = false;
+      const ownStyle = getComputedStyle(element);
+      const ownTextPaint =
+        ownStyle.backgroundClip === "text" ||
+        ownStyle.getPropertyValue("-webkit-background-clip") === "text";
       for (
         let ancestor: HTMLElement | null = element;
         ancestor;
@@ -37,6 +42,13 @@ async function measureTextOverImage(
         if ((["absolute", "fixed"].includes(style.position) && style.clip === "rect(0px, 0px, 0px, 0px)") ||
             /^inset\((?:50|100)%\)$/.test(style.clipPath)) return 0;
         const value = style.backgroundImage;
+        const textPaint =
+          style.backgroundClip === "text" ||
+          style.getPropertyValue("-webkit-background-clip") === "text";
+        if (textPaint) {
+          if (ancestor !== element) inheritedTextPaint = true;
+          continue;
+        }
         if (value === "none") continue;
         if (value.includes("url(")) image = true;
         else gradient = true;
@@ -55,7 +67,7 @@ async function measureTextOverImage(
           );
         if (hit) image = true;
       }
-      return image ? 2 : gradient ? 1 : 0;
+      return image ? 2 : gradient || ownTextPaint || inheritedTextPaint ? 1 : 0;
     };
     const found: { element: HTMLElement; priority: number }[] = [];
     for (const element of root.querySelectorAll<HTMLElement>("*")) {
@@ -80,9 +92,32 @@ async function measureTextOverImage(
           child.nodeType === Node.TEXT_NODE &&
           (child.textContent ?? "").trim() !== "",
       );
+      let paint = style.backgroundImage;
+      let fallback = style.backgroundColor;
+      let depth = 0;
+      let gradientText =
+        style.backgroundClip === "text" ||
+        style.getPropertyValue("-webkit-background-clip") === "text";
+      if (!gradientText) {
+        for (let owner = element.parentElement; owner; owner = owner.parentElement) {
+          depth++;
+          const ownerStyle = getComputedStyle(owner);
+          const textPaint =
+            ownerStyle.backgroundClip === "text" ||
+            ownerStyle.getPropertyValue("-webkit-background-clip") === "text";
+          if (textPaint) {
+            paint = ownerStyle.backgroundImage;
+            fallback = ownerStyle.backgroundColor;
+            gradientText = true;
+            break;
+          }
+        }
+      }
       return {
         index,
-        color: style.color,
+        color: style.getPropertyValue("-webkit-text-fill-color") || style.color,
+        paint, fallback, depth,
+        gradientText,
         size: parseFloat(style.fontSize),
         weight: parseInt(style.fontWeight, 10) || 400,
         label: (own?.textContent ?? "").trim().slice(0, 30),
@@ -92,14 +127,22 @@ async function measureTextOverImage(
   if (candidates.length === 0) return { findings: [], seen: 0 };
 
   const findings: Raw[] = [];
+  let unmeasured = false;
+  let measuredCount = 0;
   // Make every piece of text under the scope transparent so the screenshot shows only what is behind it.
-  await scope.evaluate((root) => {
+  await scope.evaluate((root, candidates) => {
     const saved: [HTMLElement, string[]][] = [];
-    const properties = ["color", "-webkit-text-fill-color", "text-shadow"];
-    for (const element of [
-      root as HTMLElement,
-      ...root.querySelectorAll<HTMLElement>("*"),
-    ]) {
+    const properties = ["color", "-webkit-text-fill-color", "text-shadow", "background-image", "background-color"];
+    const elements = new Set([root as HTMLElement, ...root.querySelectorAll<HTMLElement>("*")]);
+    // A scoped descendant may inherit its gradient from outside the selection.
+    // The baseline needs that paint removed too, or it contains the glyphs.
+    for (const { gradientText, index, depth } of candidates) {
+      if (!gradientText) continue;
+      let owner = root.querySelector<HTMLElement>(`[data-loupe-text="${index}"]`);
+      for (let i = 0; owner && i < depth; i++) owner = owner.parentElement;
+      if (owner) elements.add(owner);
+    }
+    for (const element of elements) {
       if (!element.style) continue;
       saved.push([
         element,
@@ -108,6 +151,12 @@ async function measureTextOverImage(
           element.style.getPropertyPriority(property),
         ]),
       ]);
+      if (getComputedStyle(element).backgroundClip === "text") {
+        // Both the image and its fallback color are clipped to glyphs.
+        element.style.setProperty("background-image", "none", "important");
+        element.style.setProperty("background-color", "transparent", "important");
+      }
+      if (!root.contains(element)) continue;
       element.style.setProperty("color", "transparent", "important");
       element.style.setProperty(
         "-webkit-text-fill-color",
@@ -125,10 +174,10 @@ async function measureTextOverImage(
         // An infinite animation has no end to jump to.
       }
     }
-  });
+  }, candidates);
   try {
     for (const candidate of candidates) {
-      const box = await scope.evaluate((root, index) => {
+      const geometry = await scope.evaluate((root, index) => {
         const element = root.querySelector<HTMLElement>(
           `[data-loupe-text="${index}"]`,
         );
@@ -138,11 +187,34 @@ async function measureTextOverImage(
           inline: "center",
           behavior: "instant",
         });
+        // A text range can paint beyond its owner's border box. Only intersect
+        // it with the viewport and scrollports that actually clip each axis.
+        const visible = { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
+        for (let box: HTMLElement | null = element; box; box = box.parentElement) {
+          const style = getComputedStyle(box);
+          if (style.display === "contents" || style.display === "inline") continue;
+          const paint = /\b(paint|content|strict)\b/.test(style.contain);
+          const clipsX = paint || style.overflowX !== "visible";
+          const clipsY = paint || style.overflowY !== "visible";
+          if (!clipsX && !clipsY) continue;
+          const rect = box.getBoundingClientRect();
+          // DOMRects include transforms. Client dimensions exclude borders
+          // and scrollbar gutters and are reported in untransformed pixels.
+          if (clipsX) {
+            const scale = box.offsetWidth ? rect.width / box.offsetWidth : 1;
+            const left = rect.left + box.clientLeft * scale;
+            visible.left = Math.max(visible.left, left);
+            visible.right = Math.min(visible.right, left + box.clientWidth * scale);
+          }
+          if (clipsY) {
+            const scale = box.offsetHeight ? rect.height / box.offsetHeight : 1;
+            const top = rect.top + box.clientTop * scale;
+            visible.top = Math.max(visible.top, top);
+            visible.bottom = Math.min(visible.bottom, top + box.clientHeight * scale);
+          }
+        }
         const range = document.createRange();
-        let left = Infinity,
-          top = Infinity,
-          right = -Infinity,
-          bottom = -Infinity;
+        const fragments: { x: number; y: number; width: number; height: number }[] = [];
         for (const child of element.childNodes) {
           if (
             child.nodeType !== Node.TEXT_NODE ||
@@ -152,94 +224,158 @@ async function measureTextOverImage(
           range.selectNodeContents(child);
           for (const rect of range.getClientRects()) {
             if (rect.width === 0 || rect.height === 0) continue;
-            left = Math.min(left, rect.left);
-            top = Math.min(top, rect.top);
-            right = Math.max(right, rect.right);
-            bottom = Math.max(bottom, rect.bottom);
+            // Inward rounding keeps fractional edges from admitting a pixel
+            // in which the browser drew neither the label nor its fill.
+            const x = Math.ceil(Math.max(visible.left, rect.left));
+            const y = Math.ceil(Math.max(visible.top, rect.top));
+            const fragmentRight = Math.floor(Math.min(visible.right, rect.right));
+            const fragmentBottom = Math.floor(Math.min(visible.bottom, rect.bottom));
+            if (fragmentRight - x >= 1 && fragmentBottom - y >= 1) {
+              fragments.push({
+                x,
+                y,
+                width: fragmentRight - x,
+                height: fragmentBottom - y,
+              });
+            }
           }
         }
-        return Number.isFinite(left)
-          ? {
-              x: Math.max(0, left),
-              y: Math.max(0, top),
-              width: Math.min(right, innerWidth) - Math.max(0, left),
-              height: Math.min(bottom, innerHeight) - Math.max(0, top),
-            }
-          : null;
+        if (!fragments.length) return null;
+        const x = Math.min(...fragments.map(r => r.x));
+        const y = Math.min(...fragments.map(r => r.y));
+        const width = Math.max(...fragments.map(r => r.x + r.width)) - x;
+        const height = Math.max(...fragments.map(r => r.y + r.height)) - y;
+        return { box: { x, y, width, height }, fragments };
       }, candidate.index);
-      if (!box || box.width < 1 || box.height < 1) continue;
-      const png = await page.screenshot({ clip: box });
-      const measured = await page.evaluate(
-        async ({ base64, color }) => {
-          // Decode the captured bytes directly. A page may legitimately forbid
-          // data: image sources. Its content security policy stays in force.
-          const bytes = Uint8Array.from(atob(base64), character => character.charCodeAt(0));
-          const image = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
-          const canvas = document.createElement("canvas");
-          canvas.width = image.width;
-          canvas.height = image.height;
-          const context = canvas.getContext("2d", {
-            willReadFrequently: true,
-          });
-          if (!context) return null;
-          context.drawImage(image, 0, 0);
-          image.close();
-          const toLinear = (value: number) => {
-            const channel = value / 255;
-            return channel <= 0.04045
-              ? channel / 12.92
-              : ((channel + 0.055) / 1.055) ** 2.4;
-          };
-          const luminance = (r: number, g: number, b: number) =>
-            0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
-          const swatch = document
-            .createElement("canvas")
-            .getContext("2d", { willReadFrequently: true });
-          if (!swatch) return null;
-          swatch.fillStyle = color;
-          swatch.fillRect(0, 0, 1, 1);
-          const [tr = 0, tg = 0, tb = 0, ta = 255] = swatch.getImageData(
-            0,
-            0,
-            1,
-            1,
-          ).data;
-          const data = context.getImageData(
-            0,
-            0,
-            canvas.width,
-            canvas.height,
-          ).data;
-          let lightest = { value: -1, r: 0, g: 0, b: 0 };
-          let darkest = { value: 2, r: 0, g: 0, b: 0 };
-          for (let offset = 0; offset < data.length; offset += 4) {
-            const r = data[offset] ?? 0;
-            const g = data[offset + 1] ?? 0;
-            const b = data[offset + 2] ?? 0;
-            const value = luminance(r, g, b);
-            if (value > lightest.value) lightest = { value, r, g, b };
-            if (value < darkest.value) darkest = { value, r, g, b };
+      if (!geometry) continue;
+      const clips = candidate.gradientText ? geometry.fragments : [geometry.box];
+      const baseline = [] as { base64: string; ink?: string }[];
+      for (const clip of clips) {
+        baseline.push({
+          base64: (await page.screenshot({ clip })).toString("base64"),
+        });
+      }
+      if (candidate.gradientText) {
+        // Ask the browser to paint the gradient over the same pixels without
+        // its glyph mask. Endpoints alone miss low-contrast interpolated colors.
+        const element = scope.locator(`[data-loupe-text="${candidate.index}"]`);
+        const saved = await element.evaluate((text, { paint, fallback, depth, color }) => {
+          let owner: HTMLElement | null = text as HTMLElement;
+          for (let i = 0; owner && i < depth; i++) owner = owner.parentElement;
+          if (!owner) return null;
+          const previous = { owner: owner.style.cssText, text: text.style.cssText };
+          owner.style.setProperty("transition", "none", "important");
+          owner.style.setProperty("background-clip", "border-box", "important");
+          owner.style.setProperty("background-color", fallback, "important");
+          owner.style.setProperty("background-image", paint, "important");
+          // Paint the fill above the gradient but inside the text element's
+          // compositing group. The browser applies fill alpha, then the element
+          // and ancestor opacities once, including when a child overrides fill.
+          text.style.setProperty("transition", "none", "important");
+          text.style.setProperty("box-shadow", `inset 0 0 0 100vmax ${color}`, "important");
+          return previous;
+        }, candidate);
+        try {
+          if (saved === null) {
+            unmeasured = true;
+            continue;
           }
-          // Text with an alpha channel is composited over the pixel it sits on before contrast is read.
-          const alpha = ta / 255;
-          const contrastOver = (pixel: typeof lightest) => {
-            const blended = luminance(
-              tr * alpha + pixel.r * (1 - alpha),
-              tg * alpha + pixel.g * (1 - alpha),
-              tb * alpha + pixel.b * (1 - alpha),
-            );
-            return (
-              (Math.max(blended, pixel.value) + 0.05) /
-              (Math.min(blended, pixel.value) + 0.05)
-            );
-          };
-          return {
-            worst: Math.min(contrastOver(lightest), contrastOver(darkest)),
-          };
+          for (let index = 0; index < baseline.length; index++) {
+            baseline[index]!.ink = (await page.screenshot({ clip: clips[index]! })).toString("base64");
+          }
+        } finally {
+          if (saved !== null) await element.evaluate((text, { previous, depth }) => {
+            let owner: HTMLElement | null = text as HTMLElement;
+            for (let i = 0; owner && i < depth; i++) owner = owner.parentElement;
+            text.style.cssText = previous.text;
+            if (owner) owner.style.cssText = previous.owner;
+          }, { previous: saved, depth: candidate.depth });
+        }
+      }
+      const measured = await page.evaluate(
+        async ({ samples, color }) => {
+          let worstOverall = Infinity;
+          for (const { base64, ink } of samples) {
+            // Decode the captured bytes directly. A page may legitimately forbid
+            // data: image sources. Its content security policy stays in force.
+            const bytes = Uint8Array.from(atob(base64), character => character.charCodeAt(0));
+            const image = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+            const canvas = document.createElement("canvas");
+            canvas.width = image.width;
+            canvas.height = image.height;
+            const context = canvas.getContext("2d", {
+              willReadFrequently: true,
+            });
+            if (!context) return null;
+            context.drawImage(image, 0, 0);
+            image.close();
+            const toLinear = (value: number) => {
+              const channel = value / 255;
+              return channel <= 0.04045
+                ? channel / 12.92
+                : ((channel + 0.055) / 1.055) ** 2.4;
+            };
+            const luminance = (r: number, g: number, b: number) =>
+              0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
+            const swatch = document
+              .createElement("canvas")
+              .getContext("2d", { willReadFrequently: true });
+            if (!swatch) return null;
+            const data = context.getImageData(
+              0,
+              0,
+              canvas.width,
+              canvas.height,
+            ).data;
+            if (ink) {
+              const pixels = Uint8Array.from(atob(ink), c => c.charCodeAt(0));
+              const foreground = await createImageBitmap(new Blob([pixels], { type: "image/png" }));
+              context.drawImage(foreground, 0, 0);
+              foreground.close();
+              const painted = context.getImageData(0, 0, canvas.width, canvas.height).data;
+              let worst = Infinity;
+              for (let offset = 0; offset < data.length; offset += 4) {
+                const a = luminance(data[offset]!, data[offset + 1]!, data[offset + 2]!);
+                const b = luminance(painted[offset]!, painted[offset + 1]!, painted[offset + 2]!);
+                worst = Math.min(worst, (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05));
+              }
+              worstOverall = Math.min(worstOverall, worst);
+              continue;
+            }
+            let lightest = { value: -1, r: 0, g: 0, b: 0 };
+            let darkest = { value: 2, r: 0, g: 0, b: 0 };
+            for (let offset = 0; offset < data.length; offset += 4) {
+              const r = data[offset] ?? 0;
+              const g = data[offset + 1] ?? 0;
+              const b = data[offset + 2] ?? 0;
+              const value = luminance(r, g, b);
+              if (value > lightest.value) lightest = { value, r, g, b };
+              if (value < darkest.value) darkest = { value, r, g, b };
+            }
+            const contrastOver = (paintColor: string, pixel: typeof lightest) => {
+              swatch.clearRect(0, 0, 1, 1);
+              swatch.fillStyle = paintColor;
+              swatch.fillRect(0, 0, 1, 1);
+              const [tr = 0, tg = 0, tb = 0, ta = 255] = swatch.getImageData(0, 0, 1, 1).data;
+              const alpha = ta / 255;
+              const blended = luminance(tr * alpha + pixel.r * (1 - alpha), tg * alpha + pixel.g * (1 - alpha), tb * alpha + pixel.b * (1 - alpha));
+              return (Math.max(blended, pixel.value) + 0.05) / (Math.min(blended, pixel.value) + 0.05);
+            };
+            const worst = Math.min(contrastOver(color, lightest), contrastOver(color, darkest));
+            worstOverall = Math.min(worstOverall, worst);
+          }
+          return Number.isFinite(worstOverall) ? { worst: worstOverall } : null;
         },
-        { base64: png.toString("base64"), color: candidate.color },
+        {
+          samples: baseline,
+          color: candidate.color,
+        },
       );
-      if (!measured) continue;
+      if (!measured) {
+        unmeasured = true;
+        continue;
+      }
+      measuredCount++;
       const large =
         candidate.size >= 24 ||
         (candidate.size >= 18.66 && candidate.weight >= 700);
@@ -256,7 +392,7 @@ async function measureTextOverImage(
       const holder = window as unknown as {
         __loupeSaved?: [HTMLElement, string[]][];
       };
-      const properties = ["color", "-webkit-text-fill-color", "text-shadow"];
+      const properties = ["color", "-webkit-text-fill-color", "text-shadow", "background-image", "background-color"];
       for (const [element, values] of holder.__loupeSaved ?? []) {
         properties.forEach((property, index) => {
           const value = values[index * 2] ?? "";
@@ -275,7 +411,7 @@ async function measureTextOverImage(
         .forEach((element) => element.removeAttribute("data-loupe-text"));
     });
   }
-  return { findings, seen: candidates.length };
+  return { findings, seen: measuredCount, unmeasured };
 }
 
 export const probes: Probe[] = [
@@ -502,6 +638,7 @@ export const probes: Probe[] = [
         mode === "page" ? [375, 768, 1280] : [null];
       const findings: Raw[] = [];
       let seen = 0;
+      let unmeasured = false;
       try {
         for (const width of widths) {
           if (width !== null) {
@@ -515,6 +652,7 @@ export const probes: Probe[] = [
           }
           const pass = await measureTextOverImage(page, scope);
           seen += pass.seen;
+          if (pass.unmeasured) unmeasured = true;
           for (const finding of pass.findings) {
             findings.push(
               width === null
@@ -535,6 +673,8 @@ export const probes: Probe[] = [
         }
         await restoreScroll();
       }
+      if (unmeasured && !findings.length)
+        return { status: "not-verified", reason: "Could not resolve the text paint against its background." };
       return verdict(
         findings,
         seen,
@@ -557,8 +697,13 @@ export const probes: Probe[] = [
           swatch.fillStyle = "#000";
           swatch.fillStyle = css;
           swatch.fillRect(0, 0, 1, 1);
-          const [r, g, b, a] = swatch.getImageData(0, 0, 1, 1).data;
-          return a === 0 ? null : `rgb(${r},${g},${b})`;
+          if (!swatch.getImageData(0, 0, 1, 1).data[3]) return null;
+          // Distinguish pigments, not opacity states. Reading a translucent
+          // pixel back as 8-bit RGB rounds each premultiplied channel twice.
+          swatch.fillStyle = `rgb(from ${css} r g b / 1)`;
+          swatch.fillRect(0, 0, 1, 1);
+          const [r, g, b] = swatch.getImageData(0, 0, 1, 1).data;
+          return `rgb(${r},${g},${b})`;
         };
         const colors = new Map<string, number>();
         let seen = 0;
@@ -570,6 +715,32 @@ export const probes: Probe[] = [
           if (
             (button as HTMLButtonElement).disabled ||
             button.getAttribute("aria-disabled") === "true"
+          )
+            continue;
+          const rectangle = button.getBoundingClientRect();
+          const label = (button.textContent ?? "").trim();
+          const semanticState =
+            button.hasAttribute("aria-pressed") ||
+            button.hasAttribute("aria-selected") ||
+            button.hasAttribute("aria-checked") ||
+            button.hasAttribute("aria-current") ||
+            ["tab", "radio", "checkbox", "switch"].includes(
+              button.getAttribute("role") ?? "",
+            );
+          // Toggle/state controls intentionally use a selected color, while a
+          // labeled square button with no text is a color swatch rather than an
+          // action style. Neither should inflate the action palette.
+          if (
+            semanticState ||
+            (!label &&
+              rectangle.width > 1 &&
+              rectangle.height > 1 &&
+              rectangle.width <= 48 &&
+              rectangle.height <= 48 &&
+              Math.abs(rectangle.width - rectangle.height) <= 2 &&
+              !button.querySelector("svg, img") &&
+              (button.hasAttribute("aria-label") ||
+                button.hasAttribute("title")))
           )
             continue;
           seen++;
@@ -604,9 +775,21 @@ export const probes: Probe[] = [
     tier: "dom",
     calibration: { representable: true },
     async run({ page, scope, mode }) {
-      if (mode === "page") await page.emulateMedia({ colorScheme: "dark" });
+      if (mode === "page") await page.emulateMedia({ colorScheme: "light" });
+      const light = await scope.evaluateHandle((root) => {
+        const colors = new WeakMap<Element, { background: string; foreground: string }>();
+        for (const transition of document.getAnimations()) {
+          if (transition instanceof CSSTransition) transition.finish();
+        }
+        for (const node of root.querySelectorAll("*")) {
+          const style = getComputedStyle(node);
+          colors.set(node, { background: style.backgroundColor, foreground: style.color });
+        }
+        return colors;
+      });
       try {
-        const out = await scope.evaluate((root) => {
+        if (mode === "page") await page.emulateMedia({ colorScheme: "dark" });
+        const out = await scope.evaluate((root, before) => {
           const swatch = document
             .createElement("canvas")
             .getContext("2d", { willReadFrequently: true });
@@ -646,13 +829,11 @@ export const probes: Probe[] = [
           const findings: { message: string; element: string }[] = [];
           let seen = 0;
           let indicators = 0;
-          // A background-color transition would be caught half way after the scheme switch; jump to its end.
-          for (const animation of document.getAnimations()) {
-            try {
-              animation.finish();
-            } catch {
-              // An infinite animation has no end to jump to.
-            }
+          // Force the new scheme through style resolution before enumerating
+          // transitions, including a round trip that started in dark mode.
+          void getComputedStyle(document.body).backgroundColor;
+          for (const transition of document.getAnimations()) {
+            if (transition instanceof CSSTransition) transition.finish();
           }
           for (const element of root.querySelectorAll<HTMLElement>("*")) {
             if (
@@ -660,18 +841,46 @@ export const probes: Probe[] = [
               element.closest("svg")
             )
               continue;
-            if (!element.checkVisibility({checkOpacity:true,visibilityProperty:true})) continue;
+            if (!element.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
             // A fully inset clip paints no pixels. Partial clips and focused links still count.
             const style = getComputedStyle(element);
             const bounds = element.getBoundingClientRect();
             if (!bounds.width || !bounds.height) continue;
             if (/^inset\(50%\)$/.test(style.clipPath)) continue;
+            if (element.closest("[role=progressbar], [role=meter]")) continue;
             const own = parse(style.backgroundColor);
             if (!own || own.alpha < 0.99) continue;
             seen++;
             if (own.luminance < 0.5) continue;
             const surround = opaqueSurface(element.parentElement);
             if (surround !== null && surround < 0.18) {
+              // An inverse theme surface (for example, a tooltip) is dark in
+              // light mode and reverses both paints in dark mode. A hard-coded
+              // light panel cannot demonstrate this change on the same node.
+              const lightPaint = before.get(element);
+              const previous = parse(lightPaint?.background ?? "transparent");
+              const previousText = parse(lightPaint?.foreground ?? "transparent");
+              const foreground = parse(getComputedStyle(element).color);
+              if (previous && previous.alpha >= 0.99 && previous.luminance < 0.18 &&
+                  previousText && previousText.alpha >= 0.99 && previousText.luminance >= 0.5 &&
+                  foreground && foreground.alpha >= 0.99 && foreground.luminance < 0.18) continue;
+              // Compact, explicitly identified swatches and state marks can
+              // remain bright by design. Shape alone is not a semantic cue.
+              const artwork = element.matches('[role="img"]') &&
+                (element.getAttribute("aria-label")?.trim() || element.getAttribute("aria-labelledby")?.trim()) &&
+                !element.textContent?.trim() && element.tabIndex < 0 &&
+                !element.querySelector("button, a[href], input, textarea, select, [role=button], [tabindex], [contenteditable]");
+              if (artwork) {
+                indicators++;
+                continue;
+              }
+              const labeledMark = element.matches('[aria-label], [aria-labelledby], [role="presentation"], [aria-current], [aria-checked], [aria-selected], [aria-pressed]');
+              if (labeledMark && !element.textContent?.trim() &&
+                  bounds.width <= 24 && bounds.height <= 24 &&
+                  !element.matches('input, select, textarea, a[href], [contenteditable]')) {
+                indicators++;
+                continue;
+              }
               // Keep measuring bright dots, but distinguish decorative
               // status marks from the surfaces that hold interactive content.
               const box = bounds;
@@ -694,6 +903,16 @@ export const probes: Probe[] = [
               // whole chart belongs to a selectable row. Its track and any
               // focusable descendants still get their own surface checks.
               const chart = element.parentElement;
+              // A single non-interactive paint inside a transparent, labelled
+              // graphic is artwork. A painted track needs the geometry check below.
+              if (chart?.matches('[role="img"]') &&
+                  (chart.getAttribute("aria-label")?.trim() || chart.getAttribute("aria-labelledby")?.trim()) &&
+                  chart.childElementCount === 1 && !chart.textContent?.trim() &&
+                  getComputedStyle(chart).backgroundColor === "rgba(0, 0, 0, 0)" &&
+                  element.matches(':empty:not(button, input, select, textarea, a, [tabindex], [role], [onclick], [contenteditable])')) {
+                indicators++;
+                continue;
+              }
               if (
                 chart?.matches('span[role="img"][aria-label]') &&
                 chart.getAttribute("aria-label")?.trim() &&
@@ -714,7 +933,7 @@ export const probes: Probe[] = [
                 element.matches('span[aria-hidden="true"]:empty') &&
                 linkText &&
                 !element.matches('[role="button"], [tabindex]') &&
-                (element.parentElement?.matches('[role="img"][aria-label]') ||
+                (element.parentElement?.matches('[role="img"][aria-label], [role="status"][aria-label], [role="status"][aria-labelledby]') ||
                   !element.closest('button, input, select, textarea, [role="button"], [tabindex]:not([role="tabpanel"])')) &&
                 box.width > 0 && box.width === box.height && layoutWidth <= parseFloat(style.fontSize) &&
                 [style.borderTopLeftRadius, style.borderTopRightRadius, style.borderBottomLeftRadius, style.borderBottomRightRadius]
@@ -730,7 +949,7 @@ export const probes: Probe[] = [
             }
           }
           return { findings, seen, indicators };
-        });
+        }, light);
         if (!out.findings.length && out.indicators)
           return { status: "pass", note: "Measured bright status dots or chart marks on dark surfaces (" + out.indicators + ")." };
         return verdict(
@@ -739,6 +958,7 @@ export const probes: Probe[] = [
           "element with an opaque background",
         );
       } finally {
+        await light.dispose();
         if (mode === "page") await page.emulateMedia({ colorScheme: null });
       }
     },
@@ -972,7 +1192,7 @@ export const probes: Probe[] = [
         const shown = (element: HTMLElement) => {
           const rect = element.getBoundingClientRect();
           return (
-            element.checkVisibility({ visibilityProperty: true }) &&
+            element.checkVisibility({ visibilityProperty: true, opacityProperty: true }) &&
             rect.width > 1 &&
             rect.height > 1
           );
@@ -1043,18 +1263,39 @@ export const probes: Probe[] = [
           let box: Element = field;
           let ratios = edges(box, backdrop(box.parentElement));
           const fieldRect = field.getBoundingClientRect();
-          for (let depth = 0; Math.max(0, ...ratios) < 3 && depth < 3; depth++) {
+          const nestedEditor = field.matches('[role="textbox"]');
+          for (let depth = 0; Math.max(0, ...ratios) < 3 && depth < (nestedEditor ? 6 : 3); depth++) {
             const wrapper: Element | null = box.parentElement;
             if (!wrapper || wrapper === root) break;
             const rect = wrapper.getBoundingClientRect();
             if (
               wrapper.querySelectorAll(fieldSelector).length !== 1 ||
-              rect.height > fieldRect.height + 24 ||
-              rect.width > fieldRect.width * 2
+              (!nestedEditor && rect.height > fieldRect.height + 24) ||
+              (!nestedEditor && rect.width > fieldRect.width * 2) ||
+              (nestedEditor && (rect.width > innerWidth || rect.height > innerHeight))
             )
               break;
             box = wrapper;
             ratios = [...ratios, ...edges(box, backdrop(box.parentElement))];
+          }
+          if (field.matches('[role="checkbox"], [role="switch"]') ||
+              (field.matches('[role="radio"]') && !field.closest('[role="radiogroup"]'))) {
+            const indicators = [...field.querySelectorAll<HTMLElement>(
+              '[aria-hidden="true"], [aria-hidden="true"] > *, [aria-checked]'
+            )].filter((indicator) => {
+              const rect = indicator.getBoundingClientRect();
+              return (
+                shown(indicator) &&
+                rect.left >= fieldRect.left && rect.right <= fieldRect.right &&
+                rect.top >= fieldRect.top && rect.bottom <= fieldRect.bottom &&
+                !indicator.textContent?.trim() &&
+                rect.width < fieldRect.width &&
+                rect.height < fieldRect.height &&
+                (rect.width > 1 || rect.height > 1)
+              );
+            });
+            for (const indicator of indicators)
+              ratios = [...ratios, ...edges(indicator, backdrop(indicator.parentElement))];
           }
           // An editable numeric readout can sit directly over the slider that
           // controls it. Require the explicit link, the shared center and an
@@ -1076,13 +1317,13 @@ export const probes: Probe[] = [
             }
           }
           const group = field.parentElement;
-          if (field.matches('button[role="radio"][aria-checked]') && group?.matches('[role="radiogroup"]')) {
+          if (field.matches('[role="radio"][aria-checked]') && group?.matches('[role="radiogroup"]')) {
             const options = [...group.children].filter((item) => item.getClientRects().length);
             // Some radio rows wrap the actual ring and its label in one button.
             // Require a matching column of visible rings with a distinct selected
             // fill. A decorative dot or an outer panel cannot stand in for them.
             const rings = options.map((option) => {
-              if (!option.matches('button[role="radio"][aria-checked]') || !option.textContent?.trim()) return;
+              if (!option.matches('[role="radio"][aria-checked]') || !option.textContent?.trim()) return;
               const row = option.getBoundingClientRect();
               return [...option.querySelectorAll<HTMLElement>(':scope > [aria-hidden="true"], :scope > [aria-hidden="true"] > *')].find((part) => {
                 const rect = part.getBoundingClientRect();
@@ -1109,14 +1350,14 @@ export const probes: Probe[] = [
           }
           // A tightly packed, labelled radio strip has a shared outside edge.
           // Verify both its perimeter and the selected segment independently.
-          if (field.matches('button[role="radio"][aria-checked="false"]') &&
+          if (field.matches('[role="radio"][aria-checked="false"]') &&
               group?.matches('[role="radiogroup"]')) {
             const options = [...group.children].filter((item) => item.getClientRects().length);
             const selected = options.filter((item) => item.matches('[aria-checked="true"]'));
             const bounds = group.getBoundingClientRect();
             const rectangles = options.map((item) => item.getBoundingClientRect()).sort((a,b) => a.left - b.left);
             const tight = options.length > 1 && options.every((item) =>
-              item.matches('button[role="radio"]') && item.textContent?.trim()) &&
+              item.matches('[role="radio"]') && item.textContent?.trim()) &&
               rectangles.every((r, index) =>
                 Math.abs(r.top - bounds.top) <= 2 && Math.abs(r.bottom - bounds.bottom) <= 2 &&
                 Math.abs(r.left - (rectangles[index - 1]?.right ?? bounds.left)) <= 2) &&

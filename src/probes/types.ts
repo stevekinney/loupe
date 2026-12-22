@@ -6,15 +6,16 @@ import type { Locator, Page } from "playwright";
  * about the document itself (scroll width, focus order), which it reads from `page`.
  */
 export type ProbeContext = {
+  projectRules?: import("../cli/project-rules").ProjectRules;
   page: Page;
+  /** Reproduce the requested route, steps and disclosures in a different browser. */
+  replay?: (target: Page) => Promise<string | undefined>;
   scope: Locator;
   mode: "fixture" | "page";
   /** True when the page was put into this state by --step actions, so it is not a page nobody has touched. */
   stepped?: boolean;
   /** Successfully captured peers at this viewport and theme in the current run. */
   peers?: import("./observations").Observations[];
-  /** A project-specific typography budget, when explicitly declared in ui.rules.md. */
-  typeHierarchyLimit?: number;
 };
 
 export type Finding = {
@@ -44,6 +45,8 @@ export type Probe = {
   /** The catalog rule this probe implements, e.g. "UI-001". */
   id: string;
   tier: "dom" | "behavior";
+  /** Replay a rendered measurement separately when it needs a device capability or moves focus. */
+  isolatedPage?: { hasTouch?: boolean };
   calibration: Calibration;
   run(context: ProbeContext): Promise<ProbeResult>;
 };

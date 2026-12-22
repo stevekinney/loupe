@@ -103,6 +103,28 @@ export const probes: Probe[] = [
             target.matches("a[href], button, input, select, textarea")
           )
             return null;
+          // Frameworks sometimes keep the click handler on a wrapper while
+          // exposing one real keyboard target inside it. The native target is
+          // the control being judged; do not report the delegation shell as a
+          // second custom control when it has no direct label of its own.
+          if (!target.getAttribute("role") && !target.hasAttribute("tabindex")) {
+            const directText = [...target.childNodes].some(
+              (node) => node.nodeType === Node.TEXT_NODE && !!node.textContent?.trim(),
+            );
+            const keyboardTargets = [...target.querySelectorAll<HTMLElement>(
+              'a[href],button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[role][tabindex]:not([tabindex^="-"])',
+            )].filter(
+              (candidate) =>
+                candidate.checkVisibility({ visibilityProperty: true }) &&
+                candidate.tabIndex >= 0 &&
+                !candidate.closest('[inert],[aria-disabled="true"],[aria-hidden="true"]'),
+            );
+            const allTargets = target.querySelectorAll(
+              'a[href],button,input,select,textarea,[role],[tabindex]',
+            );
+            if (keyboardTargets.length === 1 && allTargets.length === 1 && !directText)
+              return null;
+          }
           if (target.getAttribute("aria-disabled") === "true") return null;
           // A bare tabindex also marks focusable scroll regions and landmarks, which are not controls.
           const declaredControl = target.matches(
@@ -155,10 +177,11 @@ export const probes: Probe[] = [
           (element) =>
             `${element.tagName.toLowerCase()}${element.getAttribute("role") ? `[role=${element.getAttribute("role")}]` : ""} "${(element.textContent ?? "").trim().slice(0, 30)}"`,
         );
-        const dragCursor = rest.slider && /^(?:ns-resize|ew-resize|grab|grabbing)$/.test(rest.cursor);
+        const keyboardSlider = rest.slider && (await control.evaluate(element => element.tabIndex >= 0));
+        const dragCursor = keyboardSlider && /^(?:ns-resize|ew-resize|grab|grabbing)$/.test(rest.cursor);
         if (rest.cursor !== "pointer" && !dragCursor)
           findings.push({
-            message: `computed cursor "${rest.cursor}" is not "pointer"`,
+            message: `computed cursor "${rest.cursor}" is not "pointer"${keyboardSlider ? " or a slider drag cursor" : ""}`,
             element: label,
           });
         try {

@@ -1,0 +1,240 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { chromium, type Browser } from "playwright";
+import { allProbes } from "./all";
+
+let browser: Browser;
+beforeAll(async () => { browser = await chromium.launch({ headless: true }); });
+afterAll(async () => { await browser.close(); });
+
+test("UI-001 ignores SVG text metrics while detecting overflowing HTML text", async () => {
+  await using page = await browser.newPage();
+  const probe = allProbes.find((candidate) => candidate.id === "UI-001")!;
+  const run = async (html: string) => {
+    await page.setContent(html);
+    return probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false });
+  };
+  expect((await run('<svg width="200" height="40"><text x="10" y="20">Chart label</text></svg>')).status).not.toBe("fail");
+  for (const style of ["opacity:0", "visibility:hidden", "clip-path:inset(50%)", "display:none"]) {
+    const chart = `<svg width="40" height="40"><g style="${style}"><text x="30" y="20">Chart label</text></g></svg>`;
+    expect((await run(chart)).status).toBe("not-applicable");
+  }
+  expect((await run('<svg width="40" height="40"><text x="30" y="20">Chart label</text></svg>')).status).toBe("fail");
+  expect((await run('<div style="width:30px;white-space:nowrap">An overflowing label</div>')).status).toBe("fail");
+});
+
+test("UI-013 keeps fields in independent regions separate inside a boxless fieldset", async () => {
+  await using page = await browser.newPage();
+  const probe = allProbes.find((candidate) => candidate.id === "UI-013")!;
+  const measure = async (offset: number) => {
+    await page.setContent(`<fieldset style="display:contents"><div style="display:flex;gap:32px">
+      <section style="display:grid;gap:8px"><input><input style="margin-left:${offset}px"></section>
+      <section style="display:grid;gap:8px;margin-top:80px"><input><input></section>
+    </div></fieldset>`);
+    return probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false });
+  };
+  expect((await measure(0)).status).toBe("pass");
+  expect((await measure(12)).status).toBe("fail");
+});
+
+test("UI-004 distinguishes empty overflow from a clipped text line", async () => {
+  await using page = await browser.newPage();
+  const probe = allProbes.find((candidate) => candidate.id === "UI-004")!;
+  const run = async (html: string) => {
+    await page.setContent(html);
+    return probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false });
+  };
+  expect((await run('<div style="height:40px;overflow:hidden"><div style="height:80px;margin-bottom:-40px">Visible</div></div>')).status).toBe("pass");
+  for (const scale of [0.25, 2]) {
+    const zoom = (height: number) => `<div style="transform:scale(${scale})">
+      <div style="height:${height}px;overflow:hidden;font:1rem/1.2 sans-serif;border:2px solid">
+        Text<div style="height:60px"></div>
+      </div></div>`;
+    expect((await run(zoom(16))).status).toBe("fail");
+    expect((await run(zoom(48))).status).toBe("pass");
+  }
+  const animated = (clip: string, label = "") => `<div style="position:relative;width:32px;height:32px;overflow:clip">
+    <div style="width:32px;height:32px;transform:rotate(45deg)"></div>
+    <span style="position:absolute;top:40px;width:1px;height:1px;overflow:hidden;${clip}"><span>Working</span></span>${label}
+  </div>`;
+  expect((await run(animated("clip:rect(0,0,0,0)"))).status).toBe("pass");
+  expect((await run(animated("clip-path:inset(50%)"))).status).toBe("pass");
+  expect((await run(animated("clip-path:inset(50%)", "Cut off"))).status).toBe("fail");
+  expect((await run('<div style="height:10px;overflow:hidden;line-height:30px">Clipped text</div>')).status).toBe("fail");
+});
+
+test("UI-162 compares independent controls, not inset actions", async () => {
+  await using page = await browser.newPage();
+  const probe = allProbes.find((candidate) => candidate.id === "UI-162")!;
+  const run = async (height: number) => {
+    await page.setContent(`<div style="display:flex;position:relative"><input style="box-sizing:border-box;width:150px;height:40px"><button style="position:absolute;left:120px;top:10px;width:20px;height:20px">x</button><button style="height:${height}px">Go</button></div>`);
+    return probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false });
+  };
+  expect((await run(40)).status).toBe("pass");
+  expect((await run(30)).status).toBe("fail");
+  await page.setContent('<div style="display:flex;border:1px solid"><input style="height:40px"><button style="height:24px">Clear</button></div>');
+  expect((await probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false })).status).not.toBe("fail");
+  await page.setContent('<div style="display:flex;align-items:center;box-sizing:border-box;height:30px;border:1px solid"><button style="height:100%">Attachment</button><button aria-label="Remove" style="height:20px"><svg width="8" height="8"></svg></button></div>');
+  expect((await probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false })).status).not.toBe("fail");
+});
+
+test("UI-015 compares gaps within groups separated by a divider", async () => {
+  await using page = await browser.newPage();
+  const probe = allProbes.find((candidate) => candidate.id === "UI-015")!;
+  const run = async (gap: number) => {
+    await page.setContent(`<ul style="list-style:none;padding:0"><li style="margin-bottom:4px">One</li><li style="margin-bottom:${gap}px">Two</li><li>Three</li><li aria-hidden="true" style="height:1px;margin:8px 0;background:black"></li><li>Four</li></ul>`);
+    return probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false });
+  };
+  expect((await run(4)).status).toBe("pass");
+  expect((await run(10)).status).toBe("fail");
+});
+
+test("UI-011 compares the icon with visible text rather than its hidden name", async () => {
+  await using page = await browser.newPage();
+  const probe = allProbes.find((candidate) => candidate.id === "UI-011")!;
+  const run = async (offset: number) => {
+    await page.setContent(`<div style="display:flex;align-items:center"><span><svg width="16" height="16" style="transform:translateY(${offset}px)"></svg><span style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)">Loading</span></span><span>Visible label</span></div>`);
+    return probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false });
+  };
+  expect((await run(0)).status).toBe("pass");
+  expect((await run(4)).status).toBe("fail");
+});
+
+test("UI-012 compares first-line insets for hanging indentation", async () => {
+  await using page = await browser.newPage();
+  const probe = allProbes.find((candidate) => candidate.id === "UI-012")!;
+  const run = async (indent: number) => {
+    await page.setContent(`<ul><li style="padding-left:20px;text-indent:-10px;white-space:pre-wrap">First line</li><li style="padding-left:30px;text-indent:-${indent}px;white-space:pre-wrap">Second line</li><li style="padding-left:20px;text-indent:-10px;white-space:pre-wrap">Third line</li></ul>`);
+    return probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false });
+  };
+  expect((await run(20)).status).toBe("pass");
+  expect((await run(10)).status).toBe("fail");
+});
+
+test("UI-002 distinguishes an ellipsis from a silently clipped label", async () => {
+  await using page = await browser.newPage();
+  const probe = allProbes.find((candidate) => candidate.id === "UI-002")!;
+  const run = async (ellipsis: boolean) => {
+    await page.setContent(`<button style="width:100px;height:50px"><span style="display:block;overflow:hidden;white-space:nowrap;${ellipsis ? "text-overflow:ellipsis" : ""}">A very long button label</span></button>`);
+    return probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false });
+  };
+  expect((await run(true)).status).toBe("pass");
+  expect((await run(false)).status).toBe("fail");
+  await page.setContent('<div style="position:absolute;overflow:hidden;width:1px;height:1px;clip-path:inset(50%)"><button style="width:20px;white-space:nowrap">Hidden header</button></div>');
+  expect((await probe.run({ page, scope: page.locator("body"), mode: "fixture" })).status).toBe("not-applicable");
+  const overlay = async (paint: string) => {
+    await page.setContent(`<style>button{position:relative;width:24px;height:40px;padding:0}button::after{content:'';position:absolute;left:0;right:-10px;top:0;bottom:0;${paint}}</style><button aria-label="Close"><svg width="10" height="10"></svg></button>`);
+    return probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false });
+  };
+  expect((await overlay("")).status).toBe("pass");
+  expect((await overlay("background:red")).status).toBe("fail");
+});
+
+test("UI-277 distinguishes a composite field frame from a nested card", async () => {
+  await using page = await browser.newPage();
+  const probe = allProbes.find((candidate) => candidate.id === "UI-277")!;
+  const run = async (content: string) => {
+    await page.setContent(`<div style="border:1px solid;padding:8px;width:300px"><div style="border:1px solid;padding:4px">${content}</div></div>`);
+    return probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false });
+  };
+  expect((await run('<input><button>Clear</button>')).status).not.toBe("fail");
+  expect((await run('<p>Card content</p><input>')).status).toBe("fail");
+});
+
+test("UI-001 discounts empty handed-back scroller padding but detects painted overflow", async () => {
+  await using page = await browser.newPage();
+  const probe = allProbes.find((candidate) => candidate.id === "UI-001")!;
+  const run = async (painted: boolean) => {
+    await page.setContent(`<div style="width:100px"><div style="overflow:auto;margin-right:-3px;padding-right:3px"><div style="${painted ? "margin-right:-3px;background:red" : ""}">Hello</div></div></div>`);
+    return probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false });
+  };
+  expect((await run(false)).status).toBe("pass");
+  expect((await run(true)).status).toBe("fail");
+  const nested = async (inner: string, style = "") => {
+    await page.setContent(`<style>${style}</style><div style="width:100px"><div style="overflow:hidden;margin-right:-3px;padding-right:3px">${inner}</div></div>`);
+    return probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false });
+  };
+  expect((await nested('<div style="width:40px;overflow:hidden"><div style="width:140px;background:red">Visible</div></div>')).status).toBe("pass");
+  expect((await nested('<div class="marker">Text</div>', '.marker{position:relative;width:30px}.marker::after{content:"";position:absolute;right:0;width:4px;height:4px;background:red}')).status).toBe("pass");
+  expect((await nested('<div class="marker">Text</div>', '.marker{position:relative}.marker::after{content:"";position:absolute;right:-3px;width:4px;height:4px;background:red}')).status).toBe("fail");
+  expect((await nested('<div style="margin-right:-3px;background:rgba(255,0,0,0)">Text</div>')).status).toBe("pass");
+  expect((await nested('<form style="background:white;box-shadow:0 4px 6px -1px #0003">Text</form>')).status).toBe("pass");
+  expect((await nested('<form style="background:white;box-shadow:3px 0 0 red">Text</form>')).status).toBe("fail");
+});
+
+test("UI-001 measures a negative-margin action by its visible glyph", async () => {
+  await using page = await browser.newPage();
+  const probe = allProbes.find((candidate) => candidate.id === "UI-001")!;
+  const run = async (size: number) => {
+    await page.setContent(`<div style="width:100px;display:flex;justify-content:flex-end"><time>Now</time><span style="display:inline-flex;margin-right:-7px"><button aria-label="Copy" style="width:24px;height:24px;border:0;padding:0;background:transparent;display:flex;align-items:center;justify-content:center"><svg width="${size}" height="10"><rect width="100%" height="100%"/></svg></button></span></div>`);
+    return probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false });
+  };
+  expect((await run(10)).status).toBe("pass");
+  expect((await run(16)).status).toBe("fail");
+});
+
+test("UI-001 permits an aligned symmetric code panel only inside its padded card", async () => {
+  await using page = await browser.newPage();
+  const probe = allProbes.find((candidate) => candidate.id === "UI-001")!;
+  const run = async (bleed: number, inset: number, extra = "") => {
+    await page.setContent(`<section style="box-sizing:border-box;width:140px;padding:12px;border:1px solid"><dl style="margin:0"><div><dd style="margin:0 -${bleed}px"><div style="background:#ddd;${extra}"><pre style="margin:0;padding:${inset}px;white-space:pre-wrap">command</pre></div></dd></div></dl></section>`);
+    return probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false });
+  };
+  expect((await run(6, 6)).status).toBe("pass");
+  expect((await run(6, 0)).status).toBe("fail");
+  expect((await run(16, 16)).status).toBe("fail");
+  expect((await run(6, 6, "position:relative;left:20px")).status).toBe("fail");
+});
+
+test("UI-010 measures painted flex overflow rather than empty focus room", async () => {
+  await using page = await browser.newPage();
+  const probe = allProbes.find((candidate) => candidate.id === "UI-010")!;
+  const run = async (content: string) => {
+    await page.setContent(`<div style="display:flex;width:100px"><span>One</span><span style="flex:1;margin-right:-3px;padding-right:3px;overflow:hidden">${content}</span></div>`);
+    return probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false });
+  };
+  expect((await run("Two")).status).toBe("pass");
+  expect((await run('<span style="display:block;width:120px;background:red">Overflow</span>')).status).toBe("fail");
+  expect((await run('<span style="display:block;outline:3px solid red">Two</span>')).status).toBe("fail");
+});
+
+test("UI-283 distinguishes named content groups from individually framed list rows", async () => {
+  await using page = await browser.newPage();
+  const probe = allProbes.find((candidate) => candidate.id === "UI-283")!;
+  const run = async (cards: boolean) => {
+    const items = [1, 2, 3].map((index) => cards
+      ? `<div role="group" aria-labelledby="label${index} value${index}" style="border:1px solid"><span id="label${index}">Metric</span><span id="value${index}">${index}</span></div>`
+      : `<div style="border:1px solid">Row ${index}</div>`).join("");
+    await page.setContent(`<div>${items}</div>`);
+    return probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false });
+  };
+  expect((await run(true)).status).not.toBe("fail");
+  expect((await run(false)).status).toBe("fail");
+  for (const named of [true, false]) {
+    await page.setContent([1, 2, 3].map(i => `<aside ${named ? `aria-label="Notice ${i}"` : ""} style="border:1px solid">Update ${i}</aside>`).join(""));
+    const result = await probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false });
+    expect(result.status === "fail").toBe(!named);
+  }
+});
+
+test("UI-020 compares painted nested corners and distinguishes a floating surface", async () => {
+  await using page = await browser.newPage();
+  const probe = allProbes.find((candidate) => candidate.id === "UI-020")!;
+  const run = async (parent: string, child: string) => {
+    await page.setContent(`<div style="width:100px;padding:5px;border-radius:12px;${parent}"><div style="height:40px;border-radius:3px;${child}">Content</div></div>`);
+    return probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false });
+  };
+  expect((await run("background:#ddd", "background:#fff")).status).toBe("fail");
+  expect((await run("background:#ddd", "background:transparent")).status).not.toBe("fail");
+  expect((await run("background:rgba(0,0,0,.4)", "background:white;box-shadow:0 2px 4px black")).status).not.toBe("fail");
+});
+
+test("UI-014 measures the centered flex line box while catching a displaced label", async () => {
+  await using page = await browser.newPage();
+  const probe = allProbes.find((candidate) => candidate.id === "UI-014")!;
+  const run = async (offset: number) => {
+    await page.setContent(`<button style="display:flex;align-items:center;height:48px;padding:0 8px"><svg width="16" height="16"></svg><span style="line-height:24px;transform:translateY(${offset}px)">Label</span></button>`);
+    return probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false });
+  };
+  expect((await run(0)).status).toBe("pass");
+  expect((await run(4)).status).toBe("fail");
+});

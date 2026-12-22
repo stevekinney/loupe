@@ -257,6 +257,34 @@ const probeList: Probe[] = [
           const outcome = await scope.evaluate((root) => {
             const name = (element: Element) =>
               `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
+            const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+            const ink = (color: string) => {
+              if (!canvas) return true;
+              canvas.clearRect(0, 0, 1, 1);
+              canvas.fillStyle = color;
+              canvas.fillRect(0, 0, 1, 1);
+              return canvas.getImageData(0, 0, 1, 1).data[3]! > 0;
+            };
+            const shadowReach = (value: string, left = false) => {
+              if (value === "none") return 0;
+              let reach = 0;
+              for (const shadow of value.split(/,(?![^()]*\))/)) {
+                const color = shadow.match(/(?:rgba?|hsla?|color|oklch|lab|lch)\([^)]*\)|transparent/)?.[0];
+                if (color && !ink(color)) continue;
+                if (/\binset\b/.test(shadow)) continue;
+                const lengths = (shadow.match(/-?[\d.]+px/g) ?? []).map(parseFloat);
+                if (lengths.length < 2) return Infinity;
+                // A centred, diffuse drop shadow adds ink overflow, not layout
+                // overflow. Offsets and solid spreads can still draw a hard edge.
+                if (lengths[0] === 0 && (lengths[2] ?? 0) > 0 && (lengths[3] ?? 0) <= 0) continue;
+                reach = Math.max(reach, (left ? -lengths[0]! : lengths[0]!) + Math.max(0, lengths[2] ?? 0) * 2 + Math.max(0, lengths[3] ?? 0));
+              }
+              return reach;
+            };
+            const visibleShadow = (value: string) => value !== "none" && value.split(/,(?![^()]*\))/).some((shadow) => {
+              const color = shadow.match(/(?:rgba?|hsla?|color|oklch|lab|lch)\([^)]*\)|transparent/)?.[0];
+              return !color || ink(color);
+            });
             const paintedScale = (element: Element, box: DOMRect) =>
               element instanceof HTMLElement && element.offsetWidth ? box.width / element.offsetWidth : 1;
             const clientRight = (element: Element, box = element.getBoundingClientRect()) =>
@@ -299,10 +327,169 @@ const probeList: Probe[] = [
                 const marginLeft = parseFloat(style.marginLeft), marginRight = parseFloat(style.marginRight);
                 const transparent = style.backgroundColor === "rgba(0, 0, 0, 0)" && style.backgroundImage === "none" && style.borderLeftStyle === "none" && style.borderRightStyle === "none" && style.boxShadow === "none";
                 const clips = style.display !== "inline" && style.display !== "contents" && style.overflowX !== "visible";
+                // A transparent scroller can reserve padding for focus rings and
+                // hand that room back with a negative margin. Only discount it
+                // when no visible content or decoration reaches that strip.
+                const scale = paintedScale(node, rect);
+                const margin = marginRight;
+                if (node instanceof HTMLElement && margin < 0 && !ink(style.backgroundColor) &&
+                    style.backgroundImage === "none" && !visibleShadow(style.boxShadow) &&
+                    (style.outlineStyle === "none" || parseFloat(style.outlineWidth) === 0 || !ink(style.outlineColor)) &&
+                    (["Top", "Right", "Bottom", "Left"] as const).every((side) => {
+                      const values = style as unknown as Record<string, string>;
+                      return parseFloat(values[`border${side}Width`]!) === 0 || !ink(values[`border${side}Color`]!);
+                    })) {
+                  const edge = rect.right + margin * scale;
+                  let painted = false;
+                  let farRight = -Infinity, farLeft = Infinity;
+                  const clippedRight = (part: Element, right: number, bounds: DOMRect = part.getBoundingClientRect()) => {
+                    let left = bounds.left, top = bounds.top, bottom = bounds.bottom;
+                    for (let ancestor: Element | null = part; ancestor && node.contains(ancestor); ancestor = ancestor.parentElement) {
+                      const clip = getComputedStyle(ancestor);
+                      const box = ancestor.getBoundingClientRect();
+                      if (/inset\(\s*(50|100)%/.test(clip.clipPath)) return -Infinity;
+                      if (clip.position === "absolute" && clip.clip.startsWith("rect(")) {
+                        const [clipTop = NaN, clipRight = NaN, clipBottom = NaN, clipLeft = NaN] = clip.clip.slice(5, -1).split(/[\s,]+/).map(parseFloat);
+                        if (clipRight - clipLeft <= 2 || clipBottom - clipTop <= 2) return -Infinity;
+                      }
+                      if (clip.overflowX !== "visible") {
+                        left = Math.max(left, box.left);
+                        right = Math.min(right, box.right);
+                        if (right <= left) return -Infinity;
+                      }
+                      if (clip.overflowY !== "visible") {
+                        top = Math.max(top, box.top);
+                        bottom = Math.min(bottom, box.bottom);
+                        if (bottom <= top) return -Infinity;
+                      }
+                    }
+                    return right;
+                  };
+                  const decoration = (appearance: CSSStyleDeclaration) =>
+                    ink(appearance.backgroundColor) || appearance.backgroundImage !== "none" || visibleShadow(appearance.boxShadow) ||
+                    (appearance.outlineStyle !== "none" && parseFloat(appearance.outlineWidth) > 0 && ink(appearance.outlineColor)) ||
+                    (["Top", "Right", "Bottom", "Left"] as const).some((side) => {
+                      const values = appearance as unknown as Record<string, string>;
+                      return parseFloat(values[`border${side}Width`]!) > 0 &&
+                        !["none", "hidden"].includes(values[`border${side}Style`]!) && ink(values[`border${side}Color`]!);
+                    });
+                  const elements = [node, ...node.querySelectorAll("*")];
+                  for (const part of elements) {
+                    if (!part.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+                    const appearance = getComputedStyle(part);
+                    const box = part.getBoundingClientRect();
+                    const graphic = part.matches("svg,img,canvas,video");
+                    const outline = appearance.outlineStyle !== "none" && ink(appearance.outlineColor) ? Math.max(0, parseFloat(appearance.outlineWidth) + parseFloat(appearance.outlineOffset)) : 0;
+                    const reach = box.right + Math.max(shadowReach(appearance.boxShadow), outline);
+                    if (part !== node && (graphic || decoration(appearance))) {
+                      const visibleRight = clippedRight(part.parentElement ?? part, reach, box);
+                      if (visibleRight !== -Infinity) {
+                        farRight = Math.max(farRight, visibleRight);
+                        farLeft = Math.min(farLeft, box.left - Math.max(shadowReach(appearance.boxShadow, true), outline));
+                      }
+                      if (visibleRight > edge) painted = true;
+                    }
+                    for (const pseudo of ["::before", "::after"]) {
+                      const appearance = getComputedStyle(part, pseudo);
+                      const content = appearance.content;
+                      if (content === "none" || content === "normal" || appearance.display === "none" || appearance.visibility !== "visible" || Number(appearance.opacity) === 0) continue;
+                      const textPaint = content !== '""' && (content.startsWith("url(") || ink(appearance.color));
+                      if (!textPaint && !decoration(appearance)) continue;
+                      let reach = box.right, start = box.left;
+                      if (appearance.position === "absolute" || appearance.position === "fixed") {
+                        let containing: Element | null = part;
+                        if (appearance.position === "fixed") containing = document.documentElement;
+                        else while (containing && getComputedStyle(containing).position === "static" && getComputedStyle(containing).transform === "none") containing = containing.parentElement;
+                        const inset = parseFloat(appearance.right);
+                        reach = containing && Number.isFinite(inset) ? containing.getBoundingClientRect().right - inset : Infinity;
+                        const left = parseFloat(appearance.left);
+                        const width = parseFloat(appearance.width);
+                        start = containing && Number.isFinite(left) ? containing.getBoundingClientRect().left + left :
+                          Number.isFinite(reach) && Number.isFinite(width) ? reach - width : -Infinity;
+                      } else if (parseFloat(appearance.width) > box.width) reach = box.left + parseFloat(appearance.width);
+                      const outline = appearance.outlineStyle !== "none" && ink(appearance.outlineColor) ? Math.max(0, parseFloat(appearance.outlineWidth) + parseFloat(appearance.outlineOffset)) : 0;
+                      reach += Math.max(shadowReach(appearance.boxShadow), shadowReach(appearance.textShadow), outline);
+                      start -= Math.max(shadowReach(appearance.boxShadow, true), shadowReach(appearance.textShadow, true), outline);
+                      const visibleRight = clippedRight(part, reach);
+                      if (visibleRight !== -Infinity) {
+                        farRight = Math.max(farRight, visibleRight);
+                        farLeft = Math.min(farLeft, start);
+                      }
+                      if (visibleRight > edge) painted = true;
+                    }
+                  }
+                  const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+                  for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+                    if (!text.textContent?.trim() || !text.parentElement?.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+                    const textStyle = getComputedStyle(text.parentElement);
+                    if (!ink(textStyle.color) && !visibleShadow(textStyle.textShadow)) continue;
+                    const range = document.createRange();
+                    range.selectNodeContents(text);
+                    for (const line of range.getClientRects()) {
+                      if (line.width <= 0) continue;
+                      const visibleRight = clippedRight(text.parentElement!, line.right + shadowReach(textStyle.textShadow), line);
+                      if (visibleRight !== -Infinity) {
+                        farRight = Math.max(farRight, visibleRight);
+                        farLeft = Math.min(farLeft, line.left - shadowReach(textStyle.textShadow, true));
+                      }
+                      if (visibleRight > edge) painted = true;
+                    }
+                  }
+                  // A symmetric panel may borrow the surrounding card's padding while
+                  // putting the code text back on the original text column.
+                  let opticalPanel = false;
+                  const leftMargin = parseFloat(style.marginLeft);
+                  if (painted && leftMargin < 0 && Math.abs(leftMargin - margin) <= 0.5 &&
+                      document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1) {
+                    for (const pre of node.querySelectorAll("pre")) {
+                      const preStyle = getComputedStyle(pre);
+                      if (parseFloat(preStyle.paddingLeft) < -leftMargin || parseFloat(preStyle.paddingRight) < -margin) continue;
+                      let card = node.parentElement;
+                      while (card) {
+                        const cardStyle = getComputedStyle(card);
+                        const cardBox = card.getBoundingClientRect();
+                        if (parseFloat(cardStyle.paddingLeft) >= -leftMargin && parseFloat(cardStyle.paddingRight) >= -margin &&
+                            rect.left >= cardBox.left + parseFloat(cardStyle.borderLeftWidth) * paintedScale(card, cardBox) - 1 &&
+                            rect.right <= cardBox.right - parseFloat(cardStyle.borderRightWidth) * paintedScale(card, cardBox) + 1 &&
+                            card.scrollWidth <= card.clientWidth + 1) break;
+                        card = card.parentElement;
+                      }
+                      if (!card) continue;
+                      const cardStyle = getComputedStyle(card);
+                      const cardBox = card.getBoundingClientRect();
+                      if (farLeft < cardBox.left + parseFloat(cardStyle.borderLeftWidth) * paintedScale(card, cardBox) - 1 ||
+                          farRight > cardBox.right - parseFloat(cardStyle.borderRightWidth) * paintedScale(card, cardBox) + 1) continue;
+                      let aligned = false;
+                      const text = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT);
+                      let outside = false;
+                      for (let current = text.nextNode(); current; current = text.nextNode()) {
+                        if (!current.textContent?.trim() || !current.parentElement?.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+                        const range = document.createRange();
+                        range.selectNodeContents(current);
+                        for (const line of range.getClientRects()) {
+                          if (line.width <= 0) continue;
+                          aligned = true;
+                          if (line.left < rect.left - leftMargin * scale - 1 || line.right > edge + 1) outside = true;
+                        }
+                      }
+                      if (aligned && !outside) { opticalPanel = true; break; }
+                    }
+                  }
+                  // Insets can differ when each negative margin returns its
+                  // own padding. The paint and scrollport checks still apply.
+                  const compensated = Math.abs(paddingLeft + marginLeft) < 0.01 &&
+                    Math.abs(paddingRight + marginRight) < 0.01;
+                  const balanced = compensated || marginLeft >= 0 || Math.abs(marginLeft - margin) < 0.01;
+                  const fits = rect.right <= Math.min(clipRight, scrollportRight) + 1 &&
+                    (!clips || node.scrollWidth <= node.clientWidth + 1);
+                  if (fits && balanced && (!painted || opticalPanel)) {
+                    max = Math.max(max, Math.min(edge, clipRight));
+                    return;
+                  }
+                }
                 const branch = node.childNodes.length > 0 && !node.matches('img,svg,video,canvas,picture,input,select,textarea');
                 // Balanced list gutters can overlap the padding of a scrollport. Still
                 // inspect the rows, and count any content lost at the list's own edge.
-                const scale = paintedScale(node, rect);
                 const edgeBleed = branch && transparent && marginLeft < 0 &&
                   Math.abs(marginLeft - marginRight) < 0.01 &&
                   rect.right <= Math.min(scrollportRight, parentRight - marginRight * scale) + 1 &&
@@ -317,18 +504,6 @@ const probeList: Probe[] = [
                   (!node.matches('a,button,[role="button"]') || (paddingLeft * scale >= bleed && paddingRight * scale >= bleed));
                 if (insetBleed) {
                   for (const child of node.childNodes) visit(child, clipRight, bleed);
-                  return;
-                }
-                const compensated = node instanceof HTMLElement && clips &&
-                  paddingRight > 0 && Math.abs(parseFloat(style.marginRight) + paddingRight) < 0.01 &&
-                  Math.abs(parseFloat(style.marginLeft) + paddingLeft) < 0.01 &&
-                  style.backgroundColor === "rgba(0, 0, 0, 0)" && style.backgroundImage === "none" &&
-                  style.borderRightStyle === "none" && style.boxShadow === "none";
-                if (compensated) {
-                  // Only the transparent, compensated padding is empty. Measure
-                  // the visible descendants within the clipping edge instead.
-                  const limit = Math.min(clipRight, clientRight(node, rect));
-                  for (const child of node.childNodes) visit(child, limit);
                   return;
                 }
                 if (rect.width > 0) max = Math.max(max, Math.min(rect.right, clipRight));
@@ -374,6 +549,20 @@ const probeList: Probe[] = [
             const findings: { message: string; element: string }[] = [];
             let containers = 0;
             for (const element of root.querySelectorAll<HTMLElement>("*")) {
+              // SVG text uses its painted bounds, not HTML client-box metrics.
+              if (element instanceof SVGElement) {
+                if (element.tagName.toLowerCase() !== "text") continue;
+                const svg = element.ownerSVGElement;
+                if (!svg || !element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) ||
+                    visuallyHidden(element)) continue;
+                const ink = element.getBoundingClientRect();
+                if (!ink.width || !ink.height) continue;
+                const frame = svg.getBoundingClientRect();
+                containers++;
+                if (ink.left < frame.left - 1 || ink.right > frame.right + 1)
+                  findings.push({ element: name(element), message: `SVG text extends beyond its SVG frame` });
+                continue;
+              }
               const style = getComputedStyle(element);
               if (
                 style.display === "inline" ||
@@ -427,13 +616,6 @@ const probeList: Probe[] = [
       const outcome = await scope.evaluate((root) => {
         const selector =
           "button,[role=button],input[type=button],input[type=submit],input[type=reset]";
-        const buttons = [
-          ...root.querySelectorAll<HTMLElement>(selector),
-        ].filter((button) => {
-          const rect = button.getBoundingClientRect();
-          return rect.width > 0 && rect.height > 0;
-        });
-        if (buttons.length === 0) return { applicable: false, findings: [] };
         const findings: { message: string; element: string }[] = [];
         const documentElement = document.documentElement;
         const previous = documentElement.style.fontSize;
@@ -469,6 +651,13 @@ const probeList: Probe[] = [
           }
           return false;
         };
+        const buttons = [
+          ...root.querySelectorAll<HTMLElement>(selector),
+        ].filter((button) => {
+          const rect = button.getBoundingClientRect();
+          return rect.width > 0 && rect.height > 0 && !visuallyHidden(button);
+        });
+        if (buttons.length === 0) return { applicable: false, findings: [] };
         // The boxes a Range over the button's contents would give, less anything visually hidden.
         const labelRect = (button: HTMLElement) => {
           const rects: DOMRect[] = [];
@@ -483,7 +672,17 @@ const probeList: Probe[] = [
               continue;
             const range = document.createRange();
             range.selectNodeContents(node);
-            rects.push(...range.getClientRects());
+            for (const rect of range.getClientRects()) {
+              let left = rect.left, right = rect.right;
+              for (let ancestor = node.parentElement; ancestor && ancestor !== button; ancestor = ancestor.parentElement) {
+                const style = getComputedStyle(ancestor);
+                if (style.textOverflow !== "ellipsis" || !["hidden", "clip"].includes(style.overflowX)) continue;
+                const clip = ancestor.getBoundingClientRect();
+                left = Math.max(left, clip.left);
+                right = Math.min(right, clip.right);
+              }
+              if (right > left) rects.push(new DOMRect(left, rect.top, right - left, rect.height));
+            }
           }
           const drawn = rects.filter((rect) => rect.width > 0);
           if (drawn.length === 0) return null;
@@ -494,11 +693,41 @@ const probeList: Probe[] = [
             bottom: Math.max(...drawn.map((rect) => rect.bottom)),
           };
         };
+        let measurement = 0;
+        const contentWidth = (button: HTMLElement) => {
+          const pseudos = ["::before", "::after"];
+          if (pseudos.every((pseudo) => ["none", "normal"].includes(getComputedStyle(button, pseudo).content))) return button.scrollWidth;
+          const invisible = (pseudo: string) => {
+            const style = getComputedStyle(button, pseudo);
+            if (style.content === "none" || style.content === "normal" || Number(style.opacity) === 0) return true;
+            return style.content === '""' && style.backgroundColor === "rgba(0, 0, 0, 0)" &&
+              style.backgroundImage === "none" && style.boxShadow === "none" &&
+              (style.outlineStyle === "none" || parseFloat(style.outlineWidth) === 0) &&
+              [style.borderTopWidth, style.borderRightWidth, style.borderBottomWidth, style.borderLeftWidth].every((width) => parseFloat(width) === 0);
+          };
+          if (!pseudos.every(invisible)) return button.scrollWidth;
+          const attribute = "data-loupe-overflow-measure";
+          let value: string;
+          do { value = `measure-${measurement++}`; }
+          while (document.querySelector(`[${attribute}="${value}"]`));
+          const previous = button.getAttribute(attribute);
+          const sheet = document.createElement("style");
+          sheet.textContent = `[${attribute}="${value}"]::before,[${attribute}="${value}"]::after{content:none!important}`;
+          button.setAttribute(attribute, value);
+          document.head.append(sheet);
+          try { return button.scrollWidth; }
+          finally {
+            sheet.remove();
+            if (previous === null) button.removeAttribute(attribute);
+            else button.setAttribute(attribute, previous);
+          }
+        };
         const check = (button: HTMLElement, condition: string) => {
           const box = button.getBoundingClientRect();
-          if (button.scrollWidth > button.clientWidth + 1) {
+          const width = contentWidth(button);
+          if (width > button.clientWidth + 1) {
             findings.push({
-              message: `scrollWidth ${button.scrollWidth} > clientWidth ${button.clientWidth} + 1 ${condition}`,
+              message: `scrollWidth ${width} > clientWidth ${button.clientWidth} + 1 ${condition}`,
               element: name(button),
             });
             return;
@@ -817,36 +1046,6 @@ const probeList: Probe[] = [
         const findings: { message: string; element: string }[] = [];
         const documentElement = document.documentElement;
         const previous = documentElement.style.fontSize;
-        // A scroller can reserve space for focus rings with padding that a
-        // negative margin pulls outside the shell. Only discount empty space.
-        const onlyScrollPadding = (container: HTMLElement) => {
-          const bounds = container.getBoundingClientRect();
-          if (Math.abs(bounds.height - container.offsetHeight) > 1) return false;
-          const bottom = bounds.top + container.clientTop + container.clientHeight;
-          const range = document.createRange();
-          let padding = false;
-          const fits = (parent: Element): boolean => {
-            for (const child of parent.childNodes) {
-              if (child instanceof Text) {
-                if (!child.data.trim()) continue;
-                range.selectNodeContents(child);
-                if ([...range.getClientRects()].some(rect => rect.bottom > bottom + 1)) return false;
-              } else if (child instanceof Element) {
-                const style = getComputedStyle(child);
-                const extra = child.getBoundingClientRect().bottom - bottom;
-                if (style.overflowY === "auto" || style.overflowY === "scroll") {
-                  if (extra <= 1) continue;
-                  if (extra > parseFloat(style.paddingBottom) + 1 || extra > -parseFloat(style.marginBottom) + 1) return false;
-                  range.selectNodeContents(child);
-                  if ([...range.getClientRects()].some(rect => rect.bottom > bottom + 1)) return false;
-                  padding = true;
-                } else if (extra > 1 || !fits(child)) return false;
-              }
-            }
-            return true;
-          };
-          return fits(container) && padding;
-        };
         /** The height of one line, measured with a probe element when the computed line-height is `normal`. */
         const lineHeightOf = (element: HTMLElement) => {
           const computed = parseFloat(getComputedStyle(element).lineHeight);
@@ -884,7 +1083,55 @@ const probeList: Probe[] = [
                   element: name(element),
                 });
               }
-            } else if (cut && !onlyScrollPadding(element)) {
+            } else if (cut) {
+              const box = element.getBoundingClientRect();
+              // Ranges use viewport coordinates. Client metrics are unscaled
+              // even when a transform on an ancestor scales the entire region.
+              const scale = element.offsetHeight ? box.height / element.offsetHeight : 1;
+              const top = box.top + element.clientTop * scale;
+              const bottom = top + element.clientHeight * scale;
+              const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+              // A Range still has line boxes for text that an inner accessibility
+              // label clips completely. That text cannot be cut by this outer box.
+              const hiddenLabel = (parent: Element) => {
+                for (let part: Element | null = parent; part && part !== element; part = part.parentElement) {
+                  const inner = getComputedStyle(part);
+                  if (/inset\(\s*(50|100)%/.test(inner.clipPath)) return true;
+                  if ((inner.position === "absolute" || inner.position === "fixed") && inner.clip.startsWith("rect(")) {
+                    const [y = NaN, right = NaN, bottom = NaN, x = NaN] =
+                      inner.clip.slice(5, -1).split(/[\s,]+/).map(parseFloat);
+                    if (right <= x || bottom <= y) return true;
+                  }
+                }
+                return false;
+              };
+              let clippedLine = false;
+              for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+                if (!node.textContent?.trim() || !node.parentElement?.checkVisibility({ visibilityProperty: true, opacityProperty: true }) ||
+                    hiddenLabel(node.parentElement)) continue;
+                const range = document.createRange();
+                range.selectNodeContents(node);
+                // Lines outside a nested scrollport are reachable by scrolling
+                // there. Only its painted portion can be lost at this outer clip.
+                let scrollTop = -Infinity, scrollBottom = Infinity;
+                for (let part: HTMLElement | null = node.parentElement; part && part !== element; part = part.parentElement) {
+                  if (!/^(auto|scroll)$/.test(getComputedStyle(part).overflowY)) continue;
+                  const rect = part.getBoundingClientRect();
+                  const factor = part.offsetHeight ? rect.height / part.offsetHeight : 1;
+                  const start = rect.top + part.clientTop * factor;
+                  scrollTop = Math.max(scrollTop, start);
+                  scrollBottom = Math.min(scrollBottom, start + part.clientHeight * factor);
+                }
+                if ([...range.getClientRects()].some((line) => {
+                  const start = Math.max(scrollTop, line.top);
+                  const end = Math.min(scrollBottom, line.bottom);
+                  return line.width > 0 && end > start && (start < top - scale || end > bottom + scale);
+                })) {
+                  clippedLine = true;
+                  break;
+                }
+              }
+              if (!clippedLine) continue;
               findings.push({
                 message: `scrollHeight ${element.scrollHeight} > clientHeight ${element.clientHeight} + 1 at 200% text size`,
                 element: name(element),
@@ -1424,9 +1671,50 @@ const probeList: Probe[] = [
         });
         if (rows.length === 0) return { applicable: false, findings: [] };
         const findings: { message: string; element: string }[] = [];
+        const paintedRight = (root: Element) => {
+          let right = -Infinity;
+          const clippedRight = (element: Element, edge: number) => {
+            for (let ancestor = element.parentElement; ancestor && ancestor !== root.parentElement; ancestor = ancestor.parentElement) {
+              if (getComputedStyle(ancestor).overflowX !== "visible") edge = Math.min(edge, ancestor.getBoundingClientRect().right);
+            }
+            return edge;
+          };
+          for (const element of [root, ...root.querySelectorAll("*")]) {
+            const style = getComputedStyle(element);
+            if (!element.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+            const box = element.getBoundingClientRect();
+            if (style.textShadow !== "none" || (style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0)) return Infinity;
+            const paints = element.matches("svg,img,canvas,video") || style.backgroundColor !== "rgba(0, 0, 0, 0)" ||
+              style.backgroundImage !== "none" || style.boxShadow !== "none" ||
+              [style.borderTopWidth, style.borderRightWidth, style.borderBottomWidth, style.borderLeftWidth].some((width) => parseFloat(width) > 0);
+            if (paints) right = Math.max(right, clippedRight(element, box.right));
+            for (const pseudo of ["::before", "::after"]) {
+              const appearance = getComputedStyle(element, pseudo);
+              if (appearance.content !== "none" && appearance.content !== "normal" &&
+                  (appearance.content !== '""' || appearance.backgroundColor !== "rgba(0, 0, 0, 0)" || appearance.backgroundImage !== "none" || appearance.boxShadow !== "none" ||
+                    (appearance.outlineStyle !== "none" && parseFloat(appearance.outlineWidth) > 0) ||
+                    [appearance.borderTopWidth, appearance.borderRightWidth, appearance.borderBottomWidth, appearance.borderLeftWidth].some((width) => parseFloat(width) > 0))) return Infinity;
+            }
+          }
+          const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            if (!node.textContent?.trim() || !node.parentElement?.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            for (const line of range.getClientRects()) if (line.width > 0) right = Math.max(right, clippedRight(node.parentElement, line.right));
+          }
+          return right;
+        };
         const measure = (row: HTMLElement, condition: string) => {
           const rowRect = row.getBoundingClientRect();
-          if (row.scrollWidth > row.clientWidth + 1) {
+          const handedBack = (child: Element) => {
+            const style = getComputedStyle(child);
+            const margin = parseFloat(style.marginRight);
+            return margin < 0 && parseFloat(style.paddingRight) >= -margin && style.overflowX !== "visible";
+          };
+          const hasHandedBackRoom = [...row.children].some((child) => handedBack(child) &&
+            row.scrollWidth - row.clientWidth <= -parseFloat(getComputedStyle(child).marginRight) + 1);
+          if (row.scrollWidth > row.clientWidth + 1 && (!hasHandedBackRoom || paintedRight(row) > rowRect.right + 1)) {
             findings.push({
               message: `row scrollWidth ${row.scrollWidth} > clientWidth ${row.clientWidth} + 1 ${condition}`,
               element: name(row),
@@ -1435,7 +1723,7 @@ const probeList: Probe[] = [
           for (const child of row.children) {
             if (!inFlow(child)) continue;
             const rect = child.getBoundingClientRect();
-            if (rect.right > rowRect.right + 1) {
+            if (rect.right > rowRect.right + 1 && (!handedBack(child) || paintedRight(child) > rowRect.right + 1)) {
               findings.push({
                 message: `child right edge ${Math.round(rect.right)} > row right edge ${Math.round(rowRect.right)} + 1 ${condition}`,
                 element: name(child),

@@ -347,6 +347,7 @@ const probeList: Probe[] = [
   {
     id: "UI-169",
     tier: "dom",
+    isolatedPage: {},
     calibration: { representable: true },
     async run({ scope }) {
       const outcome = await scope.evaluate((root, selector) => {
@@ -372,13 +373,15 @@ const probeList: Probe[] = [
         const findings: { message: string; element: string }[] = [];
         let rings = 0;
         for (const element of root.querySelectorAll<HTMLElement>(selector)) {
-          const box = element.getBoundingClientRect();
-          if (box.width === 0 || box.height === 0) continue;
+          if (!element.getClientRects().length) continue;
           // Read the resting shadow first: only a shadow that focus adds is a focus ring, so an
           // ordinary drop shadow on a card or button is not measured. An outline is a ring either way.
           const restingShadow = getComputedStyle(element).boxShadow;
           element.focus({ preventScroll: true });
           if (document.activeElement !== element) continue;
+          // Focusing can move a roving item, open a toolbar or scroll a nested list.
+          // Compare both rectangles in the same layout after that change.
+          const box = element.getBoundingClientRect();
           const style = getComputedStyle(element);
           const outlineStyle = style.outlineStyle;
           const outlineColor = style.outlineColor;
@@ -997,11 +1000,12 @@ const probeList: Probe[] = [
             (element.textContent ?? "").trim(),
           active:
             element.getAttribute("aria-activedescendant") ||
+            document.activeElement?.getAttribute("aria-activedescendant") ||
             (document.activeElement && document.activeElement !== element
               ? (document.activeElement.textContent ?? "").trim()
               : ""),
           activeText: (() => {
-            const id = element.getAttribute("aria-activedescendant");
+            const id = element.getAttribute("aria-activedescendant") || document.activeElement?.getAttribute("aria-activedescendant");
             const described = id ? document.getElementById(id) : null;
             const source =
               described ??
@@ -1068,8 +1072,18 @@ const probeList: Probe[] = [
         await trigger.focus();
         await page.keyboard.press("Enter");
         await settle(page, 150);
+        // A picker can reopen with the selected label or a previous query.
+        // Clear it before enumerating options so we test against the full list.
+        const search = page.locator('input:is([role="combobox"],[role="searchbox"],[type="search"]):focus:enabled:not([readonly])');
+        if (await search.count() && await search.inputValue()) {
+          await search.clear();
+          await settle(page, 150);
+        }
         const plan = await trigger.evaluate((element) => {
-          const controls = element.getAttribute("aria-controls");
+          const input = document.activeElement;
+          const searchable = input instanceof HTMLInputElement &&
+            input.matches(':is([role="combobox"],[role="searchbox"],[type="search"]):enabled:not([readonly])');
+          const controls = (searchable && input.getAttribute("aria-controls")) || element.getAttribute("aria-controls");
           const list = controls ? document.getElementById(controls) : null;
           const options = [
             ...(list ?? document).querySelectorAll<HTMLElement>(
@@ -1086,6 +1100,19 @@ const probeList: Probe[] = [
             ? document.getElementById(activeId)
             : (document.activeElement as HTMLElement | null);
           const activeName = activeOption ? nameOf(activeOption) : "";
+          if (searchable) {
+            // A query that matches every option cannot distinguish a working
+            // filter from an input that simply echoes the keystrokes.
+            const names = options.map(nameOf);
+            for (const expected of names) {
+              for (let length = 1; length <= expected.length; length++) {
+                const query = expected.slice(0, length);
+                if (names.some(name => !name.includes(query)))
+                  return { query, expected, searchable: true, listId: controls };
+              }
+            }
+            return null;
+          }
           const initials = options.map((option) => nameOf(option).charAt(0));
           // A letter that starts exactly one option other than the current one has one right answer.
           const target = options.find((option) => {
@@ -1098,17 +1125,31 @@ const probeList: Probe[] = [
             );
           });
           return target
-            ? { letter: nameOf(target).charAt(0), expected: nameOf(target) }
+            ? { query: nameOf(target).charAt(0), expected: nameOf(target), searchable: false }
             : null;
         });
         if (plan) {
-          await page.keyboard.press(plan.letter);
+          await page.keyboard.type(plan.query);
           await settle(page, 150);
           const typed = await readState(trigger);
-          if (!typed.activeText.toLowerCase().startsWith(plan.letter))
-            findings.push({
-              message: `"${label}": typing "${plan.letter}" leaves the active option as "${typed.activeText.slice(0, 30)}"; it must move to "${plan.expected.slice(0, 30)}"`,
+          if (plan.searchable) {
+            const filtered = await page.evaluate(({ query, expected, listId }) => {
+              const input = document.activeElement;
+              if (!(input instanceof HTMLInputElement) || input.value.toLowerCase() !== query) return false;
+              const list = listId ? document.getElementById(listId) : null;
+              const names = [...(list ?? document).querySelectorAll('[role="option"]')]
+                .filter(option => option.checkVisibility({ visibilityProperty: true }))
+                .map(option => (option.textContent ?? "").trim().toLowerCase());
+              return names.includes(expected) && names.every(name => name.includes(query));
+            }, plan);
+            if (!filtered) findings.push({
+              message: `"${label}": typing "${plan.query}" must keep "${plan.expected}" and filter out unrelated options`,
             });
+          } else if (!typed.activeText.toLowerCase().startsWith(plan.query)) {
+            findings.push({
+              message: `"${label}": typing "${plan.query}" leaves the active option as "${typed.activeText.slice(0, 30)}"; it must move to "${plan.expected.slice(0, 30)}"`,
+            });
+          }
         }
         await page.keyboard.press("Escape");
       }
@@ -1345,6 +1386,8 @@ const probeList: Probe[] = [
           (label, index) => {
             const box = label.getBoundingClientRect();
             if (box.width === 0 || box.height === 0) return;
+            const modal = document.querySelector("dialog:modal");
+            if (label.closest("[inert]") || (modal && !label.closest("dialog:modal"))) return;
             if (label.htmlFor || label.control) {
               checked++;
               if (!label.control) {

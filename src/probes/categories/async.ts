@@ -129,8 +129,15 @@ const bounded = <T>(work: Promise<T>, milliseconds = 3000): Promise<T> => {
 
 /** Lines present in `after` that were not in `before`. */
 const newLines = (before: string[], after: string[]): string[] => {
-  const seen = new Set(before);
-  return after.filter((line) => !seen.has(line));
+  // A second identical confirmation still announces a new event.
+  const remaining = new Map<string, number>();
+  for (const line of before) remaining.set(line, (remaining.get(line) ?? 0) + 1);
+  return after.filter((line) => {
+    const count = remaining.get(line) ?? 0;
+    if (!count) return true;
+    remaining.set(line, count - 1);
+    return false;
+  });
 };
 
 const failureWords =
@@ -1539,13 +1546,16 @@ const staleListProbe: Probe = {
       "The specimen is a still picture of a list plus a toast with no edit control or request to drive, so the edit-then-read sequence cannot run.",
   },
   async run({ page, scope }) {
+    // The confirmation belongs to a row edit. A page-level "Edit" action
+    // (for example, opening a color picker) has no list item to synchronize.
     const editor = scope
+      .locator("li, tr, [role=listitem], [role=row], [role=treeitem]")
       .getByRole("button", { name: /^\W*(rename|edit)\b/i })
       .first();
     if ((await editor.count()) === 0) {
       return {
         status: "not-applicable",
-        reason: "No Rename or Edit control in scope.",
+        reason: "No Rename or Edit control in a list row.",
       };
     }
     const bodyLines = () =>

@@ -247,6 +247,18 @@ describe("a dialog that is closed but still in the page", () => {
     expect(await run("UI-102", slides)).toMatchObject({ status: "pass" });
   });
 
+  test("UI-119 distinguishes session search results from an expiry warning", async () => {
+    const search = '<dialog open><input type="search"><div role="option">Review session</div></dialog>';
+    const warning = '<dialog open>Your session will expire in 30 seconds</dialog>';
+    expect(await run("UI-119", search)).toMatchObject({ status: "not-verified" });
+    const notice = '<dialog open>Session search will continue in another tab</dialog><dialog open>The export is still working</dialog>';
+    expect(await run("UI-119", notice)).toMatchObject({ status: "not-verified" });
+    expect(await run("UI-119", search + warning)).toMatchObject({
+      status: "fail",
+      findings: [{ message: expect.stringContaining("no extend action") }],
+    });
+  });
+
   test("has not warned that the session ends, for UI-119", async () => {
     const session = `<textarea>Note</textarea>${drawer(faded, "Your session is about to expire <button>Stay signed in</button>")}<script>setTimeout(() => { document.querySelector("textarea").value = "" }, 60000)</script>`;
     expect(await run("UI-119", session)).toMatchObject({

@@ -791,6 +791,22 @@ export const probes: Probe[] = [
       try {
         await scope.evaluate((root) => {
           (document.activeElement as HTMLElement | null)?.blur();
+          // Remember decorative strokes already present before keyboard focus.
+          const shapes = new WeakSet<Element>();
+          const collect = (container: Element) => {
+            for (const shape of container.querySelectorAll("svg circle,svg ellipse,svg rect,svg path")) {
+              const paint = getComputedStyle(shape);
+              if (shape.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
+                  paint.stroke !== "none" && parseFloat(paint.strokeWidth) >= 2 && parseFloat(paint.strokeOpacity) > 0)
+                shapes.add(shape);
+            }
+            for (const frame of container.querySelectorAll("iframe")) {
+              const nested = frame.contentDocument?.documentElement;
+              if (nested) collect(nested);
+            }
+          };
+          collect(root);
+          (window as unknown as { __loupeRestingShapes: WeakSet<Element> }).__loupeRestingShapes = shapes;
           const selection = getSelection();
           selection?.setBaseAndExtent(root, 0, root, 0);
         });
@@ -799,10 +815,57 @@ export const probes: Probe[] = [
         for (let press = 0; press < 80; press += 1) {
           await page.keyboard.press("Tab");
           const info = await scope.evaluate((root) => {
-            const active = document.activeElement as HTMLElement | null;
-            if (!active || !root.contains(active) || active === root)
+            const outer = document.activeElement;
+            if (!outer || !root.contains(outer) || outer === root)
               return null;
-            const style = getComputedStyle(active);
+            let active: Element = outer;
+            // A focused document presents its frame as the outer active element.
+            // Measure the keyboard stop inside it and keep that stop's identity.
+            while (active.localName === "iframe") {
+              const child: Document | null = (active as HTMLIFrameElement).contentDocument;
+              if (!child) return { inaccessible: true } as const;
+              if (!child.activeElement || child.activeElement === child.body) break;
+              active = child.activeElement;
+            }
+            let style = getComputedStyle(active);
+            // A compound control can draw its forced-colors outline on the field
+            // frame. An unrelated form or page outline cannot stand in for it.
+            const fields = 'input,textarea,select,[contenteditable]:not([contenteditable="false"])';
+            if (style.outlineStyle === "none" && active.matches(fields)) {
+              const rect = active.getBoundingClientRect();
+              for (let frame = active.parentElement; frame; frame = frame.parentElement) {
+                const box = frame.getBoundingClientRect();
+                if (box.height > rect.height * 2 || box.width > rect.width * 2 ||
+                    frame.querySelectorAll(fields).length !== 1) break;
+                const wrapper = getComputedStyle(frame);
+                if (wrapper.outlineStyle === "none" || !frame.matches(":focus-within")) continue;
+                style = wrapper;
+                break;
+              }
+            }
+            // A chart can move its ring inward at the plot boundary, leaving
+            // a small marker at the exact point. Both strokes must be new.
+            const svg = active.closest("svg");
+            const target = active.getBoundingClientRect();
+            const resting = (window as unknown as { __loupeRestingShapes?: WeakSet<Element> }).__loupeRestingShapes;
+            const strokes = svg ? [...svg.querySelectorAll("circle,ellipse,rect,path")].flatMap(shape => {
+              if (resting?.has(shape) || shape === active || !shape.closest('[aria-hidden="true"]') ||
+                  !shape.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return [];
+              const paint = getComputedStyle(shape);
+              if (paint.fill !== "none" || paint.stroke === "none" || parseFloat(paint.strokeWidth) < 2 ||
+                  !parseFloat(paint.strokeOpacity)) return [];
+              const box = shape.getBoundingClientRect();
+              return box.width && box.height ? [box] : [];
+            }) : [];
+            const x = target.left + target.width / 2;
+            const y = target.top + target.height / 2;
+            const centered = (box: DOMRect) => Math.abs(box.left + box.width / 2 - x) <= 1 &&
+              Math.abs(box.top + box.height / 2 - y) <= 1;
+            const marker = strokes.some(box => centered(box) && box.width < target.width && box.height < target.height);
+            const ring = strokes.some(box =>
+              box.width >= target.width - 1 && box.height >= target.height - 1 &&
+              box.width <= target.width * 2 && box.height <= target.height * 2 &&
+              (centered(box) || (marker && box.left < x && box.right > x && box.top < y && box.bottom > y)));
             const path = `${active.tagName.toLowerCase()}${active.id ? `#${active.id}` : ""}:${Array.from(active.parentElement?.children ?? []).indexOf(active)}:${(active.textContent ?? "").trim().slice(0, 20)}`;
             // Elements are tracked by identity, so two look-alike fields never read as one stop.
             const visited = ((
@@ -813,6 +876,7 @@ export const probes: Probe[] = [
             return {
               repeat,
               path,
+              ring,
               outlineStyle: style.outlineStyle,
               outlineWidth: parseFloat(style.outlineWidth),
               boxShadow: style.boxShadow,
@@ -828,11 +892,15 @@ export const probes: Probe[] = [
             if (outside && press > 3) break;
             continue;
           }
+          if ("inaccessible" in info)
+            return findings.length ? done(findings) : {
+              status: "not-verified", reason: "The focused cross-origin frame does not expose its keyboard target.",
+            };
           if (info.repeat) break;
           focused += 1;
           // outline-style: auto is the browser's own focus ring, drawn with system colors and its own thickness.
           if (
-            info.outlineStyle !== "auto" &&
+            !info.ring && info.outlineStyle !== "auto" &&
             (info.outlineStyle === "none" || info.outlineWidth < 2)
           ) {
             findings.push({
@@ -850,6 +918,7 @@ export const probes: Probe[] = [
       } finally {
         await page
           .evaluate(() => {
+            delete (window as unknown as { __loupeRestingShapes?: unknown }).__loupeRestingShapes;
             delete (window as unknown as { __loupeFocusSeen?: unknown })
               .__loupeFocusSeen;
           })
@@ -1060,6 +1129,34 @@ export const probes: Probe[] = [
           );
           const rect = main?.getBoundingClientRect();
           const text = (root as HTMLElement).innerText ?? "";
+          // innerText joins labels on either side of an inline field when
+          // reflow removes their whitespace. Preserve text-node boundaries.
+          const rendered: string[] = [];
+          const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+          const range = document.createRange();
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            const value = node.textContent?.trim();
+            const parent = node.parentElement;
+            if (!value || !parent || getComputedStyle(parent).visibility !== "visible") continue;
+            // Text in a display:contents node paints through its nearest box.
+            let box: HTMLElement | null = parent;
+            while (box && getComputedStyle(box).display === "contents") box = box.parentElement;
+            if (!box?.checkVisibility({ opacityProperty: true })) continue;
+            let hidden = false;
+            for (let ancestor: HTMLElement | null = box; ancestor; ancestor = ancestor.parentElement) {
+              const style = getComputedStyle(ancestor);
+              if (/^inset\((50|100)%\)$/.test(style.clipPath) ||
+                  (/^(hidden|clip)$/.test(style.overflowY) && !ancestor.clientHeight && style.display !== "inline") ||
+                  (/^(hidden|clip)$/.test(style.overflowX) && !ancestor.clientWidth && style.display !== "inline")) {
+                hidden = true;
+                break;
+              }
+            }
+            if (hidden) continue;
+            range.selectNodeContents(node);
+            if ([...range.getClientRects()].some(rect => rect.width > 0 && rect.height > 0)) rendered.push(value);
+          }
+          const content = rendered.join(" ").replace(/\s+/g, " ");
           // A fixed full-screen panel can leave its main landmark with no flow height.
           // Only count it when a visible, enabled control inside can actually be reached.
           const fixedStage =
@@ -1108,7 +1205,8 @@ export const probes: Probe[] = [
             mainHeight: rect?.height ?? 0,
             fixedStage,
             text,
-            length: text.replace(/\s+/g, " ").trim().length,
+            content,
+            length: content.length,
           };
         });
       };
@@ -1124,7 +1222,7 @@ export const probes: Probe[] = [
         const edited = (window as Window & { __loupeEditedFields?: WeakSet<Element> }).__loupeEditedFields;
         const original = snapshot(root);
         const drafts = original.filter(({ field }) => edited?.has(field) || field.value !== field.defaultValue);
-        return (current: Element) => {
+        return ({ current, restored }: { current: Element; restored: boolean }) => {
           if (!drafts.length) return 0;
           const candidates = snapshot(current);
           // Resolve identity before comparing values. Reserve surviving nodes
@@ -1151,12 +1249,19 @@ export const probes: Probe[] = [
               used.add(target);
             }
           }
-          return drafts.filter(source => matches.get(source)?.value !== source.value).length;
+          // A responsive inspector can unmount a populated field on a phone.
+          // An observed edit must stay available. For an inferred draft, verify
+          // its value wherever it exists and require it back at the original size.
+          return drafts.filter(source => {
+            const target = matches.get(source);
+            return target ? target.value !== source.value : restored || edited?.has(source.field);
+          }).length;
         };
       });
       // Re-resolve the locator each time. Responsive layouts may replace the
       // entire scoped form while retaining its edited values.
-      const losses = () => scope.evaluate((root, check) => check(root), edits);
+      const losses = (restored = false) =>
+        scope.evaluate((current, { check, restored }) => check({ current, restored }), { check: edits, restored });
       try {
         await page.setViewportSize({ width: 375, height: 812 });
         const portrait = await measure();
@@ -1166,7 +1271,10 @@ export const probes: Probe[] = [
         const landscapeLoss = await losses();
         await page.setViewportSize({ width: 375, height: 812 });
         await nextFrames(page);
-        const lost = Math.max(portraitLoss, landscapeLoss, await losses());
+        const returnedLoss = await losses();
+        await page.setViewportSize(original);
+        await nextFrames(page);
+        const lost = Math.max(portraitLoss, landscapeLoss, returnedLoss, await losses(true));
         const findings: Finding[] = [];
         if (lost) findings.push({ message: `${lost} edited field(s) lost their value or became unavailable on rotation` });
         if (
@@ -1188,17 +1296,23 @@ export const probes: Probe[] = [
             element: "body",
           });
         if (portrait.length > 0) {
-          const drop =
-            Math.abs(landscape.length - portrait.length) / portrait.length;
-          // A wider layout can add navigation around the same content.
-          // Require the portrait text to survive, including repetitions and
-          // order, before accepting an increase beyond the normal tolerance.
-          const normalized = (text: string) => text.replace(/\s+/g, " ").trim();
-          const addition = landscape.length > portrait.length &&
-            normalized(landscape.text).includes(normalized(portrait.text));
-          if (drop > 0.1 && !addition)
+          // Layout can reorder fields, shorten labels or add whole navigation
+          // sections. Count each retained word once so new text cannot mask a
+          // removed instruction or a repeated line. Draft identity is separate.
+          const words = (text: string) => text.trim().toLowerCase().split(/\s+/);
+          const remaining = new Map<string, number>();
+          for (const word of words(landscape.content))
+            remaining.set(word, (remaining.get(word) ?? 0) + 1);
+          let missing = 0;
+          for (const word of words(portrait.content)) {
+            const count = remaining.get(word) ?? 0;
+            if (count) remaining.set(word, count - 1);
+            else missing += word.length + 1;
+          }
+          const loss = Math.min(missing, portrait.length) / portrait.length;
+          if (loss > 0.1)
             findings.push({
-              message: `landscape text length ${landscape.length} differs from portrait ${portrait.length} by ${(drop * 100).toFixed(0)}% (limit 10%)`,
+              message: `landscape does not retain ${(loss * 100).toFixed(0)}% of portrait text (limit 10%)`,
               element: "body",
             });
         }
@@ -1453,7 +1567,6 @@ export const probes: Probe[] = [
             );
             const clipsX = ["hidden", "clip"].includes(computed.overflowX);
             const clipsY = ["hidden", "clip"].includes(computed.overflowY);
-            const clips = clipsX || clipsY;
             // A fixed height is one CSS declares; a box whose height merely failed to grow may be stretched by a
             // flex or grid parent, so that fallback is only trusted outside flex and grid layouts.
             const parentDisplay = element.parentElement
@@ -1465,7 +1578,7 @@ export const probes: Probe[] = [
               (read.declaredFixed ||
                 (!/flex|grid/.test(parentDisplay) &&
                   element.getBoundingClientRect().height <= read.height + 1));
-            if (!clips && !fixedHeight) continue;
+            if (!clipsX && !clipsY && !fixedHeight) continue;
             // A line clamp truncates on purpose, at any text size.
             const clamp = computed.getPropertyValue("-webkit-line-clamp");
             if (clamp && clamp !== "none") continue;

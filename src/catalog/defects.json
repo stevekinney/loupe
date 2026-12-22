@@ -3265,7 +3265,7 @@
     "detection": {
       "tier": "dom",
       "check": "Edit a field at 375x812. Rotate to 812x375 and back. Check the main landmark. Inspect CSS for `orientation\\s*:\\s*(portrait|landscape)` blocks that set display:none or visibility:hidden, and markup text matching /rotate (your )?(device|phone|screen)/i. Verify unsaved text and numbers survive both changes. Never report field values.",
-      "threshold": "At 812x375 the main content's bounding rect has width and height > 0, document.body.innerText has no match for /rotate (your )?(device|phone|screen)/i, and the page text length is within 10% of the portrait run's or grows while preserving the entire portrait text. The length comparison is a heuristic for hidden content. Losing an in-progress edit also fails.",
+      "threshold": "At 812x375 the main content's bounding rect has width and height > 0, document.body.innerText has no match for /rotate (your )?(device|phone|screen)/i, and at least 90% of the portrait text is retained, counting each occurrence once. Additional navigation and reordered controls are allowed. The comparison is a heuristic for hidden content. Losing an in-progress edit also fails.",
       "question": null,
       "alternatives": [
         "axe-core: css-orientation-lock (run in the landscape viewport; catches CSS transforms that lock orientation)"

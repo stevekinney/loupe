@@ -536,7 +536,11 @@ test("capture with no --category or --rules runs every rendered-measurement prob
   const fixture = mkdtempSync(join(tmpdir(), "loupe-default-probes-"));
   try {
     const pagePath = join(fixture, "page.html");
-    writeFileSync(pagePath, `<!doctype html><title>Plain</title><main><h1>Plain page</h1><p>Some text.</p></main>`);
+    writeFileSync(pagePath, `<!doctype html><title>Plain</title><main><h1>Plain page</h1><p>Some text.</p>
+      <style>input{font-size:16px}@media(pointer:coarse){input{font-size:13px}}</style>
+      <label>Name <input></label>
+      <div style="width:100px;height:32px;overflow:hidden"><button style="width:100px;height:32px;outline:3px solid blue">Open</button></div>
+    </main>`);
     const output = join(fixture, "record");
     const capture = verify("capture", "--page", `plain=file://${pagePath}`, "--widths", "375", "--out", output);
     expect({ code: capture.code, error: capture.code === 0 ? "" : capture.error }).toEqual({ code: 0, error: "" });
@@ -544,6 +548,11 @@ test("capture with no --category or --rules runs every rendered-measurement prob
     const expected = allProbes.filter((probe) => probe.tier === "dom").map((probe) => probe.id);
     expect(record.probes).toHaveLength(1);
     expect(record.probes[0].rows.map((row: { id: string }) => row.id)).toEqual(expected);
+    // Both need fresh contexts, but omitting either would miss visible defects on a default run.
+    expect(record.probes[0].rows).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: "UI-125", status: "fail" }),
+      expect.objectContaining({ id: "UI-169", status: "fail" }),
+    ]));
     // The report names what the default left out, so a clean report is not read as covering scripted interaction.
     const notVerified: string[] = record.notVerified;
     expect(notVerified.some((line) => line.includes("Scripted-interaction"))).toBe(true);

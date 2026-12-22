@@ -34,7 +34,7 @@ async function runOn(
     browser = await chromium.launch({ headless: true });
     sharedPage = await openFixturePage();
   }
-  const page = probe.tier === "behavior" ? await openFixturePage() : sharedPage;
+  const page = probe.tier === "behavior" || probe.isolatedPage ? await openFixturePage() : sharedPage;
   try {
     const scope = page.locator(
       `[data-defect-id="${probe.id}"][data-variant="${variant}"]`,

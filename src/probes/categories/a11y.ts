@@ -172,6 +172,35 @@ export const probes: Probe[] = [
                 (input.getAttribute("aria-label")?.trim() || [...(input.labels ?? [])].some(label => label.innerText.trim())))
               continue;
           }
+          // A pointer wrapper may delegate its activation to one visible,
+          // keyboard-operable descendant. Require exactly one enabled target
+          // with native or interactive semantics before treating the wrapper
+          // as a proxy rather than a div pretending to be a button.
+          if (
+            (!role && !element.hasAttribute("tabindex")) ||
+            ["group", "presentation", "none"].includes(role)
+          ) {
+            const hasDirectText = [...element.childNodes].some(
+              (node) => node.nodeType === Node.TEXT_NODE && !!node.textContent?.trim(),
+            );
+            const allTargets = element.querySelectorAll(
+              'a[href],button,input,select,textarea,[role],[tabindex]',
+            );
+            const targets = [...element.querySelectorAll<HTMLElement>(
+              'a[href],button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[role][tabindex]:not([tabindex^="-"])',
+            )].filter(
+              (target) =>
+                target.checkVisibility({ visibilityProperty: true }) &&
+                target.tabIndex >= 0 &&
+                !target.closest('[inert],[aria-disabled="true"],[aria-hidden="true"]'),
+            );
+            const hasDisabledNative = [...allTargets].some(
+              (target) =>
+                target.matches(':disabled,[tabindex^="-"]') ||
+                target.closest('[inert],[aria-disabled="true"],[aria-hidden="true"]') !== null,
+            );
+            if (targets.length === 1 && allTargets.length === 1 && !hasDisabledNative && !hasDirectText) continue;
+          }
           // A drop target can delegate browsing to its own keyboard-accessible file picker.
           if (role === "group" && element.querySelector('input[type="file"]:enabled')) {
             const picker = [...element.querySelectorAll<HTMLElement>('button, input[type="file"], [role="button"]')].some((control) =>
@@ -653,9 +682,10 @@ export const probes: Probe[] = [
       const dialogSelector = "[role=dialog],[role=alertdialog],dialog[open]";
       const extend =
         /extend|stay|keep|renew|refresh|prolong|resume|continue|more time|add time|still (here|working)/i;
-      // Only a dialog about the session counts; a cookie or newsletter dialog is some other rule's concern.
+      // A dialog listing sessions, idle jobs or timeouts is not itself
+      // a warning. Require language about expiry or extending a session.
       const sessionText =
-        /session|expir|time[sd]? ?out|inactiv|idle|sign(ed)? ?out|log(ged)? ?out|still (here|working|there)/i;
+        /\b(?:session\b.{0,65}\b(?:expir\w*|end(?:s|ing|ed)?|time[sd]? ?out|remaining|inactive|idle|extend|renew)|(?:extend|renew|ending|expiring)\b.{0,35}\bsession|stay (?:signed|logged) in|(?:sign(?:ed|ing)?|log(?:ged|ging)?) ?out (?:in|soon|due)|(?:inactivity|idle) (?:warning|timeout)|(?:been )?(?:inactive|idle) for \d+|are you still (?:here|working|there)\b.{0,45}\b(?:session|signed in|logged in))\b/is;
       // A page that ends the session in silence shows no dialog at all: it moves to another address, clears the form,
       // or announces the end in its text. Only what is new since the first look counts as the session ending.
       const startUrl = page.url();

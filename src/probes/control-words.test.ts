@@ -74,3 +74,10 @@ test("UI-274 preserves intentional breaks and identifier exclusions in controls"
     <button>Save<span hidden class="label">Movement</span></button>`);
   expect(result).toEqual({ status: "pass" });
 });
+
+test("UI-274 checks the visible sort label, excluding a clipped desktop header", async () => {
+  const control = '<button><span class="label">Alphabetical</span></button>';
+  const hidden = `<div style="position:absolute;overflow:hidden;width:1px;height:1px;clip-path:inset(50%)">${control}</div>`;
+  expect((await measure(hidden + "<button>Grade</button>")).result.status).toBe("pass");
+  expect((await measure(hidden + control)).result.status).toBe("fail");
+});

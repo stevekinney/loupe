@@ -1,10 +1,83 @@
 // src/cli/ui-probe.ts
 import { parseArgs } from "node:util";
 
-// src/cli/run-probes.ts
-import { createRequire } from "node:module";
+// src/cli/project-rules.ts
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+function typeHierarchyLimit(lines) {
+  const sections = lines.join(`
+`).split(/^## /m);
+  const values = sections.filter((section) => /^Values\s*(?:\n|$)/.test(section));
+  if (values.length !== 1 || (values[0].match(/\bUI-024\b/g) ?? []).length !== 1)
+    return;
+  const match = values[0].match(/^- UI-024, type hierarchy: at most ([1-9]\d*) distinct font-size and font-weight pairs on a page, not 6(?:\.[ \t]+[^\r\n]+|\.?)[ \t]*$/m);
+  const limit = Number(match?.[1]);
+  return Number.isSafeInteger(limit) && limit > 0 ? limit : undefined;
+}
+function parseProjectRules(markdown) {
+  const lines = [];
+  let block;
+  let fence;
+  const malformed = () => new Error("ui.rules.md needs one closed loupe block");
+  for (const line of markdown.split(/\r?\n/)) {
+    const mark = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+    const token = mark?.[1];
+    if (fence) {
+      if (token && token[0] === fence.marker && token.length >= fence.length && !mark?.[2]?.trim()) {
+        fence = undefined;
+      } else if (fence.rules)
+        block.push(line);
+    } else if (token) {
+      const rules = mark?.[2]?.trim() === "loupe";
+      if (rules && block)
+        throw malformed();
+      if (rules)
+        block = [];
+      fence = { marker: token[0], length: token.length, rules };
+    } else
+      lines.push(line);
+  }
+  if (fence?.rules)
+    throw malformed();
+  const maximumPairs = typeHierarchyLimit(lines);
+  const declared = maximumPairs === undefined ? {} : { "UI-024": { maximumPairs } };
+  if (!block)
+    return declared;
+  const parsed = JSON.parse(block.join(`
+`));
+  const invalid = (key) => {
+    throw new Error(`Invalid or unsupported ui.rules.md value for ${key}`);
+  };
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+    invalid("loupe");
+  for (const key of Object.keys(parsed)) {
+    const rule = parsed[key];
+    if (!rule || typeof rule !== "object" || !Object.values(rule).every((n) => typeof n === "number" && Number.isFinite(n) && n > 0))
+      invalid(key);
+    if (key === "UI-022") {
+      if (Object.keys(rule).sort().join() !== "largeFrom,largeMinimum,maximum,minimum" || rule.minimum > rule.maximum || rule.largeMinimum > rule.maximum)
+        invalid(key);
+    } else if (key === "UI-024") {
+      if (Object.keys(rule).join() !== "maximumPairs" || !Number.isSafeInteger(rule.maximumPairs))
+        invalid(key);
+    } else
+      invalid(key);
+  }
+  return { ...declared, ...parsed };
+}
+function readProjectRules(directory = process.cwd()) {
+  for (let path = directory;; path = dirname(path)) {
+    const file = join(path, "ui.rules.md");
+    if (existsSync(file))
+      return parseProjectRules(readFileSync(file, "utf8"));
+    if (existsSync(join(path, ".git")) || path === dirname(path))
+      return {};
+  }
+}
+
+// src/cli/run-probes.ts
+import { createRequire } from "node:module";
+import { join as join2 } from "node:path";
 // src/catalog/defects.json
 var defects_default = [
   {
@@ -3273,7 +3346,7 @@ var defects_default = [
     detection: {
       tier: "dom",
       check: "Edit a field at 375x812. Rotate to 812x375 and back. Check the main landmark. Inspect CSS for `orientation\\s*:\\s*(portrait|landscape)` blocks that set display:none or visibility:hidden, and markup text matching /rotate (your )?(device|phone|screen)/i. Verify unsaved text and numbers survive both changes. Never report field values.",
-      threshold: "At 812x375 the main content's bounding rect has width and height > 0, document.body.innerText has no match for /rotate (your )?(device|phone|screen)/i, and the page text length is within 10% of the portrait run's or grows while preserving the entire portrait text. The length comparison is a heuristic for hidden content. Losing an in-progress edit also fails.",
+      threshold: "At 812x375 the main content's bounding rect has width and height > 0, document.body.innerText has no match for /rotate (your )?(device|phone|screen)/i, and at least 90% of the portrait text is retained, counting each occurrence once. Additional navigation and reordered controls are allowed. The comparison is a heuristic for hidden content. Losing an in-progress edit also fails.",
       question: null,
       alternatives: [
         "axe-core: css-orientation-lock (run in the landscape viewport; catches CSS transforms that lock orientation)"
@@ -4584,6 +4657,14 @@ var probes = [
             if (controls.length === 1 && input instanceof HTMLInputElement && input.matches('input[type="checkbox"]:enabled,input[type="radio"]:enabled') && input.tabIndex >= 0 && input.checkVisibility({ visibilityProperty: true }) && !input.closest('[inert],[aria-disabled="true"],[aria-hidden="true"]') && (input.getAttribute("aria-label")?.trim() || [...input.labels ?? []].some((label) => label.innerText.trim())))
               continue;
           }
+          if (!role && !element.hasAttribute("tabindex") || ["group", "presentation", "none"].includes(role)) {
+            const hasDirectText = [...element.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && !!node.textContent?.trim());
+            const allTargets = element.querySelectorAll("a[href],button,input,select,textarea,[role],[tabindex]");
+            const targets = [...element.querySelectorAll('a[href],button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[role][tabindex]:not([tabindex^="-"])')].filter((target) => target.checkVisibility({ visibilityProperty: true }) && target.tabIndex >= 0 && !target.closest('[inert],[aria-disabled="true"],[aria-hidden="true"]'));
+            const hasDisabledNative = [...allTargets].some((target) => target.matches(':disabled,[tabindex^="-"]') || target.closest('[inert],[aria-disabled="true"],[aria-hidden="true"]') !== null);
+            if (targets.length === 1 && allTargets.length === 1 && !hasDisabledNative && !hasDirectText)
+              continue;
+          }
           if (role === "group" && element.querySelector('input[type="file"]:enabled')) {
             const picker = [...element.querySelectorAll('button, input[type="file"], [role="button"]')].some((control) => control.tabIndex >= 0 && control.checkVisibility({ visibilityProperty: true }) && !control.closest(':disabled, [inert], [aria-disabled="true"], [aria-hidden="true"]') && (control.matches('input[type="file"]') || /\b(browse|choose|select|open|pick|add|import|upload)\b/i.test(control.getAttribute("aria-label") || control.innerText)));
             if (picker)
@@ -4946,7 +5027,7 @@ var probes = [
       })), [...typed]);
       const dialogSelector = "[role=dialog],[role=alertdialog],dialog[open]";
       const extend = /extend|stay|keep|renew|refresh|prolong|resume|continue|more time|add time|still (here|working)/i;
-      const sessionText = /session|expir|time[sd]? ?out|inactiv|idle|sign(ed)? ?out|log(ged)? ?out|still (here|working|there)/i;
+      const sessionText = /\b(?:session\b.{0,65}\b(?:expir\w*|end(?:s|ing|ed)?|time[sd]? ?out|remaining|inactive|idle|extend|renew)|(?:extend|renew|ending|expiring)\b.{0,35}\bsession|stay (?:signed|logged) in|(?:sign(?:ed|ing)?|log(?:ged|ging)?) ?out (?:in|soon|due)|(?:inactivity|idle) (?:warning|timeout)|(?:been )?(?:inactive|idle) for \d+|are you still (?:here|working|there)\b.{0,45}\b(?:session|signed in|logged in))\b/is;
       const startUrl = page.url();
       const endedText = /session (has |had )?(expired|ended|timed out)|(been|were|are now) (signed|logged) out|logged you out|signed you out/i;
       const readText = () => scope.evaluate((root) => root.innerText ?? "");
@@ -5239,12 +5320,25 @@ var probes2 = [
     async run({ scope }) {
       const outcome = await scope.evaluate((root) => {
         const name = (element) => `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
-        const ownText = (element) => [...element.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE && !!node.textContent?.trim());
+        const visibleText = (node) => {
+          if (!node.textContent?.trim() || !node.parentElement)
+            return false;
+          for (let element = node.parentElement;element && element !== root.parentElement; element = element.parentElement) {
+            const style = getComputedStyle(element);
+            const box = element.getBoundingClientRect();
+            const clip = style.clip.startsWith("rect(") ? style.clip.slice(5, -1).split(/[\s,]+/).map(parseFloat) : [];
+            const clipped = clip.length === 4 && (clip[1] - clip[3] <= 2 || clip[2] - clip[0] <= 2);
+            if (!element.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || /inset\(\s*(50|100)%/.test(style.clipPath) || style.position === "absolute" && clipped || (style.overflowX !== "visible" || style.overflowY !== "visible") && (box.width <= 2 || box.height <= 2))
+              return false;
+          }
+          return true;
+        };
+        const ownText = (element) => [...element.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE && visibleText(node));
         const textNodesOf = (element) => {
           const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
           const nodes = [];
           for (let node = walker.nextNode();node; node = walker.nextNode())
-            if (node.textContent?.trim())
+            if (visibleText(node))
               nodes.push(node);
           return nodes;
         };
@@ -5264,7 +5358,7 @@ var probes2 = [
             continue;
           let anchor = icon;
           let owner = icon.parentElement;
-          for (let depth = 0;owner && owner !== root.parentElement && depth < 3 && !owner.textContent?.trim(); depth++) {
+          for (let depth = 0;owner && owner !== root.parentElement && depth < 3 && textNodesOf(owner).length === 0 && !owner.querySelector("label"); depth++) {
             anchor = owner;
             owner = owner.parentElement;
           }
@@ -5278,7 +5372,7 @@ var probes2 = [
           } else {
             const next = anchor.nextElementSibling;
             const previous = anchor.previousElementSibling;
-            const neighbour = next?.textContent?.trim() ? next : previous?.textContent?.trim() ? previous : null;
+            const neighbour = next && (textNodesOf(next).length || next instanceof HTMLLabelElement) ? next : previous && (textNodesOf(previous).length || previous instanceof HTMLLabelElement) ? previous : null;
             if (!neighbour)
               continue;
             if (neighbour instanceof HTMLLabelElement && neighbour.getBoundingClientRect().width <= 1 && getComputedStyle(neighbour).overflow === "hidden") {
@@ -5378,7 +5472,13 @@ var probes2 = [
             lists++;
             const values = items.map((item) => {
               const style = getComputedStyle(item);
-              return [style.paddingTop, style.paddingRight, style.paddingBottom, style.paddingLeft];
+              const sides = [style.paddingTop, style.paddingRight, style.paddingBottom, style.paddingLeft];
+              const indent = parseFloat(style.textIndent);
+              if (Number.isFinite(indent) && indent < 0 && style.whiteSpace.includes("wrap")) {
+                const side = style.direction === "rtl" ? 1 : 3;
+                sides[side] = `${parseFloat(sides[side]) + indent}px`;
+              }
+              return sides;
             });
             const tuples = new Set(values.map((row) => row.join(" ")));
             if (tuples.size === 1)
@@ -5519,7 +5619,7 @@ var probes2 = [
           const regions = new Map;
           for (const field of fields) {
             const owner = field.parentElement?.closest(landmarks + "," + forms);
-            const nearest = owner?.matches(forms) ? owner : field.parentElement?.closest(boundaries);
+            const nearest = owner?.matches(forms) && getComputedStyle(owner).display !== "contents" ? owner : field.parentElement?.closest(boundaries + "," + forms);
             const region = nearest && root.contains(nearest) ? nearest : root;
             const members = regions.get(region) ?? [];
             members.push(field);
@@ -5739,7 +5839,9 @@ var probes2 = [
             contentBottom = Math.max(contentBottom, rect.bottom);
           }
           const contentCenter = (contentTop + contentBottom) / 2;
-          const difference = Math.min(Math.abs(labelCenter - boxCenter), Math.abs(contentCenter - boxCenter));
+          const labels = [...button.children].filter((child) => child.textContent?.trim() && child.checkVisibility({ visibilityProperty: true, opacityProperty: true }));
+          const labelBox = style.display.includes("flex") && labels.length === 1 && labels[0].children.length === 0 ? labels[0].getBoundingClientRect() : null;
+          const difference = Math.min(Math.abs(labelCenter - boxCenter), Math.abs(contentCenter - boxCenter), labelBox ? Math.abs((labelBox.top + labelBox.bottom) / 2 - boxCenter) : Infinity);
           if (difference > 1) {
             findings.push({
               message: `|labelCenterY ${labelCenter.toFixed(1)} - buttonCenterY ${boxCenter.toFixed(1)}| = ${difference.toFixed(1)}px > 1px`,
@@ -5841,6 +5943,13 @@ var probes2 = [
               continue;
             const style = getComputedStyle(child);
             const rect = child.getBoundingClientRect();
+            if (child.matches('hr,[role="separator"],[aria-hidden="true"]') && !child.textContent?.trim()) {
+              if (run.length > 0)
+                runs.push(run);
+              run = [];
+              runKey = "";
+              continue;
+            }
             if (style.display === "none" || style.display === "inline" || style.position === "absolute" || style.position === "fixed" || rect.height === 0)
               continue;
             const key = semantic ? child.tagName : `${child.tagName}|${child.getAttribute("class") ?? ""}`;
@@ -6195,6 +6304,19 @@ var probes2 = [
           { radius: "borderBottomRightRadius", sides: ["Bottom", "Right"] },
           { radius: "borderBottomLeftRadius", sides: ["Bottom", "Left"] }
         ];
+        const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+        const alpha = (color) => {
+          if (!canvas)
+            return 255;
+          canvas.clearRect(0, 0, 1, 1);
+          canvas.fillStyle = color;
+          canvas.fillRect(0, 0, 1, 1);
+          return canvas.getImageData(0, 0, 1, 1).data[3];
+        };
+        const painted = (style) => alpha(style.backgroundColor) > 0 || style.backgroundImage !== "none" || style.boxShadow !== "none" || ["Top", "Right", "Bottom", "Left"].some((side) => {
+          const values = style;
+          return parseFloat(values[`border${side}Width`]) > 0 && !["none", "hidden"].includes(values[`border${side}Style`]) && alpha(values[`border${side}Color`]) > 0;
+        });
         const px = (style, property, rect) => {
           const value = style[property].split(" ")[0];
           const amount = parseFloat(value) || 0;
@@ -6209,12 +6331,13 @@ var probes2 = [
         ]) {
           const parentStyle = getComputedStyle(parent);
           const parentRect = parent.getBoundingClientRect();
-          if (parentRect.width === 0)
+          if (parentRect.width === 0 || !painted(parentStyle))
             continue;
           for (const child of parent.children) {
             const childStyle = getComputedStyle(child);
             const childRect = child.getBoundingClientRect();
-            if (childRect.width === 0)
+            const backdropAlpha = alpha(parentStyle.backgroundColor);
+            if (childRect.width === 0 || !painted(childStyle) || childStyle.boxShadow !== "none" && backdropAlpha > 0 && backdropAlpha < 255)
               continue;
             for (const corner of corners) {
               const parentRadius = px(parentStyle, corner.radius, parentRect);
@@ -6306,10 +6429,31 @@ var probes2 = [
               lines.push([control]);
           }
           for (const line of lines) {
-            if (line.length < 2)
+            const style = getComputedStyle(parent);
+            const framed = [style.borderTopWidth, style.borderRightWidth, style.borderBottomWidth, style.borderLeftWidth].filter((width) => parseFloat(width) > 0).length >= 3;
+            const field = line.filter((control) => control.matches('input:not([type="button"]):not([type="submit"]),select,textarea,[role="combobox"],[role="textbox"],[role="searchbox"]'));
+            const actions = line.filter((control) => control.matches('button,[role="button"]'));
+            const composite = framed && field.length === 1 && actions.length > 0 && line.length === field.length + actions.length && [...parent.children].every((part) => line.some((control) => part === control || part.contains(control)) || part.matches("svg,img") || !part.textContent?.trim());
+            const innerHeight2 = parent.getBoundingClientRect().height - parseFloat(style.borderTopWidth) - parseFloat(style.borderBottomWidth) - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+            const primary = framed && actions.find((control) => control.getBoundingClientRect().height >= innerHeight2 - 1 && !!control.textContent?.trim());
+            const iconAction = (control) => !control.textContent?.trim() && !!control.querySelector("svg,img");
+            const independent = line.filter((control) => {
+              if (composite && actions.includes(control))
+                return false;
+              if (primary && control !== primary && actions.includes(control) && iconAction(control))
+                return false;
+              const box = control.getBoundingClientRect();
+              return !line.some((other) => {
+                if (other === control)
+                  return false;
+                const outer = other.getBoundingClientRect();
+                return box.left >= outer.left && box.right <= outer.right && box.top >= outer.top && box.bottom <= outer.bottom && (box.width < outer.width || box.height < outer.height);
+              });
+            });
+            if (independent.length < 2)
               continue;
             rows++;
-            const heights = line.map((control) => control.getBoundingClientRect().height);
+            const heights = independent.map((control) => control.getBoundingClientRect().height);
             const spread = Math.max(...heights) - Math.min(...heights);
             if (spread > 1) {
               findings.push({
@@ -6454,6 +6598,11 @@ var probes2 = [
             return false;
           const fields = element.querySelectorAll(field);
           if (fields.length === 1) {
+            const fieldElement = fields[0];
+            const parts = [...element.children];
+            const fieldPart = parts.find((part) => part === fieldElement || part.contains(fieldElement));
+            if (fieldPart && parts.some((part) => part.matches('button,[role="button"]')) && parts.every((part) => part === fieldPart || part.matches('svg,img,button,[role="button"]') || !part.textContent?.trim() && !part.querySelector(field)))
+              return false;
             const inner = rect.height - parseFloat(style.borderTopWidth) - parseFloat(style.borderBottomWidth) - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
             if (fields[0].getBoundingClientRect().height >= inner - 2)
               return false;
@@ -6647,7 +6796,18 @@ var probes2 = [
           return element.checkVisibility({ visibilityProperty: true }) && rect.width > 0 && rect.height > 0 && position !== "absolute" && position !== "fixed";
         };
         const choiceSelector = "input[type='checkbox'], input[type='radio'], [role='checkbox'], [role='radio'], [role='option']";
-        const isRow = (element) => !element.matches("tr, td, th, label") && element.getBoundingClientRect().height <= 96 && !element.matches(choiceSelector) && !element.querySelector(choiceSelector) && ![...element.querySelectorAll("img, picture, video, canvas, svg")].some((media) => {
+        const namedContentGroup = (element) => {
+          if (element.matches('aside,[role="complementary"]') && element.getAttribute("aria-label")?.trim())
+            return true;
+          if (!element.matches('article,[role="group"],[role="article"]'))
+            return false;
+          const labels = (element.getAttribute("aria-labelledby") ?? "").trim().split(/\s+/).filter(Boolean);
+          return labels.length >= 2 && labels.every((id) => {
+            const part = document.getElementById(id);
+            return !!part && element.contains(part) && !!part.textContent?.trim();
+          });
+        };
+        const isRow = (element) => !element.matches("tr, td, th, label") && !namedContentGroup(element) && element.getBoundingClientRect().height <= 96 && !element.matches(choiceSelector) && !element.querySelector(choiceSelector) && ![...element.querySelectorAll("img, picture, video, canvas, svg")].some((media) => {
           const rect = media.getBoundingClientRect();
           return rect.width > 48 || rect.height > 48;
         });
@@ -6836,8 +6996,16 @@ var bounded = (work, milliseconds = 3000) => {
   return Promise.race([work, limit]).finally(() => clearTimeout(timer));
 };
 var newLines = (before, after) => {
-  const seen = new Set(before);
-  return after.filter((line) => !seen.has(line));
+  const remaining = new Map;
+  for (const line of before)
+    remaining.set(line, (remaining.get(line) ?? 0) + 1);
+  return after.filter((line) => {
+    const count = remaining.get(line) ?? 0;
+    if (!count)
+      return true;
+    remaining.set(line, count - 1);
+    return false;
+  });
 };
 var failureWords = /\b(fail(ed|ure)?|error|couldn.?t|could not|can.?t|unable|went wrong|not saved|try again|offline)\b/i;
 var searchSelector = 'input[type="search" i], [role="searchbox"], [role="combobox"], input[role="combobox"], input[name="q" i], input[name*="search" i], input[placeholder*="search" i], input[aria-label*="search" i]';
@@ -7893,11 +8061,11 @@ var staleListProbe = {
     reason: "The specimen is a still picture of a list plus a toast with no edit control or request to drive, so the edit-then-read sequence cannot run."
   },
   async run({ page, scope }) {
-    const editor = scope.getByRole("button", { name: /^\W*(rename|edit)\b/i }).first();
+    const editor = scope.locator("li, tr, [role=listitem], [role=row], [role=treeitem]").getByRole("button", { name: /^\W*(rename|edit)\b/i }).first();
     if (await editor.count() === 0) {
       return {
         status: "not-applicable",
-        reason: "No Rename or Edit control in scope."
+        reason: "No Rename or Edit control in a list row."
       };
     }
     const bodyLines = () => page.evaluate(() => document.body.innerText.split(`
@@ -8074,11 +8242,20 @@ async function measureTextOverImage(page, scope) {
     const hasMediaBehind = (element, rect) => {
       let image = false;
       let gradient = false;
+      let inheritedTextPaint = false;
+      const ownStyle = getComputedStyle(element);
+      const ownTextPaint = ownStyle.backgroundClip === "text" || ownStyle.getPropertyValue("-webkit-background-clip") === "text";
       for (let ancestor = element;ancestor; ancestor = ancestor.parentElement) {
         const style = getComputedStyle(ancestor);
         if (["absolute", "fixed"].includes(style.position) && style.clip === "rect(0px, 0px, 0px, 0px)" || /^inset\((?:50|100)%\)$/.test(style.clipPath))
           return 0;
         const value = style.backgroundImage;
+        const textPaint = style.backgroundClip === "text" || style.getPropertyValue("-webkit-background-clip") === "text";
+        if (textPaint) {
+          if (ancestor !== element)
+            inheritedTextPaint = true;
+          continue;
+        }
         if (value === "none")
           continue;
         if (value.includes("url("))
@@ -8093,7 +8270,7 @@ async function measureTextOverImage(page, scope) {
         if (hit)
           image = true;
       }
-      return image ? 2 : gradient ? 1 : 0;
+      return image ? 2 : gradient || ownTextPaint || inheritedTextPaint ? 1 : 0;
     };
     const found = [];
     for (const element of root.querySelectorAll("*")) {
@@ -8113,9 +8290,30 @@ async function measureTextOverImage(page, scope) {
       element.setAttribute("data-loupe-text", String(index));
       const style = getComputedStyle(element);
       const own = [...element.childNodes].find((child) => child.nodeType === Node.TEXT_NODE && (child.textContent ?? "").trim() !== "");
+      let paint = style.backgroundImage;
+      let fallback = style.backgroundColor;
+      let depth = 0;
+      let gradientText = style.backgroundClip === "text" || style.getPropertyValue("-webkit-background-clip") === "text";
+      if (!gradientText) {
+        for (let owner = element.parentElement;owner; owner = owner.parentElement) {
+          depth++;
+          const ownerStyle = getComputedStyle(owner);
+          const textPaint = ownerStyle.backgroundClip === "text" || ownerStyle.getPropertyValue("-webkit-background-clip") === "text";
+          if (textPaint) {
+            paint = ownerStyle.backgroundImage;
+            fallback = ownerStyle.backgroundColor;
+            gradientText = true;
+            break;
+          }
+        }
+      }
       return {
         index,
-        color: style.color,
+        color: style.getPropertyValue("-webkit-text-fill-color") || style.color,
+        paint,
+        fallback,
+        depth,
+        gradientText,
         size: parseFloat(style.fontSize),
         weight: parseInt(style.fontWeight, 10) || 400,
         label: (own?.textContent ?? "").trim().slice(0, 30)
@@ -8125,13 +8323,22 @@ async function measureTextOverImage(page, scope) {
   if (candidates.length === 0)
     return { findings: [], seen: 0 };
   const findings = [];
-  await scope.evaluate((root) => {
+  let unmeasured = false;
+  let measuredCount = 0;
+  await scope.evaluate((root, candidates) => {
     const saved = [];
-    const properties = ["color", "-webkit-text-fill-color", "text-shadow"];
-    for (const element of [
-      root,
-      ...root.querySelectorAll("*")
-    ]) {
+    const properties = ["color", "-webkit-text-fill-color", "text-shadow", "background-image", "background-color"];
+    const elements = new Set([root, ...root.querySelectorAll("*")]);
+    for (const { gradientText, index, depth } of candidates) {
+      if (!gradientText)
+        continue;
+      let owner = root.querySelector(`[data-loupe-text="${index}"]`);
+      for (let i = 0;owner && i < depth; i++)
+        owner = owner.parentElement;
+      if (owner)
+        elements.add(owner);
+    }
+    for (const element of elements) {
       if (!element.style)
         continue;
       saved.push([
@@ -8141,6 +8348,12 @@ async function measureTextOverImage(page, scope) {
           element.style.getPropertyPriority(property)
         ])
       ]);
+      if (getComputedStyle(element).backgroundClip === "text") {
+        element.style.setProperty("background-image", "none", "important");
+        element.style.setProperty("background-color", "transparent", "important");
+      }
+      if (!root.contains(element))
+        continue;
       element.style.setProperty("color", "transparent", "important");
       element.style.setProperty("-webkit-text-fill-color", "transparent", "important");
       element.style.setProperty("text-shadow", "none", "important");
@@ -8151,10 +8364,10 @@ async function measureTextOverImage(page, scope) {
         animation.finish();
       } catch {}
     }
-  });
+  }, candidates);
   try {
     for (const candidate of candidates) {
-      const box = await scope.evaluate((root, index) => {
+      const geometry = await scope.evaluate((root, index) => {
         const element = root.querySelector(`[data-loupe-text="${index}"]`);
         if (!element)
           return null;
@@ -8163,8 +8376,32 @@ async function measureTextOverImage(page, scope) {
           inline: "center",
           behavior: "instant"
         });
+        const visible = { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
+        for (let box = element;box; box = box.parentElement) {
+          const style = getComputedStyle(box);
+          if (style.display === "contents" || style.display === "inline")
+            continue;
+          const paint = /\b(paint|content|strict)\b/.test(style.contain);
+          const clipsX = paint || style.overflowX !== "visible";
+          const clipsY = paint || style.overflowY !== "visible";
+          if (!clipsX && !clipsY)
+            continue;
+          const rect = box.getBoundingClientRect();
+          if (clipsX) {
+            const scale = box.offsetWidth ? rect.width / box.offsetWidth : 1;
+            const left = rect.left + box.clientLeft * scale;
+            visible.left = Math.max(visible.left, left);
+            visible.right = Math.min(visible.right, left + box.clientWidth * scale);
+          }
+          if (clipsY) {
+            const scale = box.offsetHeight ? rect.height / box.offsetHeight : 1;
+            const top = rect.top + box.clientTop * scale;
+            visible.top = Math.max(visible.top, top);
+            visible.bottom = Math.min(visible.bottom, top + box.clientHeight * scale);
+          }
+        }
         const range = document.createRange();
-        let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+        const fragments = [];
         for (const child of element.childNodes) {
           if (child.nodeType !== Node.TEXT_NODE || !(child.textContent ?? "").trim())
             continue;
@@ -8172,70 +8409,147 @@ async function measureTextOverImage(page, scope) {
           for (const rect of range.getClientRects()) {
             if (rect.width === 0 || rect.height === 0)
               continue;
-            left = Math.min(left, rect.left);
-            top = Math.min(top, rect.top);
-            right = Math.max(right, rect.right);
-            bottom = Math.max(bottom, rect.bottom);
+            const x = Math.ceil(Math.max(visible.left, rect.left));
+            const y = Math.ceil(Math.max(visible.top, rect.top));
+            const fragmentRight = Math.floor(Math.min(visible.right, rect.right));
+            const fragmentBottom = Math.floor(Math.min(visible.bottom, rect.bottom));
+            if (fragmentRight - x >= 1 && fragmentBottom - y >= 1) {
+              fragments.push({
+                x,
+                y,
+                width: fragmentRight - x,
+                height: fragmentBottom - y
+              });
+            }
           }
         }
-        return Number.isFinite(left) ? {
-          x: Math.max(0, left),
-          y: Math.max(0, top),
-          width: Math.min(right, innerWidth) - Math.max(0, left),
-          height: Math.min(bottom, innerHeight) - Math.max(0, top)
-        } : null;
+        if (!fragments.length)
+          return null;
+        const x = Math.min(...fragments.map((r) => r.x));
+        const y = Math.min(...fragments.map((r) => r.y));
+        const width = Math.max(...fragments.map((r) => r.x + r.width)) - x;
+        const height = Math.max(...fragments.map((r) => r.y + r.height)) - y;
+        return { box: { x, y, width, height }, fragments };
       }, candidate.index);
-      if (!box || box.width < 1 || box.height < 1)
+      if (!geometry)
         continue;
-      const png = await page.screenshot({ clip: box });
-      const measured = await page.evaluate(async ({ base64, color }) => {
-        const bytes = Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
-        const image = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
-        const canvas = document.createElement("canvas");
-        canvas.width = image.width;
-        canvas.height = image.height;
-        const context = canvas.getContext("2d", {
-          willReadFrequently: true
+      const clips = candidate.gradientText ? geometry.fragments : [geometry.box];
+      const baseline = [];
+      for (const clip of clips) {
+        baseline.push({
+          base64: (await page.screenshot({ clip })).toString("base64")
         });
-        if (!context)
-          return null;
-        context.drawImage(image, 0, 0);
-        image.close();
-        const toLinear = (value) => {
-          const channel = value / 255;
-          return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
-        };
-        const luminance = (r, g, b) => 0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
-        const swatch = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
-        if (!swatch)
-          return null;
-        swatch.fillStyle = color;
-        swatch.fillRect(0, 0, 1, 1);
-        const [tr = 0, tg = 0, tb = 0, ta = 255] = swatch.getImageData(0, 0, 1, 1).data;
-        const data = context.getImageData(0, 0, canvas.width, canvas.height).data;
-        let lightest = { value: -1, r: 0, g: 0, b: 0 };
-        let darkest = { value: 2, r: 0, g: 0, b: 0 };
-        for (let offset = 0;offset < data.length; offset += 4) {
-          const r = data[offset] ?? 0;
-          const g = data[offset + 1] ?? 0;
-          const b = data[offset + 2] ?? 0;
-          const value = luminance(r, g, b);
-          if (value > lightest.value)
-            lightest = { value, r, g, b };
-          if (value < darkest.value)
-            darkest = { value, r, g, b };
+      }
+      if (candidate.gradientText) {
+        const element = scope.locator(`[data-loupe-text="${candidate.index}"]`);
+        const saved = await element.evaluate((text, { paint, fallback, depth, color }) => {
+          let owner = text;
+          for (let i = 0;owner && i < depth; i++)
+            owner = owner.parentElement;
+          if (!owner)
+            return null;
+          const previous = { owner: owner.style.cssText, text: text.style.cssText };
+          owner.style.setProperty("transition", "none", "important");
+          owner.style.setProperty("background-clip", "border-box", "important");
+          owner.style.setProperty("background-color", fallback, "important");
+          owner.style.setProperty("background-image", paint, "important");
+          text.style.setProperty("transition", "none", "important");
+          text.style.setProperty("box-shadow", `inset 0 0 0 100vmax ${color}`, "important");
+          return previous;
+        }, candidate);
+        try {
+          if (saved === null) {
+            unmeasured = true;
+            continue;
+          }
+          for (let index = 0;index < baseline.length; index++) {
+            baseline[index].ink = (await page.screenshot({ clip: clips[index] })).toString("base64");
+          }
+        } finally {
+          if (saved !== null)
+            await element.evaluate((text, { previous, depth }) => {
+              let owner = text;
+              for (let i = 0;owner && i < depth; i++)
+                owner = owner.parentElement;
+              text.style.cssText = previous.text;
+              if (owner)
+                owner.style.cssText = previous.owner;
+            }, { previous: saved, depth: candidate.depth });
         }
-        const alpha = ta / 255;
-        const contrastOver = (pixel) => {
-          const blended = luminance(tr * alpha + pixel.r * (1 - alpha), tg * alpha + pixel.g * (1 - alpha), tb * alpha + pixel.b * (1 - alpha));
-          return (Math.max(blended, pixel.value) + 0.05) / (Math.min(blended, pixel.value) + 0.05);
-        };
-        return {
-          worst: Math.min(contrastOver(lightest), contrastOver(darkest))
-        };
-      }, { base64: png.toString("base64"), color: candidate.color });
-      if (!measured)
+      }
+      const measured = await page.evaluate(async ({ samples, color }) => {
+        let worstOverall = Infinity;
+        for (const { base64, ink } of samples) {
+          const bytes = Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
+          const image = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+          const canvas = document.createElement("canvas");
+          canvas.width = image.width;
+          canvas.height = image.height;
+          const context = canvas.getContext("2d", {
+            willReadFrequently: true
+          });
+          if (!context)
+            return null;
+          context.drawImage(image, 0, 0);
+          image.close();
+          const toLinear = (value) => {
+            const channel = value / 255;
+            return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+          };
+          const luminance = (r, g, b) => 0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
+          const swatch = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+          if (!swatch)
+            return null;
+          const data = context.getImageData(0, 0, canvas.width, canvas.height).data;
+          if (ink) {
+            const pixels = Uint8Array.from(atob(ink), (c) => c.charCodeAt(0));
+            const foreground = await createImageBitmap(new Blob([pixels], { type: "image/png" }));
+            context.drawImage(foreground, 0, 0);
+            foreground.close();
+            const painted = context.getImageData(0, 0, canvas.width, canvas.height).data;
+            let worst = Infinity;
+            for (let offset = 0;offset < data.length; offset += 4) {
+              const a = luminance(data[offset], data[offset + 1], data[offset + 2]);
+              const b = luminance(painted[offset], painted[offset + 1], painted[offset + 2]);
+              worst = Math.min(worst, (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05));
+            }
+            worstOverall = Math.min(worstOverall, worst);
+            continue;
+          }
+          let lightest = { value: -1, r: 0, g: 0, b: 0 };
+          let darkest = { value: 2, r: 0, g: 0, b: 0 };
+          for (let offset = 0;offset < data.length; offset += 4) {
+            const r = data[offset] ?? 0;
+            const g = data[offset + 1] ?? 0;
+            const b = data[offset + 2] ?? 0;
+            const value = luminance(r, g, b);
+            if (value > lightest.value)
+              lightest = { value, r, g, b };
+            if (value < darkest.value)
+              darkest = { value, r, g, b };
+          }
+          const contrastOver = (paintColor, pixel) => {
+            swatch.clearRect(0, 0, 1, 1);
+            swatch.fillStyle = paintColor;
+            swatch.fillRect(0, 0, 1, 1);
+            const [tr = 0, tg = 0, tb = 0, ta = 255] = swatch.getImageData(0, 0, 1, 1).data;
+            const alpha = ta / 255;
+            const blended = luminance(tr * alpha + pixel.r * (1 - alpha), tg * alpha + pixel.g * (1 - alpha), tb * alpha + pixel.b * (1 - alpha));
+            return (Math.max(blended, pixel.value) + 0.05) / (Math.min(blended, pixel.value) + 0.05);
+          };
+          const worst = Math.min(contrastOver(color, lightest), contrastOver(color, darkest));
+          worstOverall = Math.min(worstOverall, worst);
+        }
+        return Number.isFinite(worstOverall) ? { worst: worstOverall } : null;
+      }, {
+        samples: baseline,
+        color: candidate.color
+      });
+      if (!measured) {
+        unmeasured = true;
         continue;
+      }
+      measuredCount++;
       const large = candidate.size >= 24 || candidate.size >= 18.66 && candidate.weight >= 700;
       const limit = large ? 3 : 4.5;
       if (measured.worst < limit) {
@@ -8248,7 +8562,7 @@ async function measureTextOverImage(page, scope) {
   } finally {
     await scope.evaluate((root) => {
       const holder = window;
-      const properties = ["color", "-webkit-text-fill-color", "text-shadow"];
+      const properties = ["color", "-webkit-text-fill-color", "text-shadow", "background-image", "background-color"];
       for (const [element, values] of holder.__loupeSaved ?? []) {
         properties.forEach((property, index) => {
           const value = values[index * 2] ?? "";
@@ -8262,7 +8576,7 @@ async function measureTextOverImage(page, scope) {
       root.querySelectorAll("[data-loupe-text]").forEach((element) => element.removeAttribute("data-loupe-text"));
     });
   }
-  return { findings, seen: candidates.length };
+  return { findings, seen: measuredCount, unmeasured };
 }
 var probes4 = [
   {
@@ -8504,6 +8818,7 @@ var probes4 = [
       const widths = mode === "page" ? [375, 768, 1280] : [null];
       const findings = [];
       let seen = 0;
+      let unmeasured = false;
       try {
         for (const width of widths) {
           if (width !== null) {
@@ -8512,6 +8827,8 @@ var probes4 = [
           }
           const pass = await measureTextOverImage(page, scope);
           seen += pass.seen;
+          if (pass.unmeasured)
+            unmeasured = true;
           for (const finding of pass.findings) {
             findings.push(width === null ? finding : {
               ...finding,
@@ -8528,6 +8845,8 @@ var probes4 = [
         }
         await restoreScroll();
       }
+      if (unmeasured && !findings.length)
+        return { status: "not-verified", reason: "Could not resolve the text paint against its background." };
       return verdict3(findings, seen, "text over a background image, img or video");
     }
   },
@@ -8545,8 +8864,12 @@ var probes4 = [
           swatch.fillStyle = "#000";
           swatch.fillStyle = css;
           swatch.fillRect(0, 0, 1, 1);
-          const [r, g, b, a] = swatch.getImageData(0, 0, 1, 1).data;
-          return a === 0 ? null : `rgb(${r},${g},${b})`;
+          if (!swatch.getImageData(0, 0, 1, 1).data[3])
+            return null;
+          swatch.fillStyle = `rgb(from ${css} r g b / 1)`;
+          swatch.fillRect(0, 0, 1, 1);
+          const [r, g, b] = swatch.getImageData(0, 0, 1, 1).data;
+          return `rgb(${r},${g},${b})`;
         };
         const colors = new Map;
         let seen = 0;
@@ -8554,6 +8877,11 @@ var probes4 = [
           if (!button.checkVisibility())
             continue;
           if (button.disabled || button.getAttribute("aria-disabled") === "true")
+            continue;
+          const rectangle = button.getBoundingClientRect();
+          const label = (button.textContent ?? "").trim();
+          const semanticState = button.hasAttribute("aria-pressed") || button.hasAttribute("aria-selected") || button.hasAttribute("aria-checked") || button.hasAttribute("aria-current") || ["tab", "radio", "checkbox", "switch"].includes(button.getAttribute("role") ?? "");
+          if (semanticState || !label && rectangle.width > 1 && rectangle.height > 1 && rectangle.width <= 48 && rectangle.height <= 48 && Math.abs(rectangle.width - rectangle.height) <= 2 && !button.querySelector("svg, img") && (button.hasAttribute("aria-label") || button.hasAttribute("title")))
             continue;
           seen++;
           const background = getComputedStyle(button).backgroundColor;
@@ -8588,9 +8916,23 @@ var probes4 = [
     calibration: { representable: true },
     async run({ page, scope, mode }) {
       if (mode === "page")
-        await page.emulateMedia({ colorScheme: "dark" });
+        await page.emulateMedia({ colorScheme: "light" });
+      const light = await scope.evaluateHandle((root) => {
+        const colors = new WeakMap;
+        for (const transition of document.getAnimations()) {
+          if (transition instanceof CSSTransition)
+            transition.finish();
+        }
+        for (const node of root.querySelectorAll("*")) {
+          const style = getComputedStyle(node);
+          colors.set(node, { background: style.backgroundColor, foreground: style.color });
+        }
+        return colors;
+      });
       try {
-        const out = await scope.evaluate((root) => {
+        if (mode === "page")
+          await page.emulateMedia({ colorScheme: "dark" });
+        const out = await scope.evaluate((root, before) => {
           const swatch = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
           const toLinear = (value) => {
             const channel = value / 255;
@@ -8620,21 +8962,23 @@ var probes4 = [
           const findings = [];
           let seen = 0;
           let indicators = 0;
-          for (const animation of document.getAnimations()) {
-            try {
-              animation.finish();
-            } catch {}
+          getComputedStyle(document.body).backgroundColor;
+          for (const transition of document.getAnimations()) {
+            if (transition instanceof CSSTransition)
+              transition.finish();
           }
           for (const element of root.querySelectorAll("*")) {
             if (element.matches("img, video, canvas, svg, picture") || element.closest("svg"))
               continue;
-            if (!element.checkVisibility({ checkOpacity: true, visibilityProperty: true }))
+            if (!element.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
               continue;
             const style = getComputedStyle(element);
             const bounds = element.getBoundingClientRect();
             if (!bounds.width || !bounds.height)
               continue;
             if (/^inset\(50%\)$/.test(style.clipPath))
+              continue;
+            if (element.closest("[role=progressbar], [role=meter]"))
               continue;
             const own = parse(style.backgroundColor);
             if (!own || own.alpha < 0.99)
@@ -8644,6 +8988,22 @@ var probes4 = [
               continue;
             const surround = opaqueSurface(element.parentElement);
             if (surround !== null && surround < 0.18) {
+              const lightPaint = before.get(element);
+              const previous = parse(lightPaint?.background ?? "transparent");
+              const previousText = parse(lightPaint?.foreground ?? "transparent");
+              const foreground = parse(getComputedStyle(element).color);
+              if (previous && previous.alpha >= 0.99 && previous.luminance < 0.18 && previousText && previousText.alpha >= 0.99 && previousText.luminance >= 0.5 && foreground && foreground.alpha >= 0.99 && foreground.luminance < 0.18)
+                continue;
+              const artwork = element.matches('[role="img"]') && (element.getAttribute("aria-label")?.trim() || element.getAttribute("aria-labelledby")?.trim()) && !element.textContent?.trim() && element.tabIndex < 0 && !element.querySelector("button, a[href], input, textarea, select, [role=button], [tabindex], [contenteditable]");
+              if (artwork) {
+                indicators++;
+                continue;
+              }
+              const labeledMark = element.matches('[aria-label], [aria-labelledby], [role="presentation"], [aria-current], [aria-checked], [aria-selected], [aria-pressed]');
+              if (labeledMark && !element.textContent?.trim() && bounds.width <= 24 && bounds.height <= 24 && !element.matches("input, select, textarea, a[href], [contenteditable]")) {
+                indicators++;
+                continue;
+              }
               const box = bounds;
               const layoutWidth = element instanceof HTMLElement ? element.offsetWidth : box.width;
               const link = element.closest("a[href]");
@@ -8661,6 +9021,10 @@ var probes4 = [
                 return false;
               })();
               const chart = element.parentElement;
+              if (chart?.matches('[role="img"]') && (chart.getAttribute("aria-label")?.trim() || chart.getAttribute("aria-labelledby")?.trim()) && chart.childElementCount === 1 && !chart.textContent?.trim() && getComputedStyle(chart).backgroundColor === "rgba(0, 0, 0, 0)" && element.matches(":empty:not(button, input, select, textarea, a, [tabindex], [role], [onclick], [contenteditable])")) {
+                indicators++;
+                continue;
+              }
               if (chart?.matches('span[role="img"][aria-label]') && chart.getAttribute("aria-label")?.trim() && element.matches("span:empty:not([tabindex], [role], [contenteditable], [onclick])")) {
                 const track = chart.getBoundingClientRect();
                 if (track.height > 0 && chart instanceof HTMLElement && chart.offsetHeight <= parseFloat(style.fontSize) && track.width > track.height && box.width > 0 && box.left >= track.left && box.right <= track.right && box.top === track.top && box.bottom === track.bottom) {
@@ -8668,7 +9032,7 @@ var probes4 = [
                   continue;
                 }
               }
-              if (element.matches('span[aria-hidden="true"]:empty') && linkText && !element.matches('[role="button"], [tabindex]') && (element.parentElement?.matches('[role="img"][aria-label]') || !element.closest('button, input, select, textarea, [role="button"], [tabindex]:not([role="tabpanel"])')) && box.width > 0 && box.width === box.height && layoutWidth <= parseFloat(style.fontSize) && [style.borderTopLeftRadius, style.borderTopRightRadius, style.borderBottomLeftRadius, style.borderBottomRightRadius].every((radius) => radius.endsWith("%") ? parseFloat(radius) >= 50 : parseFloat(radius) >= layoutWidth / 2)) {
+              if (element.matches('span[aria-hidden="true"]:empty') && linkText && !element.matches('[role="button"], [tabindex]') && (element.parentElement?.matches('[role="img"][aria-label], [role="status"][aria-label], [role="status"][aria-labelledby]') || !element.closest('button, input, select, textarea, [role="button"], [tabindex]:not([role="tabpanel"])')) && box.width > 0 && box.width === box.height && layoutWidth <= parseFloat(style.fontSize) && [style.borderTopLeftRadius, style.borderTopRightRadius, style.borderBottomLeftRadius, style.borderBottomRightRadius].every((radius) => radius.endsWith("%") ? parseFloat(radius) >= 50 : parseFloat(radius) >= layoutWidth / 2)) {
                 indicators++;
                 continue;
               }
@@ -8679,11 +9043,12 @@ var probes4 = [
             }
           }
           return { findings, seen, indicators };
-        });
+        }, light);
         if (!out.findings.length && out.indicators)
           return { status: "pass", note: "Measured bright status dots or chart marks on dark surfaces (" + out.indicators + ")." };
         return verdict3(out.findings, out.seen, "element with an opaque background");
       } finally {
+        await light.dispose();
         if (mode === "page")
           await page.emulateMedia({ colorScheme: null });
       }
@@ -8870,7 +9235,7 @@ var probes4 = [
         const name = (element) => `${element.tagName.toLowerCase()}${element.id ? `#${element.id}` : ""}${element.getAttribute("role") ? `[role=${element.getAttribute("role")}]` : ""}`;
         const shown = (element) => {
           const rect = element.getBoundingClientRect();
-          return element.checkVisibility({ visibilityProperty: true }) && rect.width > 1 && rect.height > 1;
+          return element.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && rect.width > 1 && rect.height > 1;
         };
         const off = (element) => element.matches(":disabled") || element.getAttribute("aria-disabled") === "true";
         const shadowColors = (value) => {
@@ -8926,15 +9291,24 @@ var probes4 = [
           let box = field;
           let ratios = edges(box, backdrop(box.parentElement));
           const fieldRect = field.getBoundingClientRect();
-          for (let depth = 0;Math.max(0, ...ratios) < 3 && depth < 3; depth++) {
+          const nestedEditor = field.matches('[role="textbox"]');
+          for (let depth = 0;Math.max(0, ...ratios) < 3 && depth < (nestedEditor ? 6 : 3); depth++) {
             const wrapper = box.parentElement;
             if (!wrapper || wrapper === root)
               break;
             const rect = wrapper.getBoundingClientRect();
-            if (wrapper.querySelectorAll(fieldSelector).length !== 1 || rect.height > fieldRect.height + 24 || rect.width > fieldRect.width * 2)
+            if (wrapper.querySelectorAll(fieldSelector).length !== 1 || !nestedEditor && rect.height > fieldRect.height + 24 || !nestedEditor && rect.width > fieldRect.width * 2 || nestedEditor && (rect.width > innerWidth || rect.height > innerHeight))
               break;
             box = wrapper;
             ratios = [...ratios, ...edges(box, backdrop(box.parentElement))];
+          }
+          if (field.matches('[role="checkbox"], [role="switch"]') || field.matches('[role="radio"]') && !field.closest('[role="radiogroup"]')) {
+            const indicators = [...field.querySelectorAll('[aria-hidden="true"], [aria-hidden="true"] > *, [aria-checked]')].filter((indicator) => {
+              const rect = indicator.getBoundingClientRect();
+              return shown(indicator) && rect.left >= fieldRect.left && rect.right <= fieldRect.right && rect.top >= fieldRect.top && rect.bottom <= fieldRect.bottom && !indicator.textContent?.trim() && rect.width < fieldRect.width && rect.height < fieldRect.height && (rect.width > 1 || rect.height > 1);
+            });
+            for (const indicator of indicators)
+              ratios = [...ratios, ...edges(indicator, backdrop(indicator.parentElement))];
           }
           if (field.matches('input[type="number"][id]') && getComputedStyle(field).pointerEvents === "none") {
             const slider = root.querySelector(`[role="slider"][aria-controls~="${CSS.escape(field.id)}"]`);
@@ -8952,10 +9326,10 @@ var probes4 = [
             }
           }
           const group = field.parentElement;
-          if (field.matches('button[role="radio"][aria-checked]') && group?.matches('[role="radiogroup"]')) {
+          if (field.matches('[role="radio"][aria-checked]') && group?.matches('[role="radiogroup"]')) {
             const options = [...group.children].filter((item) => item.getClientRects().length);
             const rings = options.map((option) => {
-              if (!option.matches('button[role="radio"][aria-checked]') || !option.textContent?.trim())
+              if (!option.matches('[role="radio"][aria-checked]') || !option.textContent?.trim())
                 return;
               const row = option.getBoundingClientRect();
               return [...option.querySelectorAll(':scope > [aria-hidden="true"], :scope > [aria-hidden="true"] > *')].find((part) => {
@@ -8970,12 +9344,12 @@ var probes4 = [
             if (ring && options.length > 1 && on >= 0 && rings[on] && options.filter((item) => item.getAttribute("aria-checked") === "true").length === 1 && rings.every((part, index) => part && Math.abs(part.getBoundingClientRect().left - ring.getBoundingClientRect().left) <= 1 && Math.abs(part.getBoundingClientRect().width - ring.getBoundingClientRect().width) <= 1 && (index === on || contrast(backdrop(part), backdrop(rings[on])) >= 3)))
               ratios.push(...edges(ring, backdrop(ring.parentElement)));
           }
-          if (field.matches('button[role="radio"][aria-checked="false"]') && group?.matches('[role="radiogroup"]')) {
+          if (field.matches('[role="radio"][aria-checked="false"]') && group?.matches('[role="radiogroup"]')) {
             const options = [...group.children].filter((item) => item.getClientRects().length);
             const selected = options.filter((item) => item.matches('[aria-checked="true"]'));
             const bounds = group.getBoundingClientRect();
             const rectangles = options.map((item) => item.getBoundingClientRect()).sort((a, b) => a.left - b.left);
-            const tight = options.length > 1 && options.every((item) => item.matches('button[role="radio"]') && item.textContent?.trim()) && rectangles.every((r, index) => Math.abs(r.top - bounds.top) <= 2 && Math.abs(r.bottom - bounds.bottom) <= 2 && Math.abs(r.left - (rectangles[index - 1]?.right ?? bounds.left)) <= 2) && Math.abs(bounds.right - rectangles.at(-1).right) <= 2;
+            const tight = options.length > 1 && options.every((item) => item.matches('[role="radio"]') && item.textContent?.trim()) && rectangles.every((r, index) => Math.abs(r.top - bounds.top) <= 2 && Math.abs(r.bottom - bounds.bottom) <= 2 && Math.abs(r.left - (rectangles[index - 1]?.right ?? bounds.left)) <= 2) && Math.abs(bounds.right - rectangles.at(-1).right) <= 2;
             if (tight && selected.length === 1 && Math.max(0, ...edges(selected[0], backdrop(group))) >= 3)
               ratios.push(...edges(group, backdrop(group.parentElement)));
           }
@@ -9060,6 +9434,13 @@ var probes5 = [
           const target = element;
           if (!target.checkVisibility() || target.matches("a[href], button, input, select, textarea"))
             return null;
+          if (!target.getAttribute("role") && !target.hasAttribute("tabindex")) {
+            const directText = [...target.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && !!node.textContent?.trim());
+            const keyboardTargets = [...target.querySelectorAll('a[href],button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[role][tabindex]:not([tabindex^="-"])')].filter((candidate) => candidate.checkVisibility({ visibilityProperty: true }) && candidate.tabIndex >= 0 && !candidate.closest('[inert],[aria-disabled="true"],[aria-hidden="true"]'));
+            const allTargets = target.querySelectorAll("a[href],button,input,select,textarea,[role],[tabindex]");
+            if (keyboardTargets.length === 1 && allTargets.length === 1 && !directText)
+              return null;
+          }
           if (target.getAttribute("aria-disabled") === "true")
             return null;
           const declaredControl = target.matches('[role="button"], [role="link"], [role="tab"], [onclick]');
@@ -9096,10 +9477,11 @@ var probes5 = [
           continue;
         tested += 1;
         const label = await control.evaluate((element) => `${element.tagName.toLowerCase()}${element.getAttribute("role") ? `[role=${element.getAttribute("role")}]` : ""} "${(element.textContent ?? "").trim().slice(0, 30)}"`);
-        const dragCursor = rest.slider && /^(?:ns-resize|ew-resize|grab|grabbing)$/.test(rest.cursor);
+        const keyboardSlider = rest.slider && await control.evaluate((element) => element.tabIndex >= 0);
+        const dragCursor = keyboardSlider && /^(?:ns-resize|ew-resize|grab|grabbing)$/.test(rest.cursor);
         if (rest.cursor !== "pointer" && !dragCursor)
           findings.push({
-            message: `computed cursor "${rest.cursor}" is not "pointer"`,
+            message: `computed cursor "${rest.cursor}" is not "pointer"${keyboardSlider ? " or a slider drag cursor" : ""}`,
             element: label
           });
         try {
@@ -12185,6 +12567,21 @@ var probes8 = [
       try {
         await scope.evaluate((root) => {
           document.activeElement?.blur();
+          const shapes = new WeakSet;
+          const collect = (container) => {
+            for (const shape of container.querySelectorAll("svg circle,svg ellipse,svg rect,svg path")) {
+              const paint = getComputedStyle(shape);
+              if (shape.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && paint.stroke !== "none" && parseFloat(paint.strokeWidth) >= 2 && parseFloat(paint.strokeOpacity) > 0)
+                shapes.add(shape);
+            }
+            for (const frame of container.querySelectorAll("iframe")) {
+              const nested = frame.contentDocument?.documentElement;
+              if (nested)
+                collect(nested);
+            }
+          };
+          collect(root);
+          window.__loupeRestingShapes = shapes;
           const selection = getSelection();
           selection?.setBaseAndExtent(root, 0, root, 0);
         });
@@ -12193,10 +12590,50 @@ var probes8 = [
         for (let press = 0;press < 80; press += 1) {
           await page.keyboard.press("Tab");
           const info = await scope.evaluate((root) => {
-            const active = document.activeElement;
-            if (!active || !root.contains(active) || active === root)
+            const outer = document.activeElement;
+            if (!outer || !root.contains(outer) || outer === root)
               return null;
-            const style = getComputedStyle(active);
+            let active = outer;
+            while (active.localName === "iframe") {
+              const child = active.contentDocument;
+              if (!child)
+                return { inaccessible: true };
+              if (!child.activeElement || child.activeElement === child.body)
+                break;
+              active = child.activeElement;
+            }
+            let style = getComputedStyle(active);
+            const fields = 'input,textarea,select,[contenteditable]:not([contenteditable="false"])';
+            if (style.outlineStyle === "none" && active.matches(fields)) {
+              const rect = active.getBoundingClientRect();
+              for (let frame = active.parentElement;frame; frame = frame.parentElement) {
+                const box = frame.getBoundingClientRect();
+                if (box.height > rect.height * 2 || box.width > rect.width * 2 || frame.querySelectorAll(fields).length !== 1)
+                  break;
+                const wrapper = getComputedStyle(frame);
+                if (wrapper.outlineStyle === "none" || !frame.matches(":focus-within"))
+                  continue;
+                style = wrapper;
+                break;
+              }
+            }
+            const svg = active.closest("svg");
+            const target = active.getBoundingClientRect();
+            const resting = window.__loupeRestingShapes;
+            const strokes = svg ? [...svg.querySelectorAll("circle,ellipse,rect,path")].flatMap((shape) => {
+              if (resting?.has(shape) || shape === active || !shape.closest('[aria-hidden="true"]') || !shape.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
+                return [];
+              const paint = getComputedStyle(shape);
+              if (paint.fill !== "none" || paint.stroke === "none" || parseFloat(paint.strokeWidth) < 2 || !parseFloat(paint.strokeOpacity))
+                return [];
+              const box = shape.getBoundingClientRect();
+              return box.width && box.height ? [box] : [];
+            }) : [];
+            const x = target.left + target.width / 2;
+            const y = target.top + target.height / 2;
+            const centered = (box) => Math.abs(box.left + box.width / 2 - x) <= 1 && Math.abs(box.top + box.height / 2 - y) <= 1;
+            const marker = strokes.some((box) => centered(box) && box.width < target.width && box.height < target.height);
+            const ring = strokes.some((box) => box.width >= target.width - 1 && box.height >= target.height - 1 && box.width <= target.width * 2 && box.height <= target.height * 2 && (centered(box) || marker && box.left < x && box.right > x && box.top < y && box.bottom > y));
             const path = `${active.tagName.toLowerCase()}${active.id ? `#${active.id}` : ""}:${Array.from(active.parentElement?.children ?? []).indexOf(active)}:${(active.textContent ?? "").trim().slice(0, 20)}`;
             const visited = window.__loupeFocusSeen ??= new WeakSet;
             const repeat = visited.has(active);
@@ -12204,6 +12641,7 @@ var probes8 = [
             return {
               repeat,
               path,
+              ring,
               outlineStyle: style.outlineStyle,
               outlineWidth: parseFloat(style.outlineWidth),
               boxShadow: style.boxShadow
@@ -12217,10 +12655,15 @@ var probes8 = [
               break;
             continue;
           }
+          if ("inaccessible" in info)
+            return findings.length ? done2(findings) : {
+              status: "not-verified",
+              reason: "The focused cross-origin frame does not expose its keyboard target."
+            };
           if (info.repeat)
             break;
           focused += 1;
-          if (info.outlineStyle !== "auto" && (info.outlineStyle === "none" || info.outlineWidth < 2)) {
+          if (!info.ring && info.outlineStyle !== "auto" && (info.outlineStyle === "none" || info.outlineWidth < 2)) {
             findings.push({
               message: `focused outline ${info.outlineStyle} ${info.outlineWidth}px (need a style other than none and width >= 2px); box-shadow "${info.boxShadow.slice(0, 40)}" does not count`,
               element: info.path
@@ -12235,6 +12678,7 @@ var probes8 = [
         return done2(findings);
       } finally {
         await page.evaluate(() => {
+          delete window.__loupeRestingShapes;
           delete window.__loupeFocusSeen;
         }).catch(() => {
           return;
@@ -12397,6 +12841,34 @@ var probes8 = [
           const main = document.querySelector('main, [role="main"]');
           const rect = main?.getBoundingClientRect();
           const text = root.innerText ?? "";
+          const rendered = [];
+          const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+          const range = document.createRange();
+          for (let node = walker.nextNode();node; node = walker.nextNode()) {
+            const value = node.textContent?.trim();
+            const parent = node.parentElement;
+            if (!value || !parent || getComputedStyle(parent).visibility !== "visible")
+              continue;
+            let box = parent;
+            while (box && getComputedStyle(box).display === "contents")
+              box = box.parentElement;
+            if (!box?.checkVisibility({ opacityProperty: true }))
+              continue;
+            let hidden = false;
+            for (let ancestor = box;ancestor; ancestor = ancestor.parentElement) {
+              const style = getComputedStyle(ancestor);
+              if (/^inset\((50|100)%\)$/.test(style.clipPath) || /^(hidden|clip)$/.test(style.overflowY) && !ancestor.clientHeight && style.display !== "inline" || /^(hidden|clip)$/.test(style.overflowX) && !ancestor.clientWidth && style.display !== "inline") {
+                hidden = true;
+                break;
+              }
+            }
+            if (hidden)
+              continue;
+            range.selectNodeContents(node);
+            if ([...range.getClientRects()].some((rect) => rect.width > 0 && rect.height > 0))
+              rendered.push(value);
+          }
+          const content = rendered.join(" ").replace(/\s+/g, " ");
           const fixedStage = !!main && !!rect && (!rect.width || !rect.height) && [...main.querySelectorAll("*")].some((stage) => {
             if (getComputedStyle(stage).position !== "fixed")
               return false;
@@ -12421,7 +12893,8 @@ var probes8 = [
             mainHeight: rect?.height ?? 0,
             fixedStage,
             text,
-            length: text.replace(/\s+/g, " ").trim().length
+            content,
+            length: content.length
           };
         });
       };
@@ -12437,7 +12910,7 @@ var probes8 = [
         const edited = window.__loupeEditedFields;
         const original = snapshot(root);
         const drafts = original.filter(({ field }) => edited?.has(field) || field.value !== field.defaultValue);
-        return (current) => {
+        return ({ current, restored }) => {
           if (!drafts.length)
             return 0;
           const candidates = snapshot(current);
@@ -12464,10 +12937,13 @@ var probes8 = [
               used.add(target);
             }
           }
-          return drafts.filter((source) => matches.get(source)?.value !== source.value).length;
+          return drafts.filter((source) => {
+            const target = matches.get(source);
+            return target ? target.value !== source.value : restored || edited?.has(source.field);
+          }).length;
         };
       });
-      const losses = () => scope.evaluate((root, check) => check(root), edits);
+      const losses = (restored = false) => scope.evaluate((current, { check, restored }) => check({ current, restored }), { check: edits, restored });
       try {
         await page.setViewportSize({ width: 375, height: 812 });
         const portrait = await measure();
@@ -12477,7 +12953,10 @@ var probes8 = [
         const landscapeLoss = await losses();
         await page.setViewportSize({ width: 375, height: 812 });
         await nextFrames(page);
-        const lost = Math.max(portraitLoss, landscapeLoss, await losses());
+        const returnedLoss = await losses();
+        await page.setViewportSize(original);
+        await nextFrames(page);
+        const lost = Math.max(portraitLoss, landscapeLoss, returnedLoss, await losses(true));
         const findings = [];
         if (lost)
           findings.push({ message: `${lost} edited field(s) lost their value or became unavailable on rotation` });
@@ -12494,12 +12973,22 @@ var probes8 = [
             element: "body"
           });
         if (portrait.length > 0) {
-          const drop = Math.abs(landscape.length - portrait.length) / portrait.length;
-          const normalized = (text) => text.replace(/\s+/g, " ").trim();
-          const addition = landscape.length > portrait.length && normalized(landscape.text).includes(normalized(portrait.text));
-          if (drop > 0.1 && !addition)
+          const words = (text) => text.trim().toLowerCase().split(/\s+/);
+          const remaining = new Map;
+          for (const word of words(landscape.content))
+            remaining.set(word, (remaining.get(word) ?? 0) + 1);
+          let missing = 0;
+          for (const word of words(portrait.content)) {
+            const count = remaining.get(word) ?? 0;
+            if (count)
+              remaining.set(word, count - 1);
+            else
+              missing += word.length + 1;
+          }
+          const loss = Math.min(missing, portrait.length) / portrait.length;
+          if (loss > 0.1)
             findings.push({
-              message: `landscape text length ${landscape.length} differs from portrait ${portrait.length} by ${(drop * 100).toFixed(0)}% (limit 10%)`,
+              message: `landscape does not retain ${(loss * 100).toFixed(0)}% of portrait text (limit 10%)`,
               element: "body"
             });
         }
@@ -12698,10 +13187,9 @@ var probes8 = [
             const hasOwnText = Array.from(element.childNodes).some((node) => node.nodeType === Node.TEXT_NODE && (node.textContent ?? "").trim());
             const clipsX = ["hidden", "clip"].includes(computed.overflowX);
             const clipsY = ["hidden", "clip"].includes(computed.overflowY);
-            const clips = clipsX || clipsY;
             const parentDisplay = element.parentElement ? getComputedStyle(element.parentElement).display : "block";
             const fixedHeight = hasOwnText && computed.overflowY === "visible" && (read.declaredFixed || !/flex|grid/.test(parentDisplay) && element.getBoundingClientRect().height <= read.height + 1);
-            if (!clips && !fixedHeight)
+            if (!clipsX && !clipsY && !fixedHeight)
               continue;
             const clamp = computed.getPropertyValue("-webkit-line-clamp");
             if (clamp && clamp !== "none")
@@ -14242,6 +14730,7 @@ var probeList = [
   {
     id: "UI-169",
     tier: "dom",
+    isolatedPage: {},
     calibration: { representable: true },
     async run({ scope }) {
       const outcome = await scope.evaluate((root, selector) => {
@@ -14267,13 +14756,13 @@ var probeList = [
         const findings = [];
         let rings = 0;
         for (const element of root.querySelectorAll(selector)) {
-          const box = element.getBoundingClientRect();
-          if (box.width === 0 || box.height === 0)
+          if (!element.getClientRects().length)
             continue;
           const restingShadow = getComputedStyle(element).boxShadow;
           element.focus({ preventScroll: true });
           if (document.activeElement !== element)
             continue;
+          const box = element.getBoundingClientRect();
           const style = getComputedStyle(element);
           const outlineStyle = style.outlineStyle;
           const outlineColor = style.outlineColor;
@@ -14742,9 +15231,9 @@ var probeList = [
       const readState = (trigger) => trigger.evaluate((element) => ({
         expanded: element.getAttribute("aria-expanded"),
         value: element.value || (element.textContent ?? "").trim(),
-        active: element.getAttribute("aria-activedescendant") || (document.activeElement && document.activeElement !== element ? (document.activeElement.textContent ?? "").trim() : ""),
+        active: element.getAttribute("aria-activedescendant") || document.activeElement?.getAttribute("aria-activedescendant") || (document.activeElement && document.activeElement !== element ? (document.activeElement.textContent ?? "").trim() : ""),
         activeText: (() => {
-          const id = element.getAttribute("aria-activedescendant");
+          const id = element.getAttribute("aria-activedescendant") || document.activeElement?.getAttribute("aria-activedescendant");
           const described = id ? document.getElementById(id) : null;
           const source = described ?? (document.activeElement && document.activeElement !== element ? document.activeElement : null);
           return (source?.textContent ?? "").trim();
@@ -14801,8 +15290,15 @@ var probeList = [
         await trigger.focus();
         await page.keyboard.press("Enter");
         await settle3(page, 150);
+        const search = page.locator('input:is([role="combobox"],[role="searchbox"],[type="search"]):focus:enabled:not([readonly])');
+        if (await search.count() && await search.inputValue()) {
+          await search.clear();
+          await settle3(page, 150);
+        }
         const plan = await trigger.evaluate((element) => {
-          const controls = element.getAttribute("aria-controls");
+          const input = document.activeElement;
+          const searchable = input instanceof HTMLInputElement && input.matches(':is([role="combobox"],[role="searchbox"],[type="search"]):enabled:not([readonly])');
+          const controls = searchable && input.getAttribute("aria-controls") || element.getAttribute("aria-controls");
           const list = controls ? document.getElementById(controls) : null;
           const options = [
             ...(list ?? document).querySelectorAll('[role="option"]')
@@ -14814,21 +15310,46 @@ var probeList = [
           const activeId = element.getAttribute("aria-activedescendant");
           const activeOption = activeId ? document.getElementById(activeId) : document.activeElement;
           const activeName = activeOption ? nameOf(activeOption) : "";
+          if (searchable) {
+            const names = options.map(nameOf);
+            for (const expected of names) {
+              for (let length = 1;length <= expected.length; length++) {
+                const query = expected.slice(0, length);
+                if (names.some((name) => !name.includes(query)))
+                  return { query, expected, searchable: true, listId: controls };
+              }
+            }
+            return null;
+          }
           const initials = options.map((option) => nameOf(option).charAt(0));
           const target = options.find((option) => {
             const letter = nameOf(option).charAt(0);
             return /[a-z0-9]/.test(letter) && nameOf(option) !== activeName && initials.filter((initial) => initial === letter).length === 1 && activeName.charAt(0) !== letter;
           });
-          return target ? { letter: nameOf(target).charAt(0), expected: nameOf(target) } : null;
+          return target ? { query: nameOf(target).charAt(0), expected: nameOf(target), searchable: false } : null;
         });
         if (plan) {
-          await page.keyboard.press(plan.letter);
+          await page.keyboard.type(plan.query);
           await settle3(page, 150);
           const typed = await readState(trigger);
-          if (!typed.activeText.toLowerCase().startsWith(plan.letter))
+          if (plan.searchable) {
+            const filtered = await page.evaluate(({ query, expected, listId }) => {
+              const input = document.activeElement;
+              if (!(input instanceof HTMLInputElement) || input.value.toLowerCase() !== query)
+                return false;
+              const list = listId ? document.getElementById(listId) : null;
+              const names = [...(list ?? document).querySelectorAll('[role="option"]')].filter((option) => option.checkVisibility({ visibilityProperty: true })).map((option) => (option.textContent ?? "").trim().toLowerCase());
+              return names.includes(expected) && names.every((name) => name.includes(query));
+            }, plan);
+            if (!filtered)
+              findings.push({
+                message: `"${label}": typing "${plan.query}" must keep "${plan.expected}" and filter out unrelated options`
+              });
+          } else if (!typed.activeText.toLowerCase().startsWith(plan.query)) {
             findings.push({
-              message: `"${label}": typing "${plan.letter}" leaves the active option as "${typed.activeText.slice(0, 30)}"; it must move to "${plan.expected.slice(0, 30)}"`
+              message: `"${label}": typing "${plan.query}" leaves the active option as "${typed.activeText.slice(0, 30)}"; it must move to "${plan.expected.slice(0, 30)}"`
             });
+          }
         }
         await page.keyboard.press("Escape");
       }
@@ -15006,6 +15527,9 @@ var probeList = [
         [...root.querySelectorAll("label")].forEach((label, index) => {
           const box = label.getBoundingClientRect();
           if (box.width === 0 || box.height === 0)
+            return;
+          const modal = document.querySelector("dialog:modal");
+          if (label.closest("[inert]") || modal && !label.closest("dialog:modal"))
             return;
           if (label.htmlFor || label.control) {
             checked++;
@@ -17077,7 +17601,7 @@ var settle5 = (target) => target.evaluate(async () => {
   await frame();
   await frame();
 });
-async function withVisibleScrollbars(page, work) {
+async function withVisibleScrollbars(page, work, replay) {
   const type = page.context().browser()?.browserType();
   if (!type)
     return null;
@@ -17096,6 +17620,13 @@ async function withVisibleScrollbars(page, work) {
       storageState,
       viewport: page.viewportSize() ?? { width: 1280, height: 900 }
     });
+    if (replay) {
+      const launched = await context.newPage();
+      if (await replay(launched))
+        return null;
+      await settle5(launched);
+      return await work(launched);
+    }
     await context.clock.install();
     const launched = await context.newPage();
     let inFlight = 0;
@@ -17282,79 +17813,90 @@ var probes14 = [
         const isOpen = window.__loupeIsOpen;
         const findings = [];
         const settle = () => new Promise((resolve) => setTimeout(resolve, 150));
-        const opened = [];
-        for (const trigger of root.querySelectorAll("[aria-haspopup]:not([aria-haspopup=false]):not([aria-haspopup=dialog])")) {
-          if (trigger.getAttribute("aria-expanded") === "true")
-            continue;
-          trigger.click();
-          opened.push(trigger);
-        }
-        if (opened.length > 0)
-          await settle();
+        const selector = "[aria-haspopup]:not([aria-haspopup=false]):not([aria-haspopup=dialog])";
         const visible = (element) => element.checkVisibility?.({
           checkVisibilityCSS: true
         }) ?? true;
-        const menus = new Set;
-        for (const menu of root.querySelectorAll("[role=menu], [role=listbox], [popover]")) {
-          if (isOpen?.(menu))
-            menus.add(menu);
-        }
-        for (const element of root.querySelectorAll("*")) {
-          const position = getComputedStyle(element).position;
-          if (position !== "absolute" && position !== "fixed")
-            continue;
-          if (!visible(element))
-            continue;
-          const children = [...element.children].filter((child) => (child.textContent ?? "").trim() !== "");
-          if (children.length >= 2 && children.every((child) => child.tagName === children[0]?.tagName) && children.every((child) => (child.textContent ?? "").trim().length < 40)) {
-            menus.add(element);
-          }
-        }
         let seen = 0;
-        for (const menu of menus) {
-          const items = [
-            ...menu.querySelectorAll("[role=menuitem], [role=menuitemcheckbox], [role=menuitemradio], [role=option]")
-          ];
-          const targets = items.length > 0 ? items : [...menu.children];
-          for (const item of targets) {
-            const rect = item.getBoundingClientRect();
-            if (rect.width === 0 || rect.height === 0)
+        const openMenus = () => [...root.querySelectorAll("[role=menu], [role=listbox], [popover]")].filter((menu) => isOpen?.(menu));
+        const inspect = () => {
+          const menus = new Set(openMenus());
+          for (const element of root.querySelectorAll("*")) {
+            const position = getComputedStyle(element).position;
+            if (position !== "absolute" && position !== "fixed")
               continue;
-            const x = rect.left + rect.width / 2;
-            const y = rect.top + rect.height / 2;
-            if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight)
+            if (!visible(element))
               continue;
-            let clipped = false;
-            for (let ancestor = item.parentElement;ancestor && ancestor !== document.body; ancestor = ancestor.parentElement) {
-              const ancestorStyle = getComputedStyle(ancestor);
-              if (ancestorStyle.overflowX === "visible" && ancestorStyle.overflowY === "visible")
+            const children = [...element.children].filter((child) => (child.textContent ?? "").trim() !== "");
+            if (children.length >= 2 && children.every((child) => child.tagName === children[0]?.tagName) && children.every((child) => (child.textContent ?? "").trim().length < 40)) {
+              menus.add(element);
+            }
+          }
+          for (const menu of menus) {
+            const items = [
+              ...menu.querySelectorAll("[role=menuitem], [role=menuitemcheckbox], [role=menuitemradio], [role=option]")
+            ];
+            const targets = items.length > 0 ? items : [...menu.children];
+            for (const item of targets) {
+              const rect = item.getBoundingClientRect();
+              if (rect.width === 0 || rect.height === 0)
                 continue;
-              const box = ancestor.getBoundingClientRect();
-              if (x < box.left || x > box.right || y < box.top || y > box.bottom) {
-                clipped = true;
-                break;
+              const x = rect.left + rect.width / 2;
+              const y = rect.top + rect.height / 2;
+              if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight)
+                continue;
+              let clipped = false;
+              for (let ancestor = item.parentElement;ancestor && ancestor !== document.body; ancestor = ancestor.parentElement) {
+                const ancestorStyle = getComputedStyle(ancestor);
+                if (ancestorStyle.overflowX === "visible" && ancestorStyle.overflowY === "visible")
+                  continue;
+                const box = ancestor.getBoundingClientRect();
+                if (ancestorStyle.overflowX !== "visible" && (x < box.left + ancestor.clientLeft || x >= box.left + ancestor.clientLeft + ancestor.clientWidth) || ancestorStyle.overflowY !== "visible" && (y < box.top + ancestor.clientTop || y >= box.top + ancestor.clientTop + ancestor.clientHeight)) {
+                  clipped = true;
+                  break;
+                }
+              }
+              if (clipped)
+                continue;
+              seen++;
+              const hit = document.elementFromPoint(x, y);
+              if (!hit || !menu.contains(hit)) {
+                const name = hit ? `${hit.tagName.toLowerCase()}${hit.id ? `#${hit.id}` : ""}` : "nothing";
+                findings.push({
+                  message: `menu item "${(item.textContent ?? "").trim().slice(0, 30)}" center (${Math.round(x)}, ${Math.round(y)}) hit-tests to ${name}, not the menu`,
+                  element: item.tagName.toLowerCase()
+                });
               }
             }
-            if (clipped)
-              continue;
-            seen++;
-            const hit = document.elementFromPoint(x, y);
-            if (!hit || !menu.contains(hit)) {
-              const name = hit ? `${hit.tagName.toLowerCase()}${hit.id ? `#${hit.id}` : ""}` : "nothing";
-              findings.push({
-                message: `menu item "${(item.textContent ?? "").trim().slice(0, 30)}" center (${Math.round(x)}, ${Math.round(y)}) hit-tests to ${name}, not the menu`,
-                element: item.tagName.toLowerCase()
-              });
-            }
           }
-        }
-        for (const trigger of opened) {
-          if (trigger.getAttribute("aria-expanded") === "true")
-            trigger.click();
-        }
+        };
+        inspect();
+        const visited = new Set;
+        const walk = async (container) => {
+          for (const trigger of container.querySelectorAll(selector)) {
+            if (visited.has(trigger) || !visible(trigger))
+              continue;
+            visited.add(trigger);
+            const alreadyOpen = trigger.getAttribute("aria-expanded") === "true";
+            const before = new Set(openMenus());
+            if (!alreadyOpen) {
+              trigger.click();
+              await settle();
+              inspect();
+            }
+            const id = trigger.getAttribute("aria-controls");
+            const owned = id ? document.getElementById(id) : null;
+            const menus = owned ? [owned] : openMenus().filter((menu) => !before.has(menu));
+            for (const menu of menus)
+              if (menu !== container)
+                await walk(menu);
+            if (!alreadyOpen && trigger.getAttribute("aria-expanded") === "true")
+              trigger.click();
+          }
+        };
+        await walk(root);
         return { findings, seen };
       }));
-      await page.keyboard.press("Escape");
       return verdict8(out.findings, out.seen, "open menu or dropdown");
     }
   },
@@ -17446,7 +17988,33 @@ var probes14 = [
       representable: false,
       reason: "The check needs classic scrollbars that take layout space (Chromium launched without --hide-scrollbars) and a whole page that changes between non-scrolling and scrolling; the specimen fakes the bar with a padding difference on two boxes, and the harness runs headless with hidden scrollbars."
     },
-    async run({ page }) {
+    async run({ page, replay }) {
+      const locked = () => !!document.querySelector("dialog:modal") && [document.documentElement, document.body].some((node) => ["hidden", "clip"].includes(getComputedStyle(node).overflowY));
+      if (await page.evaluate(locked)) {
+        const frame = () => {
+          const main = document.querySelector('main, [role="main"]');
+          if (!main)
+            return null;
+          const { left, width } = main.getBoundingClientRect();
+          return { left, width };
+        };
+        const shift = await withVisibleScrollbars(page, async (copy) => {
+          if (!await copy.evaluate(locked))
+            return null;
+          const before = await copy.evaluate(frame);
+          await copy.keyboard.press("Escape");
+          await settle5(copy);
+          if (await copy.evaluate(locked) || await copy.locator("dialog:modal").count())
+            return null;
+          const after = await copy.evaluate(frame);
+          if (!before || !after)
+            return null;
+          return Math.max(Math.abs(before.left - after.left), Math.abs(before.width - after.width));
+        }, replay);
+        if (shift === null)
+          return { status: "not-verified", reason: "Could not reproduce and release the modal scroll lock with classic scrollbars." };
+        return shift > 0.5 ? { status: "fail", findings: [{ element: "main", message: `Closing the modal shifts the main content by ${shift.toFixed(1)}px (limit 0.5px).` }] } : { status: "pass" };
+      }
       const measureShift = async () => {
         const root = document.documentElement;
         const gutter = getComputedStyle(root).scrollbarGutter;
@@ -17586,7 +18154,7 @@ var probes14 = [
       };
       let out = await page.evaluate(measureShift);
       if (out.kind === "measured" && out.barWidth === 0 && !out.gutter.startsWith("stable")) {
-        const visible = await withVisibleScrollbars(page, (launched) => launched.evaluate(measureShift));
+        const visible = await withVisibleScrollbars(page, (launched) => launched.evaluate(measureShift), replay);
         if (visible)
           out = visible;
       }
@@ -18054,6 +18622,23 @@ var probes14 = [
           const style = getComputedStyle(element);
           return /auto|scroll|overlay/.test(style.overflowX) && element.scrollWidth > element.clientWidth + 1;
         };
+        const fixedBoundary = (element) => {
+          let fixed = null;
+          for (let node = element;node; node = node.parentElement) {
+            if (getComputedStyle(node).position === "fixed") {
+              fixed = node;
+              break;
+            }
+          }
+          if (!fixed)
+            return null;
+          for (let node = fixed.parentElement;node; node = node.parentElement) {
+            const style = getComputedStyle(node);
+            if (style.transform !== "none" || style.filter !== "none" || style.perspective !== "none" || /paint|layout|strict|content/.test(style.contain) || /transform|filter|perspective/.test(style.willChange))
+              return null;
+          }
+          return fixed;
+        };
         const viewport = document.scrollingElement ?? document.documentElement;
         const rootStyle = getComputedStyle(document.documentElement);
         const viewportStyle = rootStyle.overflowY === "visible" && rootStyle.overflowX === "visible" ? getComputedStyle(document.body) : rootStyle;
@@ -18072,13 +18657,14 @@ var probes14 = [
             const scrolls = axis === "y" ? scrollsY : scrollsX;
             if (!scrolls(element))
               continue;
+            const boundary = fixedBoundary(element);
             if (axis === "x" && element.matches("table, pre, code, [role=table], [role=grid]"))
               continue;
             if (axis === "x" && element.querySelector(":scope > table, :scope > pre, :scope > code") && element.children.length === 1)
               continue;
             seen++;
             let outer = null;
-            for (let ancestor = element.parentElement;ancestor; ancestor = ancestor.parentElement) {
+            for (let ancestor = boundary === element ? null : element.parentElement;ancestor; ancestor = ancestor === boundary ? null : ancestor.parentElement) {
               if (ancestor === document.body || ancestor === document.documentElement)
                 break;
               if (!pageMode && !root.contains(ancestor) && ancestor !== root)
@@ -18089,7 +18675,7 @@ var probes14 = [
               }
             }
             const viewportScrolls = axis === "y" ? viewportY : viewportX;
-            if (outer || viewportScrolls) {
+            if (outer || !boundary && viewportScrolls) {
               findings.push({
                 message: `scrolls ${axis === "y" ? "vertically" : "horizontally"} inside ${outer ? `<${outer.tagName.toLowerCase()}>` : "the page"}, which also scrolls on the same axis`,
                 element: `${element.tagName.toLowerCase()}${element.id ? `#${element.id}` : ""}`
@@ -20056,6 +20642,12 @@ var probes17 = [
             if (element.closest("dialog, [role=dialog], [role=alertdialog], [aria-modal=true], [popover], [aria-hidden=true], [inert]"))
               continue;
             const rect = element.getBoundingClientRect();
+            const list = element.matches("[role=listbox]") ? element : element.querySelector("[role=listbox]");
+            if (list?.id) {
+              const trigger = document.querySelector(`[aria-expanded=true][aria-controls~="${CSS.escape(list.id)}"]`);
+              if (trigger && (element.contains(document.activeElement) || trigger === document.activeElement))
+                continue;
+            }
             if (rect.width < width * 0.5 || rect.height <= 0)
               continue;
             if (rect.height >= height * 0.9)
@@ -21261,6 +21853,38 @@ var probeList3 = [
       const findings = await acrossViewports2(page, mode, [{ width: 320 }, { width: 375 }], async (label) => {
         const outcome = await scope.evaluate((root) => {
           const name = (element) => `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
+          const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+          const ink = (color) => {
+            if (!canvas)
+              return true;
+            canvas.clearRect(0, 0, 1, 1);
+            canvas.fillStyle = color;
+            canvas.fillRect(0, 0, 1, 1);
+            return canvas.getImageData(0, 0, 1, 1).data[3] > 0;
+          };
+          const shadowReach = (value, left = false) => {
+            if (value === "none")
+              return 0;
+            let reach = 0;
+            for (const shadow of value.split(/,(?![^()]*\))/)) {
+              const color = shadow.match(/(?:rgba?|hsla?|color|oklch|lab|lch)\([^)]*\)|transparent/)?.[0];
+              if (color && !ink(color))
+                continue;
+              if (/\binset\b/.test(shadow))
+                continue;
+              const lengths = (shadow.match(/-?[\d.]+px/g) ?? []).map(parseFloat);
+              if (lengths.length < 2)
+                return Infinity;
+              if (lengths[0] === 0 && (lengths[2] ?? 0) > 0 && (lengths[3] ?? 0) <= 0)
+                continue;
+              reach = Math.max(reach, (left ? -lengths[0] : lengths[0]) + Math.max(0, lengths[2] ?? 0) * 2 + Math.max(0, lengths[3] ?? 0));
+            }
+            return reach;
+          };
+          const visibleShadow = (value) => value !== "none" && value.split(/,(?![^()]*\))/).some((shadow) => {
+            const color = shadow.match(/(?:rgba?|hsla?|color|oklch|lab|lch)\([^)]*\)|transparent/)?.[0];
+            return !color || ink(color);
+          });
           const paintedScale = (element, box) => element instanceof HTMLElement && element.offsetWidth ? box.width / element.offsetWidth : 1;
           const clientRight = (element, box = element.getBoundingClientRect()) => box.left + (element.clientLeft + element.clientWidth) * paintedScale(element, box);
           const contentRight = (element) => {
@@ -21297,8 +21921,172 @@ var probeList3 = [
               const marginLeft = parseFloat(style.marginLeft), marginRight = parseFloat(style.marginRight);
               const transparent = style.backgroundColor === "rgba(0, 0, 0, 0)" && style.backgroundImage === "none" && style.borderLeftStyle === "none" && style.borderRightStyle === "none" && style.boxShadow === "none";
               const clips = style.display !== "inline" && style.display !== "contents" && style.overflowX !== "visible";
-              const branch = node.childNodes.length > 0 && !node.matches("img,svg,video,canvas,picture,input,select,textarea");
               const scale = paintedScale(node, rect);
+              const margin = marginRight;
+              if (node instanceof HTMLElement && margin < 0 && !ink(style.backgroundColor) && style.backgroundImage === "none" && !visibleShadow(style.boxShadow) && (style.outlineStyle === "none" || parseFloat(style.outlineWidth) === 0 || !ink(style.outlineColor)) && ["Top", "Right", "Bottom", "Left"].every((side) => {
+                const values = style;
+                return parseFloat(values[`border${side}Width`]) === 0 || !ink(values[`border${side}Color`]);
+              })) {
+                const edge = rect.right + margin * scale;
+                let painted = false;
+                let farRight = -Infinity, farLeft = Infinity;
+                const clippedRight = (part, right, bounds = part.getBoundingClientRect()) => {
+                  let { left, top, bottom } = bounds;
+                  for (let ancestor = part;ancestor && node.contains(ancestor); ancestor = ancestor.parentElement) {
+                    const clip = getComputedStyle(ancestor);
+                    const box = ancestor.getBoundingClientRect();
+                    if (/inset\(\s*(50|100)%/.test(clip.clipPath))
+                      return -Infinity;
+                    if (clip.position === "absolute" && clip.clip.startsWith("rect(")) {
+                      const [clipTop = NaN, clipRight = NaN, clipBottom = NaN, clipLeft = NaN] = clip.clip.slice(5, -1).split(/[\s,]+/).map(parseFloat);
+                      if (clipRight - clipLeft <= 2 || clipBottom - clipTop <= 2)
+                        return -Infinity;
+                    }
+                    if (clip.overflowX !== "visible") {
+                      left = Math.max(left, box.left);
+                      right = Math.min(right, box.right);
+                      if (right <= left)
+                        return -Infinity;
+                    }
+                    if (clip.overflowY !== "visible") {
+                      top = Math.max(top, box.top);
+                      bottom = Math.min(bottom, box.bottom);
+                      if (bottom <= top)
+                        return -Infinity;
+                    }
+                  }
+                  return right;
+                };
+                const decoration = (appearance) => ink(appearance.backgroundColor) || appearance.backgroundImage !== "none" || visibleShadow(appearance.boxShadow) || appearance.outlineStyle !== "none" && parseFloat(appearance.outlineWidth) > 0 && ink(appearance.outlineColor) || ["Top", "Right", "Bottom", "Left"].some((side) => {
+                  const values = appearance;
+                  return parseFloat(values[`border${side}Width`]) > 0 && !["none", "hidden"].includes(values[`border${side}Style`]) && ink(values[`border${side}Color`]);
+                });
+                const elements = [node, ...node.querySelectorAll("*")];
+                for (const part of elements) {
+                  if (!part.checkVisibility({ visibilityProperty: true, opacityProperty: true }))
+                    continue;
+                  const appearance = getComputedStyle(part);
+                  const box = part.getBoundingClientRect();
+                  const graphic = part.matches("svg,img,canvas,video");
+                  const outline = appearance.outlineStyle !== "none" && ink(appearance.outlineColor) ? Math.max(0, parseFloat(appearance.outlineWidth) + parseFloat(appearance.outlineOffset)) : 0;
+                  const reach = box.right + Math.max(shadowReach(appearance.boxShadow), outline);
+                  if (part !== node && (graphic || decoration(appearance))) {
+                    const visibleRight = clippedRight(part.parentElement ?? part, reach, box);
+                    if (visibleRight !== -Infinity) {
+                      farRight = Math.max(farRight, visibleRight);
+                      farLeft = Math.min(farLeft, box.left - Math.max(shadowReach(appearance.boxShadow, true), outline));
+                    }
+                    if (visibleRight > edge)
+                      painted = true;
+                  }
+                  for (const pseudo of ["::before", "::after"]) {
+                    const appearance = getComputedStyle(part, pseudo);
+                    const content = appearance.content;
+                    if (content === "none" || content === "normal" || appearance.display === "none" || appearance.visibility !== "visible" || Number(appearance.opacity) === 0)
+                      continue;
+                    const textPaint = content !== '""' && (content.startsWith("url(") || ink(appearance.color));
+                    if (!textPaint && !decoration(appearance))
+                      continue;
+                    let { right: reach, left: start } = box;
+                    if (appearance.position === "absolute" || appearance.position === "fixed") {
+                      let containing = part;
+                      if (appearance.position === "fixed")
+                        containing = document.documentElement;
+                      else
+                        while (containing && getComputedStyle(containing).position === "static" && getComputedStyle(containing).transform === "none")
+                          containing = containing.parentElement;
+                      const inset = parseFloat(appearance.right);
+                      reach = containing && Number.isFinite(inset) ? containing.getBoundingClientRect().right - inset : Infinity;
+                      const left = parseFloat(appearance.left);
+                      const width = parseFloat(appearance.width);
+                      start = containing && Number.isFinite(left) ? containing.getBoundingClientRect().left + left : Number.isFinite(reach) && Number.isFinite(width) ? reach - width : -Infinity;
+                    } else if (parseFloat(appearance.width) > box.width)
+                      reach = box.left + parseFloat(appearance.width);
+                    const outline = appearance.outlineStyle !== "none" && ink(appearance.outlineColor) ? Math.max(0, parseFloat(appearance.outlineWidth) + parseFloat(appearance.outlineOffset)) : 0;
+                    reach += Math.max(shadowReach(appearance.boxShadow), shadowReach(appearance.textShadow), outline);
+                    start -= Math.max(shadowReach(appearance.boxShadow, true), shadowReach(appearance.textShadow, true), outline);
+                    const visibleRight = clippedRight(part, reach);
+                    if (visibleRight !== -Infinity) {
+                      farRight = Math.max(farRight, visibleRight);
+                      farLeft = Math.min(farLeft, start);
+                    }
+                    if (visibleRight > edge)
+                      painted = true;
+                  }
+                }
+                const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+                for (let text = walker.nextNode();text; text = walker.nextNode()) {
+                  if (!text.textContent?.trim() || !text.parentElement?.checkVisibility({ visibilityProperty: true, opacityProperty: true }))
+                    continue;
+                  const textStyle = getComputedStyle(text.parentElement);
+                  if (!ink(textStyle.color) && !visibleShadow(textStyle.textShadow))
+                    continue;
+                  const range = document.createRange();
+                  range.selectNodeContents(text);
+                  for (const line of range.getClientRects()) {
+                    if (line.width <= 0)
+                      continue;
+                    const visibleRight = clippedRight(text.parentElement, line.right + shadowReach(textStyle.textShadow), line);
+                    if (visibleRight !== -Infinity) {
+                      farRight = Math.max(farRight, visibleRight);
+                      farLeft = Math.min(farLeft, line.left - shadowReach(textStyle.textShadow, true));
+                    }
+                    if (visibleRight > edge)
+                      painted = true;
+                  }
+                }
+                let opticalPanel = false;
+                const leftMargin = parseFloat(style.marginLeft);
+                if (painted && leftMargin < 0 && Math.abs(leftMargin - margin) <= 0.5 && document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1) {
+                  for (const pre of node.querySelectorAll("pre")) {
+                    const preStyle = getComputedStyle(pre);
+                    if (parseFloat(preStyle.paddingLeft) < -leftMargin || parseFloat(preStyle.paddingRight) < -margin)
+                      continue;
+                    let card = node.parentElement;
+                    while (card) {
+                      const cardStyle = getComputedStyle(card);
+                      const cardBox = card.getBoundingClientRect();
+                      if (parseFloat(cardStyle.paddingLeft) >= -leftMargin && parseFloat(cardStyle.paddingRight) >= -margin && rect.left >= cardBox.left + parseFloat(cardStyle.borderLeftWidth) * paintedScale(card, cardBox) - 1 && rect.right <= cardBox.right - parseFloat(cardStyle.borderRightWidth) * paintedScale(card, cardBox) + 1 && card.scrollWidth <= card.clientWidth + 1)
+                        break;
+                      card = card.parentElement;
+                    }
+                    if (!card)
+                      continue;
+                    const cardStyle = getComputedStyle(card);
+                    const cardBox = card.getBoundingClientRect();
+                    if (farLeft < cardBox.left + parseFloat(cardStyle.borderLeftWidth) * paintedScale(card, cardBox) - 1 || farRight > cardBox.right - parseFloat(cardStyle.borderRightWidth) * paintedScale(card, cardBox) + 1)
+                      continue;
+                    let aligned = false;
+                    const text = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT);
+                    let outside = false;
+                    for (let current = text.nextNode();current; current = text.nextNode()) {
+                      if (!current.textContent?.trim() || !current.parentElement?.checkVisibility({ visibilityProperty: true, opacityProperty: true }))
+                        continue;
+                      const range = document.createRange();
+                      range.selectNodeContents(current);
+                      for (const line of range.getClientRects()) {
+                        if (line.width <= 0)
+                          continue;
+                        aligned = true;
+                        if (line.left < rect.left - leftMargin * scale - 1 || line.right > edge + 1)
+                          outside = true;
+                      }
+                    }
+                    if (aligned && !outside) {
+                      opticalPanel = true;
+                      break;
+                    }
+                  }
+                }
+                const compensated = Math.abs(paddingLeft + marginLeft) < 0.01 && Math.abs(paddingRight + marginRight) < 0.01;
+                const balanced = compensated || marginLeft >= 0 || Math.abs(marginLeft - margin) < 0.01;
+                const fits = rect.right <= Math.min(clipRight, scrollportRight) + 1 && (!clips || node.scrollWidth <= node.clientWidth + 1);
+                if (fits && balanced && (!painted || opticalPanel)) {
+                  max = Math.max(max, Math.min(edge, clipRight));
+                  return;
+                }
+              }
+              const branch = node.childNodes.length > 0 && !node.matches("img,svg,video,canvas,picture,input,select,textarea");
               const edgeBleed = branch && transparent && marginLeft < 0 && Math.abs(marginLeft - marginRight) < 0.01 && rect.right <= Math.min(scrollportRight, parentRight - marginRight * scale) + 1 && rect.left >= element.getBoundingClientRect().left + marginLeft * scale - 1 && (!clips || node.scrollWidth <= node.clientWidth + 1);
               if (edgeBleed) {
                 const limit = clips ? Math.min(clipRight, clientRight(node, rect)) : clipRight;
@@ -21310,13 +22098,6 @@ var probeList3 = [
               if (insetBleed) {
                 for (const child of node.childNodes)
                   visit(child, clipRight, bleed);
-                return;
-              }
-              const compensated = node instanceof HTMLElement && clips && paddingRight > 0 && Math.abs(parseFloat(style.marginRight) + paddingRight) < 0.01 && Math.abs(parseFloat(style.marginLeft) + paddingLeft) < 0.01 && style.backgroundColor === "rgba(0, 0, 0, 0)" && style.backgroundImage === "none" && style.borderRightStyle === "none" && style.boxShadow === "none";
-              if (compensated) {
-                const limit = Math.min(clipRight, clientRight(node, rect));
-                for (const child of node.childNodes)
-                  visit(child, limit);
                 return;
               }
               if (rect.width > 0)
@@ -21353,6 +22134,21 @@ var probeList3 = [
           const findings = [];
           let containers = 0;
           for (const element of root.querySelectorAll("*")) {
+            if (element instanceof SVGElement) {
+              if (element.tagName.toLowerCase() !== "text")
+                continue;
+              const svg = element.ownerSVGElement;
+              if (!svg || !element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || visuallyHidden(element))
+                continue;
+              const ink = element.getBoundingClientRect();
+              if (!ink.width || !ink.height)
+                continue;
+              const frame = svg.getBoundingClientRect();
+              containers++;
+              if (ink.left < frame.left - 1 || ink.right > frame.right + 1)
+                findings.push({ element: name(element), message: `SVG text extends beyond its SVG frame` });
+              continue;
+            }
             const style = getComputedStyle(element);
             if (style.display === "inline" || style.display === "contents" || style.display === "none" || style.overflowX !== "visible")
               continue;
@@ -21400,14 +22196,6 @@ var probeList3 = [
     async run({ scope }) {
       const outcome = await scope.evaluate((root) => {
         const selector = "button,[role=button],input[type=button],input[type=submit],input[type=reset]";
-        const buttons = [
-          ...root.querySelectorAll(selector)
-        ].filter((button) => {
-          const rect = button.getBoundingClientRect();
-          return rect.width > 0 && rect.height > 0;
-        });
-        if (buttons.length === 0)
-          return { applicable: false, findings: [] };
         const findings = [];
         const documentElement = document.documentElement;
         const previous = documentElement.style.fontSize;
@@ -21433,6 +22221,14 @@ var probeList3 = [
           }
           return false;
         };
+        const buttons = [
+          ...root.querySelectorAll(selector)
+        ].filter((button) => {
+          const rect = button.getBoundingClientRect();
+          return rect.width > 0 && rect.height > 0 && !visuallyHidden(button);
+        });
+        if (buttons.length === 0)
+          return { applicable: false, findings: [] };
         const labelRect = (button) => {
           const rects = [];
           for (const child of button.children)
@@ -21444,7 +22240,19 @@ var probeList3 = [
               continue;
             const range = document.createRange();
             range.selectNodeContents(node);
-            rects.push(...range.getClientRects());
+            for (const rect of range.getClientRects()) {
+              let { left, right } = rect;
+              for (let ancestor = node.parentElement;ancestor && ancestor !== button; ancestor = ancestor.parentElement) {
+                const style = getComputedStyle(ancestor);
+                if (style.textOverflow !== "ellipsis" || !["hidden", "clip"].includes(style.overflowX))
+                  continue;
+                const clip = ancestor.getBoundingClientRect();
+                left = Math.max(left, clip.left);
+                right = Math.min(right, clip.right);
+              }
+              if (right > left)
+                rects.push(new DOMRect(left, rect.top, right - left, rect.height));
+            }
           }
           const drawn = rects.filter((rect) => rect.width > 0);
           if (drawn.length === 0)
@@ -21456,11 +22264,45 @@ var probeList3 = [
             bottom: Math.max(...drawn.map((rect) => rect.bottom))
           };
         };
+        let measurement = 0;
+        const contentWidth = (button) => {
+          const pseudos = ["::before", "::after"];
+          if (pseudos.every((pseudo) => ["none", "normal"].includes(getComputedStyle(button, pseudo).content)))
+            return button.scrollWidth;
+          const invisible = (pseudo) => {
+            const style = getComputedStyle(button, pseudo);
+            if (style.content === "none" || style.content === "normal" || Number(style.opacity) === 0)
+              return true;
+            return style.content === '""' && style.backgroundColor === "rgba(0, 0, 0, 0)" && style.backgroundImage === "none" && style.boxShadow === "none" && (style.outlineStyle === "none" || parseFloat(style.outlineWidth) === 0) && [style.borderTopWidth, style.borderRightWidth, style.borderBottomWidth, style.borderLeftWidth].every((width) => parseFloat(width) === 0);
+          };
+          if (!pseudos.every(invisible))
+            return button.scrollWidth;
+          const attribute = "data-loupe-overflow-measure";
+          let value;
+          do {
+            value = `measure-${measurement++}`;
+          } while (document.querySelector(`[${attribute}="${value}"]`));
+          const previous = button.getAttribute(attribute);
+          const sheet = document.createElement("style");
+          sheet.textContent = `[${attribute}="${value}"]::before,[${attribute}="${value}"]::after{content:none!important}`;
+          button.setAttribute(attribute, value);
+          document.head.append(sheet);
+          try {
+            return button.scrollWidth;
+          } finally {
+            sheet.remove();
+            if (previous === null)
+              button.removeAttribute(attribute);
+            else
+              button.setAttribute(attribute, previous);
+          }
+        };
         const check = (button, condition) => {
           const box = button.getBoundingClientRect();
-          if (button.scrollWidth > button.clientWidth + 1) {
+          const width = contentWidth(button);
+          if (width > button.clientWidth + 1) {
             findings.push({
-              message: `scrollWidth ${button.scrollWidth} > clientWidth ${button.clientWidth} + 1 ${condition}`,
+              message: `scrollWidth ${width} > clientWidth ${button.clientWidth} + 1 ${condition}`,
               element: name(button)
             });
             return;
@@ -21731,41 +22573,6 @@ var probeList3 = [
         const findings = [];
         const documentElement = document.documentElement;
         const previous = documentElement.style.fontSize;
-        const onlyScrollPadding = (container) => {
-          const bounds = container.getBoundingClientRect();
-          if (Math.abs(bounds.height - container.offsetHeight) > 1)
-            return false;
-          const bottom = bounds.top + container.clientTop + container.clientHeight;
-          const range = document.createRange();
-          let padding = false;
-          const fits = (parent) => {
-            for (const child of parent.childNodes) {
-              if (child instanceof Text) {
-                if (!child.data.trim())
-                  continue;
-                range.selectNodeContents(child);
-                if ([...range.getClientRects()].some((rect) => rect.bottom > bottom + 1))
-                  return false;
-              } else if (child instanceof Element) {
-                const style = getComputedStyle(child);
-                const extra = child.getBoundingClientRect().bottom - bottom;
-                if (style.overflowY === "auto" || style.overflowY === "scroll") {
-                  if (extra <= 1)
-                    continue;
-                  if (extra > parseFloat(style.paddingBottom) + 1 || extra > -parseFloat(style.marginBottom) + 1)
-                    return false;
-                  range.selectNodeContents(child);
-                  if ([...range.getClientRects()].some((rect) => rect.bottom > bottom + 1))
-                    return false;
-                  padding = true;
-                } else if (extra > 1 || !fits(child))
-                  return false;
-              }
-            }
-            return true;
-          };
-          return fits(container) && padding;
-        };
         const lineHeightOf = (element) => {
           const computed = parseFloat(getComputedStyle(element).lineHeight);
           if (Number.isFinite(computed))
@@ -21797,7 +22604,52 @@ var probeList3 = [
                   element: name(element)
                 });
               }
-            } else if (cut && !onlyScrollPadding(element)) {
+            } else if (cut) {
+              const box = element.getBoundingClientRect();
+              const scale = element.offsetHeight ? box.height / element.offsetHeight : 1;
+              const top = box.top + element.clientTop * scale;
+              const bottom = top + element.clientHeight * scale;
+              const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+              const hiddenLabel = (parent) => {
+                for (let part = parent;part && part !== element; part = part.parentElement) {
+                  const inner = getComputedStyle(part);
+                  if (/inset\(\s*(50|100)%/.test(inner.clipPath))
+                    return true;
+                  if ((inner.position === "absolute" || inner.position === "fixed") && inner.clip.startsWith("rect(")) {
+                    const [y = NaN, right = NaN, bottom = NaN, x = NaN] = inner.clip.slice(5, -1).split(/[\s,]+/).map(parseFloat);
+                    if (right <= x || bottom <= y)
+                      return true;
+                  }
+                }
+                return false;
+              };
+              let clippedLine = false;
+              for (let node = walker.nextNode();node; node = walker.nextNode()) {
+                if (!node.textContent?.trim() || !node.parentElement?.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || hiddenLabel(node.parentElement))
+                  continue;
+                const range = document.createRange();
+                range.selectNodeContents(node);
+                let scrollTop = -Infinity, scrollBottom = Infinity;
+                for (let part = node.parentElement;part && part !== element; part = part.parentElement) {
+                  if (!/^(auto|scroll)$/.test(getComputedStyle(part).overflowY))
+                    continue;
+                  const rect = part.getBoundingClientRect();
+                  const factor = part.offsetHeight ? rect.height / part.offsetHeight : 1;
+                  const start = rect.top + part.clientTop * factor;
+                  scrollTop = Math.max(scrollTop, start);
+                  scrollBottom = Math.min(scrollBottom, start + part.clientHeight * factor);
+                }
+                if ([...range.getClientRects()].some((line) => {
+                  const start = Math.max(scrollTop, line.top);
+                  const end = Math.min(scrollBottom, line.bottom);
+                  return line.width > 0 && end > start && (start < top - scale || end > bottom + scale);
+                })) {
+                  clippedLine = true;
+                  break;
+                }
+              }
+              if (!clippedLine)
+                continue;
               findings.push({
                 message: `scrollHeight ${element.scrollHeight} > clientHeight ${element.clientHeight} + 1 at 200% text size`,
                 element: name(element)
@@ -22193,9 +23045,52 @@ ${"x".repeat(200)}`);
         if (rows.length === 0)
           return { applicable: false, findings: [] };
         const findings = [];
+        const paintedRight = (root) => {
+          let right = -Infinity;
+          const clippedRight = (element, edge) => {
+            for (let ancestor = element.parentElement;ancestor && ancestor !== root.parentElement; ancestor = ancestor.parentElement) {
+              if (getComputedStyle(ancestor).overflowX !== "visible")
+                edge = Math.min(edge, ancestor.getBoundingClientRect().right);
+            }
+            return edge;
+          };
+          for (const element of [root, ...root.querySelectorAll("*")]) {
+            const style = getComputedStyle(element);
+            if (!element.checkVisibility({ visibilityProperty: true, opacityProperty: true }))
+              continue;
+            const box = element.getBoundingClientRect();
+            if (style.textShadow !== "none" || style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0)
+              return Infinity;
+            const paints = element.matches("svg,img,canvas,video") || style.backgroundColor !== "rgba(0, 0, 0, 0)" || style.backgroundImage !== "none" || style.boxShadow !== "none" || [style.borderTopWidth, style.borderRightWidth, style.borderBottomWidth, style.borderLeftWidth].some((width) => parseFloat(width) > 0);
+            if (paints)
+              right = Math.max(right, clippedRight(element, box.right));
+            for (const pseudo of ["::before", "::after"]) {
+              const appearance = getComputedStyle(element, pseudo);
+              if (appearance.content !== "none" && appearance.content !== "normal" && (appearance.content !== '""' || appearance.backgroundColor !== "rgba(0, 0, 0, 0)" || appearance.backgroundImage !== "none" || appearance.boxShadow !== "none" || appearance.outlineStyle !== "none" && parseFloat(appearance.outlineWidth) > 0 || [appearance.borderTopWidth, appearance.borderRightWidth, appearance.borderBottomWidth, appearance.borderLeftWidth].some((width) => parseFloat(width) > 0)))
+                return Infinity;
+            }
+          }
+          const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode();node; node = walker.nextNode()) {
+            if (!node.textContent?.trim() || !node.parentElement?.checkVisibility({ visibilityProperty: true, opacityProperty: true }))
+              continue;
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            for (const line of range.getClientRects())
+              if (line.width > 0)
+                right = Math.max(right, clippedRight(node.parentElement, line.right));
+          }
+          return right;
+        };
         const measure = (row, condition) => {
           const rowRect = row.getBoundingClientRect();
-          if (row.scrollWidth > row.clientWidth + 1) {
+          const handedBack = (child) => {
+            const style = getComputedStyle(child);
+            const margin = parseFloat(style.marginRight);
+            return margin < 0 && parseFloat(style.paddingRight) >= -margin && style.overflowX !== "visible";
+          };
+          const hasHandedBackRoom = [...row.children].some((child) => handedBack(child) && row.scrollWidth - row.clientWidth <= -parseFloat(getComputedStyle(child).marginRight) + 1);
+          if (row.scrollWidth > row.clientWidth + 1 && (!hasHandedBackRoom || paintedRight(row) > rowRect.right + 1)) {
             findings.push({
               message: `row scrollWidth ${row.scrollWidth} > clientWidth ${row.clientWidth} + 1 ${condition}`,
               element: name(row)
@@ -22205,7 +23100,7 @@ ${"x".repeat(200)}`);
             if (!inFlow(child))
               continue;
             const rect = child.getBoundingClientRect();
-            if (rect.right > rowRect.right + 1) {
+            if (rect.right > rowRect.right + 1 && (!handedBack(child) || paintedRight(child) > rowRect.right + 1)) {
               findings.push({
                 message: `child right edge ${Math.round(rect.right)} > row right edge ${Math.round(rowRect.right)} + 1 ${condition}`,
                 element: name(child)
@@ -26726,6 +27621,7 @@ var probes23 = [
   {
     id: "UI-125",
     tier: "dom",
+    isolatedPage: { hasTouch: true },
     calibration: {
       representable: false,
       reason: "The specimen's fields are divs, not input elements, and the defect is a transform: scale() zoom inside a drawn phone, so no control has a computed font-size to read."
@@ -26948,9 +27844,13 @@ var probes23 = [
       reason: "The check opens the page at 375x812 in a fresh mobile context and reads the page's main h1; the specimen is a drawn phone whose headings are b elements, with no h1 and no real viewport."
     },
     async run({ page, mode }) {
-      const measure = (target) => target.evaluate(() => {
+      const measure = (target) => target.evaluate((requestedUrl) => {
         window.scrollTo(0, 0);
-        const heading = [
+        const field = document.activeElement;
+        const modal = field?.closest("dialog:modal");
+        const list = document.getElementById(field?.getAttribute("aria-controls") ?? "");
+        const requested = field instanceof HTMLInputElement && field.value && [...new URL(requestedUrl).searchParams.values()].includes(field.value) && field.matches("[role=combobox][aria-expanded=true]") && modal && list && modal.contains(list) && list.matches("[role=listbox]");
+        const heading = requested ? field : [
           ...document.querySelectorAll("main h1, [role=main] h1, h1, [role=heading][aria-level='1']")
         ].find((element) => element.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && element.getBoundingClientRect().width > 0 && !(element.offsetWidth <= 1 && element.offsetHeight <= 1 && getComputedStyle(element).overflow === "hidden"));
         if (!heading)
@@ -26963,9 +27863,10 @@ var probes23 = [
           inside,
           covered: !hit || !(hit === heading || heading.contains(hit)),
           coveredBy: hit ? `${hit.tagName.toLowerCase()}${hit.id ? `#${hit.id}` : ""}` : "nothing",
-          overflow: getComputedStyle(document.body).overflow
+          overflow: requested ? getComputedStyle(modal).overflow : getComputedStyle(document.body).overflow,
+          requested: Boolean(requested)
         };
-      });
+      }, page.url());
       let outcome;
       if (mode === "page" && page.context().browser()) {
         const browser = page.context().browser();
@@ -27012,7 +27913,7 @@ var probes23 = [
         findings.push({
           message: `elementFromPoint at the h1 center returns ${outcome.coveredBy}, not the heading`
         });
-      if (outcome.overflow === "hidden")
+      if (!outcome.requested && outcome.overflow === "hidden")
         findings.push({ message: "document.body computed overflow is hidden" });
       return verdict13(findings);
     }
@@ -27047,6 +27948,14 @@ async function measureWords(scope, kind) {
     let seen = 0;
     const describe = (element) => `${element.tagName.toLowerCase()}${element.id ? `#${element.id}` : ""} "${(element.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 30)}"`;
     const shown = (element) => {
+      for (let node = element;node; node = node.parentElement) {
+        const style = getComputedStyle(node);
+        if (style.display === "contents")
+          continue;
+        const box = node.getBoundingClientRect();
+        if (style.overflowX === "hidden" && box.width <= 2 || style.overflowY === "hidden" && box.height <= 2 || /^inset\((?:50|100)%\)$/.test(style.clipPath))
+          return false;
+      }
       const rect = element.getBoundingClientRect();
       return element.checkVisibility({
         visibilityProperty: true
@@ -27310,7 +28219,7 @@ var probes24 = [
               const text = node;
               if (text.parentElement?.closest("p, li, blockquote, dd, div, section, article") !== block)
                 continue;
-              if (text.data.trim())
+              if (text.data.trim() && !text.parentElement?.closest("pre, td, th"))
                 nodes.push(text);
             }
             const total = nodes.reduce((sum, node) => sum + node.data.replace(/\s+/g, " ").length, 0);
@@ -27355,8 +28264,9 @@ var probes24 = [
     id: "UI-022",
     tier: "dom",
     calibration: { representable: true },
-    async run({ scope }) {
-      const out = await scope.evaluate((root) => {
+    async run({ scope, projectRules }) {
+      const limits = projectRules?.["UI-022"] ?? { minimum: 1.4, maximum: 1.6, largeMinimum: 1.4, largeFrom: 18 };
+      const out = await scope.evaluate((root, limits) => {
         const findings = [];
         let seen = 0;
         const shown = (element) => getComputedStyle(element).visibility !== "hidden" && (getComputedStyle(element).display === "contents" || element.getClientRects().length > 0);
@@ -27397,15 +28307,16 @@ var probes24 = [
           }
           seen++;
           const ratio = pitch / fontSize;
-          if (ratio < 1.4 - 0.005 || ratio > 1.6 + 0.005) {
+          const minimum = fontSize >= limits.largeFrom ? limits.largeMinimum : limits.minimum;
+          if (ratio < minimum - 0.005 || ratio > limits.maximum + 0.005) {
             findings.push({
-              message: `line-height ratio ${ratio.toFixed(2)} outside 1.4 to 1.6 (${pitch.toFixed(1)}px over ${fontSize}px)`,
+              message: `line-height ratio ${ratio.toFixed(2)} outside ${minimum} to ${limits.maximum} (${pitch.toFixed(1)}px over ${fontSize}px)`,
               element: block.tagName.toLowerCase()
             });
           }
         }
         return { findings, seen };
-      });
+      }, limits);
       if (out.seen === 0)
         return {
           status: "not-applicable",
@@ -27469,7 +28380,8 @@ var probes24 = [
       representable: false,
       reason: "The budget is per page (at most 6 distinct size and weight pairs). The defect stage is a single card that holds only 5 pairs, under the budget, so a stage-sized scope cannot exceed it."
     },
-    async run({ scope, typeHierarchyLimit }) {
+    async run({ scope, projectRules }) {
+      const typeHierarchyLimit = projectRules?.["UI-024"]?.maximumPairs;
       const out = await scope.evaluate((root) => {
         const shown = (element) => {
           const own = getComputedStyle(element);
@@ -27499,6 +28411,19 @@ var probes24 = [
           if (![...element.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim()))
             continue;
           const style = getComputedStyle(element);
+          let clipped = false;
+          for (let parent = element;parent; parent = parent.parentElement) {
+            const box = parent.getBoundingClientRect();
+            if (box.width > 1 || box.height > 1)
+              continue;
+            const css = getComputedStyle(parent);
+            if (css.overflow === "hidden" && (css.clipPath !== "none" || css.clip !== "auto")) {
+              clipped = true;
+              break;
+            }
+          }
+          if (clipped)
+            continue;
           const chrome = element.closest("header, nav, footer, [role=banner], [role=navigation], [role=contentinfo]");
           const sidebar = chrome?.closest("aside");
           const main = sidebar?.parentElement?.querySelector("main, [role=main]");
@@ -28834,6 +29759,7 @@ async function expandPanels(page, root, path) {
         root = selector === "sibling" ? sibling : root.locator("css=" + selector);
       }
       await root.waitFor({ state: "visible", timeout });
+      await page.mouse.move(-1, -1);
       await root.evaluate(async (element) => {
         const transitions = element.getAnimations().filter((animation) => animation.timeline instanceof DocumentTimeline && animation.playState === "running" && animation.playbackRate !== 0 && Number.isFinite(animation.effect?.getComputedTiming().endTime));
         await Promise.allSettled(transitions.map((animation) => animation.finished));
@@ -28894,40 +29820,6 @@ async function runSteps(page, steps) {
 }
 
 // src/cli/run-probes.ts
-function typeHierarchyLimit() {
-  const cwd = process.cwd();
-  let root = cwd;
-  while (!existsSync(join(root, ".git")) && dirname(root) !== root)
-    root = dirname(root);
-  if (!existsSync(join(root, ".git")))
-    root = cwd;
-  const path = join(root, "ui.rules.md");
-  if (!existsSync(path))
-    return;
-  const lines = [];
-  let fence;
-  for (const line of readFileSync(path, "utf8").split(/\r?\n/)) {
-    const mark = line.match(/^ {0,3}(`{3,}|~{3,})/);
-    if (mark) {
-      const token = mark[1];
-      if (!fence)
-        fence = { marker: token[0], length: token.length };
-      else if (token[0] === fence.marker && token.length >= fence.length)
-        fence = undefined;
-      continue;
-    }
-    if (!fence)
-      lines.push(line);
-  }
-  const sections = lines.join(`
-`).split(/^## /m);
-  const values = sections.filter((section) => /^Values\s*(?:\n|$)/.test(section));
-  if (values.length !== 1 || (values[0].match(/\bUI-024\b/g) ?? []).length !== 1)
-    return;
-  const match = values[0].match(/^- UI-024, type hierarchy: at most ([1-9]\d*) distinct font-size and font-weight pairs on a page, not 6(?:\.[ \t]+[^\r\n]+|\.?)[ \t]*$/m);
-  const limit = Number(match?.[1]);
-  return Number.isSafeInteger(limit) && limit > 0 ? limit : undefined;
-}
 var refusedResizes = new WeakMap;
 function holdContextWidth(browser, page) {
   const target = browser;
@@ -28986,7 +29878,7 @@ async function reachState(page, url, options, discover) {
 }
 var titleOf = (id) => defects.find((defect) => defect.id === id)?.title ?? "";
 function resolveFrom(directory) {
-  const requireFrom = createRequire(join(directory, "package.json"));
+  const requireFrom = createRequire(join2(directory, "package.json"));
   const beside = (entry) => () => createRequire(requireFrom.resolve(entry))("playwright");
   const attempts = [
     () => requireFrom("playwright"),
@@ -29028,10 +29920,11 @@ function describe(result) {
     return result.note ?? "";
   return result.reason;
 }
-async function runProbe(browser, shared, probe, url, options, hierarchyLimit) {
-  const page = probe.tier === "behavior" ? await browser.newPage({
+async function runProbe(browser, shared, probe, url, options) {
+  const page = probe.tier === "behavior" || probe.isolatedPage ? await browser.newPage({
     viewport: { width: options.width, height: options.height },
-    colorScheme: options.colorScheme
+    colorScheme: options.colorScheme,
+    ...probe.isolatedPage
   }) : shared;
   const release = options.fixedWidth ? holdContextWidth(browser, page) : undefined;
   try {
@@ -29057,7 +29950,7 @@ async function runProbe(browser, shared, probe, url, options, hierarchyLimit) {
     const restoreScroll = page === shared ? await rememberScroll(page) : undefined;
     let result;
     try {
-      result = await probe.run({ page, scope, mode: "page", peers: options.peers, stepped: Boolean(options.steps?.length || options.panels?.length), typeHierarchyLimit: hierarchyLimit });
+      result = await probe.run({ page, scope, mode: "page", replay: (target) => reachState(target, url, options), projectRules: options.projectRules, peers: options.peers, stepped: Boolean(options.steps?.length || options.panels?.length) });
     } finally {
       await restoreScroll?.().catch(() => {
         return;
@@ -29085,12 +29978,12 @@ async function openDisclosures(page, options) {
   return page.locator(options.scope).first().locator('details[open] > summary:first-of-type, button[aria-expanded="true"]').evaluateAll((elements) => elements.filter((element) => element.checkVisibility({ visibilityProperty: true })).map((element) => (element.getAttribute("aria-label") || element.textContent || "").trim().replace(/\s+/g, " ")));
 }
 async function runProbes(browser, url, probes, options, discover) {
+  options = { ...options, projectRules: options.projectRules ?? readProjectRules() };
   const shared = await browser.newPage({
     viewport: { width: options.width, height: options.height },
     colorScheme: options.colorScheme
   });
   const rows = [];
-  const hierarchyLimit = probes.some((probe) => probe.id === "UI-024") ? typeHierarchyLimit() : undefined;
   try {
     let missingState = await reachState(shared, url, options, discover);
     const watchState = options.panels?.length || options.steps?.length || options.readySelector;
@@ -29104,7 +29997,7 @@ async function runProbes(browser, url, probes, options, discover) {
       if (options.colorScheme && probe.tier !== "behavior") {
         await shared.emulateMedia({ colorScheme: options.colorScheme });
       }
-      let result = missingState === undefined ? await runProbe(browser, shared, probe, url, options, hierarchyLimit) : { status: "not-verified", reason: missingState };
+      let result = missingState === undefined ? await runProbe(browser, shared, probe, url, options) : { status: "not-verified", reason: missingState };
       if (!missingState && watchState && probe.tier === "dom") {
         const visible = expected.length ? await openDisclosures(shared, options) : [];
         const lost = expected.find((label) => {
