@@ -3688,6 +3688,19 @@ test("UI-112 recognizes a single labeled native checkbox shell and still catches
     expect((await runProbe(page, false, "UI-112")).status).toBe("fail");
 });
 
+test("UI-016 compares corresponding segmented controls when a card has an extra radio group", async () => {
+  const choices = (label: string) => `<div role="radiogroup"><button role="radio">Keep</button><button role="radio">${label}</button></div>`;
+  const row = (drift: number, height = 120, footer = false) => `
+    <div style="display:flex">
+      <section style="height:120px;border:1px solid">${choices("On")}${footer ? "<button>Save</button>" : ""}</section>
+      <section style="height:${height}px;border:1px solid"><div style="padding-top:${drift}px">${choices("On")}</div>${choices("Filter")}${footer ? "<button>Save</button>" : ""}</section>
+    </div>`;
+  expect((await runProbe(row(0), false, "UI-016")).status).toBe("pass");
+  for (const broken of [row(6), row(0, 140), row(0, 120, true)]) {
+    expect((await runProbe(broken, false, "UI-016")).status).toBe("fail");
+  }
+});
+
 test("UI-112 accepts one explicitly labelled presentation caption for a reachable switch", async () => {
   const control = (attributes = "") => `<div><button id="toggle" role="switch" aria-checked="false" aria-labelledby="caption" ${attributes}></button><span id="caption" role="presentation" style="cursor:pointer">Favorite</span></div>`;
   expect((await runProbe(control(), false, "UI-112")).status).toBe("pass");
