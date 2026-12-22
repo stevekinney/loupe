@@ -2106,6 +2106,28 @@ test("UI-291 compares a searchable collection to its own frame, leaving reading 
   ]) expect((await runProbe(html, false, "UI-291")).status).not.toBe("fail");
 });
 
+test("UI-013 keeps independent slider groups separate from a field’s peer actions", async () => {
+  const row = (slider: string, extra = "") => `<div style="display:grid;grid-template-columns:160px 160px 160px">
+    <div role="group" aria-label="Gain" style="display:flex;flex-direction:column">
+      <button>Gain</button>${slider}<button>Edit gain</button>
+    </div>
+    <div role="group" aria-label="Depth">
+      <label style="display:block;line-height:24px" for="depth">Depth</label>
+      <input style="width:80px;height:28px" id="depth" type="number">
+    </div>${extra}</div>`;
+  for (const slider of ['<div role="slider" aria-label="Gain" style="height:32px"></div>', '<input type="range" aria-label="Gain">']) {
+    expect((await runProbe(row(slider), false, "UI-013")).status).not.toBe("fail");
+    const shifted = await runProbe(row(slider, '<div role="group"><button disabled>Apply</button></div>'), false, "UI-013");
+    expect(shifted.status).toBe("fail");
+    expect(JSON.stringify(shifted)).toContain("Apply");
+    expect(JSON.stringify(shifted)).not.toContain("Edit gain");
+  }
+  expect((await runProbe(row('<input type="range" hidden>'), false, "UI-013")).status).toBe("fail");
+  // A slider somewhere in a generic action container does not establish ownership.
+  const peers = row('<input type="range" aria-label="Volume">').replace('aria-label="Gain"', 'aria-label="Actions"');
+  expect((await runProbe(peers, false, "UI-013")).status).toBe("fail");
+});
+
 test("UI-013 measures disabled peer actions against the input rather than its label", async () => {
   const row = (align: string) => `<div style="display:flex;align-items:${align}">
     <div><label for="rate" style="display:block;line-height:20px">Rate</label><input style="height:28px" id="rate"></div>

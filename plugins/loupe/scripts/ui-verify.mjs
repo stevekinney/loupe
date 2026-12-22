@@ -1605,7 +1605,7 @@ var plugin_default = {
   name: "loupe",
   displayName: "Loupe",
   icon: "./assets/icon.png",
-  version: "0.20.6",
+  version: "0.20.7",
   description: "Plan interfaces before building them, check rendered screens against a catalog of known defects, and review screenshots of each state. Every rule includes a fix and a way to verify it.",
   author: {
     name: "Lost Gradient",
@@ -7312,7 +7312,17 @@ var probes2 = [
               const style = getComputedStyle(row);
               if (!style.display.includes("grid") && !(style.display.includes("flex") && style.flexDirection.startsWith("row")))
                 continue;
-              const actions = [...row.querySelectorAll(`:scope > ${actionSelector}, :scope > [role=group] > ${actionSelector}`)].filter((button) => !wrapper.contains(button) && visible(button) && caption(button));
+              const actions = [...row.querySelectorAll(`:scope > ${actionSelector}, :scope > [role=group] > ${actionSelector}`)].filter((button) => {
+                if (wrapper.contains(button) || !visible(button) || !caption(button))
+                  return false;
+                const group = button.parentElement;
+                if (group === row)
+                  return true;
+                const label = group.getAttribute("aria-label")?.trim();
+                if (!label || group.hasAttribute("aria-labelledby"))
+                  return true;
+                return ![...group.querySelectorAll("input[type=range], [role=slider]")].some((slider) => visible(slider) && !slider.hasAttribute("aria-labelledby") && slider.getAttribute("aria-label")?.trim() === label && slider.closest('[role="group"]') === group);
+              });
               const fieldBox = wrapper.getBoundingClientRect();
               for (const action of actions) {
                 const box = action.getBoundingClientRect();
