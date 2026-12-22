@@ -1290,7 +1290,8 @@ export const probes: Probe[] = [
             const buttons = [...wrapper.querySelectorAll<HTMLElement>('button, [role="button"]')]
               .filter(shown).map(button => button.getBoundingClientRect()).sort((a, b) => a.left - b.left);
             if (buttons.length !== 2) return false;
-            const [first, last] = buttons as [DOMRect, DOMRect];
+            const first = buttons[0]!;
+            const last = buttons[1]!;
             if (Math.abs(first.right - last.left) > 2 ||
                 buttons.some(b => b.top < rect.top || b.bottom > rect.bottom)) return false;
             // A unit suffix may fill the space between the input and its two steppers.
@@ -1312,7 +1313,7 @@ export const probes: Probe[] = [
               ratios.push(...edges(box, backdrop(box.parentElement)));
             }
           }
-          const nestedEditor = field.matches('[role="textbox"]');
+          const nestedEditor = field.matches('[role="textbox"]:not(input, textarea)');
           for (let depth = 0; Math.max(0, ...ratios) < 3 && depth < (nestedEditor ? 6 : 3); depth++) {
             const wrapper: Element | null = box.parentElement;
             if (!wrapper || wrapper === root) break;
