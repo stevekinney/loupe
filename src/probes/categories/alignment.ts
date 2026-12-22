@@ -123,10 +123,24 @@ export const probes: Probe[] = [
       const outcome = await scope.evaluate((root) => {
         const name = (element: Element) =>
           `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
+        const visibleText = (node: Node) => {
+          if (!node.textContent?.trim() || !node.parentElement) return false;
+          for (let element: Element | null = node.parentElement; element && element !== root.parentElement; element = element.parentElement) {
+            const style = getComputedStyle(element);
+            const box = element.getBoundingClientRect();
+            const clip = style.clip.startsWith("rect(") ? style.clip.slice(5, -1).split(/[\s,]+/).map(parseFloat) : [];
+            const clipped = clip.length === 4 && (clip[1]! - clip[3]! <= 2 || clip[2]! - clip[0]! <= 2);
+            if (!element.checkVisibility({ visibilityProperty: true, opacityProperty: true }) ||
+              /inset\(\s*(50|100)%/.test(style.clipPath) ||
+              (style.position === "absolute" && clipped) ||
+              ((style.overflowX !== "visible" || style.overflowY !== "visible") && (box.width <= 2 || box.height <= 2))) return false;
+          }
+          return true;
+        };
         const ownText = (element: Element) =>
           [...element.childNodes].filter(
             (node): node is Text =>
-              node.nodeType === Node.TEXT_NODE && !!node.textContent?.trim(),
+              node.nodeType === Node.TEXT_NODE && visibleText(node),
           );
         const textNodesOf = (element: Element) => {
           const walker = document.createTreeWalker(
@@ -135,7 +149,7 @@ export const probes: Probe[] = [
           );
           const nodes: Text[] = [];
           for (let node = walker.nextNode(); node; node = walker.nextNode())
-            if (node.textContent?.trim()) nodes.push(node as Text);
+            if (visibleText(node)) nodes.push(node as Text);
           return nodes;
         };
         const icons = [
@@ -165,7 +179,7 @@ export const probes: Probe[] = [
             owner &&
             owner !== root.parentElement &&
             depth < 3 &&
-            !owner.textContent?.trim();
+            textNodesOf(owner).length === 0 && !owner.querySelector("label");
             depth++
           ) {
             anchor = owner;
@@ -184,9 +198,9 @@ export const probes: Probe[] = [
             // The label is an adjacent element, as in an icon followed by a span.
             const next = anchor.nextElementSibling;
             const previous = anchor.previousElementSibling;
-            const neighbour = next?.textContent?.trim()
+            const neighbour = next && (textNodesOf(next).length || next instanceof HTMLLabelElement)
               ? next
-              : previous?.textContent?.trim()
+              : previous && (textNodesOf(previous).length || previous instanceof HTMLLabelElement)
                 ? previous
                 : null;
             if (!neighbour) continue;
@@ -301,7 +315,15 @@ export const probes: Probe[] = [
             lists++;
             const values = items.map((item) => {
               const style = getComputedStyle(item);
-              return [style.paddingTop, style.paddingRight, style.paddingBottom, style.paddingLeft];
+              const sides = [style.paddingTop, style.paddingRight, style.paddingBottom, style.paddingLeft];
+              // Hanging indentation adds padding and gives it back on the first line.
+              // Compare that line's inset, not the continuation line's indentation.
+              const indent = parseFloat(style.textIndent);
+              if (Number.isFinite(indent) && indent < 0 && style.whiteSpace.includes("wrap")) {
+                const side = style.direction === "rtl" ? 1 : 3;
+                sides[side] = `${parseFloat(sides[side]!) + indent}px`;
+              }
+              return sides;
             });
             const tuples = new Set(values.map((row) => row.join(" ")));
             if (tuples.size === 1) continue;
@@ -755,6 +777,12 @@ export const probes: Probe[] = [
             if (!(child instanceof HTMLElement)) continue;
             const style = getComputedStyle(child);
             const rect = child.getBoundingClientRect();
+            if (child.matches('hr,[role="separator"],[aria-hidden="true"]') && !child.textContent?.trim()) {
+              if (run.length > 0) runs.push(run);
+              run = [];
+              runKey = "";
+              continue;
+            }
             if (
               style.display === "none" ||
               style.display === "inline" ||
@@ -1331,9 +1359,21 @@ export const probes: Probe[] = [
             else lines.push([control]);
           }
           for (const line of lines) {
-            if (line.length < 2) continue;
+            // An inset action belongs to the field it overlays, not to a row
+            // of independently sized controls beside that field.
+            const independent = line.filter((control) => {
+              const box = control.getBoundingClientRect();
+              return !line.some((other) => {
+                if (other === control) return false;
+                const outer = other.getBoundingClientRect();
+                return box.left >= outer.left && box.right <= outer.right &&
+                  box.top >= outer.top && box.bottom <= outer.bottom &&
+                  (box.width < outer.width || box.height < outer.height);
+              });
+            });
+            if (independent.length < 2) continue;
             rows++;
-            const heights = line.map(
+            const heights = independent.map(
               (control) => control.getBoundingClientRect().height,
             );
             const spread = Math.max(...heights) - Math.min(...heights);

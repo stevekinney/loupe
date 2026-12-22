@@ -324,6 +324,18 @@ const probeList: Probe[] = [
             const findings: { message: string; element: string }[] = [];
             let containers = 0;
             for (const element of root.querySelectorAll<HTMLElement>("*")) {
+              // SVG text uses its painted bounds, not HTML client-box metrics.
+              if (element instanceof SVGElement) {
+                if (element.tagName.toLowerCase() !== "text") continue;
+                const svg = element.ownerSVGElement;
+                if (!svg) continue;
+                const ink = element.getBoundingClientRect();
+                const frame = svg.getBoundingClientRect();
+                containers++;
+                if (ink.left < frame.left - 1 || ink.right > frame.right + 1)
+                  findings.push({ element: name(element), message: `SVG text extends beyond its SVG frame` });
+                continue;
+              }
               const style = getComputedStyle(element);
               if (
                 style.display === "inline" ||
@@ -806,6 +818,21 @@ const probeList: Probe[] = [
                 });
               }
             } else if (cut) {
+              const box = element.getBoundingClientRect();
+              const top = box.top + element.clientTop;
+              const bottom = top + element.clientHeight;
+              const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+              let clippedLine = false;
+              for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+                if (!node.textContent?.trim() || !node.parentElement?.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+                const range = document.createRange();
+                range.selectNodeContents(node);
+                if ([...range.getClientRects()].some((line) => line.width > 0 && (line.top < top - 1 || line.bottom > bottom + 1))) {
+                  clippedLine = true;
+                  break;
+                }
+              }
+              if (!clippedLine) continue;
               findings.push({
                 message: `scrollHeight ${element.scrollHeight} > clientHeight ${element.clientHeight} + 1 at 200% text size`,
                 element: name(element),
