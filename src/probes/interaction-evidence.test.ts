@@ -79,6 +79,15 @@ test("UI-236 measures the reorderable tiles and requires keyboard movement", asy
   expect((await runProbe("UI-236", reorderFixture(false))).status).toBe("fail");
 });
 
+test("UI-236 uses row titles when each row has the same unrelated toggle", async () => {
+  const rows = reorderFixture(true).replaceAll("</li>", '<button aria-label="Favorite" aria-pressed="false">☆</button></li>');
+  expect((await runProbe("UI-236", rows)).status).toBe("pass");
+  const stationary = rows.replace("row.parentElement.insertBefore(next, row);", "");
+  expect((await runProbe("UI-236", stationary)).status).toBe("fail");
+  const duplicate = rows.replace(">B</span>", ">A</span>");
+  expect((await runProbe("UI-236", duplicate)).status).toBe("not-verified");
+});
+
 const searchFixture = (highlight: boolean) => `<!doctype html>
   <label>Search guide <input type="search" value="Phaser"></label>
   <aside><ul><li>Instruction: search Phaser here</li></ul></aside>
