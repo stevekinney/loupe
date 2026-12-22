@@ -30,9 +30,11 @@ const drawer = (style: string, content = "Menu", attributes = "") =>
   `<div role="dialog" aria-modal="true" aria-label="Menu" ${attributes} style="${style}">${content}</div>`;
 
 test("UI-105 requires enough scroll travel for dialog links and buttons", async () => {
-  const clipped = drawer("position:fixed;top:50px;height:240px;width:280px;overflow:auto", '<div style="height:208px"></div><a href="#">Footer</a><div style="height:12px"></div>');
-  expect((await run("UI-105", clipped)).status).toBe("fail");
-  const nested = drawer("position:fixed;top:0;height:240px;width:280px", '<div style="height:200px;overflow:auto"><div style="height:300px"></div><a href="#">Footer</a><button>Accept</button></div>');
+  const clipped = drawer("position:fixed;top:50px;height:240px;width:280px;overflow:auto", '<div style="height:208px"></div><a href="#" style="display:block;height:20px">Footer</a><div style="height:14px"></div>');
+  const result = await run("UI-105", clipped);
+  expect(result.status).toBe("fail");
+  expect(JSON.stringify(result)).toContain("Footer");
+  const nested = drawer("position:fixed;top:0;height:240px;width:280px", '<div style="height:200px;overflow:auto;scroll-behavior:smooth"><div style="height:300px"></div><a href="#">Footer</a><button>Accept</button></div>');
   expect((await run("UI-105", nested)).status).toBe("pass");
 });
 

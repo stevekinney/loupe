@@ -10095,7 +10095,21 @@ var probes4 = [
             const surround = opaqueSurface(element.parentElement);
             if (surround !== null && surround < 0.18) {
               const box = element.getBoundingClientRect();
-              if (element.matches('span[aria-hidden="true"]:empty') && !element.matches('[role="button"], [tabindex]') && (element.parentElement?.matches('[role="img"][aria-label]') || !element.closest('button, a[href], input, select, textarea, [role="button"], [tabindex]')) && box.width > 0 && box.width === box.height && box.width <= parseFloat(style.fontSize) && [style.borderTopLeftRadius, style.borderTopRightRadius, style.borderBottomLeftRadius, style.borderBottomRightRadius].every((radius) => radius.endsWith("%") ? parseFloat(radius) >= 50 : parseFloat(radius) >= box.width / 2)) {
+              const link = element.closest("a[href]");
+              const linkText = !link || (() => {
+                const walker = document.createTreeWalker(link, NodeFilter.SHOW_TEXT);
+                for (let node = walker.nextNode();node; node = walker.nextNode()) {
+                  if (!node.textContent?.trim() || !node.parentElement?.checkVisibility({ visibilityProperty: true, opacityProperty: true }))
+                    continue;
+                  const range = document.createRange();
+                  range.selectNodeContents(node);
+                  const rect = range.getBoundingClientRect();
+                  if (rect.width > 1 && rect.height > 1)
+                    return true;
+                }
+                return false;
+              })();
+              if (element.matches('span[aria-hidden="true"]:empty') && linkText && !element.matches('[role="button"], [tabindex]') && (element.parentElement?.matches('[role="img"][aria-label]') || !element.closest('button, input, select, textarea, [role="button"], [tabindex]')) && box.width > 0 && box.width === box.height && box.width <= parseFloat(style.fontSize) && [style.borderTopLeftRadius, style.borderTopRightRadius, style.borderBottomLeftRadius, style.borderBottomRightRadius].every((radius) => radius.endsWith("%") ? parseFloat(radius) >= 50 : parseFloat(radius) >= box.width / 2)) {
                 indicators++;
                 continue;
               }
@@ -19918,31 +19932,52 @@ var probeList2 = [
           await tag(true);
           const issues = await scope.evaluate((root, viewport) => {
             const out = [];
-            const scrollsWithin = (element, dialog) => {
-              let inside = true;
-              for (let current = element;current && current !== document.body; current = current.parentElement) {
-                const style = getComputedStyle(current);
-                if ((inside || style.position === "fixed") && (style.overflowY === "auto" || style.overflowY === "scroll") && current.scrollHeight > current.clientHeight + 1)
-                  return true;
-                if (current === dialog)
-                  inside = false;
+            const reachable = (element, checkBottomOnly = false) => {
+              const saved = [];
+              try {
+                for (let current = element.parentElement;current && current !== document.body; current = current.parentElement) {
+                  const style = getComputedStyle(current);
+                  if (!["auto", "scroll"].includes(style.overflowY))
+                    continue;
+                  saved.push({ element: current, top: current.scrollTop });
+                  const clip = current.getBoundingClientRect(), target = element.getBoundingClientRect();
+                  const top = Math.max(0, clip.top + current.clientTop);
+                  const bottom = Math.min(innerHeight, clip.top + current.clientTop + current.clientHeight);
+                  if (target.bottom > bottom)
+                    current.scrollBy({ top: target.bottom - bottom, behavior: "instant" });
+                  else if (target.top < top && !checkBottomOnly)
+                    current.scrollBy({ top: target.top - top, behavior: "instant" });
+                }
+                const target = element.getBoundingClientRect();
+                let top = 0, bottom = innerHeight;
+                for (let current = element.parentElement;current && current !== document.body; current = current.parentElement) {
+                  if (!["auto", "scroll", "hidden", "clip"].includes(getComputedStyle(current).overflowY))
+                    continue;
+                  const clip = current.getBoundingClientRect();
+                  top = Math.max(top, clip.top + current.clientTop);
+                  bottom = Math.min(bottom, clip.top + current.clientTop + current.clientHeight);
+                }
+                if (checkBottomOnly)
+                  return target.bottom >= top && target.bottom <= bottom + 0.5;
+                return target.top >= top - 0.5 && target.bottom <= bottom + 0.5 && target.left >= -0.5 && target.right <= innerWidth + 0.5;
+              } finally {
+                for (const entry of saved)
+                  entry.element.scrollTo({ top: entry.top, behavior: "instant" });
               }
-              return false;
             };
             for (const dialog of root.querySelectorAll("[data-loupe-modal]")) {
               const box = dialog.getBoundingClientRect();
               if (box.top < -0.5)
                 out.push(`dialog top ${Math.round(box.top)} < 0`);
-              if (box.bottom > innerHeight + 0.5 && !scrollsWithin(dialog, dialog))
+              if (box.bottom > innerHeight + 0.5 && !reachable(dialog, true))
                 out.push(`dialog bottom ${Math.round(box.bottom)} > innerHeight ${innerHeight} and it does not scroll`);
-              for (const button of dialog.querySelectorAll('button, [role="button"], input[type="submit"]')) {
+              for (const button of dialog.querySelectorAll('button, [role="button"], input[type="submit"], a[href]')) {
                 const buttonBox = button.getBoundingClientRect();
                 if (buttonBox.width === 0 || buttonBox.height === 0)
                   continue;
-                const inside = buttonBox.top >= -0.5 && buttonBox.bottom <= innerHeight + 0.5 && buttonBox.left >= -0.5 && buttonBox.right <= innerWidth + 0.5;
-                if (!inside && !scrollsWithin(button, dialog)) {
+                if (!reachable(button)) {
                   const name = (button.getAttribute("aria-label") ?? button.textContent ?? "").trim().slice(0, 30);
-                  out.push(`button "${name}" spans ${Math.round(buttonBox.top)} to ${Math.round(buttonBox.bottom)} outside 0 to ${innerHeight} and is not reachable by scrolling`);
+                  out.push(`${button.matches("a[href]") ? "link" : "button"} "${name}" spans ${Math.round(buttonBox.top)} to ${Math.round(buttonBox.bottom)} and cannot be scrolled fully into view within 0 to ${innerHeight}`);
                 }
               }
             }
@@ -21886,7 +21921,15 @@ var probeList3 = [
           const name = (element) => `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
           const contentRight = (element) => {
             let max = -Infinity;
-            const visit = (node, clipRight = Infinity) => {
+            const parentRight = element.getBoundingClientRect().left + element.clientLeft + element.clientWidth;
+            let scrollportRight = window.innerWidth;
+            for (let ancestor = element.parentElement;ancestor; ancestor = ancestor.parentElement) {
+              if (["hidden", "clip", "auto", "scroll"].includes(getComputedStyle(ancestor).overflowX)) {
+                const box = ancestor.getBoundingClientRect();
+                scrollportRight = Math.min(scrollportRight, box.left + ancestor.clientLeft + ancestor.clientWidth);
+              }
+            }
+            const visit = (node, clipRight = Infinity, bleed = 0) => {
               if (node.nodeType === Node.TEXT_NODE) {
                 if (!node.textContent?.trim())
                   return;
@@ -21904,7 +21947,22 @@ var probeList3 = [
                 return;
               const rect = node.getBoundingClientRect();
               const paddingLeft = parseFloat(style.paddingLeft), paddingRight = parseFloat(style.paddingRight);
+              const marginLeft = parseFloat(style.marginLeft), marginRight = parseFloat(style.marginRight);
+              const transparent = style.backgroundColor === "rgba(0, 0, 0, 0)" && style.backgroundImage === "none" && style.borderLeftStyle === "none" && style.borderRightStyle === "none" && style.boxShadow === "none";
               const clips = style.display !== "inline" && style.display !== "contents" && style.overflowX !== "visible";
+              const branch = node.childNodes.length > 0 && !node.matches("img,svg,video,canvas,picture,input,select,textarea");
+              const edgeBleed = branch && transparent && !clips && marginLeft < 0 && Math.abs(marginLeft - marginRight) < 0.01 && rect.right <= Math.min(scrollportRight, parentRight - marginRight) + 1 && rect.left >= element.getBoundingClientRect().left + marginLeft - 1;
+              if (edgeBleed) {
+                for (const child of node.childNodes)
+                  visit(child, clipRight, -marginRight);
+                return;
+              }
+              const insetBleed = bleed > 0 && transparent && branch && !clips && rect.right <= Math.min(scrollportRight, parentRight + bleed) + 1 && (!node.matches('a,button,[role="button"]') || paddingLeft >= bleed && paddingRight >= bleed);
+              if (insetBleed) {
+                for (const child of node.childNodes)
+                  visit(child, clipRight, bleed);
+                return;
+              }
               const compensated = node instanceof HTMLElement && clips && paddingRight > 0 && Math.abs(parseFloat(style.marginRight) + paddingRight) < 0.01 && Math.abs(parseFloat(style.marginLeft) + paddingLeft) < 0.01 && style.backgroundColor === "rgba(0, 0, 0, 0)" && style.backgroundImage === "none" && style.borderRightStyle === "none" && style.boxShadow === "none";
               if (compensated) {
                 const limit = Math.min(clipRight, rect.left + node.clientLeft + node.clientWidth);
@@ -21917,7 +21975,7 @@ var probeList3 = [
               if (clips)
                 return;
               for (const child of node.childNodes)
-                visit(child, clipRight);
+                visit(child, clipRight, bleed);
             };
             for (const child of element.childNodes)
               visit(child);

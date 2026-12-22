@@ -781,7 +781,7 @@ const probeList: Probe[] = [
             const out: string[] = [];
             // Reachable by scrolling: the element sits in a scrollable box inside the dialog, or the dialog itself
             // sits in a scrollable fixed overlay (the pattern where the overlay, not the dialog, scrolls).
-            const scrollsWithin = (element: Element, _dialog: Element) => {
+            const reachable = (element: Element, checkBottomOnly = false) => {
               const saved: { element: Element; top: number }[] = [];
               try {
                 for (let current = element.parentElement; current && current !== document.body; current = current.parentElement) {
@@ -791,8 +791,10 @@ const probeList: Probe[] = [
                   const clip = current.getBoundingClientRect(), target = element.getBoundingClientRect();
                   const top = Math.max(0, clip.top + current.clientTop);
                   const bottom = Math.min(innerHeight, clip.top + current.clientTop + current.clientHeight);
-                  if (target.bottom > bottom) current.scrollTop += target.bottom - bottom;
-                  else if (target.top < top) current.scrollTop -= top - target.top;
+                  if (target.bottom > bottom)
+                    current.scrollBy({ top: target.bottom - bottom, behavior: "instant" });
+                  else if (target.top < top && !checkBottomOnly)
+                    current.scrollBy({ top: target.top - top, behavior: "instant" });
                 }
                 const target = element.getBoundingClientRect();
                 let top = 0, bottom = innerHeight;
@@ -802,8 +804,12 @@ const probeList: Probe[] = [
                   top = Math.max(top, clip.top + current.clientTop);
                   bottom = Math.min(bottom, clip.top + current.clientTop + current.clientHeight);
                 }
+                if (checkBottomOnly) return target.bottom >= top && target.bottom <= bottom + 0.5;
                 return target.top >= top - 0.5 && target.bottom <= bottom + 0.5 && target.left >= -0.5 && target.right <= innerWidth + 0.5;
-              } finally { for (const entry of saved) entry.element.scrollTop = entry.top; }
+              } finally {
+                for (const entry of saved)
+                  entry.element.scrollTo({ top: entry.top, behavior: "instant" });
+              }
             };
             for (const dialog of root.querySelectorAll("[data-loupe-modal]")) {
               const box = dialog.getBoundingClientRect();
@@ -811,7 +817,7 @@ const probeList: Probe[] = [
                 out.push(`dialog top ${Math.round(box.top)} < 0`);
               if (
                 box.bottom > innerHeight + 0.5 &&
-                !scrollsWithin(dialog, dialog)
+                !reachable(dialog, true)
               )
                 out.push(
                   `dialog bottom ${Math.round(box.bottom)} > innerHeight ${innerHeight} and it does not scroll`,
@@ -821,7 +827,7 @@ const probeList: Probe[] = [
               )) {
                 const buttonBox = button.getBoundingClientRect();
                 if (buttonBox.width === 0 || buttonBox.height === 0) continue;
-                if (!scrollsWithin(button, dialog)) {
+                if (!reachable(button)) {
                   const name = (
                     button.getAttribute("aria-label") ??
                     button.textContent ??
@@ -830,7 +836,7 @@ const probeList: Probe[] = [
                     .trim()
                     .slice(0, 30);
                   out.push(
-                    `button "${name}" spans ${Math.round(buttonBox.top)} to ${Math.round(buttonBox.bottom)} outside 0 to ${innerHeight} and is not reachable by scrolling`,
+                    `${button.matches("a[href]") ? "link" : "button"} "${name}" spans ${Math.round(buttonBox.top)} to ${Math.round(buttonBox.bottom)} and cannot be scrolled fully into view within 0 to ${innerHeight}`,
                   );
                 }
               }
