@@ -1441,7 +1441,7 @@ var plugin_default = {
   name: "loupe",
   displayName: "Loupe",
   icon: "./assets/icon.png",
-  version: "0.19.0",
+  version: "0.20.0",
   description: "Plan interfaces before building them, check rendered screens against a catalog of known defects, and review screenshots of each state. Every rule includes a fix and a way to verify it.",
   author: {
     name: "Lost Gradient",
@@ -9635,9 +9635,11 @@ async function measureTextOverImage(page, scope) {
       const style = getComputedStyle(element);
       const own = [...element.childNodes].find((child) => child.nodeType === Node.TEXT_NODE && (child.textContent ?? "").trim() !== "");
       let paint = style.backgroundImage;
+      let depth = 0;
       let gradientText = style.backgroundClip === "text" || style.getPropertyValue("-webkit-background-clip") === "text";
       if (!gradientText) {
         for (let owner = element.parentElement;owner; owner = owner.parentElement) {
+          depth++;
           const ownerStyle = getComputedStyle(owner);
           const textPaint = ownerStyle.backgroundClip === "text" || ownerStyle.getPropertyValue("-webkit-background-clip") === "text";
           if (textPaint && ownerStyle.backgroundImage !== "none") {
@@ -9651,6 +9653,7 @@ async function measureTextOverImage(page, scope) {
         index,
         color: style.color,
         paint,
+        depth,
         gradientText,
         size: parseFloat(style.fontSize),
         weight: parseInt(style.fontWeight, 10) || 400,
@@ -9728,7 +9731,40 @@ async function measureTextOverImage(page, scope) {
       if (!box || box.width < 1 || box.height < 1)
         continue;
       const png = await page.screenshot({ clip: box });
-      const measured = await page.evaluate(async ({ base64, color, paint, gradientText }) => {
+      let ink;
+      if (candidate.gradientText) {
+        const owner = await scope.evaluateHandle((root, { index, depth }) => {
+          let node = root.querySelector(`[data-loupe-text="${index}"]`);
+          for (let i = 0;node && i < depth; i++)
+            node = node.parentElement;
+          return node;
+        }, candidate);
+        const saved = await owner.evaluate((node, paint) => {
+          if (!node || paint === "none")
+            return null;
+          const previous = node.style.cssText;
+          node.style.setProperty("transition", "none", "important");
+          node.style.setProperty("background-clip", "border-box", "important");
+          node.style.setProperty("background-color", "transparent", "important");
+          node.style.setProperty("background-image", paint, "important");
+          return previous;
+        }, candidate.paint);
+        try {
+          if (saved === null) {
+            unmeasured = true;
+            continue;
+          }
+          ink = (await page.screenshot({ clip: box })).toString("base64");
+        } finally {
+          if (saved !== null)
+            await owner.evaluate((node, previous) => {
+              if (node)
+                node.style.cssText = previous;
+            }, saved);
+          await owner.dispose();
+        }
+      }
+      const measured = await page.evaluate(async ({ base64, color, ink }) => {
         const bytes = Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
         const image = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
         const canvas = document.createElement("canvas");
@@ -9749,10 +9785,21 @@ async function measureTextOverImage(page, scope) {
         const swatch = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
         if (!swatch)
           return null;
-        const paints = gradientText ? [...paint.matchAll(/(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb|color)\([^)]*\)|#[0-9a-f]{3,8}\b/gi)].map((match) => match[0]) : [color];
-        if (paints.length === 0)
-          return null;
         const data = context.getImageData(0, 0, canvas.width, canvas.height).data;
+        if (ink) {
+          const pixels = Uint8Array.from(atob(ink), (c) => c.charCodeAt(0));
+          const foreground = await createImageBitmap(new Blob([pixels], { type: "image/png" }));
+          context.drawImage(foreground, 0, 0);
+          foreground.close();
+          const painted = context.getImageData(0, 0, canvas.width, canvas.height).data;
+          let worst = Infinity;
+          for (let offset = 0;offset < data.length; offset += 4) {
+            const a = luminance(data[offset], data[offset + 1], data[offset + 2]);
+            const b = luminance(painted[offset], painted[offset + 1], painted[offset + 2]);
+            worst = Math.min(worst, (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05));
+          }
+          return { worst };
+        }
         let lightest = { value: -1, r: 0, g: 0, b: 0 };
         let darkest = { value: 2, r: 0, g: 0, b: 0 };
         for (let offset = 0;offset < data.length; offset += 4) {
@@ -9774,18 +9821,14 @@ async function measureTextOverImage(page, scope) {
           const blended = luminance(tr * alpha + pixel.r * (1 - alpha), tg * alpha + pixel.g * (1 - alpha), tb * alpha + pixel.b * (1 - alpha));
           return (Math.max(blended, pixel.value) + 0.05) / (Math.min(blended, pixel.value) + 0.05);
         };
-        const worst = Math.min(...paints.flatMap((paintColor) => [
-          contrastOver(paintColor, lightest),
-          contrastOver(paintColor, darkest)
-        ]));
+        const worst = Math.min(contrastOver(color, lightest), contrastOver(color, darkest));
         return {
           worst
         };
       }, {
         base64: png.toString("base64"),
         color: candidate.color,
-        paint: candidate.paint,
-        gradientText: candidate.gradientText
+        ink
       });
       if (!measured) {
         unmeasured = true;
@@ -10145,7 +10188,8 @@ var probes4 = [
             transition.finish();
         }
         for (const node of root.querySelectorAll("*")) {
-          colors.set(node, getComputedStyle(node).backgroundColor);
+          const style = getComputedStyle(node);
+          colors.set(node, { background: style.backgroundColor, foreground: style.color });
         }
         return colors;
       });
@@ -10181,10 +10225,10 @@ var probes4 = [
           };
           const findings = [];
           let seen = 0;
-          for (const animation of document.getAnimations()) {
-            try {
-              animation.finish();
-            } catch {}
+          getComputedStyle(document.body).backgroundColor;
+          for (const transition of document.getAnimations()) {
+            if (transition instanceof CSSTransition)
+              transition.finish();
           }
           for (const element of root.querySelectorAll("*")) {
             if (element.matches("img, video, canvas, svg, picture") || element.closest('svg, [role="img"][aria-label], [role="img"][aria-labelledby]'))
@@ -10206,9 +10250,11 @@ var probes4 = [
               continue;
             const surround = opaqueSurface(element.parentElement);
             if (surround !== null && surround < 0.18) {
-              const previous = parse(before.get(element) ?? "transparent");
+              const lightPaint = before.get(element);
+              const previous = parse(lightPaint?.background ?? "transparent");
+              const previousText = parse(lightPaint?.foreground ?? "transparent");
               const foreground = parse(getComputedStyle(element).color);
-              if (previous && previous.alpha >= 0.99 && previous.luminance < 0.18 && foreground && foreground.alpha >= 0.99 && foreground.luminance < 0.18)
+              if (previous && previous.alpha >= 0.99 && previous.luminance < 0.18 && previousText && previousText.alpha >= 0.99 && previousText.luminance >= 0.5 && foreground && foreground.alpha >= 0.99 && foreground.luminance < 0.18)
                 continue;
               findings.push({
                 message: `opaque background luminance ${own.luminance.toFixed(2)} >= 0.5 sits on a dark surface of luminance ${surround.toFixed(3)} < 0.18`,

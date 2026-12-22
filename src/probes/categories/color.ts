@@ -93,11 +93,13 @@ async function measureTextOverImage(
           (child.textContent ?? "").trim() !== "",
       );
       let paint = style.backgroundImage;
+      let depth = 0;
       let gradientText =
         style.backgroundClip === "text" ||
         style.getPropertyValue("-webkit-background-clip") === "text";
       if (!gradientText) {
         for (let owner = element.parentElement; owner; owner = owner.parentElement) {
+          depth++;
           const ownerStyle = getComputedStyle(owner);
           const textPaint =
             ownerStyle.backgroundClip === "text" ||
@@ -112,7 +114,7 @@ async function measureTextOverImage(
       return {
         index,
         color: style.color,
-        paint,
+        paint, depth,
         gradientText,
         size: parseFloat(style.fontSize),
         weight: parseInt(style.fontWeight, 10) || 400,
@@ -204,8 +206,37 @@ async function measureTextOverImage(
       }, candidate.index);
       if (!box || box.width < 1 || box.height < 1) continue;
       const png = await page.screenshot({ clip: box });
+      let ink: string | undefined;
+      if (candidate.gradientText) {
+        // Ask the browser to paint the gradient over the same pixels without
+        // its glyph mask. Endpoints alone miss low-contrast interpolated colors.
+        const owner = await scope.evaluateHandle((root, { index, depth }) => {
+          let node = root.querySelector<HTMLElement>(`[data-loupe-text="${index}"]`);
+          for (let i = 0; node && i < depth; i++) node = node.parentElement;
+          return node;
+        }, candidate);
+        const saved = await owner.evaluate((node, paint) => {
+          if (!node || paint === "none") return null;
+          const previous = node.style.cssText;
+          node.style.setProperty("transition", "none", "important");
+          node.style.setProperty("background-clip", "border-box", "important");
+          node.style.setProperty("background-color", "transparent", "important");
+          node.style.setProperty("background-image", paint, "important");
+          return previous;
+        }, candidate.paint);
+        try {
+          if (saved === null) {
+            unmeasured = true;
+            continue;
+          }
+          ink = (await page.screenshot({ clip: box })).toString("base64");
+        } finally {
+          if (saved !== null) await owner.evaluate((node, previous) => { if (node) node.style.cssText = previous; }, saved);
+          await owner.dispose();
+        }
+      }
       const measured = await page.evaluate(
-        async ({ base64, color, paint, gradientText }) => {
+        async ({ base64, color, ink }) => {
           // Decode the captured bytes directly. A page may legitimately forbid
           // data: image sources. Its content security policy stays in force.
           const bytes = Uint8Array.from(atob(base64), character => character.charCodeAt(0));
@@ -231,16 +262,26 @@ async function measureTextOverImage(
             .createElement("canvas")
             .getContext("2d", { willReadFrequently: true });
           if (!swatch) return null;
-          const paints = gradientText
-            ? [...paint.matchAll(/(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb|color)\([^)]*\)|#[0-9a-f]{3,8}\b/gi)].map((match) => match[0])
-            : [color];
-          if (paints.length === 0) return null;
           const data = context.getImageData(
             0,
             0,
             canvas.width,
             canvas.height,
           ).data;
+          if (ink) {
+            const pixels = Uint8Array.from(atob(ink), c => c.charCodeAt(0));
+            const foreground = await createImageBitmap(new Blob([pixels], { type: "image/png" }));
+            context.drawImage(foreground, 0, 0);
+            foreground.close();
+            const painted = context.getImageData(0, 0, canvas.width, canvas.height).data;
+            let worst = Infinity;
+            for (let offset = 0; offset < data.length; offset += 4) {
+              const a = luminance(data[offset]!, data[offset + 1]!, data[offset + 2]!);
+              const b = luminance(painted[offset]!, painted[offset + 1]!, painted[offset + 2]!);
+              worst = Math.min(worst, (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05));
+            }
+            return { worst };
+          }
           let lightest = { value: -1, r: 0, g: 0, b: 0 };
           let darkest = { value: 2, r: 0, g: 0, b: 0 };
           for (let offset = 0; offset < data.length; offset += 4) {
@@ -260,12 +301,7 @@ async function measureTextOverImage(
             const blended = luminance(tr * alpha + pixel.r * (1 - alpha), tg * alpha + pixel.g * (1 - alpha), tb * alpha + pixel.b * (1 - alpha));
             return (Math.max(blended, pixel.value) + 0.05) / (Math.min(blended, pixel.value) + 0.05);
           };
-          const worst = Math.min(
-            ...paints.flatMap((paintColor) => [
-              contrastOver(paintColor, lightest),
-              contrastOver(paintColor, darkest),
-            ]),
-          );
+          const worst = Math.min(contrastOver(color, lightest), contrastOver(color, darkest));
           return {
             worst,
           };
@@ -273,8 +309,7 @@ async function measureTextOverImage(
         {
           base64: png.toString("base64"),
           color: candidate.color,
-          paint: candidate.paint,
-          gradientText: candidate.gradientText,
+          ink,
         },
       );
       if (!measured) {
@@ -668,12 +703,13 @@ export const probes: Probe[] = [
     async run({ page, scope, mode }) {
       if (mode === "page") await page.emulateMedia({ colorScheme: "light" });
       const light = await scope.evaluateHandle((root) => {
-        const colors = new WeakMap<Element, string>();
+        const colors = new WeakMap<Element, { background: string; foreground: string }>();
         for (const transition of document.getAnimations()) {
           if (transition instanceof CSSTransition) transition.finish();
         }
         for (const node of root.querySelectorAll("*")) {
-          colors.set(node, getComputedStyle(node).backgroundColor);
+          const style = getComputedStyle(node);
+          colors.set(node, { background: style.backgroundColor, foreground: style.color });
         }
         return colors;
       });
@@ -718,13 +754,11 @@ export const probes: Probe[] = [
           };
           const findings: { message: string; element: string }[] = [];
           let seen = 0;
-          // A background-color transition would be caught half way after the scheme switch; jump to its end.
-          for (const animation of document.getAnimations()) {
-            try {
-              animation.finish();
-            } catch {
-              // An infinite animation has no end to jump to.
-            }
+          // Force the new scheme through style resolution before enumerating
+          // transitions, including a round trip that started in dark mode.
+          void getComputedStyle(document.body).backgroundColor;
+          for (const transition of document.getAnimations()) {
+            if (transition instanceof CSSTransition) transition.finish();
           }
           for (const element of root.querySelectorAll<HTMLElement>("*")) {
             if (
@@ -773,9 +807,12 @@ export const probes: Probe[] = [
               // An inverse theme surface (for example, a tooltip) is dark in
               // light mode and reverses both paints in dark mode. A hard-coded
               // light panel cannot demonstrate this change on the same node.
-              const previous = parse(before.get(element) ?? "transparent");
+              const lightPaint = before.get(element);
+              const previous = parse(lightPaint?.background ?? "transparent");
+              const previousText = parse(lightPaint?.foreground ?? "transparent");
               const foreground = parse(getComputedStyle(element).color);
               if (previous && previous.alpha >= 0.99 && previous.luminance < 0.18 &&
+                  previousText && previousText.alpha >= 0.99 && previousText.luminance >= 0.5 &&
                   foreground && foreground.alpha >= 0.99 && foreground.luminance < 0.18) continue;
               findings.push({
                 message: `opaque background luminance ${own.luminance.toFixed(2)} >= 0.5 sits on a dark surface of luminance ${surround.toFixed(3)} < 0.18`,

@@ -145,3 +145,19 @@ test("UI-038 distinguishes labeled artwork and theme inversions from a stuck whi
   expect((await runProbe(shell, "UI-038", "page")).status).toBe("pass");
   expect((await runProbe(shell.replace("background: black; color: white", "background: white; color: black"), "UI-038", "page")).status).toBe("fail");
 });
+
+test("UI-032 measures the interpolated gradient between readable stops", async () => {
+  const sample = (start: string) => `<div style="background:black"><span style="display:inline-block;font:16px monospace;background:linear-gradient(90deg in srgb,${start},lime);background-clip:text;-webkit-text-fill-color:transparent">Gradient label</span></div>`;
+  expect((await runProbe(sample("red"), "UI-032")).status).toBe("fail");
+  expect((await runProbe(sample("white"), "UI-032")).status).toBe("pass");
+});
+
+test("UI-038 finishes dark surface transitions after starting in dark mode", async () => {
+  await using page = await browser.newPage({ colorScheme: "dark" });
+  await page.setContent(`<style>
+    main { background:white; transition:background-color 20s; }
+    @media (prefers-color-scheme:dark) { main { background:black } }
+  </style><main><section style="background:white">Stuck panel</section></main>`);
+  const probe = allProbes.find(candidate => candidate.id === "UI-038")!;
+  expect((await probe.run({ page, scope: page.locator("body"), mode: "page" })).status).toBe("fail");
+});
