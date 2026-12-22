@@ -4345,5 +4345,47 @@
       "question": null,
       "alternatives": []
     }
+  },
+  {
+    "id": "UI-299",
+    "category": "alignment",
+    "title": "Three competing edges in a selected list",
+    "why": "The selected row, group rule and row rule end at different insets, making the collection look misaligned.",
+    "fix": "Align the group and row rules, or align them with the selected surface.",
+    "detection": {
+      "tier": "dom",
+      "check": "Compare the painted selected row and its own collection's group and row rule edges. Allow two pixels for rounding.",
+      "threshold": "The three edges are not all distinct by more than two pixels.",
+      "question": null,
+      "alternatives": []
+    }
+  },
+  {
+    "id": "UI-300",
+    "category": "color",
+    "title": "An inset code panel disappears into its surroundings",
+    "why": "Near-identical surfaces and a faint border leave the extent of the output hard to see.",
+    "fix": "Give the panel a distinct fill or a visible border.",
+    "detection": {
+      "tier": "dom",
+      "check": "Compare an inset code panel's rendered fill and border with its surrounding surface.",
+      "threshold": "The fill reaches 1.2:1 or the border reaches 1.5:1 against the surrounding surface.",
+      "question": null,
+      "alternatives": []
+    }
+  },
+  {
+    "id": "UI-301",
+    "category": "overflow",
+    "title": "An output's first line falls under a scroll fade",
+    "why": "The first line is only partly visible or fades into the scrolling region's edge.",
+    "fix": "Bring the first line fully into the unfaded area when the output opens.",
+    "detection": {
+      "tier": "dom",
+      "check": "In an open disclosure, measure the first output line against its clipping scroll region and bottom mask fade without scrolling it. Leave an output scrolled within its own viewport alone.",
+      "threshold": "The first line remains inside the unfaded visible region, allowing one pixel for rounding.",
+      "question": null,
+      "alternatives": []
+    }
   }
 ]

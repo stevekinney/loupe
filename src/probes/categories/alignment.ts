@@ -41,6 +41,81 @@ async function acrossViewports(
 
 export const probes: Probe[] = [
   {
+    id: "UI-299",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const outcome = await scope.evaluate((root) => {
+        const findings: { message: string; element: string }[] = [];
+        let measured = 0;
+        const currentSelector = '[aria-current]:not([aria-current="false"])';
+        const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+        if (!canvas) return { findings, measured };
+        const visibleInk = (color: string) => {
+          canvas.clearRect(0, 0, 1, 1);
+          canvas.fillStyle = color;
+          canvas.fillRect(0, 0, 1, 1);
+          return canvas.getImageData(0, 0, 1, 1).data[3]! > 0;
+        };
+        const visible = (element: Element) => element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+        const rule = (element: Element, pseudo?: string) => {
+          if (!visible(element)) return null;
+          const style = getComputedStyle(element, pseudo);
+          if (pseudo && (style.content === "none" || style.content === "normal" ||
+            style.display === "none" || style.visibility !== "visible" || Number(style.opacity) === 0)) return null;
+          const stroke = parseFloat(style.borderBottomWidth) > 0 &&
+            !["none", "hidden"].includes(style.borderBottomStyle) && visibleInk(style.borderBottomColor);
+          const height = parseFloat(style.height);
+          const stripe = pseudo && height > 0 && height <= 2 && visibleInk(style.backgroundColor);
+          if (!stroke && !stripe) return null;
+          const left = pseudo ? parseFloat(style.left) : 0;
+          const right = pseudo ? parseFloat(style.right) : 0;
+          const box = element.getBoundingClientRect();
+          const scale = element instanceof HTMLElement && element.offsetWidth ? box.width / element.offsetWidth : 1;
+          if (!(box.width > (left + right) * scale)) return null;
+          return { left: box.left + left * scale, right: box.right - right * scale };
+        };
+        const divider = (element: Element) => rule(element, "::after") ?? rule(element);
+        for (const current of [root, ...root.querySelectorAll(currentSelector)]) {
+          if (current === root && !root.matches(currentSelector)) continue;
+          const row = current.closest('li,[role="listitem"]');
+          const list = row?.parentElement;
+          if (!row || !list || !visible(current)) continue;
+          // The heading immediately preceding this list owns its rule. An earlier group
+          // under the same parent must never provide evidence for this selection.
+          const heading = list.previousElementSibling;
+          if (!heading || heading.matches('ul,ol,[role="list"]')) continue;
+          const groupEdge = divider(heading);
+          if (!groupEdge) continue;
+          const rows = [...list.children].filter((item) => item.matches('li,[role="listitem"]') && visible(item));
+          const rowEdge = divider(row) ?? rows.map(divider).find((edge) => edge !== null);
+          if (!rowEdge) continue;
+          // A fill shared with unselected rows is the list backing. A distinct row
+          // fill takes precedence over a tinted label or badge inside it.
+          const rowFill = getComputedStyle(row).backgroundColor;
+          const shared = rows.some((other) => other !== row && !other.matches(currentSelector) &&
+            !other.querySelector(currentSelector) && getComputedStyle(other).backgroundColor === rowFill);
+          const path: Element[] = [];
+          for (let node: Element | null = current; node && node !== list; node = node.parentElement) path.push(node);
+          const paint = path.reverse().find((element) => {
+            const fill = getComputedStyle(element).backgroundColor;
+            return (!shared || fill !== rowFill) && visibleInk(fill);
+          });
+          if (!paint) continue;
+          const box = paint.getBoundingClientRect();
+          measured++;
+          const differs = (a: number, b: number) => Math.abs(a - b) > 2;
+          if ((differs(box.left, rowEdge.left) && differs(box.left, groupEdge.left) && differs(rowEdge.left, groupEdge.left)) ||
+              (differs(box.right, rowEdge.right) && differs(box.right, groupEdge.right) && differs(rowEdge.right, groupEdge.right))) {
+            findings.push({ element: row.tagName.toLowerCase(), message: `selected paint, group rule and row rule have three different edges (left ${box.left.toFixed(1)}, ${groupEdge.left.toFixed(1)}, ${rowEdge.left.toFixed(1)}; right ${box.right.toFixed(1)}, ${groupEdge.right.toFixed(1)}, ${rowEdge.right.toFixed(1)})` });
+          }
+        }
+        return { findings, measured };
+      });
+      return outcome.findings.length ? verdict(outcome.findings) : outcome.measured ? { status: "pass" } : { status: "not-applicable", reason: "No selected list row with group and row rules in scope." };
+    },
+  },
+  {
     id: "UI-011",
     tier: "dom",
     calibration: { representable: true },

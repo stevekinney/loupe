@@ -61,6 +61,154 @@ async function runProbe(html: string, submitFirst: boolean, id = "UI-050", scope
 
 const insetList = (rows: string) => `<!doctype html><ul style="margin:0;padding:0;list-style:none">${rows}</ul>`;
 
+test("UI-299 distinguishes three edges from consistent full-bleed rules", async () => {
+  const collection = (groupInset: number, rowInset: number) => `<div style="width:200px"><div class="heading">Today</div><ul><li><a href="#" aria-current="page">Selected</a></li><li>Other</li></ul></div><style>ul{padding:0;list-style:none}.heading,li{position:relative}.heading:after,li:first-child:after{content:'';position:absolute;bottom:0;border-bottom:1px solid}.heading:after{left:${groupInset}px;right:${groupInset}px}li:first-child:after{left:${rowInset}px;right:${rowInset}px}li:first-child{background:#ddd}</style>`;
+  expect((await runProbe(collection(8, 14), false, "UI-299")).status).toBe("fail");
+  expect((await runProbe(collection(8, 14), false, "UI-299", "[aria-current]")).status).toBe("fail");
+  expect((await runProbe(collection(14, 14), false, "UI-299")).status).toBe("pass");
+  const nested = collection(8, 14) + "<style>li{background:white!important}a{display:block;margin:0 8px;background:blue}</style>";
+  expect((await runProbe(nested, false, "UI-299")).status).toBe("pass");
+  for (const scale of [0.5, 2]) {
+    const zoom = `<style>body>div{transform:scale(${scale});transform-origin:top left}</style>`;
+    expect((await runProbe(nested.replaceAll("14px", "20px") + zoom, false, "UI-299")).status).toBe("pass");
+    expect((await runProbe(collection(8, 20) + zoom, false, "UI-299")).status).toBe("fail");
+  }
+  expect((await runProbe(nested.replace("0 8px", "0 4px"), false, "UI-299")).status).toBe("fail");
+  const badge = collection(8, 14) + "<style>a{background:white;margin-left:8px}</style>";
+  expect((await runProbe(badge, false, "UI-299")).status).toBe("fail");
+  const earlier = '<div class="heading" style="margin-inline:6px">Older</div><ul><li>Earlier</li></ul>';
+  expect((await runProbe(collection(14, 14).replace('<div class="heading">', earlier + '<div class="heading">'), false, "UI-299")).status).toBe("pass");
+  for (const hidden of ["border-color:transparent", "border-width:0", "opacity:0"]) {
+    const invisible = collection(8, 14) + `<style>.heading::after{${hidden}}</style>`;
+    expect((await runProbe(invisible, false, "UI-299")).status).toBe("not-applicable");
+  }
+  expect((await runProbe(`<ul><li><a aria-current="page">Selected</a></li></ul>`, false, "UI-299")).status).toBe("not-applicable");
+  expect((await runProbe(collection(8, 14).replaceAll("border-bottom:1px solid", "height:1px;background:black"), false, "UI-299")).status).toBe("fail");
+});
+
+test("UI-300 reads modern colors and accepts a clear fill or border", async () => {
+  const panel = (fill: string, border: string) => `<section style="background:oklch(18% .02 250);padding:10px"><pre style="width:80%;background:${fill};border:1px solid ${border}">output</pre></section>`;
+  expect((await runProbe(panel("oklch(18.1% .02 250)", "oklch(18.2% .02 250)"), false, "UI-300")).status).toBe("fail");
+  expect((await runProbe(panel("white", "white"), false, "UI-300")).status).toBe("pass");
+  for (const target of ["pre", "section"]) {
+    const hidden = panel("white", "white") + `<style>${target}{opacity:0}</style>`;
+    expect((await runProbe(hidden, false, "UI-300")).status).toBe("not-applicable");
+  }
+  for (const target of ["pre", "section"]) {
+    const image = panel("black", "transparent") + `<style>${target}{background-image:linear-gradient(white,white)!important}</style>`;
+    expect((await runProbe(image, false, "UI-300")).status).toBe("not-verified");
+  }
+  const covered = panel("white", "white") + "<style>body{background-image:linear-gradient(white,white)}</style>";
+  expect((await runProbe(covered, false, "UI-300")).status).toBe("pass");
+  expect((await runProbe(panel("oklch(18.1% .02 250)", "transparent"), false, "UI-300", "pre")).status).toBe("fail");
+  expect((await runProbe(panel("oklch(18.1% .02 250)", "white"), false, "UI-300")).status).toBe("pass");
+  const wrapped = (edge: string) => `<section style="background:#0d131d"><div style="padding:10px"><div class="panel" style="position:relative;background:#0f1521"><div style="background:#0f1521"><pre style="margin:0;background:#0f1521">output</pre></div></div></div></section><style>.panel:after{content:'';position:absolute;inset:0;box-shadow:inset 0 0 0 1px ${edge}}</style>`;
+  expect((await runProbe(wrapped("#111823"), false, "UI-300")).status).toBe("fail");
+  expect((await runProbe(wrapped("white"), false, "UI-300")).status).toBe("pass");
+  const painted = (shadow: string) => panel("oklch(18% .02 250)", "transparent") + `<style>pre{box-shadow:${shadow}}</style>`;
+  expect((await runProbe(painted("inset 0 0 0 1px white"), false, "UI-300")).status).toBe("pass");
+  expect((await runProbe(painted("0 3px 4px black, inset 0 0 0 1px white"), false, "UI-300")).status).toBe("pass");
+  expect((await runProbe(painted("inset 0 0 0 1px rgba(255,255,255,.01), inset 0 0 0 1px white"), false, "UI-300")).status).toBe("pass");
+  expect((await runProbe(painted("inset 0 0 0 1px black, inset 0 0 0 1px white"), false, "UI-300")).status).toBe("fail");
+  expect((await runProbe(painted("inset 0 0 0 1px black, inset 0 0 0 2px white"), false, "UI-300")).status).toBe("pass");
+  expect((await runProbe(painted("inset 0 0 0 2px black, inset 0 0 0 1px white"), false, "UI-300")).status).toBe("fail");
+  const sample = (display: string, fill: string) => `<section style="background:#0d131d"><p>Earlier</p><pre><code style="display:${display};background:${fill}">output</code></pre></section>`;
+  expect((await runProbe(sample("block", "#0f1521"), false, "UI-300")).status).toBe("fail");
+  expect((await runProbe(sample("block", "white"), false, "UI-300")).status).toBe("pass");
+  expect((await runProbe(sample("inline", "#0f1521"), false, "UI-300")).status).toBe("not-applicable");
+  expect((await runProbe(painted("inset 0 1px 0 white"), false, "UI-300")).status).toBe("fail");
+  expect((await runProbe(wrapped("white").replace(":after", ":before"), false, "UI-300")).status).toBe("pass");
+  for (const scope of ["pre", ".panel"]) {
+    expect((await runProbe(wrapped("#111823"), false, "UI-300", scope)).status).toBe("fail");
+    expect((await runProbe(wrapped("white"), false, "UI-300", scope)).status).toBe("pass");
+  }
+  for (const hidden of ["display:none", "visibility:hidden", "opacity:0", "opacity:.01"]) {
+    const invisible = wrapped("white") + "<style>.panel:after{" + hidden + "}</style>";
+    expect((await runProbe(invisible, false, "UI-300")).status).toBe("fail");
+  }
+  for (const faded of ["<pre style='background:white;opacity:.01'>output</pre>", "<div style='opacity:.01'><pre style='background:white'>output</pre></div>", "<pre style='background:black;border:1px solid white;opacity:.01'>output</pre>"]) {
+    const markup = '<section style="background:black"><p>Conversation</p>' + faded + "</section>";
+    expect((await runProbe(markup, false, "UI-300")).status).toBe("fail");
+  }
+  const equal = (edge: string) => `<section style="background:#222;padding:10px"><div><pre style="background:#222;border:1px solid ${edge}">output</pre></div></section>`;
+  expect((await runProbe(equal("#242424"), false, "UI-300")).status).toBe("fail");
+  expect((await runProbe(equal("white"), false, "UI-300")).status).toBe("pass");
+  expect((await runProbe("<pre>plain output</pre>", false, "UI-300")).status).toBe("not-applicable");
+  const transparentFrame = (edge: string, extra = "") => `<section style="background:#0d131d;padding:10px"><div style="border:1px solid ${edge};${extra}"><pre style="margin:0;background:#0f1521">output</pre></div></section>`;
+  expect((await runProbe(transparentFrame("white"), false, "UI-300")).status).toBe("pass");
+  expect((await runProbe(transparentFrame("#111823"), false, "UI-300")).status).toBe("fail");
+  expect((await runProbe(transparentFrame("white", "height:300px"), false, "UI-300")).status).toBe("fail");
+  const sharedSurface = `<section style="background:white;padding:10px"><article style="background:#0f1521;padding:10px"><p>Earlier message</p><pre style="margin:0;background:#0f1521">output</pre><p>Later message</p></article></section>`;
+  expect((await runProbe(sharedSurface, false, "UI-300")).status).toBe("fail");
+});
+
+test("UI-301 measures a disclosure's own masked output viewport", async () => {
+  const output = (padding: number) => `<button aria-expanded="true" aria-controls="code">Output</button><pre id="code" style="box-sizing:border-box;height:60px;padding-top:${padding}px;overflow:auto;mask-image:linear-gradient(black calc(100% - 24px),transparent)">output</pre>`;
+  expect((await runProbe(output(45), false, "UI-301")).status).toBe("fail");
+  expect((await runProbe(output(0), false, "UI-301")).status).toBe("pass");
+  const nested = `<button aria-expanded="true" aria-controls="outer">Output</button><div id="outer" style="height:60px;overflow:auto;mask-image:linear-gradient(black calc(100% - 24px),transparent)"><div style="height:45px"></div><pre style="margin:0;height:30px;overflow:auto;mask-image:linear-gradient(black calc(100% - 4px),transparent)">output</pre></div>`;
+  expect((await runProbe(nested, false, "UI-301")).status).toBe("fail");
+  const gradient = (mask: string) => `<button aria-expanded="true" aria-controls="frame">Output</button><div id="frame" style="height:60px;overflow:hidden;mask-image:${mask}"><div style="height:40px"></div><pre style="margin:0">output</pre></div>`;
+  for (const mask of ["linear-gradient(to right, black calc(100% - 24px), transparent)", "linear-gradient(45deg, black calc(100% - 24px), transparent)", "linear-gradient(to top, black calc(100% - 24px), transparent)", "radial-gradient(black calc(100% - 24px), transparent)"])
+    expect((await runProbe(gradient(mask), false, "UI-301")).status).toBe("pass");
+  expect((await runProbe(gradient("linear-gradient(to bottom, black 0px, transparent 0px, black 16px, black calc(100% - 24px), transparent)"), false, "UI-301")).status).toBe("fail");
+  expect((await runProbe(gradient("linear-gradient(180deg, black calc(100% - 24px), transparent 100%)"), false, "UI-301")).status).toBe("fail");
+  expect((await runProbe(gradient("linear-gradient(black calc(100% - 24px), transparent 65%, black 66%)"), false, "UI-301")).status).toBe("pass");
+  expect((await runProbe(gradient("linear-gradient(black calc(100% - 24px), transparent 90%, black 100%)"), false, "UI-301")).status).toBe("fail");
+  for (const start of ["60%", "36px", "calc(60% - 2px)"]) {
+    expect((await runProbe(gradient(`linear-gradient(black ${start}, transparent)`), false, "UI-301")).status).toBe("fail");
+  }
+  expect((await runProbe(gradient("linear-gradient(black 96%, transparent)"), false, "UI-301")).status).toBe("pass");
+  for (const geometry of ["mask-size:100% 200%;mask-repeat:no-repeat", "mask-position:0 8px", "mask-origin:content-box", "mask-mode:luminance"]) {
+    const custom = gradient("linear-gradient(black 60%, transparent)").replace("overflow:hidden", "overflow:hidden;" + geometry);
+    expect((await runProbe(custom, false, "UI-301")).status).toBe("not-verified");
+  }
+  for (const direction of ["to top", "0deg", "360deg", "1turn"]) {
+    expect((await runProbe(gradient(`linear-gradient(${direction}, transparent 0px, black 24px)`), false, "UI-301")).status).toBe("fail");
+    expect((await runProbe(gradient(`linear-gradient(${direction}, transparent 0px, black 2px)`), false, "UI-301")).status).toBe("pass");
+  }
+  expect((await runProbe(gradient("linear-gradient(black 0px, transparent 20px)"), false, "UI-301")).status).toBe("fail");
+  expect((await runProbe(gradient("linear-gradient(transparent 58px, black 60px)"), false, "UI-301")).status).toBe("fail");
+  expect((await runProbe(gradient("linear-gradient(black, black, transparent)"), false, "UI-301")).status).toBe("not-verified");
+  const scoped = '<details open><summary>Details</summary><div style="height:10px;overflow:hidden"><pre style="margin:0;line-height:18px">output</pre></div></details>';
+  expect((await runProbe(scoped, false, "UI-301", "details")).status).toBe("fail");
+  expect((await runProbe(scoped, false, "UI-301", "pre")).status).toBe("fail");
+  const scaled = (height: number, scale: number) => scoped.replace("height:10px", `height:${height}px;transform:scale(${scale});transform-origin:top left`).replace("line-height:18px", "line-height:28px");
+  expect((await runProbe(scaled(40, 2), false, "UI-301")).status).toBe("pass");
+  expect((await runProbe(scaled(10, 0.5), false, "UI-301")).status).toBe("fail");
+  expect((await runProbe(scaled(40, 2).replace("overflow:hidden", "overflow:hidden;mask-image:linear-gradient(black calc(100% - 8px),transparent)"), false, "UI-301")).status).toBe("pass");
+  expect((await runProbe(output(45), false, "UI-301", "#code")).status).toBe("fail");
+  const clippedTop = `<button aria-expanded="true" aria-controls="frame">Output</button><div id="frame" style="height:60px;overflow:hidden"><pre style="margin:-6px 0 0">output</pre></div>`;
+  expect((await runProbe(clippedTop, false, "UI-301")).status).toBe("fail");
+  const below = gradient("none").replace("height:40px", "height:65px");
+  expect((await runProbe(below, false, "UI-301")).status).toBe("fail");
+  expect((await runProbe(below.replace("overflow:hidden", "overflow:clip"), false, "UI-301")).status).toBe("fail");
+  expect((await runProbe(below.replace("overflow:hidden", "overflow:auto"), false, "UI-301")).status).toBe("not-applicable");
+});
+
+test("UI-301 finds a first line under a mask without moving the scroll position", async () => {
+  const page = await browser.newPage();
+  try {
+    await page.setContent(`<button aria-expanded="true" aria-controls="output">Output</button><div id="scroll" style="height:60px;overflow:auto;mask-image:linear-gradient(black calc(100% - 24px),transparent)"><div style="height:45px"></div><div id="output" style="overflow:auto"><pre style="margin:0">output</pre></div><div style="height:80px"></div></div>`);
+    const probe = allProbes.find((candidate) => candidate.id === "UI-301")!;
+    const run = () => probe.run({ page, scope: page.locator("body"), mode: "fixture" });
+    expect((await run()).status).toBe("fail");
+    expect(await page.locator("#scroll").evaluate((node) => node.scrollTop)).toBe(0);
+    await page.locator("#scroll").evaluate((node) => { node.scrollTop = 30; });
+    expect((await run()).status).toBe("pass");
+    expect(await page.locator("#scroll").evaluate((node) => node.scrollTop)).toBe(30);
+    // An internal scroll is different from exposing a new disclosure at the end of the conversation.
+    await page.locator("#output").evaluate((node) => {
+      node.style.height = "50px";
+      node.style.maskImage = "linear-gradient(black calc(100% - 8px),transparent)";
+      node.querySelector("pre")!.style.height = "100px";
+      node.scrollTop = 5;
+    });
+    expect((await run()).status).toBe("not-applicable");
+    expect(await page.locator("#output").evaluate((node) => node.scrollTop)).toBe(5);
+  } finally { await page.close(); }
+});
+
 test("UI-012 allows balanced outer caps but catches an interior inset mismatch", async () => {
   const balanced = insetList(
     `<li style="padding:8px 8px 2px">One</li><li style="padding:2px 8px 8px">Two</li>`,

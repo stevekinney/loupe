@@ -2063,5 +2063,26 @@
     "category": "display",
     "tier": "dom",
     "card": "references/display.md"
+  },
+  {
+    "id": "UI-299",
+    "title": "Three competing edges in a selected list",
+    "category": "alignment",
+    "tier": "dom",
+    "card": "references/alignment.md"
+  },
+  {
+    "id": "UI-300",
+    "title": "An inset code panel disappears into its surroundings",
+    "category": "color",
+    "tier": "dom",
+    "card": "references/color.md"
+  },
+  {
+    "id": "UI-301",
+    "title": "An output's first line falls under a scroll fade",
+    "category": "overflow",
+    "tier": "dom",
+    "card": "references/overflow.md"
   }
 ]

@@ -1344,8 +1344,8 @@ var plugin_default = {
   name: "loupe",
   displayName: "Loupe",
   icon: "./assets/icon.png",
-  version: "0.17.2",
-  description: "Design guidance, interface rules and visual verification for coding agents: a design step before building, 295 known UI defects each with its fix and check, and screenshots of every state reviewed before the work is called done.",
+  version: "0.18.0",
+  description: "Plan interfaces before building them, check rendered screens against a catalog of known defects, and review screenshots of each state. Every rule includes a fix and a way to verify it.",
   author: {
     name: "Lost Gradient",
     url: "https://github.com/stevekinney"
@@ -5837,6 +5837,48 @@ var defects_default = [
       question: null,
       alternatives: []
     }
+  },
+  {
+    id: "UI-299",
+    category: "alignment",
+    title: "Three competing edges in a selected list",
+    why: "The selected row, group rule and row rule end at different insets, making the collection look misaligned.",
+    fix: "Align the group and row rules, or align them with the selected surface.",
+    detection: {
+      tier: "dom",
+      check: "Compare the painted selected row and its own collection's group and row rule edges. Allow two pixels for rounding.",
+      threshold: "The three edges are not all distinct by more than two pixels.",
+      question: null,
+      alternatives: []
+    }
+  },
+  {
+    id: "UI-300",
+    category: "color",
+    title: "An inset code panel disappears into its surroundings",
+    why: "Near-identical surfaces and a faint border leave the extent of the output hard to see.",
+    fix: "Give the panel a distinct fill or a visible border.",
+    detection: {
+      tier: "dom",
+      check: "Compare an inset code panel's rendered fill and border with its surrounding surface.",
+      threshold: "The fill reaches 1.2:1 or the border reaches 1.5:1 against the surrounding surface.",
+      question: null,
+      alternatives: []
+    }
+  },
+  {
+    id: "UI-301",
+    category: "overflow",
+    title: "An output's first line falls under a scroll fade",
+    why: "The first line is only partly visible or fades into the scrolling region's edge.",
+    fix: "Bring the first line fully into the unfaded area when the output opens.",
+    detection: {
+      tier: "dom",
+      check: "In an open disclosure, measure the first output line against its clipping scroll region and bottom mask fade without scrolling it. Leave an output scrolled within its own viewport alone.",
+      threshold: "The first line remains inside the unfaded visible region, allowing one pixel for rounding.",
+      question: null,
+      alternatives: []
+    }
   }
 ];
 
@@ -6519,6 +6561,85 @@ async function acrossViewports(page, mode, widths, measure) {
   return findings;
 }
 var probes2 = [
+  {
+    id: "UI-299",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const outcome = await scope.evaluate((root) => {
+        const findings = [];
+        let measured = 0;
+        const currentSelector = '[aria-current]:not([aria-current="false"])';
+        const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+        if (!canvas)
+          return { findings, measured };
+        const visibleInk = (color) => {
+          canvas.clearRect(0, 0, 1, 1);
+          canvas.fillStyle = color;
+          canvas.fillRect(0, 0, 1, 1);
+          return canvas.getImageData(0, 0, 1, 1).data[3] > 0;
+        };
+        const visible = (element) => element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+        const rule = (element, pseudo) => {
+          if (!visible(element))
+            return null;
+          const style = getComputedStyle(element, pseudo);
+          if (pseudo && (style.content === "none" || style.content === "normal" || style.display === "none" || style.visibility !== "visible" || Number(style.opacity) === 0))
+            return null;
+          const stroke = parseFloat(style.borderBottomWidth) > 0 && !["none", "hidden"].includes(style.borderBottomStyle) && visibleInk(style.borderBottomColor);
+          const height = parseFloat(style.height);
+          const stripe = pseudo && height > 0 && height <= 2 && visibleInk(style.backgroundColor);
+          if (!stroke && !stripe)
+            return null;
+          const left = pseudo ? parseFloat(style.left) : 0;
+          const right = pseudo ? parseFloat(style.right) : 0;
+          const box = element.getBoundingClientRect();
+          const scale = element instanceof HTMLElement && element.offsetWidth ? box.width / element.offsetWidth : 1;
+          if (!(box.width > (left + right) * scale))
+            return null;
+          return { left: box.left + left * scale, right: box.right - right * scale };
+        };
+        const divider = (element) => rule(element, "::after") ?? rule(element);
+        for (const current of [root, ...root.querySelectorAll(currentSelector)]) {
+          if (current === root && !root.matches(currentSelector))
+            continue;
+          const row = current.closest('li,[role="listitem"]');
+          const list = row?.parentElement;
+          if (!row || !list || !visible(current))
+            continue;
+          const heading = list.previousElementSibling;
+          if (!heading || heading.matches('ul,ol,[role="list"]'))
+            continue;
+          const groupEdge = divider(heading);
+          if (!groupEdge)
+            continue;
+          const rows = [...list.children].filter((item) => item.matches('li,[role="listitem"]') && visible(item));
+          const rowEdge = divider(row) ?? rows.map(divider).find((edge) => edge !== null);
+          if (!rowEdge)
+            continue;
+          const rowFill = getComputedStyle(row).backgroundColor;
+          const shared = rows.some((other) => other !== row && !other.matches(currentSelector) && !other.querySelector(currentSelector) && getComputedStyle(other).backgroundColor === rowFill);
+          const path = [];
+          for (let node = current;node && node !== list; node = node.parentElement)
+            path.push(node);
+          const paint = path.reverse().find((element) => {
+            const fill = getComputedStyle(element).backgroundColor;
+            return (!shared || fill !== rowFill) && visibleInk(fill);
+          });
+          if (!paint)
+            continue;
+          const box = paint.getBoundingClientRect();
+          measured++;
+          const differs = (a, b) => Math.abs(a - b) > 2;
+          if (differs(box.left, rowEdge.left) && differs(box.left, groupEdge.left) && differs(rowEdge.left, groupEdge.left) || differs(box.right, rowEdge.right) && differs(box.right, groupEdge.right) && differs(rowEdge.right, groupEdge.right)) {
+            findings.push({ element: row.tagName.toLowerCase(), message: `selected paint, group rule and row rule have three different edges (left ${box.left.toFixed(1)}, ${groupEdge.left.toFixed(1)}, ${rowEdge.left.toFixed(1)}; right ${box.right.toFixed(1)}, ${groupEdge.right.toFixed(1)}, ${rowEdge.right.toFixed(1)})` });
+          }
+        }
+        return { findings, measured };
+      });
+      return outcome.findings.length ? verdict2(outcome.findings) : outcome.measured ? { status: "pass" } : { status: "not-applicable", reason: "No selected list row with group and row rules in scope." };
+    }
+  },
   {
     id: "UI-011",
     tier: "dom",
@@ -9454,6 +9575,193 @@ async function measureTextOverImage(page, scope) {
   return { findings, seen: candidates.length };
 }
 var probes4 = [
+  {
+    id: "UI-300",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const out = await scope.evaluate((root) => {
+        const findings = [];
+        let seen = 0;
+        let unknownPaint = false;
+        const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+        const strokes = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+        if (!canvas || !strokes)
+          return { findings, seen, unknownPaint: true };
+        strokes.canvas.width = strokes.canvas.height = canvas.canvas.width = canvas.canvas.height = 1;
+        const color = (value) => {
+          canvas.clearRect(0, 0, 1, 1);
+          canvas.fillStyle = "transparent";
+          canvas.fillStyle = value;
+          canvas.fillRect(0, 0, 1, 1);
+          return [...canvas.getImageData(0, 0, 1, 1).data];
+        };
+        const backdrop = (node, edge) => {
+          canvas.save();
+          canvas.clearRect(0, 0, 1, 1);
+          if (edge)
+            canvas.putImageData(new ImageData(new Uint8ClampedArray(edge), 1, 1), 0, 0);
+          for (let surface = node;surface; surface = surface.parentElement) {
+            const style = getComputedStyle(surface);
+            if (style.backgroundImage !== "none" && canvas.getImageData(0, 0, 1, 1).data[3] !== 255) {
+              canvas.restore();
+              return null;
+            }
+            canvas.globalCompositeOperation = "destination-over";
+            canvas.fillStyle = style.backgroundColor;
+            canvas.fillRect(0, 0, 1, 1);
+            if (Number(style.opacity) < 1) {
+              canvas.globalCompositeOperation = "destination-in";
+              canvas.fillStyle = "rgba(0,0,0," + style.opacity + ")";
+              canvas.fillRect(0, 0, 1, 1);
+            }
+          }
+          canvas.globalCompositeOperation = "destination-over";
+          canvas.fillStyle = "white";
+          canvas.fillRect(0, 0, 1, 1);
+          canvas.restore();
+          return [...canvas.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+        };
+        const luminance = (rgb) => rgb.reduce((sum, value, index) => {
+          const channel = value / 255;
+          return sum + (index === 0 ? 0.2126 : index === 1 ? 0.7152 : 0.0722) * (channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4);
+        }, 0);
+        const contrast = (a, b) => {
+          const x = luminance(a), y = luminance(b);
+          return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+        };
+        const shadowEdges = (element) => {
+          const layers = [];
+          const widths = new Set;
+          for (const layer of ["::after", "::before", null]) {
+            const style = getComputedStyle(element, layer);
+            if (!style.boxShadow.includes("inset"))
+              continue;
+            if (layer && (style.content === "none" || style.content === "normal" || style.display === "none" || style.visibility !== "visible" || Number(style.opacity) === 0 || style.position !== "absolute" || [style.left, style.right, style.top, style.bottom].some((edge) => !Number.isFinite(parseFloat(edge)) || Math.abs(parseFloat(edge)) > 2)))
+              continue;
+            const paints = [];
+            for (const shadow of style.boxShadow.split(/,\s*(?![^(]*\))/)) {
+              if (!shadow.includes("inset"))
+                continue;
+              const match = shadow.match(/(?:rgba?|color|oklch|oklab|lab|lch|hsl|hwb)\([^)]*\)/i);
+              if (!match)
+                continue;
+              const lengths = shadow.replace(match[0], "").match(/-?[\d.]+px/g)?.map(parseFloat) ?? [];
+              if (lengths.length < 4 || lengths[0] !== 0 || lengths[1] !== 0 || lengths[2] !== 0 || (lengths[3] ?? 0) < 1)
+                continue;
+              const width = lengths[3];
+              if (!color(match[0])[3])
+                continue;
+              paints.push({ width, paint: match[0] });
+              widths.add(width);
+            }
+            if (paints.length)
+              layers.push({ opacity: layer ? Number(style.opacity) : 1, strokes: paints });
+          }
+          const bands = [];
+          for (const width of widths) {
+            strokes.clearRect(0, 0, 1, 1);
+            strokes.globalCompositeOperation = "destination-over";
+            for (const layer of layers) {
+              canvas.save();
+              canvas.clearRect(0, 0, 1, 1);
+              canvas.globalCompositeOperation = "destination-over";
+              for (const stroke of layer.strokes) {
+                if (stroke.width < width)
+                  continue;
+                canvas.fillStyle = stroke.paint;
+                canvas.fillRect(0, 0, 1, 1);
+              }
+              canvas.restore();
+              strokes.globalAlpha = layer.opacity;
+              strokes.drawImage(canvas.canvas, 0, 0);
+            }
+            const ink = [...strokes.getImageData(0, 0, 1, 1).data];
+            if (ink[3])
+              bands.push(ink);
+          }
+          return bands;
+        };
+        const hasEdge = (element) => {
+          const style = getComputedStyle(element);
+          const values = style;
+          return ["Top", "Right", "Bottom", "Left"].some((side) => values[`border${side}Style`] !== "none" && parseFloat(values[`border${side}Width`] ?? "0") >= 1 && (color(values[`border${side}Color`] ?? "transparent")[3] ?? 0) > 0) || shadowEdges(element).length > 0;
+        };
+        const owns = (wrapper, child, pre) => {
+          if (wrapper.textContent?.trim() !== pre.textContent?.trim())
+            return false;
+          const box = wrapper.getBoundingClientRect(), inside = child.getBoundingClientRect();
+          const style = getComputedStyle(wrapper);
+          const inset = (value) => parseFloat(value) || 0;
+          return box.height <= inside.height + inset(style.paddingTop) + inset(style.paddingBottom) + inset(style.borderTopWidth) + inset(style.borderBottomWidth) + 2 && box.width <= inside.width + inset(style.paddingLeft) + inset(style.paddingRight) + inset(style.borderLeftWidth) + inset(style.borderRightWidth) + 2;
+        };
+        for (const pre of root.matches("pre") ? [root] : root.querySelectorAll("pre")) {
+          if (!pre.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || !pre.textContent?.trim())
+            continue;
+          const child = pre.querySelector(":scope > code:only-child");
+          const surface = child && child.textContent?.trim() === pre.textContent?.trim() && child.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && ["block", "flow-root", "grid", "flex"].includes(getComputedStyle(child).display) && (getComputedStyle(child).backgroundImage !== "none" || color(getComputedStyle(child).backgroundColor)[3] !== 0 || hasEdge(child)) ? child : pre;
+          let panel = surface;
+          while (panel.parentElement && panel.parentElement !== document.body && getComputedStyle(panel).backgroundImage === "none" && color(getComputedStyle(panel).backgroundColor)[3] === 0 && !hasEdge(panel) && owns(panel.parentElement, panel, pre))
+            panel = panel.parentElement;
+          if (!panel.parentElement)
+            continue;
+          if (getComputedStyle(panel).backgroundImage === "none" && color(getComputedStyle(panel).backgroundColor)[3] === 0 && !hasEdge(panel))
+            continue;
+          const initial = getComputedStyle(panel).backgroundColor;
+          for (let ancestor = panel.parentElement;ancestor && ancestor !== document.body; ancestor = ancestor.parentElement) {
+            if (hasEdge(panel))
+              break;
+            if (!owns(ancestor, panel, pre))
+              break;
+            const fill = color(getComputedStyle(ancestor).backgroundColor);
+            if ((fill[3] ?? 0) === 0) {
+              if (hasEdge(ancestor)) {
+                panel = ancestor;
+                break;
+              }
+              continue;
+            }
+            if (getComputedStyle(ancestor).backgroundColor !== initial)
+              break;
+            panel = ancestor;
+          }
+          if (!panel.parentElement)
+            continue;
+          const box = panel.getBoundingClientRect();
+          if (box.width <= 1 || box.height <= 1)
+            continue;
+          const outside = backdrop(panel.parentElement);
+          const inside = backdrop(surface);
+          if (!inside || !outside) {
+            unknownPaint = true;
+            continue;
+          }
+          const style = getComputedStyle(panel);
+          const border = ["Top", "Right", "Bottom", "Left"].map((side) => {
+            const values = style;
+            if (values[`border${side}Style`] === "none" || parseFloat(values[`border${side}Width`] ?? "0") < 1)
+              return 1;
+            const edge = backdrop(panel, color(values[`border${side}Color`] ?? "transparent"));
+            return edge ? contrast(edge, outside) : null;
+          });
+          const shadows = shadowEdges(panel).map((ink) => backdrop(panel, ink));
+          if (shadows.includes(null) || border.includes(null)) {
+            unknownPaint = true;
+            continue;
+          }
+          seen++;
+          const shadowRatio = Math.max(1, ...shadows.map((shadow) => contrast(shadow, outside)));
+          const fillRatio = contrast(inside, outside), edgeRatio = Math.max(Math.min(...border.filter((edge) => edge !== null)), shadowRatio);
+          if (fillRatio < 1.2 && edgeRatio < 1.5)
+            findings.push({ element: panel.tagName.toLowerCase(), message: `inset code panel fill is ${fillRatio.toFixed(2)}:1 against its surroundings and its weakest border is ${edgeRatio.toFixed(2)}:1` });
+        }
+        return { findings, seen, unknownPaint };
+      });
+      if (out.unknownPaint && !out.findings.length)
+        return { status: "not-verified", reason: "Could not measure the panel colors from solid paint alone." };
+      return verdict3(out.findings, out.seen, "inset code panel");
+    }
+  },
   {
     id: "UI-032",
     tier: "dom",
@@ -20960,6 +21268,126 @@ async function documentScrollFindings(page, label) {
 }
 var fixtureViewportReason = "This rule is measured at a phone-sized viewport, and a specimen stage cannot resize the viewport it sits in. Run it in page mode.";
 var probeList3 = [
+  {
+    id: "UI-301",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const out = await scope.evaluate((root) => {
+        const findings = [];
+        let seen = 0;
+        let unknownMask = false;
+        const panels = new Set;
+        for (const control of document.querySelectorAll('[aria-expanded="true"][aria-controls]')) {
+          for (const id of (control.getAttribute("aria-controls") ?? "").split(/\s+/)) {
+            const panel = id && document.getElementById(id);
+            if (panel)
+              panels.add(panel);
+          }
+        }
+        for (const pre of root.matches("pre") ? [root] : root.querySelectorAll("pre")) {
+          if (!pre.checkVisibility({ visibilityProperty: true, opacityProperty: true }))
+            continue;
+          let disclosure = pre;
+          while (disclosure && !disclosure.matches("details[open]") && !panels.has(disclosure))
+            disclosure = disclosure.parentElement;
+          if (!disclosure)
+            continue;
+          const walker = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT);
+          let line;
+          for (let node = walker.nextNode();node; node = walker.nextNode()) {
+            if (!node.textContent?.trim())
+              continue;
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            line = [...range.getClientRects()].find((rect) => rect.width > 0 && rect.height > 0);
+            if (line)
+              break;
+          }
+          if (!line)
+            continue;
+          let measured = false;
+          let offscreen = false;
+          const pending = [];
+          for (let ancestor = pre;ancestor; ancestor = ancestor.parentElement) {
+            const style = getComputedStyle(ancestor);
+            if (!["auto", "scroll", "hidden", "clip"].includes(style.overflowY) && style.maskImage === "none")
+              continue;
+            const rect = ancestor.getBoundingClientRect();
+            const drawn = ancestor instanceof HTMLElement && ancestor.offsetHeight ? rect.height / ancestor.offsetHeight : 1;
+            const scale = Math.abs(drawn - 1) < 0.01 ? 1 : drawn;
+            const top = rect.top + ancestor.clientTop * scale, bottom = top + ancestor.clientHeight * scale;
+            if (disclosure.contains(ancestor) && ancestor.scrollTop > 0) {
+              offscreen = true;
+              break;
+            }
+            if (line.bottom <= top || line.top >= bottom) {
+              const fixedClip = style.overflowY === "hidden" || style.overflowY === "clip";
+              if (!fixedClip || ancestor.scrollTop !== 0) {
+                offscreen = true;
+                break;
+              }
+            }
+            const mask = style.maskImage;
+            const direction = /^linear-gradient\((to [\w ]+|[-+\d.]+(?:deg|rad|grad|turn))\s*,/i.exec(mask)?.[1];
+            const angle = !direction || direction === "to bottom" ? 180 : direction === "to top" ? 0 : parseFloat(direction) * (direction.endsWith("turn") ? 360 : direction.endsWith("grad") ? 0.9 : direction.endsWith("rad") ? 180 / Math.PI : 1);
+            const degrees = (angle % 360 + 360) % 360;
+            const vertical = mask.startsWith("linear-gradient(") && (degrees === 0 || degrees === 180) && !/\)\s*,\s*(?:[\w-]*gradient|url|image-set)\(/i.test(mask);
+            let fade = 0;
+            const fullBox = (style.maskSize === "auto" || style.maskSize === "100% 100%") && style.maskPosition === "0% 0%" && style.maskOrigin === "border-box" && style.maskClip === "border-box" && style.maskMode !== "luminance";
+            if (vertical && !fullBox)
+              unknownMask = true;
+            if (vertical && fullBox) {
+              const height = rect.height / scale;
+              const stops = mask.slice(mask.indexOf("(") + 1, -1).split(/,\s*(?![^(]*\))/);
+              if (direction)
+                stops.shift();
+              const covered = (from, to) => {
+                const start = degrees === 0 ? rect.bottom - to : rect.top + from;
+                const end = degrees === 0 ? rect.bottom - from : rect.top + to;
+                if (Math.min(line.bottom, end) <= Math.max(line.top, start) + 1)
+                  return false;
+                fade = bottom - start;
+                return true;
+              };
+              let previous;
+              for (const [index, stop] of stops.entries()) {
+                const match = /^rgba?\([^)]+\)(?: (.+))?$/.exec(stop);
+                const position = match?.[1] ?? (index === 0 ? "0%" : index === stops.length - 1 ? "100%" : "");
+                const calc = /^calc\(([-\d.]+)% ([+-]) ([\d.]+)px\)$/.exec(position);
+                const offset = calc ? Number(calc[1]) * height / 100 + (calc[2] === "-" ? -1 : 1) * Number(calc[3]) : /^[-\d.]+%$/.test(position) ? parseFloat(position) * height / 100 : /^[-\d.]+px$/.test(position) ? parseFloat(position) : NaN;
+                if (!match || !Number.isFinite(offset)) {
+                  unknownMask = true;
+                  break;
+                }
+                const y = Math.max(previous?.y ?? -Infinity, offset * scale);
+                const translucent = stop.startsWith("rgba(");
+                if ((previous?.translucent || translucent) && covered(previous?.y ?? 0, y))
+                  break;
+                previous = { y, translucent };
+                if (index === stops.length - 1 && translucent)
+                  covered(y, height * scale);
+              }
+            }
+            measured = true;
+            if (line.top < top - 1 || line.bottom > bottom + 1 || fade > 0 && line.bottom > bottom - fade + 1) {
+              pending.push({ element: "pre", message: `first output line spans ${line.top.toFixed(1)}–${line.bottom.toFixed(1)}px; visible region ${top.toFixed(1)}–${bottom.toFixed(1)}px and bottom fade begins at ${(bottom - fade).toFixed(1)}px` });
+            }
+          }
+          if (!offscreen && measured) {
+            seen++;
+            findings.push(...pending);
+          }
+        }
+        return { findings, seen, unknownMask };
+      });
+      if (out.findings.length)
+        return verdict11(out.findings);
+      if (out.unknownMask)
+        return { status: "not-verified", reason: "Could not resolve the output mask geometry or stops." };
+      return out.seen ? { status: "pass" } : { status: "not-applicable", reason: "No visible first output line in a clipped or scrollable region." };
+    }
+  },
   {
     id: "UI-001",
     tier: "dom",

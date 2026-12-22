@@ -98,3 +98,10 @@ Content that escapes, gets cut off, or pushes its neighbors around. Each rule na
 - **Fix**: Turn the drawing inside the icon, not the icon's box: put the transform on the svg's `path` with `transform-box: view-box` and `transform-origin: center`, and the svg clips it. Or leave end padding of at least a quarter of the icon's size.
 - **Check** (Scripted interaction): Open and close up to 12 different disclosures at the page's width and at 375px, once the change of width has settled. Never press a link, a submit button, anything in navigation, a toggle named like a command (delete, order, save) unless its name asks how, what or when, or a control inside the toggle. Hold the element, ask again right before each press, and say how many were left out. Pause every animation the click starts, step it through its frames with `currentTime`, and compare scrollWidth with clientWidth on the page and on each panel that scrolls. Do the same for one turn of anything already moving, such as a spinner.
 - **Passes when**: Wherever scrollWidth <= clientWidth + 1 before and after a movement, it holds at every frame of the movement too.
+
+### UI-301 An output's first line falls under a scroll fade
+
+- **Why it fails**: The first line is only partly visible or fades into the scrolling region's edge.
+- **Fix**: Bring the first line fully into the unfaded area when the output opens.
+- **Check** (Rendered measurement): In an open disclosure, measure the first output line against its clipping scroll region and bottom mask fade without scrolling it. Leave an output scrolled within its own viewport alone.
+- **Passes when**: The first line remains inside the unfaded visible region, allowing one pixel for rounding.
