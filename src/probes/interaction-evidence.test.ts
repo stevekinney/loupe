@@ -1,0 +1,150 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { type Browser, chromium } from "playwright";
+import { allProbes } from "./all";
+
+let browser: Browser;
+
+beforeAll(async () => {
+  browser = await chromium.launch({ headless: true });
+});
+
+afterAll(async () => {
+  await browser.close();
+});
+
+async function runProbe(id: string, html: string) {
+  const page = await browser.newPage();
+  try {
+    const probe = allProbes.find((candidate) => candidate.id === id);
+    if (!probe) throw new Error(`${id} probe missing`);
+    await page.setContent(html);
+    return await probe.run({
+      page,
+      scope: page.locator("body"),
+      mode: "fixture",
+    });
+  } finally {
+    await page.close();
+  }
+}
+
+const sizeFixture = (hint: string, limit = 40000) => `<!doctype html>
+  <label for="file">Import preset</label><input id="file" type="file" aria-describedby="hint">
+  <p id="hint">${hint}</p><p id="error" role="alert" hidden>File exceeds the limit.</p>
+  <script>
+    document.querySelector('input').addEventListener('change', (event) => {
+      if (event.target.files[0].size > ${limit}) document.querySelector('#error').hidden = false;
+    });
+  </script>`;
+
+test("UI-235 accepts byte and MiB guidance but rejects an unmeasurable limit", async () => {
+  expect(
+    (
+      await runProbe(
+        "UI-235",
+        sizeFixture("Files up to 40,000 bytes are checked before upload."),
+      )
+    ).status,
+  ).toBe("pass");
+  expect(
+    (
+      await runProbe("UI-235", sizeFixture("Files up to 0.03 MiB are checked before upload.", 31457))
+    ).status,
+  ).toBe("pass");
+  expect(
+    (await runProbe("UI-235", sizeFixture("Files are limited before upload.")))
+      .status,
+  ).toBe("fail");
+});
+
+const reorderFixture = (controls: boolean) => `<!doctype html>
+  <ul id="items">
+    <li class="tile" draggable="true"><span class="drag-handle">A</span>${controls ? '<button aria-label="Move A down">Down</button>' : ""}</li>
+    <li class="tile" draggable="true"><span class="drag-handle">B</span>${controls ? '<button aria-label="Move B down">Down</button>' : ""}</li>
+    <li class="tile" draggable="true"><span class="drag-handle">C</span>${controls ? '<button aria-label="Move C down">Down</button>' : ""}</li>
+  </ul><p id="status" role="status" aria-live="polite"></p>
+  <script>
+    document.querySelectorAll('button').forEach((button) => button.addEventListener('click', () => {
+      const row = button.closest('li'); const next = row.nextElementSibling;
+      if (!next) return; row.parentElement.insertBefore(next, row);
+      document.querySelector('#status').textContent = row.textContent.trim().charAt(0) + ' is now in position 2';
+    }));
+  </script>`;
+
+test("UI-236 measures the reorderable tiles and requires keyboard movement", async () => {
+  expect((await runProbe("UI-236", reorderFixture(true))).status).toBe("pass");
+  expect((await runProbe("UI-236", reorderFixture(false))).status).toBe("fail");
+});
+
+const searchFixture = (highlight: boolean) => `<!doctype html>
+  <label>Search guide <input type="search" value="Phaser"></label>
+  <aside><ul><li>Instruction: search Phaser here</li></ul></aside>
+  <main><ul class="results"><li role="article"><h2>Phaser</h2><p>${highlight ? "<mark>Phaser</mark> is a modulation effect." : "A modulation effect."}</p></li>
+    <li role="article"><h2>Calibration</h2><p>${highlight ? "<mark>Phaser</mark> routing notes." : "Routing notes."}</p></li></ul></main>`;
+
+test("UI-249 checks real result cards rather than instruction lists", async () => {
+  expect((await runProbe("UI-249", searchFixture(true))).status).toBe("pass");
+  expect((await runProbe("UI-249", searchFixture(false))).status).toBe("fail");
+});
+
+const feedFixture = (hold: boolean) => `<!doctype html>
+  <main><ul id="feed">
+    <li role="article">One</li><li role="article">Reading item</li><li role="article">Three</li>
+  </ul>${hold ? '<button id="new">0 new posts</button>' : ""}</main>
+  <script>
+    setTimeout(() => {
+      ${hold ? "document.querySelector('#new').textContent = '2 new posts';" : "document.querySelector('#feed').insertAdjacentHTML('afterbegin', '<li role=\"article\">New post</li>');"}
+    }, 100);
+  </script>`;
+
+test("UI-250 requires live updates to stay behind a counted control", async () => {
+  expect((await runProbe("UI-250", feedFixture(true))).status).toBe("pass");
+  expect((await runProbe("UI-250", feedFixture(false))).status).toBe("fail");
+});
+
+test("UI-038 checks visible light widgets and ignores a fully clipped surface only while clipped", async () => {
+  const card = (clip: string) => `<main style="background:black"><a style="display:block;background:white;${clip}">Skip to content</a></main>`;
+  expect((await runProbe("UI-038", card("clip-path:inset(50%)"))).status).toBe("pass");
+  expect((await runProbe("UI-038", card("clip-path:inset(5%)"))).status).toBe("fail");
+  expect((await runProbe("UI-038", card(""))).status).toBe("fail");
+});
+
+test("UI-053 requires hover and a drag cursor or pointer on a slider", async () => {
+  const slider = (cursor: string, hover: string) => `<style>div:hover{color:${hover}}</style><div tabindex="0" role="slider" aria-label="Pan" style="cursor:${cursor};margin:60px">Pan</div>`;
+  expect((await runProbe("UI-053", slider("ns-resize","blue"))).status).toBe("pass");
+  expect((await runProbe("UI-053", slider("ns-resize","black"))).status).toBe("fail");
+  expect((await runProbe("UI-053", slider("default","blue"))).status).toBe("fail");
+  expect((await runProbe("UI-053", slider("ns-resize","blue").replace("slider","button"))).status).toBe("fail");
+});
+
+test("UI-114 reports inaccessible actions accurately and checks the enabled save", async () => {
+  const disabled = '<button disabled>Save</button><p role="status"></p>';
+  const result = await runProbe("UI-114",disabled);
+  expect(result.status).toBe("not-verified");
+  expect(JSON.stringify(result)).toContain("disabled");
+  const action = '<button onclick="document.querySelector(\'p\').textContent=\'Saved\'">Update profile</button>';
+  expect((await runProbe("UI-114",disabled+action)).status).toBe("pass");
+  expect((await runProbe("UI-114",action)).status).toBe("fail");
+});
+
+test("UI-249 uses search-linked result actions even when an article has more list items", async () => {
+  const page = (match: string) => `<nav><input type="search" aria-controls="topics" value="phaser">
+    <div id="topics"><button>Effects ${match}</button><button>Sync <mark>Phaser</mark></button></div></nav>
+    <article><ol><li>Press both switches</li><li>Turn left</li><li>Exit</li></ol></article>`;
+  expect((await runProbe("UI-249",page("<mark>Phaser</mark>"))).status).toBe("pass");
+  expect((await runProbe("UI-249",page("Phaser"))).status).toBe("fail");
+  expect((await runProbe("UI-249",page("Noise"))).status).toBe("fail");
+});
+
+test("UI-170 distinguishes a scroll offset from a pinned or unreachable control", async () => {
+  const frame = (style: string) => `<button style="${style}">Open</button><main style="height:4000px"></main><script>document.documentElement.style.scrollBehavior="smooth";window.scrollTo({top:2000,behavior:"instant"})</script>`;
+  expect((await runProbe("UI-170",frame(""))).status).toBe("pass");
+  for(const style of ["position:fixed;top:-80px","position:absolute;top:-80px"]) {
+    expect((await runProbe("UI-170",frame(style))).status).toBe("fail");
+  }
+});
+
+test("UI-250 rejects a different-looking new row and observes a held count",async()=>{
+  const html=feedFixture(false).replace('<li role="article">New post', '<li class="new" role="article">New post');
+  expect((await runProbe("UI-250",html)).status).toBe("fail");
+});

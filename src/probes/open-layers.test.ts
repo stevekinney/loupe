@@ -94,6 +94,45 @@ test("a layer counts as open when it can be seen, wherever it is on the page", a
   }
 });
 
+test("does not treat an ordinary disclosure as a menu or modal", async () => {
+  const disclosure = `
+    <button id="toggle" aria-expanded="false" aria-controls="panel" onclick="const panel = document.getElementById('panel'); const open = panel.hidden; panel.hidden = !open; this.setAttribute('aria-expanded', String(open))">Details</button>
+    <div id="panel" hidden><button id="close" onclick="document.getElementById('panel').hidden = true">Close details</button></div>
+  `;
+  expect((await run("UI-079", disclosure)).status).toBe("not-applicable");
+  expect((await run("UI-171", disclosure)).status).toBe("not-applicable");
+  expect((await run("UI-173", disclosure)).status).toBe("not-applicable");
+});
+
+test("requires a real skip link to focus the main landmark", async () => {
+  const good = `<a href="#main" style="position:absolute;left:-10000px" onfocus="this.style.left='0'" onclick="event.preventDefault();document.getElementById('main').focus()">Skip to content</a><button>First action</button><main id="main" tabindex="-1">Content</main>`;
+  expect((await run("UI-120", good)).status).toBe("pass");
+
+  const missing = `<button>First action</button><main id="main" tabindex="-1">Content</main>`;
+  expect((await run("UI-120", missing)).status).toBe("fail");
+});
+
+test("keeps real hidden-focus failures while ignoring visible content", async () => {
+  const hidden = `<div aria-hidden="true"><button>Hidden action</button></div><button>Visible action</button>`;
+  expect((await run("UI-170", hidden)).status).toBe("fail");
+  expect((await run("UI-170", `<button>Visible action</button>`)).status).toBe(
+    "pass",
+  );
+});
+
+test("does not spend 30 seconds trying to focus an inert opener", async () => {
+  const started = Date.now();
+  const result = await run(
+    "UI-173",
+    `<div inert><button>Open dialog</button></div><div role="dialog" hidden><button>Confirm</button></div>`,
+  );
+  expect(Date.now() - started).toBeLessThan(5000);
+  expect(result.status).toBe("not-applicable");
+
+  const modal = `<button onclick="const dialog = document.getElementById('dialog'); dialog.hidden = false; dialog.querySelector('button').focus()">Open dialog</button><div id="dialog" role="dialog" hidden><button>Confirm</button></div>`;
+  expect((await run("UI-173", modal)).status).toBe("pass");
+});
+
 // Each of these rules looks for an open dialog. A closed one gave it a false alarm, or hid a real defect.
 describe("a dialog that is closed but still in the page", () => {
   const away = closed["off the left"];
