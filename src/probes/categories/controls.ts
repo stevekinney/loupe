@@ -166,6 +166,7 @@ export const probes: Probe[] = [
               })
               .join(";");
           return {
+            slider: target.getAttribute("role") === "slider",
             cursor: getComputedStyle(target).cursor,
             snapshot: snapshot(),
           };
@@ -176,13 +177,11 @@ export const probes: Probe[] = [
           (element) =>
             `${element.tagName.toLowerCase()}${element.getAttribute("role") ? `[role=${element.getAttribute("role")}]` : ""} "${(element.textContent ?? "").trim().slice(0, 30)}"`,
         );
-        const keyboardSlider =
-          (await control.getAttribute("role")) === "slider" &&
-          (await control.getAttribute("tabindex")) !== null &&
-          ["grab", "grabbing"].includes(rest.cursor);
-        if (rest.cursor !== "pointer" && !keyboardSlider)
+        const keyboardSlider = rest.slider && (await control.evaluate(element => element.tabIndex >= 0));
+        const dragCursor = keyboardSlider && /^(?:ns-resize|ew-resize|grab|grabbing)$/.test(rest.cursor);
+        if (rest.cursor !== "pointer" && !dragCursor)
           findings.push({
-            message: `computed cursor "${rest.cursor}" is not "pointer"${keyboardSlider ? " or a keyboard-operable slider grab cursor" : ""}`,
+            message: `computed cursor "${rest.cursor}" is not "pointer"${keyboardSlider ? " or a slider drag cursor" : ""}`,
             element: label,
           });
         try {

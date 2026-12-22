@@ -279,6 +279,7 @@ async function openerIndexes(scope: Locator): Promise<number[]> {
             box.width > 0 &&
             box.height > 0 &&
             !(element as HTMLButtonElement).disabled &&
+            !element.closest('[inert],[aria-disabled="true"]') &&
             (declaresDialog || !pattern.test(name))
           )
             indexes.push(index);
@@ -293,13 +294,44 @@ async function openerIndexes(scope: Locator): Promise<number[]> {
 async function openWithEnter(
   page: Page,
   opener: Locator,
-): Promise<{ revealed: boolean; region: Locator }> {
+): Promise<{ revealed: boolean; region: Locator; uncertain?: boolean }> {
   await snapshotVisible(page);
-  await opener.focus();
+  // Earlier actions can remove a later opener. Never send Enter to the previous control.
+  const focused = await opener.evaluateAll(([element]) => {
+    if (!(element instanceof HTMLElement) || element.closest("[inert], :disabled, [aria-disabled=true]")) return false;
+    element.focus();
+    return element.contains(document.activeElement);
+  });
+  if (!focused) return { revealed: false, region: page.locator("[data-loupe-region]") };
   await page.keyboard.press("Enter");
   await settle(page, 250);
-  const count = await tagRevealed(page, FOCUSABLE);
-  return { revealed: count > 0, region: page.locator("[data-loupe-region]") };
+  await tagRevealed(page, FOCUSABLE);
+  const region = page.locator("[data-loupe-region]");
+  const trigger = await opener.evaluateAll(([button]) => ({
+    dialog: button?.getAttribute("aria-haspopup") === "dialog",
+    disclosure: button?.hasAttribute("aria-expanded") && !button.hasAttribute("aria-haspopup"),
+  }));
+  const evidence = await region.evaluateAll((regions, trigger) => {
+    const selector = 'dialog, [role="dialog"], [role="alertdialog"], [aria-modal="true"]';
+    let found = false;
+    let promisedOnly = false;
+    for (const item of regions) {
+      let overlay = false;
+      for (let node: Element | null = item; node && node !== document.body; node = node.parentElement)
+        if (getComputedStyle(node).position === "fixed") overlay = true;
+      const dismissible = [...item.querySelectorAll('button, [role="button"]')].some((control) =>
+        /^(?:close|cancel|dismiss|done|×|✕)\b|^[×✕]$/i.test(
+          (control.getAttribute("aria-label") || control.textContent || "").trim(),
+        ) && control.checkVisibility({ visibilityProperty: true }),
+      );
+      if (item.closest(selector) || item.querySelector(selector) ||
+          ((overlay || (dismissible && !trigger.disclosure)) && item.querySelector("h1,h2,h3,h4,h5,h6,[role=heading]"))) found = true;
+      else if (trigger.dialog) promisedOnly = true;
+      else item.removeAttribute("data-loupe-region");
+    }
+    return { revealed: found || promisedOnly, uncertain: promisedOnly && !found };
+  }, trigger);
+  return { ...evidence, region };
 }
 
 /** Installs the page's fake clock before the probe acts, so every timer the page sets afterwards can be advanced. */
@@ -499,7 +531,8 @@ const probeList: Probe[] = [
             if (right - left <= 0 || bottom - top <= 0)
               reason = `is clipped to nothing by an overflow:${style.overflowX !== "visible" ? style.overflowX : style.overflowY} ancestor`;
           }
-          if (!reason && (right <= 0 || bottom <= 0))
+          // Bounding boxes are viewport-relative, including while a smooth scroll is still moving.
+          if (!reason && (right + (pinned ? 0 : window.scrollX) <= 0 || bottom + (pinned ? 0 : window.scrollY) <= 0))
             reason = "sits entirely off the left or top of the page";
           if (
             !reason &&
@@ -540,11 +573,13 @@ const probeList: Probe[] = [
       const findings: Finding[] = [];
       let opened = false;
       let closedOnce = false;
+      let uncertain = false;
       // A region counts as open while something inside it is still showing.
       const stillOpen = (region: Locator) =>
         region
           .first()
-          .evaluate((element) => {
+          .evaluateAll(([element]) => {
+            if (!element) return false;
             const box = element.getBoundingClientRect();
             if (box.width <= 0 || box.height <= 0) return false;
             if (element.closest("[hidden], [inert]")) return false;
@@ -567,7 +602,9 @@ const probeList: Probe[] = [
       try {
         for (const index of indexes) {
           const opener = openers.nth(index);
-          let { revealed, region } = await openWithEnter(page, opener);
+          const opening = await openWithEnter(page, opener);
+          let { revealed, region } = opening;
+          if (opening.uncertain) uncertain = true;
           if (!revealed) {
             await clearRevealMarks(page);
             continue;
@@ -594,7 +631,9 @@ const probeList: Probe[] = [
               });
             // Reopen for the second close method. The region is found again in case it was rebuilt.
             await clearRevealMarks(page);
-            ({ revealed, region } = await openWithEnter(page, opener));
+            const reopening = await openWithEnter(page, opener);
+            ({ revealed, region } = reopening);
+            if (reopening.uncertain) uncertain = true;
             if (!revealed) {
               await clearRevealMarks(page);
               continue;
@@ -623,6 +662,8 @@ const probeList: Probe[] = [
           status: "not-applicable",
           reason: "No control in scope opens a dialog or panel.",
         };
+      if (uncertain && findings.length === 0)
+        return { status: "not-verified", reason: "The opener announced a dialog, but only an unmarked region appeared. Focus return alone cannot verify a dialog close." };
       if (!closedOnce && findings.length === 0)
         return {
           status: "not-verified",
@@ -753,10 +794,12 @@ const probeList: Probe[] = [
       const openers = scope.locator(OPENER_SELECTOR);
       const findings: Finding[] = [];
       let exercised = false;
+      let uncertain = false;
       try {
         for (const index of indexes) {
           const opener = openers.nth(index);
-          const { revealed } = await openWithEnter(page, opener);
+          const { revealed, uncertain: promisedOnly } = await openWithEnter(page, opener);
+          if (promisedOnly) uncertain = true;
           if (!revealed) {
             await clearRevealMarks(page);
             continue;
@@ -837,6 +880,8 @@ const probeList: Probe[] = [
       } finally {
         await clearRevealMarks(page);
       }
+      if (uncertain && findings.length === 0)
+        return { status: "not-verified", reason: "The opener announced a dialog, but focus in an unmarked region cannot verify the dialog opened." };
       if (!exercised)
         return {
           status: "not-applicable",

@@ -637,12 +637,15 @@ export const probes: Probe[] = [
           status: "not-applicable",
           reason: "No checkbox or radio in scope",
         };
+      if (await controls.evaluateAll((nodes) => nodes.every((node) =>
+        node.closest(':disabled, [aria-disabled="true"], [inert]'))))
+        return { status: "not-verified", reason: "All checkbox and radio controls are disabled. Enable them before comparing checkmarks." };
       await page.emulateMedia({ forcedColors: "active" });
       try {
         const findings: Finding[] = [];
         let tested = 0;
         const shotMark = "data-loupe-forced-colors-shot";
-        for (let index = 0; index < Math.min(count, 6); index += 1) {
+        for (let index = 0; index < count && tested < 6; index += 1) {
           const control = controls.nth(index);
           // Photograph the control itself, or its label when the real input is visually hidden behind a custom box.
           const info = await control.evaluate((element, mark) => {

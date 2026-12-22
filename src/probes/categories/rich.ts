@@ -1,3 +1,4 @@
+import { reorderSnapshot } from "../reorder";
 import type { Locator, Page, Request } from "playwright";
 import { trackNumberFields } from "../observations";
 import type { Finding, Probe, ProbeResult } from "../types";
@@ -22,11 +23,17 @@ const notApplicable = (reason: string): ProbeResult => ({
   reason,
 });
 
-const SIZE_PATTERN = /(\d+(?:\.\d+)?)\s*(KB|MB|GB)\b/i;
+const SIZE_PATTERN = /(?<![\d,])((?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?)(?![\d,])\s*(bytes?|B|KiB|MiB|GiB|KB|MB|GB)\b/i;
 const UNIT_BYTES: Record<string, number> = {
+  B: 1,
+  BYTE: 1,
+  BYTES: 1,
   KB: 1024,
+  KIB: 1024,
   MB: 1024 * 1024,
+  MIB: 1024 * 1024,
   GB: 1024 * 1024 * 1024,
+  GIB: 1024 * 1024 * 1024,
 };
 
 const EXTENSION_MIME: Record<string, string> = {
@@ -384,15 +391,16 @@ export const probes: Probe[] = [
           findings: [
             {
               message:
-                "no size limit (a number with KB, MB or GB) in the control's label or nearby text before a file is chosen",
+                "no size limit (a number with bytes, KB, KiB, MB, MiB, GB or GiB) in the control's label or nearby text before a file is chosen",
               element: await describeElement(input),
             },
           ],
         };
       }
+      const unit = (match[2] ?? "").toUpperCase();
       const limit = Math.round(
-        Number.parseFloat(match[1] ?? "0") *
-          (UNIT_BYTES[(match[2] ?? "").toUpperCase()] ?? 1),
+        Number.parseFloat((match[1] ?? "0").replaceAll(",", "")) *
+          (UNIT_BYTES[unit] ?? 1),
       );
       // Playwright refuses in-memory file payloads over 50 MB.
       if (limit >= 50 * 1024 * 1024) {
@@ -548,61 +556,7 @@ export const probes: Probe[] = [
           ],
         };
       }
-      // Marks the list that holds the row with the move-down control and returns that row's index.
-      const tag = () =>
-        handle.evaluate((button) => {
-          for (const old of document.querySelectorAll("[data-loupe-list]"))
-            old.removeAttribute("data-loupe-list");
-          const strip = (row: Element) => {
-            const clone = row.cloneNode(true) as Element;
-            for (const control of clone.querySelectorAll(
-              "button, svg, [aria-hidden='true'], [role='button']",
-            ))
-              control.remove();
-            return (clone.textContent ?? "")
-              .replace(/[⠿⋮≡☰↑↓]/g, "")
-              .replace(/\s+/g, " ")
-              .trim();
-          };
-          let row: Element | null = button.closest(
-            'li, [role="listitem"], [role="row"], [role="option"], tr',
-          );
-          if (!row) {
-            for (
-              let ancestor = button.parentElement;
-              ancestor?.parentElement;
-              ancestor = ancestor.parentElement
-            ) {
-              const siblings = [...ancestor.parentElement.children].filter(
-                (sibling) => sibling.tagName === ancestor.tagName,
-              );
-              if (siblings.length >= 2 && strip(ancestor) !== "") {
-                row = ancestor;
-                break;
-              }
-            }
-          }
-          if (!row?.parentElement) return null;
-          row.parentElement.setAttribute("data-loupe-list", "");
-          return [...row.parentElement.children].indexOf(row);
-        });
-      const rowsText = () =>
-        scope.locator("[data-loupe-list]").evaluate(
-          (list) =>
-            [...list.children].map((row) => {
-              const clone = row.cloneNode(true) as Element;
-              for (const control of clone.querySelectorAll(
-                "button, svg, [aria-hidden='true'], [role='button']",
-              ))
-                control.remove();
-              return (clone.textContent ?? "")
-                .replace(/[⠿⋮≡☰↑↓]/g, "")
-                .replace(/\s+/g, " ")
-                .trim();
-            }),
-          undefined,
-          { timeout: 2000 },
-        );
+      const snapshot = () => handle.evaluateAll(reorderSnapshot);
       const liveText = () =>
         page.evaluate(() =>
           [
@@ -614,18 +568,15 @@ export const probes: Probe[] = [
             .filter(Boolean),
         );
       try {
-        const index = await tag();
-        if (index === null) {
+        const initial = await snapshot();
+        if (!initial || new Set(initial.names).size !== initial.names.length ||
+            initial.index + 1 >= initial.names.length) {
           return {
             status: "not-verified",
-            reason:
-              "Could not identify the list row that holds the first move-down control.",
+            reason: "Could not identify distinct rows and a following position for the move control.",
           };
         }
-        const reachable = await handle.evaluate(
-          (button) => (button as HTMLElement).tabIndex >= 0,
-        );
-        const before = await rowsText();
+        const { index, names: before, reachable } = initial;
         const liveBefore = await liveText();
         // Everything a live region says while the keys are pressed: a handle may announce each step, and the last
         // message alone (such as "Dropped") need not name the position.
@@ -664,14 +615,11 @@ export const probes: Probe[] = [
           }
         } else await page.keyboard.press("Enter");
         await settle(page, 300);
-        const after = await rowsText().catch(() => null);
-        if (after === null) {
-          return {
-            status: "not-verified",
-            reason:
-              "The list was re-rendered into a new container, so its order could not be read back after activation.",
-          };
-        }
+        const after = (await snapshot())?.names;
+        if (!after) return {
+          status: "not-verified",
+          reason: "The list could not be identified after the keyboard action.",
+        };
         const liveAfter = await liveText();
         const heard = await page.evaluate(() => {
           const holder = (window as unknown as Record<string, unknown>)
@@ -714,14 +662,13 @@ export const probes: Probe[] = [
         }
         return result(findings);
       } finally {
-        await scope
+        await page
           .evaluate(() => {
-            for (const element of document.querySelectorAll(
-              "[data-loupe-list], [data-loupe-handle]",
-            )) {
-              element.removeAttribute("data-loupe-list");
+            const state = window as unknown as { __loupeHeard?: { observer: MutationObserver } };
+            state.__loupeHeard?.observer.disconnect();
+            delete state.__loupeHeard;
+            for (const element of document.querySelectorAll("[data-loupe-handle]"))
               element.removeAttribute("data-loupe-handle");
-            }
           })
           .catch(() => {});
       }

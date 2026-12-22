@@ -124,8 +124,11 @@ test("UI-264 measures an enclosing frame and ignores a truly invisible control",
     <div role="radio" aria-checked="true" tabindex="0" style="width:80px;height:32px;border:0;background:transparent">One</div>
     <div role="radio" aria-checked="false" tabindex="-1" style="width:80px;height:32px;border:0;background:transparent">Two</div>
   </div>`;
-  expect((await runProbe(group, "UI-264")).status).toBe("pass");
-  const unframedGroup = group.replace("border:2px solid #333;", "border:0;");
+  expect((await runProbe(group, "UI-264")).status).toBe("fail");
+  const strip = group.replace("padding:4px;background:#fff;display:flex", "display:inline-flex;background:#fff")
+    .replace("background:transparent", "background:#111;color:white");
+  expect((await runProbe(strip, "UI-264")).status).toBe("pass");
+  const unframedGroup = strip.replace("border:2px solid #333;", "border:0;");
   expect((await runProbe(unframedGroup, "UI-264")).status).toBe("fail");
 
   const composer = `<div style="padding:8px"><div><div><div><div style="border:2px solid #333;background:#fff;padding:8px"><div role="toolbar" style="height:24px">Tools</div><div role="textbox" contenteditable="true" style="height:40px;border:0;background:transparent">Write</div><div style="height:20px">Attachments</div></div></div></div></div></div>`;

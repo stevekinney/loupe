@@ -1,3 +1,4 @@
+import { renderReport } from "../verify/report";
 /**
  * ui-verify: capture the changed pages, record the evidence, take the agent's cold verdicts, and say whether the
  * work is ready to report as done. Compiled to plugins/loupe/scripts/ui-verify.mjs (Node.js 20+ or Bun).
@@ -36,7 +37,6 @@ import {
   findWeakenedChecks,
   fullWidths,
   quickWidths,
-  renderReport,
 } from "../verify/record";
 import { parseSteps } from "../verify/steps";
 import {
@@ -56,6 +56,7 @@ Commands:
              [--widths 375,1280] [--themes light,dark] [--category <keys>] [--rules <ids>]
              (with neither, every rendered-measurement probe runs)
              [--step <page>=<action>] (repeat; a page's steps run in order before its capture)
+             [--expect-404 <page>] (repeat for named HTTP pages that must return 404 directly)
              [--ready <page>=<selector>] [--probe-scope <page>=<selector>]
              [--require-probe <page>=<ids>] (repeat per page)
              [--same-frame <page>,<page>,...] (repeat per group of pages that must share a main column)
@@ -188,6 +189,13 @@ async function capture(
   values: Record<string, string | string[] | boolean | undefined>,
 ): Promise<number> {
   const pages = parsePages((values.page as string[] | undefined) ?? []);
+  const expected404 = new Set<string>();
+  for (const name of (values["expect-404"] as string[] | undefined) ?? []) {
+    const page = pages.find(page => page.name === name);
+    if (!page || expected404.has(name) || !/^https?:\/\//.test(page.url) || !URL.canParse(page.url))
+      throw new Error(`--expect-404 needs a named HTTP or HTTPS page once, got "${name}"`);
+    expected404.add(name);
+  }
   const boards = parseBoards((values.board as string[] | undefined) ?? []);
   if (pages.length === 0 && boards.length === 0) {
     console.error("capture needs at least one --page <name>=<url> or --board <file>.dc.html@<width>.");
@@ -356,7 +364,7 @@ async function capture(
           const states = await captureStates(
             browser,
             folder,
-            { ...page, readySelector: ready.get(page.name), steps: steps.get(page.name), scope: probeScopes.get(page.name),
+            { ...page, expect404: expected404.has(page.name), readySelector: ready.get(page.name), steps: steps.get(page.name), scope: probeScopes.get(page.name),
               observe: (id, snapshot) => controls.set(id, snapshot) },
             width,
             theme,
@@ -662,6 +670,7 @@ async function main(): Promise<number> {
       ready: { type: "string", multiple: true },
       step: { type: "string", multiple: true },
       "probe-scope": { type: "string", multiple: true },
+      "expect-404": { type: "string", multiple: true },
       "require-probe": { type: "string", multiple: true },
       "same-frame": { type: "string", multiple: true },
       base: { type: "string" },
@@ -680,6 +689,8 @@ async function main(): Promise<number> {
     console.log(usage);
     return command || values.help ? 0 : 2;
   }
+  if (command !== "capture" && values["expect-404"])
+    throw new Error("--expect-404 is only valid during capture.");
   switch (command) {
     case "capture":
       return capture(values);
