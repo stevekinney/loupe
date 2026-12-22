@@ -421,7 +421,7 @@ const probeList: Probe[] = [
               if (amount > 0.5) {
                 findings.push({
                   message: `focus ring extends ${amount.toFixed(1)}px past the ${side} edge of an overflow:${clipsX ? ancestorStyle.overflowX : ancestorStyle.overflowY} ancestor; limit 0px`,
-                  element: `${element.tagName.toLowerCase()} in ${ancestor.tagName.toLowerCase()}`,
+                  element: `${element.tagName.toLowerCase()}${element.id ? `#${CSS.escape(element.id)}` : ""}${Array.from(element.classList, (name) => `.${CSS.escape(name)}`).join("")} in ${ancestor.tagName.toLowerCase()}${ancestor.id ? `#${CSS.escape(ancestor.id)}` : ""}${Array.from(ancestor.classList, (name) => `.${CSS.escape(name)}`).join("")}`,
                 });
               }
             }
