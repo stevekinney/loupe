@@ -21142,8 +21142,9 @@ var probeList3 = [
               break;
             }
             const mask = style.maskImage;
-            const downward = /^linear-gradient\(\s*(?:to bottom\s*,|(?!(?:to\s|[-+\d.]+(?:deg|rad|grad|turn)\b)))/i.test(mask) && !/\)\s*,\s*(?:linear|radial|conic)-gradient\(/i.test(mask);
-            const end = downward ? mask.match(/calc\(100% - ([\d.]+)px\)\s*,\s*(?:transparent|rgba\([^)]*,\s*0\))/i) : null;
+            const direction = /^linear-gradient\((to [\w ]+|[-+\d.]+(?:deg|rad|grad|turn))\s*,/i.exec(mask)?.[1];
+            const downward = mask.startsWith("linear-gradient(") && (!direction || direction === "to bottom" || direction === "180deg") && !/\)\s*,\s*(?:[\w-]*gradient|url|image-set)\(/i.test(mask);
+            const end = downward ? mask.match(/calc\(100% - ([\d.]+)px\)\s*,\s*(?:transparent|rgba\([^)]*,\s*0\))(?:\s+100%)?\)$/i) : null;
             const fade = end ? Number(end[1]) : 0;
             if (!fade && ancestor.scrollTop > 0) {
               offscreen = true;

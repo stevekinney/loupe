@@ -99,6 +99,8 @@ test("UI-301 measures a disclosure's own masked output viewport", async () => {
   for (const mask of ["linear-gradient(to right, black calc(100% - 24px), transparent)", "linear-gradient(45deg, black calc(100% - 24px), transparent)", "linear-gradient(to top, black calc(100% - 24px), transparent)", "radial-gradient(black calc(100% - 24px), transparent)"])
     expect((await runProbe(gradient(mask), false, "UI-301")).status).toBe("pass");
   expect((await runProbe(gradient("linear-gradient(to bottom, black 0px, transparent 0px, black 16px, black calc(100% - 24px), transparent)"), false, "UI-301")).status).toBe("fail");
+  expect((await runProbe(gradient("linear-gradient(180deg, black calc(100% - 24px), transparent 100%)"), false, "UI-301")).status).toBe("fail");
+  expect((await runProbe(gradient("linear-gradient(black calc(100% - 24px), transparent 65%, black 66%)"), false, "UI-301")).status).toBe("pass");
   const clippedTop = `<button aria-expanded="true" aria-controls="frame">Output</button><div id="frame" style="height:60px;overflow:hidden"><pre style="margin:-6px 0 0">output</pre></div>`;
   expect((await runProbe(clippedTop, false, "UI-301")).status).toBe("fail");
 });
