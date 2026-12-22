@@ -20298,8 +20298,18 @@ var probeList3 = [
             const mask = style.maskImage;
             const direction = /^linear-gradient\((to [\w ]+|[-+\d.]+(?:deg|rad|grad|turn))\s*,/i.exec(mask)?.[1];
             const downward = mask.startsWith("linear-gradient(") && (!direction || direction === "to bottom" || direction === "180deg") && !/\)\s*,\s*(?:[\w-]*gradient|url|image-set)\(/i.test(mask);
-            const end = downward ? mask.match(/calc\(100% - ([\d.]+)px\)\s*,\s*(?:transparent|rgba\([^)]*,\s*0\))(?:\s+100%)?\)$/i) : null;
-            const fade = end ? Number(end[1]) : 0;
+            let fade = 0;
+            if (downward) {
+              const fades = /calc\(100% - ([\d.]+)px\)\s*,\s*(?:transparent|rgba\([^)]*,\s*0\))(?:\s+[\d.]+(?:px|%))?(?:\s*,\s*rgb\([^)]+\)(?:\s+([\d.]+)(px|%))?)?\s*(?=[,)])/gi;
+              for (const stop of mask.matchAll(fades)) {
+                const start = bottom - Number(stop[1]);
+                const end = !stop[2] ? bottom : top + Number(stop[2]) * (stop[3] === "%" ? (bottom - top) / 100 : 1);
+                if (Math.min(line.bottom, end) > Math.max(line.top, start) + 1) {
+                  fade = Number(stop[1]);
+                  break;
+                }
+              }
+            }
             if (disclosure.contains(ancestor) && ancestor.scrollTop > 0) {
               offscreen = true;
               break;
