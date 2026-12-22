@@ -30,7 +30,7 @@ var defects_default = [
     fix: "Size buttons with padding and let the label set the width.",
     detection: {
       tier: "dom",
-      check: "Check short labels beside icons in navigation and toolbars for unintended wrapping at the original size. Set a 30-character label on each button and set the root font size to 200% (WCAG 1.4.4 Resize Text). For each button, compare the label text range rect with the button rect and its scrollWidth with its clientWidth. The label is the button's visible text: leave out visually hidden words.",
+      check: "Check short labels beside icons in navigation and toolbars for unintended wrapping at the original size and at 200% text size. Measure the visible words together, including labels split across spans. Set a 30-character label on each button and set the root font size to 200% (WCAG 1.4.4 Resize Text). For each button, compare the label text range rect with the button rect and its scrollWidth with its clientWidth. The label is the button's visible text: leave out visually hidden words.",
       threshold: "For every button, scrollWidth <= clientWidth + 1 and the label's Range.getBoundingClientRect() lies fully inside the button's getBoundingClientRect() at 200% text size.",
       question: null,
       alternatives: [
@@ -20896,31 +20896,40 @@ var probeList3 = [
             });
           }
         };
-        for (const button of buttons) {
+        const checkNavigationLabel = (button, condition) => {
           if (!button.closest("nav,header,[role=navigation],[role=toolbar]") || !button.querySelector("svg,img") || button.querySelector("br"))
-            continue;
-          const words = button.innerText.trim().split(/\s+/);
-          if (words.length < 2 || words.length > 3)
-            continue;
+            return;
           const walker = document.createTreeWalker(button, NodeFilter.SHOW_TEXT);
+          const lines = [];
+          let label = "";
           for (let node = walker.nextNode();node; node = walker.nextNode()) {
-            if (!node.textContent?.trim() || visuallyHidden(node.parentElement) || node.parentElement?.closest("svg"))
+            if (!node.textContent || visuallyHidden(node.parentElement) || node.parentElement?.closest("svg"))
               continue;
             const range = document.createRange();
             range.selectNodeContents(node);
-            const lines = [...range.getClientRects()].filter((rect) => rect.width > 0);
-            if (lines.length && lines.some((line) => line.top >= lines[0].bottom - 1)) {
-              findings.push({
-                element: name(button),
-                message: `Short navigation label “${words.join(" ")}” wraps beside its icon at the original text size. Give the action its intrinsic width.`
-              });
-              break;
-            }
+            const boxes = [...range.getClientRects()].filter((rect) => rect.width > 0);
+            if (!boxes.length)
+              continue;
+            label += node.textContent;
+            lines.push(...boxes);
           }
-        }
+          const words = label.trim().split(/\s+/);
+          if (words.length < 2 || words.length > 3)
+            return;
+          if (lines.some((line) => line.top >= lines[0].bottom - 1)) {
+            findings.push({
+              element: name(button),
+              message: `Short navigation label “${words.join(" ")}” wraps beside its icon ${condition}. Give the action its intrinsic width or a shorter visible label.`
+            });
+            return true;
+          }
+        };
+        const wrapped = new Set(buttons.filter((button) => checkNavigationLabel(button, "at the original text size")));
         documentElement.style.fontSize = "200%";
         try {
           for (const button of buttons) {
+            if (!wrapped.has(button))
+              checkNavigationLabel(button, "at 200% text size");
             check(button, "at 200% text size");
             if (button instanceof HTMLInputElement) {
               if (!button.value)
