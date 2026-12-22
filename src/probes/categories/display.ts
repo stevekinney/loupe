@@ -794,6 +794,22 @@ export const probes: Probe[] = [
       try {
         await scope.evaluate((root) => {
           (document.activeElement as HTMLElement | null)?.blur();
+          // Remember decorative strokes already present before keyboard focus.
+          const shapes = new WeakSet<Element>();
+          const collect = (container: Element) => {
+            for (const shape of container.querySelectorAll("svg circle,svg ellipse,svg rect,svg path")) {
+              const paint = getComputedStyle(shape);
+              if (shape.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
+                  paint.stroke !== "none" && parseFloat(paint.strokeWidth) >= 2 && parseFloat(paint.strokeOpacity) > 0)
+                shapes.add(shape);
+            }
+            for (const frame of container.querySelectorAll("iframe")) {
+              const nested = frame.contentDocument?.documentElement;
+              if (nested) collect(nested);
+            }
+          };
+          collect(root);
+          (window as unknown as { __loupeRestingShapes: WeakSet<Element> }).__loupeRestingShapes = shapes;
           const selection = getSelection();
           selection?.setBaseAndExtent(root, 0, root, 0);
         });
@@ -829,6 +845,23 @@ export const probes: Probe[] = [
                 break;
               }
             }
+            // Charts often place a stroked shape around a transparent SVG
+            // target. Only count an enclosing ring centered on this stop.
+            const svg = active.closest("svg");
+            const target = active.getBoundingClientRect();
+            const ring = svg && [...svg.querySelectorAll("circle,ellipse,rect,path")].some(shape => {
+              const resting = (window as unknown as { __loupeRestingShapes?: WeakSet<Element> }).__loupeRestingShapes;
+              if (resting?.has(shape) || shape === active || !shape.closest('[aria-hidden="true"]') ||
+                  !shape.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
+              const box = shape.getBoundingClientRect();
+              if (box.width < target.width - 1 || box.height < target.height - 1 ||
+                  box.width > target.width * 2 || box.height > target.height * 2 ||
+                  Math.abs(box.left + box.right - target.left - target.right) > 2 ||
+                  Math.abs(box.top + box.bottom - target.top - target.bottom) > 2) return false;
+              const paint = getComputedStyle(shape);
+              return paint.fill === "none" && paint.stroke !== "none" &&
+                parseFloat(paint.strokeWidth) >= 2 && parseFloat(paint.strokeOpacity) > 0;
+            });
             const path = `${active.tagName.toLowerCase()}${active.id ? `#${active.id}` : ""}:${Array.from(active.parentElement?.children ?? []).indexOf(active)}:${(active.textContent ?? "").trim().slice(0, 20)}`;
             // Elements are tracked by identity, so two look-alike fields never read as one stop.
             const visited = ((
@@ -839,6 +872,7 @@ export const probes: Probe[] = [
             return {
               repeat,
               path,
+              ring,
               outlineStyle: style.outlineStyle,
               outlineWidth: parseFloat(style.outlineWidth),
               boxShadow: style.boxShadow,
@@ -862,7 +896,7 @@ export const probes: Probe[] = [
           focused += 1;
           // outline-style: auto is the browser's own focus ring, drawn with system colors and its own thickness.
           if (
-            info.outlineStyle !== "auto" &&
+            !info.ring && info.outlineStyle !== "auto" &&
             (info.outlineStyle === "none" || info.outlineWidth < 2)
           ) {
             findings.push({
@@ -880,6 +914,7 @@ export const probes: Probe[] = [
       } finally {
         await page
           .evaluate(() => {
+            delete (window as unknown as { __loupeRestingShapes?: unknown }).__loupeRestingShapes;
             delete (window as unknown as { __loupeFocusSeen?: unknown })
               .__loupeFocusSeen;
           })

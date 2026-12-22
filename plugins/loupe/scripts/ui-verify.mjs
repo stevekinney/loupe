@@ -8348,8 +8348,16 @@ var bounded = (work, milliseconds = 3000) => {
   return Promise.race([work, limit]).finally(() => clearTimeout(timer));
 };
 var newLines = (before, after) => {
-  const seen = new Set(before);
-  return after.filter((line) => !seen.has(line));
+  const remaining = new Map;
+  for (const line of before)
+    remaining.set(line, (remaining.get(line) ?? 0) + 1);
+  return after.filter((line) => {
+    const count = remaining.get(line) ?? 0;
+    if (!count)
+      return true;
+    remaining.set(line, count - 1);
+    return false;
+  });
 };
 var failureWords = /\b(fail(ed|ure)?|error|couldn.?t|could not|can.?t|unable|went wrong|not saved|try again|offline)\b/i;
 var searchSelector = 'input[type="search" i], [role="searchbox"], [role="combobox"], input[role="combobox"], input[name="q" i], input[name*="search" i], input[placeholder*="search" i], input[aria-label*="search" i]';
@@ -13400,6 +13408,21 @@ var probes8 = [
       try {
         await scope.evaluate((root) => {
           document.activeElement?.blur();
+          const shapes = new WeakSet;
+          const collect = (container) => {
+            for (const shape of container.querySelectorAll("svg circle,svg ellipse,svg rect,svg path")) {
+              const paint = getComputedStyle(shape);
+              if (shape.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && paint.stroke !== "none" && parseFloat(paint.strokeWidth) >= 2 && parseFloat(paint.strokeOpacity) > 0)
+                shapes.add(shape);
+            }
+            for (const frame of container.querySelectorAll("iframe")) {
+              const nested = frame.contentDocument?.documentElement;
+              if (nested)
+                collect(nested);
+            }
+          };
+          collect(root);
+          window.__loupeRestingShapes = shapes;
           const selection = getSelection();
           selection?.setBaseAndExtent(root, 0, root, 0);
         });
@@ -13434,6 +13457,18 @@ var probes8 = [
                 break;
               }
             }
+            const svg = active.closest("svg");
+            const target = active.getBoundingClientRect();
+            const ring = svg && [...svg.querySelectorAll("circle,ellipse,rect,path")].some((shape) => {
+              const resting = window.__loupeRestingShapes;
+              if (resting?.has(shape) || shape === active || !shape.closest('[aria-hidden="true"]') || !shape.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
+                return false;
+              const box = shape.getBoundingClientRect();
+              if (box.width < target.width - 1 || box.height < target.height - 1 || box.width > target.width * 2 || box.height > target.height * 2 || Math.abs(box.left + box.right - target.left - target.right) > 2 || Math.abs(box.top + box.bottom - target.top - target.bottom) > 2)
+                return false;
+              const paint = getComputedStyle(shape);
+              return paint.fill === "none" && paint.stroke !== "none" && parseFloat(paint.strokeWidth) >= 2 && parseFloat(paint.strokeOpacity) > 0;
+            });
             const path = `${active.tagName.toLowerCase()}${active.id ? `#${active.id}` : ""}:${Array.from(active.parentElement?.children ?? []).indexOf(active)}:${(active.textContent ?? "").trim().slice(0, 20)}`;
             const visited = window.__loupeFocusSeen ??= new WeakSet;
             const repeat = visited.has(active);
@@ -13441,6 +13476,7 @@ var probes8 = [
             return {
               repeat,
               path,
+              ring,
               outlineStyle: style.outlineStyle,
               outlineWidth: parseFloat(style.outlineWidth),
               boxShadow: style.boxShadow
@@ -13462,7 +13498,7 @@ var probes8 = [
           if (info.repeat)
             break;
           focused += 1;
-          if (info.outlineStyle !== "auto" && (info.outlineStyle === "none" || info.outlineWidth < 2)) {
+          if (!info.ring && info.outlineStyle !== "auto" && (info.outlineStyle === "none" || info.outlineWidth < 2)) {
             findings.push({
               message: `focused outline ${info.outlineStyle} ${info.outlineWidth}px (need a style other than none and width >= 2px); box-shadow "${info.boxShadow.slice(0, 40)}" does not count`,
               element: info.path
@@ -13477,6 +13513,7 @@ var probes8 = [
         return done2(findings);
       } finally {
         await page.evaluate(() => {
+          delete window.__loupeRestingShapes;
           delete window.__loupeFocusSeen;
         }).catch(() => {
           return;

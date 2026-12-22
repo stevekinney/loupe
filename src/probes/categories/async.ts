@@ -129,8 +129,15 @@ const bounded = <T>(work: Promise<T>, milliseconds = 3000): Promise<T> => {
 
 /** Lines present in `after` that were not in `before`. */
 const newLines = (before: string[], after: string[]): string[] => {
-  const seen = new Set(before);
-  return after.filter((line) => !seen.has(line));
+  // A second identical confirmation still announces a new event.
+  const remaining = new Map<string, number>();
+  for (const line of before) remaining.set(line, (remaining.get(line) ?? 0) + 1);
+  return after.filter((line) => {
+    const count = remaining.get(line) ?? 0;
+    if (!count) return true;
+    remaining.set(line, count - 1);
+    return false;
+  });
 };
 
 const failureWords =

@@ -36,6 +36,14 @@ test("UI-218 measures focus on a field frame and inside nested documents", async
   const nested = `<iframe srcdoc="<button style='outline:2px solid Highlight'>First</button><button style='outline:none'>Next</button>"></iframe>`;
   expect((await runProbe(nested, "UI-218")).status).toBe("fail");
   expect((await runProbe(nested.replace("outline:none", "outline:auto"), "UI-218")).status).toBe("pass");
+  const chart = (x: number) => `<svg width="100" height="60">
+    <style>.halo{display:none}circle:focus + .halo{display:block}</style>
+    <circle tabindex="0" style="outline:none" cx="25" cy="25" r="8"/>
+    <circle class="halo" aria-hidden="true" cx="${x}" cy="25" r="10" fill="none" stroke="Highlight" stroke-width="2"/>
+  </svg>`;
+  expect((await runProbe(chart(25), "UI-218")).status).toBe("pass");
+  expect((await runProbe(chart(55), "UI-218")).status).toBe("fail");
+  expect((await runProbe(chart(25).replace("display:none", "display:block"), "UI-218")).status).toBe("fail");
 });
 
 test("UI-224 measures each opened menu independently and respects its scrollport", async () => {
