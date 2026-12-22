@@ -3011,3 +3011,41 @@ test("UI-219 only compares painted runs when text spacing changes", async () => 
   expect((await runProbe(rows(0), false, "UI-219")).status).toBe("pass");
   expect((await runProbe(rows(1), false, "UI-219")).status).toBe("fail");
 });
+
+test("UI-293 keeps an empty dialog's local recovery separate from its launcher's navigation", async () => {
+  const dialog = (action: string) => `<nav><button>Clear search</button><dialog open><p>No matching projects.</p>${action}</dialog></nav>`;
+  expect((await runProbe(dialog("<button>Clear search</button>"), false, "UI-293")).status).toBe("pass");
+  expect((await runProbe(dialog("<button disabled>Clear search</button>"), false, "UI-293")).status).toBe("fail");
+  expect((await runProbe(dialog("<header><button>Clear search</button></header>"), false, "UI-293")).status).toBe("fail");
+});
+
+test("UI-011 measures an icon against its visible field when its label is clipped", async () => {
+  const search = (offset: number) => `<div style="display:flex;align-items:center;height:40px;position:relative">
+    <svg width="20" height="20" style="position:relative;top:${offset}px"></svg><label for="q" style="position:absolute;top:5px;clip-path:inset(50%);width:1px;height:1px;overflow:hidden">Search</label><input id="q" placeholder="Projects"></div>`;
+  expect((await runProbe(search(0), false, "UI-011")).status).toBe("pass");
+  expect((await runProbe(search(6), false, "UI-011")).status).toBe("fail");
+});
+
+test("UI-013 uses the framed field's edge and still catches a shifted field", async () => {
+  const form = (offset: number) => `<form style="width:240px"><div style="display:flex;align-items:center;border:1px solid;padding:3px;margin-left:${offset}px"><svg width="22" height="14"></svg><input style="border:0"></div><input style="display:block;margin-top:12px"></form>`;
+  expect((await runProbe(form(0), false, "UI-013")).status).toBe("pass");
+  expect((await runProbe(form(6), false, "UI-013")).status).toBe("fail");
+});
+
+test("UI-081 distinguishes stacked record fields from a shared numeric column", async () => {
+  const table = (display: string) => `<style>td{display:${display};font-family:monospace}</style><table><tr><th>Owner</th><th>Score</th></tr><tr><td>Ellis</td><td>12</td></tr><tr><td>Kim</td><td>37</td></tr></table>`;
+  expect((await runProbe(table("block"), false, "UI-081")).status).toBe("not-applicable");
+  expect((await runProbe(table("table-cell"), false, "UI-081")).status).toBe("fail");
+});
+
+test("UI-130 checks the visible page title instead of a clipped accessible heading", async () => {
+  const titles = (cover: string) => `<h1 style="position:absolute;overflow:hidden;width:1px;height:1px;clip-path:inset(50%)">Review</h1><h1>Pending jobs</h1><div style="position:fixed;inset:0 0 auto;height:${cover}"></div>`;
+  expect((await runProbe(titles("14px"), false, "UI-130")).status).toBe("pass");
+  expect((await runProbe(titles("90px"), false, "UI-130")).status).toBe("fail");
+});
+
+test("UI-214 measures navigation bars without treating visually hidden headers as pinned chrome", async () => {
+  const header = (size: number) => `<header style="overflow:hidden;position:absolute;height:${size}px;width:${size}px;clip-path:inset(50%);white-space:nowrap"><span>Message from you</span></header><nav>Inbox</nav>`;
+  expect((await runProbe(header(1), false, "UI-214")).status).toBe("pass");
+  expect((await runProbe(header(24), false, "UI-214")).status).toBe("fail");
+});
