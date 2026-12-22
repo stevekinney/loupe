@@ -200,11 +200,11 @@ async function runProbe(
   options: ProbeOptions,
 ): Promise<ProbeResult> {
   const page =
-    probe.tier === "behavior"
+    probe.tier === "behavior" || probe.isolatedPage
       ? await browser.newPage({
           viewport: { width: options.width, height: options.height },
           colorScheme: options.colorScheme,
-          hasTouch: probe.hasTouch,
+          ...probe.isolatedPage,
         })
       : shared;
   const release = options.fixedWidth ? holdContextWidth(browser, page) : undefined;

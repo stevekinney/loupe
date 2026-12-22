@@ -9,9 +9,9 @@ The pictures are screenshots of `fixtures/specimens.html`, which holds every rul
 | Check | Rules |
 | :-- | --: |
 | Source pattern | 15 |
-| Rendered measurement | 119 |
+| Rendered measurement | 121 |
 | Accessibility engine | 11 |
-| Scripted interaction | 119 |
+| Scripted interaction | 117 |
 | Human judgment | 34 |
 
 A source pattern is a search over the changed files. A rendered measurement reads values from the page in a real browser. An accessibility engine check is a named axe-core rule. A scripted interaction drives the page with keyboard, pointer, network or clock, then asserts. A human judgment is a yes-or-no question a reviewer answers from the rendered screen.
@@ -1048,7 +1048,7 @@ A plain text field for a six-digit code brings up the full letter keyboard. The 
 
 ### UI-125 Small input text makes the page zoom
 
-Text under 16px in a field makes iOS Safari zoom in when it gets focus, and the page stays zoomed and cropped afterward. The fix: Give form fields at least 16px text, so focusing one never zooms the page. Checked by: scripted interaction.
+Text under 16px in a field makes iOS Safari zoom in when it gets focus, and the page stays zoomed and cropped afterward. The fix: Give form fields at least 16px text, so focusing one never zooms the page. Checked by: rendered measurement.
 
 ![Small input text makes the page zoom: the defect on the left, the fix on the right](fixtures/catalog/UI-125.png)
 
@@ -1322,7 +1322,7 @@ Focus that gets clipped, hidden, lost, or sent somewhere the person can't see. T
 
 ### UI-169 A focus ring clipped by its container
 
-The button sits flush inside a box with overflow: hidden, so the part of the focus ring outside the button is cut off. The fix: Leave room for the ring with padding inside the clipping box, or draw the ring inside the button with a negative outline-offset. Checked by: scripted interaction.
+The button sits flush inside a box with overflow: hidden, so the part of the focus ring outside the button is cut off. The fix: Leave room for the ring with padding inside the clipping box, or draw the ring inside the button with a negative outline-offset. Checked by: rendered measurement.
 
 ![A focus ring clipped by its container: the defect on the left, the fix on the right](fixtures/catalog/UI-169.png)
 

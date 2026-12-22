@@ -871,7 +871,7 @@
     "id": "UI-125",
     "title": "Small input text makes the page zoom",
     "category": "touch",
-    "tier": "behavior",
+    "tier": "dom",
     "card": "references/touch.md"
   },
   {
@@ -1179,7 +1179,7 @@
     "id": "UI-169",
     "title": "A focus ring clipped by its container",
     "category": "focus",
-    "tier": "behavior",
+    "tier": "dom",
     "card": "references/focus.md"
   },
   {

@@ -348,8 +348,8 @@ export const probes: Probe[] = [
   },
   {
     id: "UI-125",
-    tier: "behavior",
-    hasTouch: true,
+    tier: "dom",
+    isolatedPage: { hasTouch: true },
     calibration: {
       representable: false,
       reason:

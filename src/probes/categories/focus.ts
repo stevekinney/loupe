@@ -314,7 +314,8 @@ const withClock = (probe: Probe): Probe => ({
 const probeList: Probe[] = [
   {
     id: "UI-169",
-    tier: "behavior",
+    tier: "dom",
+    isolatedPage: {},
     calibration: { representable: true },
     async run({ scope }) {
       const outcome = await scope.evaluate((root, selector) => {

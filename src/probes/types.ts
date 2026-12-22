@@ -45,8 +45,8 @@ export type Probe = {
   /** The catalog rule this probe implements, e.g. "UI-001". */
   id: string;
   tier: "dom" | "behavior";
-  /** Replay in a context with a coarse primary pointer, including before first paint. */
-  hasTouch?: boolean;
+  /** Replay a rendered measurement separately when it needs a device capability or moves focus. */
+  isolatedPage?: { hasTouch?: boolean };
   calibration: Calibration;
   run(context: ProbeContext): Promise<ProbeResult>;
 };

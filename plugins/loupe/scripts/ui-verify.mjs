@@ -3444,7 +3444,7 @@ var defects_default = [
     why: "Text under 16px in a field makes iOS Safari zoom in when it gets focus, and the page stays zoomed and cropped afterward.",
     fix: "Give form fields at least 16px text, so focusing one never zooms the page.",
     detection: {
-      tier: "behavior",
+      tier: "dom",
       check: "In the rendered page, read the computed `font-size` of every visible `input` (excluding checkbox, radio, range, file, hidden, button types), `select` and `textarea`, at a mobile viewport such as 390x844 in a touch-enabled context with a coarse primary pointer.",
       threshold: "Computed `font-size` >= 16px for every such control (iOS Safari zooms on focus below 16px).",
       question: null,
@@ -4094,7 +4094,7 @@ var defects_default = [
     why: "The button sits flush inside a box with overflow: hidden, so the part of the focus ring outside the button is cut off.",
     fix: "Leave room for the ring with padding inside the clipping box, or draw the ring inside the button with a negative outline-offset.",
     detection: {
-      tier: "behavior",
+      tier: "dom",
       check: "Tab to every focusable element and compute its ring rectangle: the element's `getBoundingClientRect()` expanded by the outline width plus a positive outline offset (or the box-shadow spread). Compare it with the padding-box rectangle of every ancestor whose computed `overflow` is not `visible`.",
       threshold: "The ring rectangle lies fully inside the clip rectangle of every ancestor with `overflow` set to `hidden`, `clip`, `auto` or `scroll`, with 0 px of the ring outside (checked on all four sides).",
       question: null,
@@ -15132,7 +15132,8 @@ var withClock = (probe) => ({
 var probeList = [
   {
     id: "UI-169",
-    tier: "behavior",
+    tier: "dom",
+    isolatedPage: {},
     calibration: { representable: true },
     async run({ scope }) {
       const outcome = await scope.evaluate((root, selector) => {
@@ -27651,8 +27652,8 @@ var probes23 = [
   },
   {
     id: "UI-125",
-    tier: "behavior",
-    hasTouch: true,
+    tier: "dom",
+    isolatedPage: { hasTouch: true },
     calibration: {
       representable: false,
       reason: "The specimen's fields are divs, not input elements, and the defect is a transform: scale() zoom inside a drawn phone, so no control has a computed font-size to read."
@@ -29765,10 +29766,10 @@ function describe(result) {
   return result.reason;
 }
 async function runProbe(browser, shared, probe, url, options) {
-  const page = probe.tier === "behavior" ? await browser.newPage({
+  const page = probe.tier === "behavior" || probe.isolatedPage ? await browser.newPage({
     viewport: { width: options.width, height: options.height },
     colorScheme: options.colorScheme,
-    hasTouch: probe.hasTouch
+    ...probe.isolatedPage
   }) : shared;
   const release = options.fixedWidth ? holdContextWidth(browser, page) : undefined;
   try {
