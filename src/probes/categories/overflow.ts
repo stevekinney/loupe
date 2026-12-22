@@ -143,12 +143,18 @@ const probeList: Probe[] = [
       const out = await scope.evaluate((root) => {
         const findings: { message: string; element: string }[] = [];
         let seen = 0;
+        const panels = new Set<Element>(root.querySelectorAll("details[open]"));
+        for (const control of root.querySelectorAll('[aria-expanded="true"][aria-controls]')) {
+          for (const id of (control.getAttribute("aria-controls") ?? "").split(/\s+/)) {
+            const panel = id && document.getElementById(id);
+            if (panel) panels.add(panel);
+          }
+        }
         for (const pre of root.querySelectorAll("pre")) {
-          if (!pre.checkVisibility({ visibilityProperty: true })) continue;
-          const inDisclosure = pre.closest("details[open]") || [...root.querySelectorAll('[aria-expanded="true"][aria-controls]')].some((control) =>
-            (control.getAttribute("aria-controls") ?? "").split(/\s+/).some((id) => id && document.getElementById(id)?.contains(pre)),
-          );
-          if (!inDisclosure || pre.scrollTop > 0) continue;
+          if (!pre.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+          let disclosure: Element | null = pre;
+          while (disclosure && !panels.has(disclosure)) disclosure = disclosure.parentElement;
+          if (!disclosure) continue;
           const walker = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT);
           let line: DOMRect | undefined;
           for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -180,7 +186,7 @@ const probeList: Probe[] = [
               ? mask.match(/calc\(100% - ([\d.]+)px\)\s*,\s*(?:transparent|rgba\([^)]*,\s*0\))(?:\s+100%)?\)$/i)
               : null;
             const fade = end ? Number(end[1]) : 0;
-            if (!fade && ancestor.scrollTop > 0) { offscreen = true; break; }
+            if (disclosure.contains(ancestor) && ancestor.scrollTop > 0) { offscreen = true; break; }
             measured = true;
             if (line.top < top - 1 || line.bottom > bottom + 1 || (fade > 0 && line.bottom > bottom - fade + 1)) {
               pending.push({ element: "pre", message: `first output line spans ${line.top.toFixed(1)}–${line.bottom.toFixed(1)}px; visible region ${top.toFixed(1)}–${bottom.toFixed(1)}px and bottom fade begins at ${(bottom - fade).toFixed(1)}px` });

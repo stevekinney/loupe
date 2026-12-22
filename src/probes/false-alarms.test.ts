@@ -88,6 +88,10 @@ test("UI-300 reads modern colors and accepts a clear fill or border", async () =
   const wrapped = (edge: string) => `<section style="background:#0d131d"><div style="padding:10px"><div class="panel" style="position:relative;background:#0f1521"><div style="background:#0f1521"><pre style="margin:0;background:#0f1521">output</pre></div></div></div></section><style>.panel:after{content:'';position:absolute;inset:0;box-shadow:inset 0 0 0 1px ${edge}}</style>`;
   expect((await runProbe(wrapped("#111823"), false, "UI-300")).status).toBe("fail");
   expect((await runProbe(wrapped("white"), false, "UI-300")).status).toBe("pass");
+  for (const hidden of ["display:none", "visibility:hidden", "opacity:0", "opacity:.01"]) {
+    const invisible = wrapped("white") + "<style>.panel:after{" + hidden + "}</style>";
+    expect((await runProbe(invisible, false, "UI-300")).status).toBe("fail");
+  }
   const equal = (edge: string) => `<section style="background:#222;padding:10px"><div><pre style="background:#222;border:1px solid ${edge}">output</pre></div></section>`;
   expect((await runProbe(equal("#242424"), false, "UI-300")).status).toBe("fail");
   expect((await runProbe(equal("white"), false, "UI-300")).status).toBe("pass");
@@ -127,6 +131,15 @@ test("UI-301 finds a first line under a mask without moving the scroll position"
     await page.locator("#scroll").evaluate((node) => { node.scrollTop = 30; });
     expect((await run()).status).toBe("pass");
     expect(await page.locator("#scroll").evaluate((node) => node.scrollTop)).toBe(30);
+    // An internal scroll is different from exposing a new disclosure at the end of the conversation.
+    await page.locator("#output").evaluate((node) => {
+      node.style.height = "50px";
+      node.style.maskImage = "linear-gradient(black calc(100% - 8px),transparent)";
+      node.querySelector("pre")!.style.height = "100px";
+      node.scrollTop = 5;
+    });
+    expect((await run()).status).toBe("not-applicable");
+    expect(await page.locator("#output").evaluate((node) => node.scrollTop)).toBe(5);
   } finally { await page.close(); }
 });
 

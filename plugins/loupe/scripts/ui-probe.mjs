@@ -8135,7 +8135,7 @@ var probes4 = [
         };
         const shadowEdge = (element) => {
           const pseudo = getComputedStyle(element, "::after");
-          if (pseudo.content === "none" || pseudo.content === "normal" || !pseudo.boxShadow.includes("inset"))
+          if (pseudo.content === "none" || pseudo.content === "normal" || pseudo.display === "none" || pseudo.visibility !== "visible" || Number(pseudo.opacity) === 0 || !pseudo.boxShadow.includes("inset"))
             return null;
           if ([pseudo.left, pseudo.right, pseudo.top, pseudo.bottom].some((edge) => !Number.isFinite(parseFloat(edge)) || Math.abs(parseFloat(edge)) > 2))
             return null;
@@ -8145,7 +8145,9 @@ var probes4 = [
           const lengths = pseudo.boxShadow.replace(match[0], "").match(/-?[\d.]+px/g)?.map(parseFloat) ?? [];
           if (lengths.length < 4 || lengths[0] !== 0 || lengths[1] !== 0 || lengths[2] !== 0 || (lengths[3] ?? 0) < 1)
             return null;
-          return match[0];
+          const ink = color(match[0]);
+          ink[3] = (ink[3] ?? 0) * Number(pseudo.opacity);
+          return ink[3] > 0 ? ink : null;
         };
         const hasEdge = (element) => {
           const style = getComputedStyle(element);
@@ -8205,7 +8207,7 @@ var probes4 = [
           });
           seen++;
           const shadowColor = shadowEdge(panel);
-          const shadowRatio = shadowColor ? contrast(blend(color(shadowColor), edgeBackground), outside) : 1;
+          const shadowRatio = shadowColor ? contrast(blend(shadowColor, edgeBackground), outside) : 1;
           const fillRatio = contrast(inside, outside), edgeRatio = Math.max(Math.min(...border), shadowRatio);
           if (fillRatio < 1.2 && edgeRatio < 1.5)
             findings.push({ element: panel.tagName.toLowerCase(), message: `inset code panel fill is ${fillRatio.toFixed(2)}:1 against its surroundings and its weakest border is ${edgeRatio.toFixed(2)}:1` });
@@ -20240,11 +20242,21 @@ var probeList3 = [
       const out = await scope.evaluate((root) => {
         const findings = [];
         let seen = 0;
+        const panels = new Set(root.querySelectorAll("details[open]"));
+        for (const control of root.querySelectorAll('[aria-expanded="true"][aria-controls]')) {
+          for (const id of (control.getAttribute("aria-controls") ?? "").split(/\s+/)) {
+            const panel = id && document.getElementById(id);
+            if (panel)
+              panels.add(panel);
+          }
+        }
         for (const pre of root.querySelectorAll("pre")) {
-          if (!pre.checkVisibility({ visibilityProperty: true }))
+          if (!pre.checkVisibility({ visibilityProperty: true, opacityProperty: true }))
             continue;
-          const inDisclosure = pre.closest("details[open]") || [...root.querySelectorAll('[aria-expanded="true"][aria-controls]')].some((control) => (control.getAttribute("aria-controls") ?? "").split(/\s+/).some((id) => id && document.getElementById(id)?.contains(pre)));
-          if (!inDisclosure || pre.scrollTop > 0)
+          let disclosure = pre;
+          while (disclosure && !panels.has(disclosure))
+            disclosure = disclosure.parentElement;
+          if (!disclosure)
             continue;
           const walker = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT);
           let line;
@@ -20277,7 +20289,7 @@ var probeList3 = [
             const downward = mask.startsWith("linear-gradient(") && (!direction || direction === "to bottom" || direction === "180deg") && !/\)\s*,\s*(?:[\w-]*gradient|url|image-set)\(/i.test(mask);
             const end = downward ? mask.match(/calc\(100% - ([\d.]+)px\)\s*,\s*(?:transparent|rgba\([^)]*,\s*0\))(?:\s+100%)?\)$/i) : null;
             const fade = end ? Number(end[1]) : 0;
-            if (!fade && ancestor.scrollTop > 0) {
+            if (disclosure.contains(ancestor) && ancestor.scrollTop > 0) {
               offscreen = true;
               break;
             }

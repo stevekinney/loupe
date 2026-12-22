@@ -307,15 +307,19 @@ export const probes: Probe[] = [
           const x = luminance(a), y = luminance(b);
           return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
         };
-        const shadowEdge = (element: Element): string | null => {
+        const shadowEdge = (element: Element): number[] | null => {
           const pseudo = getComputedStyle(element, "::after");
-          if (pseudo.content === "none" || pseudo.content === "normal" || !pseudo.boxShadow.includes("inset")) return null;
+          if (pseudo.content === "none" || pseudo.content === "normal" ||
+            pseudo.display === "none" || pseudo.visibility !== "visible" ||
+            Number(pseudo.opacity) === 0 || !pseudo.boxShadow.includes("inset")) return null;
           if ([pseudo.left, pseudo.right, pseudo.top, pseudo.bottom].some((edge) => !Number.isFinite(parseFloat(edge)) || Math.abs(parseFloat(edge)) > 2)) return null;
           const match = pseudo.boxShadow.match(/(?:rgba?|color|oklch|oklab|lab|lch|hsl|hwb)\([^)]*\)/i);
           if (!match) return null;
           const lengths = pseudo.boxShadow.replace(match[0], "").match(/-?[\d.]+px/g)?.map(parseFloat) ?? [];
           if (lengths.length < 4 || lengths[0] !== 0 || lengths[1] !== 0 || lengths[2] !== 0 || (lengths[3] ?? 0) < 1) return null;
-          return match[0];
+          const ink = color(match[0]);
+          ink[3] = (ink[3] ?? 0) * Number(pseudo.opacity);
+          return ink[3] > 0 ? ink : null;
         };
         const hasEdge = (element: Element) => {
           const style = getComputedStyle(element);
@@ -362,7 +366,7 @@ export const probes: Probe[] = [
           });
           seen++;
           const shadowColor = shadowEdge(panel);
-          const shadowRatio = shadowColor ? contrast(blend(color(shadowColor), edgeBackground), outside) : 1;
+          const shadowRatio = shadowColor ? contrast(blend(shadowColor, edgeBackground), outside) : 1;
           const fillRatio = contrast(inside, outside), edgeRatio = Math.max(Math.min(...border), shadowRatio);
           if (fillRatio < 1.2 && edgeRatio < 1.5) findings.push({ element: panel.tagName.toLowerCase(), message: `inset code panel fill is ${fillRatio.toFixed(2)}:1 against its surroundings and its weakest border is ${edgeRatio.toFixed(2)}:1` });
         }
