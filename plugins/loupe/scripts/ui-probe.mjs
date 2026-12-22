@@ -5130,6 +5130,20 @@ var probes2 = [
             const neighbour = next?.textContent?.trim() ? next : previous?.textContent?.trim() ? previous : null;
             if (!neighbour)
               continue;
+            if (neighbour instanceof HTMLLabelElement && neighbour.getBoundingClientRect().width <= 1 && getComputedStyle(neighbour).overflow === "hidden") {
+              const field = neighbour.control;
+              if (!(field instanceof HTMLInputElement) || field.parentElement !== owner || !field.checkVisibility())
+                continue;
+              const input = field.getBoundingClientRect();
+              const mark = icon.getBoundingClientRect();
+              if (input.bottom <= mark.top || input.top >= mark.bottom)
+                continue;
+              pairs++;
+              const delta = Math.abs((input.top + input.bottom - mark.top - mark.bottom) / 2);
+              if (delta > 1)
+                findings.push({ element: name(icon), message: `Icon and input centers differ by ${delta.toFixed(1)}px > 1px` });
+              continue;
+            }
             texts = textNodesOf(neighbour);
             after = neighbour === next;
           }
@@ -5446,7 +5460,12 @@ var probes2 = [
             if (members.length < 2)
               continue;
             checked++;
-            const lefts = members.map((field) => field.getBoundingClientRect().left);
+            const lefts = members.map((field) => {
+              const frame = field.parentElement;
+              if (field instanceof HTMLInputElement && frame && frame !== container && parseFloat(getComputedStyle(field).borderLeftWidth) === 0 && parseFloat(getComputedStyle(frame).borderLeftWidth) > 0 && frame.querySelectorAll("input,textarea,select").length === 1 && frame.querySelector("svg,img,[role=img]") && getComputedStyle(frame).display.includes("flex") && getComputedStyle(frame).flexDirection.startsWith("row"))
+                return frame.getBoundingClientRect().left;
+              return field.getBoundingClientRect().left;
+            });
             const spread = Math.max(...lefts) - Math.min(...lefts);
             if (spread > 1) {
               out.push({
@@ -9821,6 +9840,15 @@ var numericColumns = (root) => {
       const numbers = values.filter((cell) => numeric.test(cell.text));
       if (numbers.length < 2 || numbers.length !== values.length)
         continue;
+      if (numbers.every(({ element }) => {
+        const box = element.getBoundingClientRect();
+        const peers = [...element.parentElement.children].filter((peer) => peer !== element);
+        return peers.length > 0 && peers.every((peer) => {
+          const other = peer.getBoundingClientRect();
+          return box.bottom <= other.top || other.bottom <= box.top;
+        });
+      }))
+        continue;
       const headerRow = table.querySelector("tr");
       const header = (headerRow?.children[index]?.textContent ?? "").trim();
       if (identifierHeader.test(header))
@@ -11151,7 +11179,7 @@ var probes8 = [
       try {
         await nextFrames(page);
         const result = await scope.evaluate((root) => {
-          const bars = Array.from(root.querySelectorAll('header, nav, [role="banner"], [role="navigation"], [role="toolbar"], [role="menubar"]')).filter((bar) => bar.checkVisibility() && (bar.textContent ?? "").trim().length > 0);
+          const bars = Array.from(root.querySelectorAll('header, nav, [role="banner"], [role="navigation"], [role="toolbar"], [role="menubar"]')).filter((bar) => bar.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && !(bar.offsetWidth <= 1 && bar.offsetHeight <= 1 && getComputedStyle(bar).overflow === "hidden") && (bar.textContent ?? "").trim().length > 0);
           const declaredHeight = (element) => {
             let declared = element.style.height;
             const visit = (rules) => {
@@ -12194,7 +12222,13 @@ async function inspectEmptyCollections(scope) {
           continue;
         const regions = "main,section,article,aside,[role=region],[role=main],[role=list],dialog";
         const panel = notice.closest(regions) ?? root;
-        const local = (control) => control instanceof Element && root.contains(control) && (control.closest(regions) ?? root) === panel && !control.closest("header,nav,[role=banner],[role=navigation],[inert]") && visible(control);
+        const local = (control) => {
+          if (!(control instanceof Element) || !root.contains(control) || (control.closest(regions) ?? root) !== panel || control.closest("[inert]") || !visible(control))
+            return false;
+          const chrome = control.closest("header,nav,[role=banner],[role=navigation]");
+          const dialog = panel.closest("dialog");
+          return !chrome || dialog !== null && !dialog.contains(chrome);
+        };
         const searches = [...panel.querySelectorAll("input[type=search],[role=searchbox]")].filter(local);
         const collection = /^no (?!changes?\b|updates?\b|errors?\b|warnings?\b)[\w ’'-]+s (?:yet|found|available|to show|here)\b/i.test(text);
         if (!emptyMessage.test(text) && !collection && !searches.length && !create.some(local))
@@ -25423,7 +25457,7 @@ var probes23 = [
         window.scrollTo(0, 0);
         const heading = [
           ...document.querySelectorAll("main h1, [role=main] h1, h1, [role=heading][aria-level='1']")
-        ].find((element) => element.checkVisibility() && element.getBoundingClientRect().width > 0);
+        ].find((element) => element.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && element.getBoundingClientRect().width > 0 && !(element.offsetWidth <= 1 && element.offsetHeight <= 1 && getComputedStyle(element).overflow === "hidden"));
         if (!heading)
           return null;
         const rect = heading.getBoundingClientRect();
