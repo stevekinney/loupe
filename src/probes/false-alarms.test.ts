@@ -2979,6 +2979,8 @@ test("UI-014 measures visible labels without clipped screen reader punctuation",
   </button>`;
   expect((await runProbe(control(0), false, "UI-014")).status).toBe("pass");
   expect((await runProbe(control(5), false, "UI-014")).status).toBe("fail");
+  const unboxed = control(5).replaceAll(/(All|19)/g, '<span style="display:contents">$1</span>');
+  expect((await runProbe(unboxed, false, "UI-014")).status).toBe("fail");
 });
 
 test("UI-011 does not pair an icon-only action with a neighboring action's text", async () => {
@@ -3013,6 +3015,14 @@ test("UI-080 distinguishes an in-page contents list from a pager", async () => {
   const contents = '<nav aria-label="On this page"><a href="#examples">Examples</a><a href="#usage">Usage</a></nav>';
   expect((await runProbe(contents, false, "UI-080")).status).toBe("not-applicable");
   expect((await runProbe(contents.replace("On this page", "Pages").replace("Examples", "1"), false, "UI-080")).status).toBe("fail");
+});
+
+test("UI-219 intersects glyphs with their scrolling viewport before measuring overlap", async () => {
+  const rows = (overflow: string) => `<div style="font:16px/16px sans-serif">
+    <div style="height:16px;overflow:${overflow}">Transcript</div><div>Composer</div>
+  </div>`;
+  expect((await runProbe(rows("auto"), false, "UI-219")).status).toBe("pass");
+  expect((await runProbe(rows("visible"), false, "UI-219")).status).toBe("fail");
 });
 
 test("UI-219 only compares painted runs when text spacing changes", async () => {
