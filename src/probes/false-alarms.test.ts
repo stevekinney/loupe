@@ -378,6 +378,21 @@ test("UI-013 measures a painted input wrapper and ignores other controls in the 
   }
 });
 
+test("UI-013 checks an explicit caption and indicator inside a custom choice", async () => {
+  await using page = await browser.newPage();
+  const measure = fixtureProbe(page, "UI-013");
+  for (const role of ["checkbox", "radio"]) {
+    const label = (offset: number | null) => `
+      <div role="${role}" aria-checked="false" aria-labelledby="caption" tabindex="0" style="display:flex;gap:8px;width:200px;font:16px/16px sans-serif">
+        ${offset === null ? "" : `<i aria-hidden="true" style="display:block;box-sizing:border-box;width:16px;height:16px;border:1px solid;margin-top:${offset}px"></i>`}
+        <span id="caption">First line<br>Second line</span>
+      </div>`;
+    expect((await measure(label(0))).status).toBe("pass");
+    expect((await measure(label(8))).status).toBe("fail");
+    expect((await measure(label(null))).status).toBe("not-applicable");
+  }
+});
+
 test("UI-013 measures the visible caption past clipped assistive text", async () => {
   await using page = await browser.newPage();
   const measure = fixtureProbe(page, "UI-013");

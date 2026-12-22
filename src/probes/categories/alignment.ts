@@ -693,12 +693,12 @@ export const probes: Probe[] = [
               const nearest = control.closest("label");
               return nearest instanceof HTMLLabelElement && rendered(nearest) ? [nearest] : [];
             };
-            const firstTextLine = (labels: Element[], control: Element) => {
+            const firstTextLine = (labels: Element[]) => {
               const fragments: DOMRect[] = [];
               for (const label of labels) {
                 const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
                 for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-                  if (!node.textContent?.trim() || control.contains(node)) continue;
+                  if (!node.textContent?.trim()) continue;
                   const parent = node.parentElement;
                   if (!parent || suppressed(parent) || fullyClipped(parent) || !parent.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
                   const range = document.createRange();
@@ -721,12 +721,15 @@ export const probes: Probe[] = [
               }
             };
             const indicatorFor = (control: Element, labels: Element[]) => {
-              if (rendered(control)) return control.getBoundingClientRect();
+              // A semantic widget that owns its caption also encloses its
+              // indicator. Its full hit area cannot stand in for the visible box.
+              const ownsCaption = labels.some(label => control.contains(label));
+              if (!ownsCaption && rendered(control)) return control.getBoundingClientRect();
               // A transparent input can sit inside the painted box or beside it.
               // Only consider a text-free decoration in that same label, never a
               // separate action, nested control, caption badge or the label itself.
-              const parent = control.parentElement;
-              if (!parent || !labels.some(label => label.contains(control))) return null;
+              const parent = ownsCaption ? control : control.parentElement;
+              if (!parent || (!ownsCaption && !labels.some(label => label.contains(control)))) return null;
               const interactive = 'button,input,select,textarea,a[href],summary,[contenteditable],[tabindex],[role]:not([role="none"],[role="presentation"],[role="img"])';
               const candidates = [parent, ...parent.children]
                 .filter(element => element !== control && !labels.includes(element) && !element.textContent?.trim())
@@ -746,7 +749,7 @@ export const probes: Probe[] = [
               if (suppressed(control)) continue;
               const labels = labelsFor(control);
               if (!labels.length) continue;
-              const lineCenter = firstTextLine(labels, control);
+              const lineCenter = firstTextLine(labels);
               const indicator = indicatorFor(control, labels);
               if (lineCenter === undefined || !indicator) continue;
               checked++;
