@@ -818,7 +818,33 @@ export const probes: Probe[] = [
             const gaps = rects
               .slice(1)
               .map((rect, index) => rect.top - rects[index]!.bottom);
-            const spread = Math.max(...gaps) - Math.min(...gaps);
+            // A flex auto margin consumes available space and intentionally anchors
+            // a group. A fixed margin does not grow when the container grows.
+            const parentStyle = getComputedStyle(parent);
+            const anchored = new Set<number>();
+            if (parent instanceof HTMLElement && parentStyle.display === "flex" && parentStyle.flexDirection === "column") {
+              const height = parseFloat(parentStyle.height);
+              const beforeHeight = parent.getBoundingClientRect().height;
+              const margins = items.map((item) => ({ top: parseFloat(getComputedStyle(item).marginTop), bottom: parseFloat(getComputedStyle(item).marginBottom) }));
+              const previous = parent.getAttribute("style");
+              try {
+                if (Number.isFinite(height)) {
+                  parent.style.setProperty("height", `${height + 20}px`, "important");
+                  const growth = parent.getBoundingClientRect().height - beforeHeight;
+                  if (growth > 1) for (let index = 1; index < items.length; index++) {
+                    const top = parseFloat(getComputedStyle(items[index]!).marginTop) - margins[index]!.top;
+                    const bottom = parseFloat(getComputedStyle(items[index - 1]!).marginBottom) - margins[index - 1]!.bottom;
+                    const gap = items[index]!.getBoundingClientRect().top - items[index - 1]!.getBoundingClientRect().bottom;
+                    if (top + bottom > 1 && Math.abs((gap - gaps[index - 1]!) - (top + bottom)) <= 1) anchored.add(index - 1);
+                  }
+                }
+              } finally {
+                if (previous !== null) parent.setAttribute("style", previous);
+                else parent.removeAttribute("style");
+              }
+            }
+            const comparable = gaps.filter((_, index) => !anchored.has(index));
+            const spread = comparable.length > 1 ? Math.max(...comparable) - Math.min(...comparable) : 0;
             if (spread > 1) {
               findings.push({
                 message: `gaps between stacked items are ${gaps.map((gap) => gap.toFixed(1)).join(", ")}px: max minus min ${spread.toFixed(1)}px > 1px`,

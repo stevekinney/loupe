@@ -398,15 +398,18 @@ export const probes: Probe[] = [
           // A language label and copy action can share the panel's fill. Measure
           // that panel against its surroundings, not its viewport against itself.
           let extraHeight = 0;
-          if (wrapper.textContent?.trim() !== pre.textContent?.trim()) {
+          let extraWidth = 0;
+          if (wrapper.children.length > 1 || wrapper.textContent?.trim() !== pre.textContent?.trim()) {
             if ([...wrapper.childNodes].some(node => node.nodeType === Node.TEXT_NODE && node.textContent?.trim())) return false;
-            const copy = [...wrapper.querySelectorAll('button, [role="button"]')].some((action) => /^copy(?:\b|$)/i.test((action.getAttribute("aria-label") || action.textContent || action.getAttribute("title") || "").trim()));
+            const codeCopy = (name: string) => /^copy\b.*\bcode\b/i.test(name.trim());
+            const copy = [...wrapper.querySelectorAll('button, [role="button"]')].some((action) => codeCopy(action.getAttribute("aria-label") || action.textContent || action.getAttribute("title") || ""));
             for (const sibling of wrapper.children) {
               if (sibling === child) continue;
               const action = sibling.matches('button, [role="button"]') ? sibling : sibling.querySelector('button, [role="button"]');
               const name = action?.getAttribute("aria-label") || action?.textContent || action?.getAttribute("title") || "";
               const numbers = sibling.getAttribute("aria-hidden") === "true" && /^[\d\s]+$/.test(sibling.textContent ?? "");
-              const bar = sibling.matches('[role="toolbar"], figcaption') || /^copy(?:\b|$)/i.test(name.trim());
+              const toolbar = sibling.matches('[role="toolbar"], figcaption');
+              const bar = (toolbar && (!action || /^copy$/i.test(name.trim()) || codeCopy(name))) || codeCopy(name);
               const label = copy && sibling.matches("span") && !sibling.children.length && (sibling.textContent?.trim().length ?? 0) <= 20;
               if (!numbers && !bar && !label) return false;
               if (sibling.matches("article, section, p, pre") || sibling.querySelector("p, pre, article, section, ul, ol, table")) return false;
@@ -414,10 +417,16 @@ export const probes: Probe[] = [
               if (bounds.height <= 0) return false;
               if (bounds.bottom <= inside.top + 2) extraHeight += bounds.height;
               else if (!numbers && !label && getComputedStyle(sibling).position !== "absolute" && getComputedStyle(sibling).float === "none") return false;
+              if (bar && getComputedStyle(sibling).position === "absolute" && bounds.bottom > inside.top && bounds.top < inside.bottom) {
+                const left = box.left + inset(style.borderLeftWidth) + inset(style.paddingLeft);
+                const right = box.right - inset(style.borderRightWidth) - inset(style.paddingRight);
+                if (Math.abs(bounds.left - inside.right) <= 2 && Math.abs(bounds.right - right) <= 2) extraWidth += bounds.width;
+                else if (Math.abs(bounds.right - inside.left) <= 2 && Math.abs(bounds.left - left) <= 2) extraWidth += bounds.width;
+              }
             }
           }
           return box.height <= extraHeight + inside.height + inset(style.paddingTop) + inset(style.paddingBottom) + inset(style.borderTopWidth) + inset(style.borderBottomWidth) + 2 &&
-            box.width <= inside.width + inset(style.paddingLeft) + inset(style.paddingRight) + inset(style.borderLeftWidth) + inset(style.borderRightWidth) + 2;
+            box.width <= extraWidth + inside.width + inset(style.paddingLeft) + inset(style.paddingRight) + inset(style.borderLeftWidth) + inset(style.borderRightWidth) + 2;
         };
         // Scope selects the code. Its painted frame and backdrop can be outside it.
         for (const pre of root.matches("pre") ? [root] : root.querySelectorAll("pre")) {
