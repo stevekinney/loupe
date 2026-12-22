@@ -49,8 +49,8 @@ Wayfinding and page chrome that get in the way. Each rule names the defect, the 
 
 - **Why it fails**: A faint background shift is the only difference between the selected tab and the rest.
 - **Fix**: Give the selected tab a strong indicator that doesn't change its size: color plus an underline or bottom border in space every tab already reserves.
-- **Check** (Rendered measurement): For each [role=tablist], assert exactly one tab has aria-selected="true". Compare computed styles of the selected tab against its siblings and measure the contrast of the selected indicator.
-- **Passes when**: Exactly one [role=tab][aria-selected=true] per tablist; selected differs from unselected in >= 1 non-color property (font-weight, border-bottom-width, or text-decoration-line); the indicator (border, underline or fill) has contrast >= 3:1 against adjacent background per WCAG 1.4.11.
+- **Check** (Rendered measurement): For each [role=tablist], assert exactly one tab has aria-selected="true". Compare computed styles of the selected tab against its siblings and measure the contrast of the selected indicator. For each visible [role=radiogroup] segmented control, inspect the selected radio at both ends of the group and compare its inset frame with the track's frame.
+- **Passes when**: Exactly one [role=tab][aria-selected=true] per tablist; selected differs from unselected in >= 1 non-color property (font-weight, border-bottom-width, or text-decoration-line); the indicator (border, underline or fill) has contrast >= 3:1 against adjacent background per WCAG 1.4.11. A framed radiogroup has no selected option with an inset frame sitting inside the track's padded edge, which would draw doubled parallel edges.
 
 ### UI-078 Infinite scroll that hides the footer
 
@@ -116,8 +116,8 @@ Wayfinding and page chrome that get in the way. Each rule names the defect, the 
 
 - **Why it fails**: A plain label beside buttons looks like status text. Opening it can leave the navigation with no current view.
 - **Fix**: Put peer destinations together. Give a separate link a visible cue at rest and mark the current view where people navigate.
-- **Check** (Rendered measurement): Check navigation at rest, including selection insets and overlap. Compare its edges across states at the same width and theme.
-- **Passes when**: Mark destinations among actions. Preserve insets and avoid overlap. Keep shared navigation edges within 1px across views.
+- **Check** (Rendered measurement): Check navigation at rest, including selection insets and overlap. Compare its edges across states at the same width and theme. Flag a visible, named nav or role=navigation whose only destinations are radio-style choices; exclude radiogroups in forms, tabs, and navs that contain links.
+- **Passes when**: Mark destinations among actions. Preserve insets and avoid overlap. Keep shared navigation edges within 1px across views. A named navigation region uses links or tabs for destinations rather than only radio-style choices.
 
 ### UI-291 A whole workspace squeezed to reading width
 

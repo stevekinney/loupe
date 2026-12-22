@@ -1787,7 +1787,66 @@ test("UI-290 distinguishes page and panel scrolling from moving fixed, sticky or
   } finally { await page.close(); }
 });
 
-test("UI-290 keeps a primary radio navigation stable when secondary controls appear in one view", async () => {
+test("UI-077 catches doubled end edges on a segmented radiogroup but keeps clean segments", async () => {
+  const track = (selectedStyle: string) => `<!doctype html><style>
+    [role=radiogroup] { display:flex; gap:0; padding:1px; box-shadow:inset 0 0 0 1px #8892a0; }
+    [role=radio] { padding:8px 12px; border:0; background:#fff; }
+  </style><div role="radiogroup" aria-label="Billing period">
+    <button type="button" role="radio" aria-checked="true" style="${selectedStyle}">Monthly</button>
+    <button type="button" role="radio" aria-checked="false">Annual</button>
+  </div>`;
+  expect((await runProbe(track("box-shadow:inset 0 0 0 1px #1769aa, 0 1px 2px rgb(0 0 0 / .2)"), false, "UI-077")).status).toBe("fail");
+  expect(await runProbe(track("background:#e8f1ff"), false, "UI-077")).toEqual({ status: "pass" });
+});
+
+test("UI-077 leaves a legitimate tab focus ring alone", async () => {
+  const probe = allProbes.find((candidate) => candidate.id === "UI-077")!;
+  const page = await browser.newPage();
+  try {
+    await page.setContent(`<!doctype html><style>
+      [role=tablist] { display:flex; }
+      [role=tab][aria-selected=true] { border:0; border-bottom:2px solid #1769aa; }
+      [role=tab]:focus-visible { outline:2px solid #1769aa; box-shadow:0 0 0 3px rgb(23 105 170 / .25); }
+    </style><nav role="tablist"><button role="tab" aria-selected="true">Overview</button><button role="tab" aria-selected="false">Details</button></nav>`);
+    await page.locator('[role=tab][aria-selected=true]').focus();
+    expect(await probe.run({ page, scope: page.locator("body"), mode: "fixture" })).toEqual({ status: "pass" });
+  } finally {
+    await page.close();
+  }
+});
+
+test("UI-077 catches doubled edges on selected navigation links and tabs, but ignores large intentional padding", async () => {
+  const control = (tag: "nav" | "div", option: string, role = "") => `<!doctype html><style>
+    ${tag}[data-track] { display:flex; padding:1px; box-shadow:inset 0 0 0 1px #8892a0; }
+    ${option} { padding:8px 12px; border:0; background:#fff; }
+  </style><${tag} data-track ${role ? `role="${role}"` : ""} aria-label="Workspace">
+    <${option} ${tag === "nav" ? 'href="/overview" aria-current="page"' : 'role="tab" aria-selected="true"'} style="box-shadow:inset 0 0 0 1px #1769aa">Overview</${option}>
+    <${option} ${tag === "nav" ? 'href="/settings"' : 'role="tab" aria-selected="false"'}>Settings</${option}>
+  </${tag}>`;
+  expect((await runProbe(control("nav", "a"), false, "UI-077")).status).toBe("fail");
+  expect((await runProbe(control("div", "button", "tablist"), false, "UI-077")).status).toBe("fail");
+  const padded = control("nav", "a").replace("padding:1px", "padding:30px");
+  expect(await runProbe(padded, false, "UI-077")).toEqual({ status: "pass" });
+  const underline = control("div", "button", "tablist").replace("inset 0 0 0 1px", "inset 0 -2px 0 0");
+  expect(await runProbe(underline, false, "UI-077")).toEqual({ status: "pass" });
+  expect((await runProbe(control("nav", "a").replace("<nav", '<nav style="visibility:hidden"'), false, "UI-077")).status).toBe("not-applicable");
+  const transparentBorder = `<!doctype html><style>
+    nav { display:flex; padding:1px; border:1px solid transparent; }
+    a { padding:8px 12px; box-shadow:inset 0 0 0 1px #1769aa; }
+  </style><nav aria-label="Workspace"><a href="/overview" aria-current="page">Overview</a><a href="/settings">Settings</a></nav>`;
+  expect(await runProbe(transparentBorder, false, "UI-077")).toEqual({ status: "pass" });
+});
+
+test("UI-290 warns on named radio-only navigation but leaves forms, tabs and linked navigation alone", async () => {
+  const radio = `<div role="radiogroup" aria-label="Workspace"><button role="radio" aria-checked="true">Overview</button><button role="radio" aria-checked="false">Settings</button></div>`;
+  expect((await runProbe(`<nav aria-label="Workspace navigation">${radio}</nav>`, false, "UI-290")).status).toBe("fail");
+  expect((await runProbe(`<form aria-label="Workspace settings">${radio}</form>`, false, "UI-290")).status).toBe("not-applicable");
+  expect((await runProbe(`<nav role="tablist" aria-label="Workspace"><button role="tab" aria-selected="true">Overview</button><button role="tab" aria-selected="false">Settings</button></nav>`, false, "UI-290")).status).toBe("pass");
+  expect((await runProbe(`<nav aria-label="Workspace navigation"><a href="/overview">Overview</a>${radio}</nav>`, false, "UI-290")).status).toBe("pass");
+  expect((await runProbe(`<nav aria-label="Workspace navigation"><form>${radio}</form></nav>`, false, "UI-290")).status).toBe("pass");
+});
+
+test("UI-290 warns on radio-only navigation while still checking geometry across views", async () => {
   const navigation = (secondary: boolean, offset: number) => `<nav aria-label="Workspace" style="display:flex;align-items:center;height:44px">
     <div role="radiogroup" style="transform:translateY(${offset}px)"><button role="radio" aria-checked="${!secondary}">Overview</button><button role="radio" aria-checked="${secondary}">Controls</button></div>
     ${secondary ? '<div role="radiogroup" aria-label="Mode"><button role="radio" aria-checked="true">Manual</button><button role="radio" aria-checked="false">Automatic</button></div>' : ''}</nav>`;
@@ -1798,7 +1857,7 @@ test("UI-290 keeps a primary radio navigation stable when secondary controls app
     await page.setContent(navigation(false, 0));
     const peer = await scope.evaluate(observeControls);
     await page.setContent(navigation(true, 0));
-    expect((await probe.run({ page, scope, mode: "fixture", peers: [peer] })).status).toBe("pass");
+    expect((await probe.run({ page, scope, mode: "fixture", peers: [peer] })).status).toBe("fail");
     for (const selected of [false, true]) {
       await page.setContent('<div style="height:80px"></div>' + navigation(selected, 0));
       expect((await probe.run({ page, scope, mode: "fixture", peers: [peer] })).status).toBe("fail");
