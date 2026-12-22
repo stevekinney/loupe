@@ -393,6 +393,24 @@ test("UI-013 checks an explicit caption and indicator inside a custom choice", a
   }
 });
 
+test("UI-013 measures custom choices named by their visible contents", async () => {
+  await using page = await browser.newPage();
+  const measure = fixtureProbe(page, "UI-013");
+  for (const role of ["checkbox", "radio"]) {
+    const choice = (offset: number, caption: string) => `
+      <div role="${role}" aria-checked="false" tabindex="0" style="display:flex;gap:8px;width:200px;font:16px/16px sans-serif">
+        <span aria-hidden="true" style="width:16px;height:16px;box-sizing:border-box;border:1px solid;margin-top:${offset}px"></span>
+        ${caption}
+      </div>`;
+    for (const caption of ["Receive updates", "<span>Receive<br>updates</span>"]) {
+      expect((await measure(choice(8, caption))).status).toBe("fail");
+      expect((await measure(choice(0, caption))).status).toBe("pass");
+    }
+    expect((await measure(choice(8, "<span hidden>Hidden</span>"))).status).toBe("not-applicable");
+    expect((await measure(choice(8, ""))).status).toBe("not-applicable");
+  }
+});
+
 test("UI-013 measures the visible caption past clipped assistive text", async () => {
   await using page = await browser.newPage();
   const measure = fixtureProbe(page, "UI-013");
