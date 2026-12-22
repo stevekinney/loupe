@@ -146,6 +146,10 @@ test("UI-301 measures a disclosure's own masked output viewport", async () => {
     expect((await runProbe(gradient(`linear-gradient(black ${start}, transparent)`), false, "UI-301")).status).toBe("fail");
   }
   expect((await runProbe(gradient("linear-gradient(black 96%, transparent)"), false, "UI-301")).status).toBe("pass");
+  for (const direction of ["to top", "0deg", "360deg", "1turn"]) {
+    expect((await runProbe(gradient(`linear-gradient(${direction}, transparent 0px, black 24px)`), false, "UI-301")).status).toBe("fail");
+    expect((await runProbe(gradient(`linear-gradient(${direction}, transparent 0px, black 2px)`), false, "UI-301")).status).toBe("pass");
+  }
   expect((await runProbe(gradient("linear-gradient(black 0px, transparent 20px)"), false, "UI-301")).status).toBe("fail");
   expect((await runProbe(gradient("linear-gradient(transparent 58px, black 60px)"), false, "UI-301")).status).toBe("fail");
   expect((await runProbe(gradient("linear-gradient(black, black, transparent)"), false, "UI-301")).status).toBe("not-verified");

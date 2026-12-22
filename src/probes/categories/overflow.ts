@@ -185,19 +185,29 @@ const probeList: Probe[] = [
               if (!fixedClip || ancestor.scrollTop !== 0) { offscreen = true; break; }
             }
             const mask = style.maskImage;
-            // CSS's omitted direction means downward. Do not interpret a horizontal, angled,
-            // upward, radial, or layered mask as the transcript's bottom fade.
+            // Project both CSS directions onto the same vertical viewport. A stop
+            // measured from the bottom is equivalent to its reverse from the top.
             const direction = /^linear-gradient\((to [\w ]+|[-+\d.]+(?:deg|rad|grad|turn))\s*,/i.exec(mask)?.[1];
-            const downward = mask.startsWith("linear-gradient(") &&
-              (!direction || direction === "to bottom" || direction === "180deg") &&
+            const angle = !direction || direction === "to bottom" ? 180 : direction === "to top" ? 0
+              : parseFloat(direction) * (direction.endsWith("turn") ? 360 : direction.endsWith("grad") ? 0.9 : direction.endsWith("rad") ? 180 / Math.PI : 1);
+            const degrees = ((angle % 360) + 360) % 360;
+            const vertical = mask.startsWith("linear-gradient(") && (degrees === 0 || degrees === 180) &&
               !/\)\s*,\s*(?:[\w-]*gradient|url|image-set)\(/i.test(mask);
             // Chromium resolves lengths to pixels but keeps percentages relative to
             // the mask box. A transparent interval may return to opaque before the line.
             let fade = 0;
-            if (downward) {
+            if (vertical) {
               const height = ancestor.clientHeight;
               const stops = mask.slice(mask.indexOf("(") + 1, -1).split(/,\s*(?![^(]*\))/);
               if (direction) stops.shift();
+              // The first and last stop colors extend to the edges of the box.
+              const covered = (from: number, to: number) => {
+                const start = degrees === 0 ? bottom - to : top + from;
+                const end = degrees === 0 ? bottom - from : top + to;
+                if (Math.min(line.bottom, end) <= Math.max(line.top, start) + 1) return false;
+                fade = bottom - start;
+                return true;
+              };
               let previous: { y: number; translucent: boolean } | undefined;
               for (const [index, stop] of stops.entries()) {
                 const match = /^rgba?\([^)]+\)(?: (.+))?$/.exec(stop);
@@ -207,20 +217,11 @@ const probeList: Probe[] = [
                   : /^[-\d.]+%$/.test(position) ? parseFloat(position) * height / 100
                   : /^[-\d.]+px$/.test(position) ? parseFloat(position) : NaN;
                 if (!match || !Number.isFinite(offset)) { unknownMask = true; break; }
-                const y = Math.max(previous?.y ?? -Infinity, top + offset * scale);
+                const y = Math.max(previous?.y ?? -Infinity, offset * scale);
                 const translucent = stop.startsWith("rgba(");
-                // CSS extends the first and last colors to the mask edges.
-                if (!previous && translucent && Math.min(line.bottom, y) > Math.max(line.top, top) + 1) {
-                  fade = bottom - top;
-                  break;
-                }
-                if (previous && (previous.translucent || translucent) &&
-                    Math.min(line.bottom, y) > Math.max(line.top, previous.y) + 1) {
-                  fade = bottom - previous.y;
-                  break;
-                }
+                if ((previous?.translucent || translucent) && covered(previous?.y ?? 0, y)) break;
                 previous = { y, translucent };
-                if (index === stops.length - 1 && translucent && line.bottom > y + 1) fade = bottom - y;
+                if (index === stops.length - 1 && translucent) covered(y, height * scale);
               }
             }
             measured = true;
