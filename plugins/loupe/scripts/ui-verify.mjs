@@ -9651,7 +9651,7 @@ async function measureTextOverImage(page, scope) {
       }
       return {
         index,
-        color: style.color,
+        color: style.getPropertyValue("-webkit-text-fill-color") || style.color,
         paint,
         depth,
         gradientText,
@@ -9665,13 +9665,20 @@ async function measureTextOverImage(page, scope) {
     return { findings: [], seen: 0 };
   const findings = [];
   let unmeasured = false;
-  await scope.evaluate((root) => {
+  await scope.evaluate((root, candidates) => {
     const saved = [];
     const properties = ["color", "-webkit-text-fill-color", "text-shadow", "background-image"];
-    for (const element of [
-      root,
-      ...root.querySelectorAll("*")
-    ]) {
+    const elements = new Set([root, ...root.querySelectorAll("*")]);
+    for (const { gradientText, index, depth } of candidates) {
+      if (!gradientText)
+        continue;
+      let owner = root.querySelector(`[data-loupe-text="${index}"]`);
+      for (let i = 0;owner && i < depth; i++)
+        owner = owner.parentElement;
+      if (owner)
+        elements.add(owner);
+    }
+    for (const element of elements) {
       if (!element.style)
         continue;
       saved.push([
@@ -9684,6 +9691,8 @@ async function measureTextOverImage(page, scope) {
       if (getComputedStyle(element).backgroundClip === "text") {
         element.style.setProperty("background-image", "none", "important");
       }
+      if (!root.contains(element))
+        continue;
       element.style.setProperty("color", "transparent", "important");
       element.style.setProperty("-webkit-text-fill-color", "transparent", "important");
       element.style.setProperty("text-shadow", "none", "important");
@@ -9694,7 +9703,7 @@ async function measureTextOverImage(page, scope) {
         animation.finish();
       } catch {}
     }
-  });
+  }, candidates);
   try {
     for (const candidate of candidates) {
       const box = await scope.evaluate((root, index) => {
@@ -9791,6 +9800,8 @@ async function measureTextOverImage(page, scope) {
           const foreground = await createImageBitmap(new Blob([pixels], { type: "image/png" }));
           context.drawImage(foreground, 0, 0);
           foreground.close();
+          context.fillStyle = color;
+          context.fillRect(0, 0, canvas.width, canvas.height);
           const painted = context.getImageData(0, 0, canvas.width, canvas.height).data;
           let worst = Infinity;
           for (let offset = 0;offset < data.length; offset += 4) {

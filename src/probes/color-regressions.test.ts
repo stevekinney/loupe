@@ -12,7 +12,7 @@ afterAll(async () => {
   await browser.close();
 });
 
-async function runProbe(html: string, id: string, mode: "fixture" | "page" = "fixture") {
+async function runProbe(html: string, id: string, mode: "fixture" | "page" = "fixture", scopeSelector = "body") {
   const page = await browser.newPage();
   try {
     await page.setContent(html);
@@ -20,7 +20,7 @@ async function runProbe(html: string, id: string, mode: "fixture" | "page" = "fi
     if (!probe) throw new Error(`${id} probe missing`);
     return await probe.run({
       page,
-      scope: page.locator("body"),
+      scope: page.locator(scopeSelector),
       mode,
       stepped: false,
     });
@@ -52,6 +52,16 @@ test("UI-032 measures gradient ink against the surface behind the glyphs", async
   const inherited = (color: string) => `<div style="background:linear-gradient(${color},${color});background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent"><p>Inherited gradient label</p></div>`;
   expect((await runProbe(inherited("white"), "UI-032")).status).toBe("fail");
   expect((await runProbe(inherited("black"), "UI-032")).status).toBe("pass");
+  const opaque = `<p style="color:black;-webkit-text-fill-color:black;background:linear-gradient(white,white);background-clip:text;-webkit-background-clip:text">Opaque text fill</p>`;
+  expect((await runProbe(opaque, "UI-032")).status).toBe("pass");
+  const filled = (fill: string) => opaque.replace("fill-color:black", "fill-color:" + fill);
+  expect((await runProbe(filled("rgba(0,0,0,0.85)"), "UI-032")).status).toBe("pass");
+  expect((await runProbe(filled("rgba(0,0,0,0.15)"), "UI-032")).status).toBe("fail");
+  expect((await runProbe(filled("white"), "UI-032")).status).toBe("fail");
+  const override = `<div style="background:linear-gradient(white,white);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent"><p style="color:black;-webkit-text-fill-color:black">Override fill</p></div>`;
+  expect((await runProbe(override, "UI-032")).status).toBe("pass");
+  const outside = `<div style="background:linear-gradient(black,black);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent"><div id="scope"><p>Scoped inherited gradient</p></div></div>`;
+  expect((await runProbe(outside, "UI-032", "fixture", "#scope")).status).toBe("pass");
 });
 
 test("UI-037 does not count semantic state colors or labeled swatches", async () => {

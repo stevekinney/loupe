@@ -113,7 +113,7 @@ async function measureTextOverImage(
       }
       return {
         index,
-        color: style.color,
+        color: style.getPropertyValue("-webkit-text-fill-color") || style.color,
         paint, depth,
         gradientText,
         size: parseFloat(style.fontSize),
@@ -127,13 +127,19 @@ async function measureTextOverImage(
   const findings: Raw[] = [];
   let unmeasured = false;
   // Make every piece of text under the scope transparent so the screenshot shows only what is behind it.
-  await scope.evaluate((root) => {
+  await scope.evaluate((root, candidates) => {
     const saved: [HTMLElement, string[]][] = [];
     const properties = ["color", "-webkit-text-fill-color", "text-shadow", "background-image"];
-    for (const element of [
-      root as HTMLElement,
-      ...root.querySelectorAll<HTMLElement>("*"),
-    ]) {
+    const elements = new Set([root as HTMLElement, ...root.querySelectorAll<HTMLElement>("*")]);
+    // A scoped descendant may inherit its gradient from outside the selection.
+    // The baseline needs that paint removed too, or it contains the glyphs.
+    for (const { gradientText, index, depth } of candidates) {
+      if (!gradientText) continue;
+      let owner = root.querySelector<HTMLElement>(`[data-loupe-text="${index}"]`);
+      for (let i = 0; owner && i < depth; i++) owner = owner.parentElement;
+      if (owner) elements.add(owner);
+    }
+    for (const element of elements) {
       if (!element.style) continue;
       saved.push([
         element,
@@ -145,6 +151,7 @@ async function measureTextOverImage(
       if (getComputedStyle(element).backgroundClip === "text") {
         element.style.setProperty("background-image", "none", "important");
       }
+      if (!root.contains(element)) continue;
       element.style.setProperty("color", "transparent", "important");
       element.style.setProperty(
         "-webkit-text-fill-color",
@@ -162,7 +169,7 @@ async function measureTextOverImage(
         // An infinite animation has no end to jump to.
       }
     }
-  });
+  }, candidates);
   try {
     for (const candidate of candidates) {
       const box = await scope.evaluate((root, index) => {
@@ -273,6 +280,10 @@ async function measureTextOverImage(
             const foreground = await createImageBitmap(new Blob([pixels], { type: "image/png" }));
             context.drawImage(foreground, 0, 0);
             foreground.close();
+            // Text fill paints over the clipped background, including partial
+            // alpha and a descendant overriding its parent's transparent fill.
+            context.fillStyle = color;
+            context.fillRect(0, 0, canvas.width, canvas.height);
             const painted = context.getImageData(0, 0, canvas.width, canvas.height).data;
             let worst = Infinity;
             for (let offset = 0; offset < data.length; offset += 4) {
