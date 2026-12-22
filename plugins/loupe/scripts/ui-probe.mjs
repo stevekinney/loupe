@@ -8182,7 +8182,7 @@ var probes4 = [
           return box.height <= inside.height + inset(style.paddingTop) + inset(style.paddingBottom) + inset(style.borderTopWidth) + inset(style.borderBottomWidth) + 2 && box.width <= inside.width + inset(style.paddingLeft) + inset(style.paddingRight) + inset(style.borderLeftWidth) + inset(style.borderRightWidth) + 2;
         };
         for (const pre of root.matches("pre") ? [root] : root.querySelectorAll("pre")) {
-          if (!pre.checkVisibility({ visibilityProperty: true }) || !pre.textContent?.trim())
+          if (!pre.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || !pre.textContent?.trim())
             continue;
           let panel = pre;
           while (panel.parentElement && panel.parentElement !== document.body && getComputedStyle(panel).backgroundImage === "none" && color(getComputedStyle(panel).backgroundColor)[3] === 0 && !hasEdge(panel) && owns(panel.parentElement, panel, pre))
@@ -20313,9 +20313,16 @@ var probeList3 = [
             const drawn = ancestor instanceof HTMLElement && ancestor.offsetHeight ? rect.height / ancestor.offsetHeight : 1;
             const scale = Math.abs(drawn - 1) < 0.01 ? 1 : drawn;
             const top = rect.top + ancestor.clientTop * scale, bottom = top + ancestor.clientHeight * scale;
-            if (line.bottom <= top || line.top >= bottom) {
+            if (disclosure.contains(ancestor) && ancestor.scrollTop > 0) {
               offscreen = true;
               break;
+            }
+            if (line.bottom <= top || line.top >= bottom) {
+              const fixedClip = style.overflowY === "hidden" || style.overflowY === "clip";
+              if (!fixedClip || ancestor.scrollTop !== 0) {
+                offscreen = true;
+                break;
+              }
             }
             const mask = style.maskImage;
             const direction = /^linear-gradient\((to [\w ]+|[-+\d.]+(?:deg|rad|grad|turn))\s*,/i.exec(mask)?.[1];
@@ -20350,10 +20357,6 @@ var probeList3 = [
                 if (index === stops.length - 1 && translucent && line.bottom > y + 1)
                   fade = bottom - y;
               }
-            }
-            if (disclosure.contains(ancestor) && ancestor.scrollTop > 0) {
-              offscreen = true;
-              break;
             }
             measured = true;
             if (line.top < top - 1 || line.bottom > bottom + 1 || fade > 0 && line.bottom > bottom - fade + 1) {

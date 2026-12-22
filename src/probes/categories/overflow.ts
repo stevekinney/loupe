@@ -177,8 +177,13 @@ const probeList: Probe[] = [
             const drawn = ancestor instanceof HTMLElement && ancestor.offsetHeight ? rect.height / ancestor.offsetHeight : 1;
             const scale = Math.abs(drawn - 1) < 0.01 ? 1 : drawn;
             const top = rect.top + ancestor.clientTop * scale, bottom = top + ancestor.clientHeight * scale;
-            // Only a line that actually intersects this viewport is measured: scrolled-away content is normal.
-            if (line.bottom <= top || line.top >= bottom) { offscreen = true; break; }
+            // Content outside a scrollable history can be read by scrolling. An initial
+            // line wholly outside a fixed clip, however, can never be reached that way.
+            if (disclosure.contains(ancestor) && ancestor.scrollTop > 0) { offscreen = true; break; }
+            if (line.bottom <= top || line.top >= bottom) {
+              const fixedClip = style.overflowY === "hidden" || style.overflowY === "clip";
+              if (!fixedClip || ancestor.scrollTop !== 0) { offscreen = true; break; }
+            }
             const mask = style.maskImage;
             // CSS's omitted direction means downward. Do not interpret a horizontal, angled,
             // upward, radial, or layered mask as the transcript's bottom fade.
@@ -218,7 +223,6 @@ const probeList: Probe[] = [
                 if (index === stops.length - 1 && translucent && line.bottom > y + 1) fade = bottom - y;
               }
             }
-            if (disclosure.contains(ancestor) && ancestor.scrollTop > 0) { offscreen = true; break; }
             measured = true;
             if (line.top < top - 1 || line.bottom > bottom + 1 || (fade > 0 && line.bottom > bottom - fade + 1)) {
               pending.push({ element: "pre", message: `first output line spans ${line.top.toFixed(1)}–${line.bottom.toFixed(1)}px; visible region ${top.toFixed(1)}–${bottom.toFixed(1)}px and bottom fade begins at ${(bottom - fade).toFixed(1)}px` });

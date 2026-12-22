@@ -86,6 +86,10 @@ test("UI-300 reads modern colors and accepts a clear fill or border", async () =
   expect((await runProbe(panel("oklch(18.1% .02 250)", "oklch(18.2% .02 250)"), false, "UI-300")).status).toBe("fail");
   expect((await runProbe(panel("white", "white"), false, "UI-300")).status).toBe("pass");
   for (const target of ["pre", "section"]) {
+    const hidden = panel("white", "white") + `<style>${target}{opacity:0}</style>`;
+    expect((await runProbe(hidden, false, "UI-300")).status).toBe("not-applicable");
+  }
+  for (const target of ["pre", "section"]) {
     const image = panel("black", "transparent") + `<style>${target}{background-image:linear-gradient(white,white)!important}</style>`;
     expect((await runProbe(image, false, "UI-300")).status).toBe("not-verified");
   }
@@ -150,6 +154,10 @@ test("UI-301 measures a disclosure's own masked output viewport", async () => {
   expect((await runProbe(output(45), false, "UI-301", "#code")).status).toBe("fail");
   const clippedTop = `<button aria-expanded="true" aria-controls="frame">Output</button><div id="frame" style="height:60px;overflow:hidden"><pre style="margin:-6px 0 0">output</pre></div>`;
   expect((await runProbe(clippedTop, false, "UI-301")).status).toBe("fail");
+  const below = gradient("none").replace("height:40px", "height:65px");
+  expect((await runProbe(below, false, "UI-301")).status).toBe("fail");
+  expect((await runProbe(below.replace("overflow:hidden", "overflow:clip"), false, "UI-301")).status).toBe("fail");
+  expect((await runProbe(below.replace("overflow:hidden", "overflow:auto"), false, "UI-301")).status).toBe("not-applicable");
 });
 
 test("UI-301 finds a first line under a mask without moving the scroll position", async () => {

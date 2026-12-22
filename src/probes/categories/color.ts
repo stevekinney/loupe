@@ -357,7 +357,7 @@ export const probes: Probe[] = [
         };
         // Scope selects the code. Its painted frame and backdrop can be outside it.
         for (const pre of root.matches("pre") ? [root] : root.querySelectorAll("pre")) {
-          if (!pre.checkVisibility({ visibilityProperty: true }) || !pre.textContent?.trim()) continue;
+          if (!pre.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || !pre.textContent?.trim()) continue;
           let panel: Element = pre;
           while (panel.parentElement && panel.parentElement !== document.body && getComputedStyle(panel).backgroundImage === "none" && color(getComputedStyle(panel).backgroundColor)[3] === 0 && !hasEdge(panel) && owns(panel.parentElement, panel, pre)) panel = panel.parentElement;
           if (!panel.parentElement) continue;
