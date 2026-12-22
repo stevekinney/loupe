@@ -114,6 +114,14 @@ test("UI-001 discounts empty handed-back scroller padding but detects painted ov
   };
   expect((await run(false)).status).toBe("pass");
   expect((await run(true)).status).toBe("fail");
+  const nested = async (inner: string, style = "") => {
+    await page.setContent(`<style>${style}</style><div style="width:100px"><div style="overflow:hidden;margin-right:-3px;padding-right:3px">${inner}</div></div>`);
+    return probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false });
+  };
+  expect((await nested('<div style="width:40px;overflow:hidden"><div style="width:140px;background:red">Visible</div></div>')).status).toBe("pass");
+  expect((await nested('<div class="marker">Text</div>', '.marker{position:relative;width:30px}.marker::after{content:"";position:absolute;right:0;width:4px;height:4px;background:red}')).status).toBe("pass");
+  expect((await nested('<div class="marker">Text</div>', '.marker{position:relative}.marker::after{content:"";position:absolute;right:-3px;width:4px;height:4px;background:red}')).status).toBe("fail");
+  expect((await nested('<div style="margin-right:-3px;background:rgba(255,0,0,0)">Text</div>')).status).toBe("pass");
 });
 
 test("UI-010 measures painted flex overflow rather than empty focus room", async () => {

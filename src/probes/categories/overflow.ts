@@ -257,6 +257,31 @@ const probeList: Probe[] = [
           const outcome = await scope.evaluate((root) => {
             const name = (element: Element) =>
               `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
+            const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+            const ink = (color: string) => {
+              if (!canvas) return true;
+              canvas.clearRect(0, 0, 1, 1);
+              canvas.fillStyle = color;
+              canvas.fillRect(0, 0, 1, 1);
+              return canvas.getImageData(0, 0, 1, 1).data[3]! > 0;
+            };
+            const shadowReach = (value: string) => {
+              if (value === "none") return 0;
+              let reach = 0;
+              for (const shadow of value.split(/,(?![^()]*\))/)) {
+                const color = shadow.match(/(?:rgba?|hsla?|color|oklch|lab|lch)\([^)]*\)|transparent/)?.[0];
+                if (color && !ink(color)) continue;
+                if (/\binset\b/.test(shadow)) continue;
+                const lengths = (shadow.match(/-?[\d.]+px/g) ?? []).map(parseFloat);
+                if (lengths.length < 2) return Infinity;
+                reach = Math.max(reach, lengths[0]! + Math.max(0, lengths[2] ?? 0) * 2 + Math.max(0, lengths[3] ?? 0));
+              }
+              return reach;
+            };
+            const visibleShadow = (value: string) => value !== "none" && value.split(/,(?![^()]*\))/).some((shadow) => {
+              const color = shadow.match(/(?:rgba?|hsla?|color|oklch|lab|lch)\([^)]*\)|transparent/)?.[0];
+              return !color || ink(color);
+            });
             /** The right edge of the content that flows inside `element`, ignoring out-of-flow children such as badges and menus. */
             const contentRight = (element: HTMLElement) => {
               let max = -Infinity;
@@ -288,34 +313,82 @@ const probeList: Probe[] = [
                 const margin = parseFloat(style.marginRight);
                 const padding = parseFloat(style.paddingRight);
                 if (node instanceof HTMLElement && style.overflowX !== "visible" &&
-                    margin < 0 && padding >= -margin && style.backgroundColor === "rgba(0, 0, 0, 0)" &&
-                    style.backgroundImage === "none" && style.boxShadow === "none" &&
-                    (style.outlineStyle === "none" || parseFloat(style.outlineWidth) === 0) &&
-                    [style.borderTopWidth, style.borderRightWidth, style.borderBottomWidth, style.borderLeftWidth].every((width) => parseFloat(width) === 0)) {
+                    margin < 0 && padding >= -margin && !ink(style.backgroundColor) &&
+                    style.backgroundImage === "none" && !visibleShadow(style.boxShadow) &&
+                    (style.outlineStyle === "none" || parseFloat(style.outlineWidth) === 0 || !ink(style.outlineColor)) &&
+                    (["Top", "Right", "Bottom", "Left"] as const).every((side) => {
+                      const values = style as unknown as Record<string, string>;
+                      return parseFloat(values[`border${side}Width`]!) === 0 || !ink(values[`border${side}Color`]!);
+                    })) {
                   const edge = rect.right + margin;
                   let painted = false;
+                  const clippedRight = (part: Element, right: number, bounds: DOMRect = part.getBoundingClientRect()) => {
+                    let left = bounds.left, top = bounds.top, bottom = bounds.bottom;
+                    for (let ancestor: Element | null = part; ancestor && node.contains(ancestor); ancestor = ancestor.parentElement) {
+                      const clip = getComputedStyle(ancestor);
+                      const box = ancestor.getBoundingClientRect();
+                      if (/inset\(\s*(50|100)%/.test(clip.clipPath)) return -Infinity;
+                      if (clip.position === "absolute" && clip.clip.startsWith("rect(")) {
+                        const [clipTop = NaN, clipRight = NaN, clipBottom = NaN, clipLeft = NaN] = clip.clip.slice(5, -1).split(/[\s,]+/).map(parseFloat);
+                        if (clipRight - clipLeft <= 2 || clipBottom - clipTop <= 2) return -Infinity;
+                      }
+                      if (clip.overflowX !== "visible") {
+                        left = Math.max(left, box.left);
+                        right = Math.min(right, box.right);
+                        if (right <= left) return -Infinity;
+                      }
+                      if (clip.overflowY !== "visible") {
+                        top = Math.max(top, box.top);
+                        bottom = Math.min(bottom, box.bottom);
+                        if (bottom <= top) return -Infinity;
+                      }
+                    }
+                    return right;
+                  };
+                  const decoration = (appearance: CSSStyleDeclaration) =>
+                    ink(appearance.backgroundColor) || appearance.backgroundImage !== "none" || visibleShadow(appearance.boxShadow) ||
+                    (appearance.outlineStyle !== "none" && parseFloat(appearance.outlineWidth) > 0 && ink(appearance.outlineColor)) ||
+                    (["Top", "Right", "Bottom", "Left"] as const).some((side) => {
+                      const values = appearance as unknown as Record<string, string>;
+                      return parseFloat(values[`border${side}Width`]!) > 0 &&
+                        !["none", "hidden"].includes(values[`border${side}Style`]!) && ink(values[`border${side}Color`]!);
+                    });
                   const elements = [node, ...node.querySelectorAll("*")];
                   for (const part of elements) {
+                    if (!part.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
                     const appearance = getComputedStyle(part);
                     const box = part.getBoundingClientRect();
-                    if (appearance.textShadow !== "none") painted = true;
                     const graphic = part.matches("svg,img,canvas,video");
-                    const decoration = appearance.backgroundColor !== "rgba(0, 0, 0, 0)" ||
-                      appearance.backgroundImage !== "none" || appearance.boxShadow !== "none" ||
-                      (appearance.outlineStyle !== "none" && parseFloat(appearance.outlineWidth) > 0) ||
-                      [appearance.borderTopWidth, appearance.borderRightWidth, appearance.borderBottomWidth, appearance.borderLeftWidth].some((width) => parseFloat(width) > 0);
-                    if (part !== node && box.right > edge && (graphic || decoration)) painted = true;
+                    const outline = appearance.outlineStyle !== "none" && ink(appearance.outlineColor) ? Math.max(0, parseFloat(appearance.outlineWidth) + parseFloat(appearance.outlineOffset)) : 0;
+                    const reach = box.right + Math.max(shadowReach(appearance.boxShadow), outline);
+                    if (part !== node && (graphic || decoration(appearance)) && clippedRight(part.parentElement ?? part, reach, box) > edge) painted = true;
                     for (const pseudo of ["::before", "::after"]) {
-                      const content = getComputedStyle(part, pseudo).content;
-                      if (content !== "none" && content !== "normal") painted = true;
+                      const appearance = getComputedStyle(part, pseudo);
+                      const content = appearance.content;
+                      if (content === "none" || content === "normal" || appearance.display === "none" || appearance.visibility !== "visible" || Number(appearance.opacity) === 0) continue;
+                      const textPaint = content !== '""' && (content.startsWith("url(") || ink(appearance.color));
+                      if (!textPaint && !decoration(appearance)) continue;
+                      let reach = box.right;
+                      if (appearance.position === "absolute" || appearance.position === "fixed") {
+                        let containing: Element | null = part;
+                        if (appearance.position === "fixed") containing = document.documentElement;
+                        else while (containing && getComputedStyle(containing).position === "static" && getComputedStyle(containing).transform === "none") containing = containing.parentElement;
+                        const inset = parseFloat(appearance.right);
+                        reach = containing && Number.isFinite(inset) ? containing.getBoundingClientRect().right - inset : Infinity;
+                      } else if (parseFloat(appearance.width) > box.width) reach = box.left + parseFloat(appearance.width);
+                      const outline = appearance.outlineStyle !== "none" && ink(appearance.outlineColor) ? Math.max(0, parseFloat(appearance.outlineWidth) + parseFloat(appearance.outlineOffset)) : 0;
+                      reach += Math.max(shadowReach(appearance.boxShadow), shadowReach(appearance.textShadow), outline);
+                      if (clippedRight(part, reach) > edge) painted = true;
                     }
                   }
                   const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
                   for (let text = walker.nextNode(); text; text = walker.nextNode()) {
-                    if (!text.textContent?.trim()) continue;
+                    if (!text.textContent?.trim() || !text.parentElement?.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+                    const textStyle = getComputedStyle(text.parentElement);
+                    if (!ink(textStyle.color) && !visibleShadow(textStyle.textShadow)) continue;
                     const range = document.createRange();
                     range.selectNodeContents(text);
-                    if ([...range.getClientRects()].some((line) => line.width > 0 && line.right > edge)) painted = true;
+                    if ([...range.getClientRects()].some((line) => line.width > 0 && clippedRight(text.parentElement!, line.right + shadowReach(textStyle.textShadow), line) > edge)) painted = true;
                   }
                   if (!painted) right = edge;
                 }
