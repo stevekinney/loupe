@@ -294,6 +294,8 @@ export const probes: Probe[] = [
           elements.map((element) => element.textContent?.trim() ?? ""),
         );
       const before = await readRegions();
+      const dialogs = page.locator('dialog[open], [role="dialog"], [role="alertdialog"]').filter({ visible: true });
+      const openBefore = await dialogs.count();
       await trigger.focus();
       await page.evaluate(() => {
         (
@@ -328,6 +330,15 @@ export const probes: Probe[] = [
             reason:
               "Activating the save control loaded a new page, so the live region before and after could not be compared.",
           };
+        // Apply can be the entry point to a confirmation. In that case the
+        // save has not happened and moving focus to Cancel is correct.
+        if (!state.kept && (await dialogs.count()) > openBefore) {
+          const pending = dialogs.filter({ has: page.locator(":focus") });
+          if ((await pending.count()) === 1 &&
+              (await pending.getByRole("button").count()) >= 2 &&
+              (await pending.getByRole("button", { name: /^(cancel|go back|no)$/i }).and(page.locator(":focus")).count()))
+            return { status: "not-verified", reason: "The action opened a confirmation with focus on Cancel. No save was confirmed, so its announcement is still unverified." };
+        }
         focusKept = state.kept;
       } catch (error) {
         return {
