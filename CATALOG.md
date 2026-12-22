@@ -630,11 +630,11 @@ The banner sits on top of the one button people need on this page. The fix: Keep
 
 ![A cookie banner covering the checkout button: the defect on the left, the fix on the right](fixtures/catalog/UI-076.png)
 
-### UI-077 A selected tab you can barely pick out
+### UI-077 A selected tab or segment you can barely pick out
 
-A faint background shift is the only difference between the selected tab and the rest. The fix: Give the selected tab a strong indicator that doesn't change its size: color plus an underline or bottom border in space every tab already reserves. Checked by: rendered measurement.
+A faint background shift is the only difference between the selected destination or segment and the rest, or its edge is drawn twice where it meets the track. The fix: Give the selected tab a strong indicator that doesn't change its size: color plus an underline or bottom border in space every tab already reserves. For a segmented control, use one track edge and keep the selected option from drawing a second inset frame at the track's ends. Checked by: rendered measurement.
 
-![A selected tab you can barely pick out: the defect on the left, the fix on the right](fixtures/catalog/UI-077.png)
+![A selected tab or segment you can barely pick out: the defect on the left, the fix on the right](fixtures/catalog/UI-077.png)
 
 ### UI-078 Infinite scroll that hides the footer
 

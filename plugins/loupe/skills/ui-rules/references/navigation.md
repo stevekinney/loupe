@@ -45,10 +45,10 @@ Wayfinding and page chrome that get in the way. Each rule names the defect, the 
 - **Check** (Scripted interaction): Clear cookies and storage in a fresh context, load the checkout at a 375x667 viewport, scroll the primary button into view, and call document.elementFromPoint at its center and corners. Assert the hit element is the button or a descendant.
 - **Passes when**: For the center point and the four corners inset by 2 px, elementFromPoint returns the primary button or a descendant, with the banner present.
 
-### UI-077 A selected tab you can barely pick out
+### UI-077 A selected tab or segment you can barely pick out
 
-- **Why it fails**: A faint background shift is the only difference between the selected tab and the rest.
-- **Fix**: Give the selected tab a strong indicator that doesn't change its size: color plus an underline or bottom border in space every tab already reserves.
+- **Why it fails**: A faint background shift is the only difference between the selected destination or segment and the rest, or its edge is drawn twice where it meets the track.
+- **Fix**: Give the selected tab a strong indicator that doesn't change its size: color plus an underline or bottom border in space every tab already reserves. For a segmented control, use one track edge and keep the selected option from drawing a second inset frame at the track's ends.
 - **Check** (Rendered measurement): For each [role=tablist], assert exactly one tab has aria-selected="true". Compare computed styles of the selected tab against its siblings and measure the contrast of the selected indicator. For each visible [role=radiogroup] segmented control, inspect the selected radio at both ends of the group and compare its inset frame with the track's frame.
 - **Passes when**: Exactly one [role=tab][aria-selected=true] per tablist; selected differs from unselected in >= 1 non-color property (font-weight, border-bottom-width, or text-decoration-line); the indicator (border, underline or fill) has contrast >= 3:1 against adjacent background per WCAG 1.4.11. A framed radiogroup has no selected option with an inset frame sitting inside the track's padded edge, which would draw doubled parallel edges.
 

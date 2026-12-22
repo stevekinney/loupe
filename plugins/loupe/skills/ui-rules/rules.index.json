@@ -533,7 +533,7 @@
   },
   {
     "id": "UI-077",
-    "title": "A selected tab you can barely pick out",
+    "title": "A selected tab or segment you can barely pick out",
     "category": "navigation",
     "tier": "dom",
     "card": "references/navigation.md"
