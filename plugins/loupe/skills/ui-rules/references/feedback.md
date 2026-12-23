@@ -77,5 +77,5 @@ Empty, loading, saving, and error moments left unhandled. Each rule names the de
 
 - **Why it fails**: A filter over an empty list or instructions far from the action leave people stranded.
 - **Fix**: Give first-time visitors a way to add or import an item. Keep applied filters visible and offer to clear them when nothing matches.
-- **Check** (Rendered measurement): Read the displayed empty collection in place after navigation. Check for a local enabled action, including in collections backed by browser storage.
+- **Check** (Rendered measurement): Read the displayed empty collection in place after navigation. Check for a local enabled action, including in collections backed by browser storage. The action may be a link to where the items come from, such as Go to Providers.
 - **Passes when**: A first-use collection offers an action without premature filters. An empty search has a usable way out.

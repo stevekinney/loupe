@@ -13,7 +13,7 @@ Stacking, sticking, and scrolling that behave differently from what anyone inten
 
 - **Why it fails**: The chat button is position: fixed, but a parent has a transform, which makes the parent its containing block. The button scrolls away with the content.
 - **Fix**: Keep fixed elements outside transformed ancestors (render them at the root), or move the transform to a sibling.
-- **Check** (Rendered measurement): For every element whose computed position is 'fixed', record its getBoundingClientRect().top and left, call window.scrollTo(0, 600), and record them again. Also walk its ancestors and flag any with a computed transform, filter, backdrop-filter, perspective or contain value that is not 'none', or will-change containing transform.
+- **Check** (Rendered measurement): For every element whose computed position is 'fixed', record its getBoundingClientRect().top and left, call window.scrollTo(0, 600), and record them again. Also walk its ancestors and flag any with a computed transform, filter, backdrop-filter, perspective or contain value that is not 'none', or will-change containing transform. Leave out a closed tooltip, which draws nothing.
 - **Passes when**: Each fixed element's top and left change by <= 1px after scrolling 600px (fail on a larger shift), and no ancestor has a computed transform, filter, backdrop-filter or perspective other than 'none'.
 
 ### UI-226 A scrollbar that shoves the layout sideways
@@ -28,7 +28,7 @@ Stacking, sticking, and scrolling that behave differently from what anyone inten
 
 - **Why it fails**: position: sticky silently fails because an ancestor has overflow: hidden, which becomes the element's scroll container.
 - **Fix**: Remove overflow: hidden from the ancestors (overflow: clip clips without creating a scroll container).
-- **Check** (Rendered measurement): For each element with computed position 'sticky', scroll the window (or its scroll container) by 400px and assert the element's getBoundingClientRect().top equals its computed top offset. Also list ancestors with overflow-x or overflow-y of hidden, auto or scroll that sit between the element and its intended scroller.
+- **Check** (Rendered measurement): For each element with computed position 'sticky', scroll the window (or its scroll container) by 400px and assert the element's getBoundingClientRect().top equals its computed top offset. Also list ancestors with overflow-x or overflow-y of hidden, auto or scroll that sit between the element and its intended scroller. A pane of bounded height is the scroller even while its content fits. Measure the offset from inside the scroller's own padding.
 - **Passes when**: After scrolling 400px past the element's natural position, |rect.top - parseFloat(computed top)| <= 1px for every sticky element, and no ancestor between it and the intended scroll container has a computed overflow other than visible or clip.
 
 ### UI-228 Opening a modal makes the page jump

@@ -73,6 +73,8 @@ export const probes: Probe[] = [
             "button,input[type=submit],input[type=button],input[type=reset],[role=button]",
           ),
         ].filter((button) => {
+          // A pressed-or-not filter chip names a value ("Done"), not what a click does.
+          if (button.hasAttribute("aria-pressed") && button.parentElement?.querySelectorAll(":scope > [aria-pressed]").length !== 1) return false;
           const rect = button.getBoundingClientRect();
           return rect.width > 0 && rect.height > 0;
         });

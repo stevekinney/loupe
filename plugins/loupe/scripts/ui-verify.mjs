@@ -1805,7 +1805,7 @@ var defects_default = [
     fix: "Size buttons with padding and let the label set the width.",
     detection: {
       tier: "dom",
-      check: "Check short labels beside icons in navigation and toolbars for unintended wrapping at the original size and at 200% text size. Measure the visible words together, including labels split across spans. Set a 30-character label on each button and set the root font size to 200% (WCAG 1.4.4 Resize Text). For each button, compare the label text range rect with the button rect and its scrollWidth with its clientWidth. The label is the button's visible text: leave out visually hidden words.",
+      check: "Check short labels beside icons in navigation and toolbars for unintended wrapping at the original size and at 200% text size. Measure the visible words together, including labels split across spans. Set a 30-character label on each button and set the root font size to 200% (WCAG 1.4.4 Resize Text). For each button, compare the label text range rect with the button rect and its scrollWidth with its clientWidth. The label is the button's visible text: leave out visually hidden words. Wait a frame after the text grows, so a list that restacks from a resize observer has settled.",
       threshold: "For every button, scrollWidth <= clientWidth + 1 and the label's Range.getBoundingClientRect() lies fully inside the button's getBoundingClientRect() at 200% text size.",
       question: null,
       alternatives: [
@@ -1835,7 +1835,7 @@ var defects_default = [
     fix: "Clamp to whole lines and give people a way to read the rest.",
     detection: {
       tier: "dom",
-      check: "Set the root font size to 200% (WCAG 1.4.4) and, for every text container with a non-auto computed height and overflow other than visible, compare scrollHeight with clientHeight. For line-clamped containers, check clientHeight is a whole multiple of the computed line height.",
+      check: "Set the root font size to 200% (WCAG 1.4.4) and, for every text container with a non-auto computed height and overflow other than visible, compare scrollHeight with clientHeight. For line-clamped containers, check clientHeight is a whole multiple of the computed line height. Count a line once, even when a link around its words adds a second box.",
       threshold: "scrollHeight <= clientHeight + 1 for every non-clamped text container, and for clamped containers |clientHeight - N * lineHeight| <= 1px where N is the clamp count.",
       question: null,
       alternatives: [
@@ -2159,7 +2159,7 @@ var defects_default = [
     fix: "text-wrap: balance evens out the lines.",
     detection: {
       tier: "dom",
-      check: "At widths of 320, 375, 768, 1024 and 1280px, split each heading into words, group the words by Range rect top, and count the words on the last line.",
+      check: "At widths of 320, 375, 768, 1024 and 1280px, split each heading into words, group the words by Range rect top, and count the words on the last line. An identifier set as code may hold the last line alone.",
       threshold: "For any heading wrapping to 2 or more lines, the last line holds at least 2 words.",
       question: null,
       alternatives: [
@@ -2330,7 +2330,7 @@ var defects_default = [
     fix: "One primary color for the main action; neutrals for the rest.",
     detection: {
       tier: "dom",
-      check: "On each page and dialog, collect all visible `button`, `[role=button]` and `input[type=button|submit]` elements and gather the set of their computed `background-color` values with alpha above 0. Assert the set's size.",
+      check: "On each page and dialog, collect all visible `button`, `[role=button]` and `input[type=button|submit]` elements and gather the set of their computed `background-color` values with alpha above 0. Assert the set's size. Count neutral fills a step apart, such as a surface and the raised surface on it, as one color.",
       threshold: "<= 3 distinct non-transparent button background colors per view.",
       question: null,
       alternatives: [
@@ -2346,7 +2346,7 @@ var defects_default = [
     fix: "Build every component from theme tokens.",
     detection: {
       tier: "dom",
-      check: "Call `page.emulateMedia({ colorScheme: 'dark' })`, load each page, then walk all visible elements except `img`, `video`, `canvas` and `svg`. Measure opaque backgrounds against their surrounding dark surface. Count small decorative status dots and data bars contained in thin, labelled chart tracks separately from widget backgrounds.",
+      check: "Call `page.emulateMedia({ colorScheme: 'dark' })`, load each page, then walk all visible elements except `img`, `video`, `canvas` and `svg`. Measure opaque backgrounds against their surrounding dark surface. Count small decorative status dots and data bars contained in thin, labelled chart tracks separately from widget backgrounds. A small dot inside a button or focusable region that shows words counts as a status dot.",
       threshold: "Zero visible elements with an opaque background of relative luminance >= 0.5 while the body background has relative luminance < 0.18 (this cutoff is a judgment cutoff for near-white surfaces; widgets inside iframes need their own page run).",
       question: null,
       alternatives: [
@@ -2395,8 +2395,8 @@ var defects_default = [
     fix: "Keep a visible label above every field.",
     detection: {
       tier: "dom",
-      check: "For every visible `input` (except hidden, submit, button, reset and image types), `textarea` and `select`, read `element.labels` and assert at least one label exists with non-empty text and a rendered box of more than 1px in both dimensions. Run it before any value is typed. The only field in a form may instead be named by the submit button beside it, no further away than the field is tall, such as Search, when it also has an accessible name.",
-      threshold: "100% of form fields have an associated, visible, non-empty `<label>` (not only `placeholder`, `title` or `aria-label`), or are a form's only field beside a submit button whose words name it (WCAG technique G167). Submit, Continue and Save name nothing.",
+      check: "For every visible `input` (except hidden, submit, button, reset and image types), `textarea` and `select`, read `element.labels` and assert at least one label exists with non-empty text and a rendered box of more than 1px in both dimensions. Run it before any value is typed. The only field in a form may instead be named by the submit button beside it, no further away than the field is tall, such as Search, when it also has an accessible name. A named checkbox or radio in a table may be named by the words of its row. A named search box alone beside its visible search icon, and a named message box alone beside a button that shows the word Send, Reply or Post, keep their purpose once filled.",
+      threshold: "100% of form fields have an associated, visible, non-empty `<label>` (not only `placeholder`, `title` or `aria-label`), or are a form's only field beside a submit button whose words name it (WCAG technique G167). Submit, Continue and Save name nothing. A table choice may be named by its row, a lone search box by its search icon, and a lone message box by its Send button.",
       question: null,
       alternatives: [
         "eslint-plugin-jsx-a11y: label-has-associated-control"
@@ -2573,7 +2573,7 @@ var defects_default = [
     fix: "Add a chevron, a hover state, and a pointer cursor.",
     detection: {
       tier: "dom",
-      check: "For every custom control (`[role=button]`, `[role=link]`, `[role=tab]`, `[onclick]`, and non-native elements with `tabindex` >= 0), assert computed `cursor` is `pointer`. Then hover each with `locator.hover()` and assert at least one of `color`, `background-color`, `text-decoration` or `box-shadow` changes.",
+      check: "For every custom control (`[role=button]`, `[role=link]`, `[role=tab]`, `[onclick]`, and non-native elements with `tabindex` >= 0), assert computed `cursor` is `pointer`. Then hover each with `locator.hover()` and assert at least one of `color`, `background-color`, `text-decoration` or `box-shadow` changes. A changed border color counts too. Leave out focusable words that only open a tooltip.",
       threshold: "100% of custom clickable elements have computed cursor `pointer` and a changed computed style on hover.",
       question: null,
       alternatives: []
@@ -3215,7 +3215,7 @@ var defects_default = [
     fix: "Keep it enabled and point to the missing field on submit, or list what's left.",
     detection: {
       tier: "dom",
-      check: "Load the form with every field empty and inspect the submit control's disabled state, aria-disabled and aria-describedby. Assert it is enabled, or that a visible reason is linked to it.",
+      check: "Load the form with every field empty and inspect the submit control's disabled state, aria-disabled and aria-describedby. Assert it is enabled, or that a visible reason is linked to it. Leave out choices in a group, such as a radio or tab, whatever verb they start with.",
       threshold: "The submit control is not disabled and has aria-disabled not equal to true; or aria-describedby resolves to an element with non-empty visible text naming what is missing.",
       question: null,
       alternatives: []
@@ -3511,7 +3511,7 @@ var defects_default = [
     fix: "Make the link text say where it goes, so it reads correctly in a list of links.",
     detection: {
       tier: "dom",
-      check: "In the rendered page, compute each link's accessible name (aria-label if present, else its text content) and compare it, lowercased and trimmed, against a deny list of generic phrases. Also flag any two links that share a name but have different `href` values.",
+      check: "In the rendered page, compute each link's accessible name (aria-label if present, else its text content) and compare it, lowercased and trimmed, against a deny list of generic phrases. Also flag any two links that share a name but have different `href` values. Links that share a name are told apart by other words in their table row or list item, unless those words are generic or repeated.",
       threshold: "Zero links whose name is in {click here, here, read more, more, learn more, link, this, details, continue} unless the link has an `aria-describedby` or `aria-labelledby` adding the missing context, and zero same-name links pointing to different URLs (WCAG 2.4.4 Link Purpose in Context).",
       question: null,
       alternatives: [
@@ -4072,7 +4072,7 @@ var defects_default = [
     fix: "Label the button with the outcome, including the amount.",
     detection: {
       tier: "dom",
-      check: "On each step of the checkout and other destructive or payment flows, collect the accessible name of every `button`, `input[type=submit]` and `[role=button]`. Fail any name that is exactly a generic label, and fail a payment button whose name has no amount.",
+      check: "On each step of the checkout and other destructive or payment flows, collect the accessible name of every `button`, `input[type=submit]` and `[role=button]`. Fail any name that is exactly a generic label, and fail a payment button whose name has no amount. Leave out filter chips: two or more sibling buttons with `aria-pressed`.",
       threshold: "Zero buttons whose trimmed, case-insensitive name matches `^(submit|ok|okay|yes|no|continue|next|confirm|done|go|proceed)$`; and every button that completes a payment has a name matching `[$€£¥]\\s?\\d` or the product's currency format.",
       question: null,
       alternatives: []
@@ -4288,7 +4288,7 @@ var defects_default = [
     fix: "Leave room for the ring with padding inside the clipping box, or draw the ring inside the button with a negative outline-offset.",
     detection: {
       tier: "dom",
-      check: "Tab to every focusable element and compute its ring rectangle: the element's `getBoundingClientRect()` expanded by the outline width plus a positive outline offset (or the box-shadow spread). Compare it with the padding-box rectangle of every ancestor whose computed `overflow` is not `visible`.",
+      check: "Tab to every focusable element and compute its ring rectangle: the element's `getBoundingClientRect()` expanded by the outline width plus a positive outline offset (or the box-shadow spread). Compare it with the padding-box rectangle of every ancestor whose computed `overflow` is not `visible`. Allow for `overflow-clip-margin` on an ancestor with `overflow: clip`.",
       threshold: "The ring rectangle lies fully inside the clip rectangle of every ancestor with `overflow` set to `hidden`, `clip`, `auto` or `scroll`, with 0 px of the ring outside (checked on all four sides).",
       question: null,
       alternatives: []
@@ -5030,7 +5030,7 @@ var defects_default = [
     fix: "Let controls grow with their content, and test with the WCAG text-spacing values: 1.5 line height, 2x paragraph spacing, 0.12em letter spacing, 0.16em word spacing.",
     detection: {
       tier: "dom",
-      check: "Inject a stylesheet applying the WCAG 1.4.12 text-spacing overrides with !important to every element: line-height 1.5, letter-spacing 0.12em, word-spacing 0.16em, plus p { margin-bottom: 2em }. Then for every button, link, input and label assert nothing is clipped by comparing scrollWidth to clientWidth and scrollHeight to clientHeight.",
+      check: "Inject a stylesheet applying the WCAG 1.4.12 text-spacing overrides with !important to every element: line-height 1.5, letter-spacing 0.12em, word-spacing 0.16em, plus p { margin-bottom: 2em }. Then for every button, link, input and label assert nothing is clipped by comparing scrollWidth to clientWidth and scrollHeight to clientHeight. Compare each axis only where that axis clips.",
       threshold: "After the overrides, every element with overflow other than visible and every button or control has scrollWidth <= clientWidth and scrollHeight <= clientHeight, and no two adjacent text boxes' bounding rects overlap (WCAG 1.4.12: line height 1.5x, paragraph spacing 2x, letter spacing 0.12em, word spacing 0.16em).",
       question: null,
       alternatives: [
@@ -5046,7 +5046,7 @@ var defects_default = [
     fix: "Support both orientations; reflow the layout instead of blocking it.",
     detection: {
       tier: "dom",
-      check: "Edit a field at 375x812. Rotate to 812x375 and back. Check the main landmark. Inspect CSS for `orientation\\s*:\\s*(portrait|landscape)` blocks that set display:none or visibility:hidden, and markup text matching /rotate (your )?(device|phone|screen)/i. Verify unsaved text and numbers survive both changes. Never report field values.",
+      check: "Edit a field at 375x812. Rotate to 812x375 and back. Check the main landmark. Inspect CSS for `orientation\\s*:\\s*(portrait|landscape)` blocks that set display:none or visibility:hidden, and markup text matching /rotate (your )?(device|phone|screen)/i. Verify unsaved text and numbers survive both changes. Never report field values. A phone tab counts as kept when its link, or a button that opens the navigation, still shows.",
       threshold: "At 812x375 the main content's bounding rect has width and height > 0, document.body.innerText has no match for /rotate (your )?(device|phone|screen)/i, and at least 90% of the portrait text is retained, counting each occurrence once. Additional navigation and reordered controls are allowed. The comparison is a heuristic for hidden content. Losing an in-progress edit also fails.",
       question: null,
       alternatives: [
@@ -5122,7 +5122,7 @@ var defects_default = [
     fix: "Keep fixed elements outside transformed ancestors (render them at the root), or move the transform to a sibling.",
     detection: {
       tier: "dom",
-      check: "For every element whose computed position is 'fixed', record its getBoundingClientRect().top and left, call window.scrollTo(0, 600), and record them again. Also walk its ancestors and flag any with a computed transform, filter, backdrop-filter, perspective or contain value that is not 'none', or will-change containing transform.",
+      check: "For every element whose computed position is 'fixed', record its getBoundingClientRect().top and left, call window.scrollTo(0, 600), and record them again. Also walk its ancestors and flag any with a computed transform, filter, backdrop-filter, perspective or contain value that is not 'none', or will-change containing transform. Leave out a closed tooltip, which draws nothing.",
       threshold: "Each fixed element's top and left change by <= 1px after scrolling 600px (fail on a larger shift), and no ancestor has a computed transform, filter, backdrop-filter or perspective other than 'none'.",
       question: null,
       alternatives: []
@@ -5152,7 +5152,7 @@ var defects_default = [
     fix: "Remove overflow: hidden from the ancestors (overflow: clip clips without creating a scroll container).",
     detection: {
       tier: "dom",
-      check: "For each element with computed position 'sticky', scroll the window (or its scroll container) by 400px and assert the element's getBoundingClientRect().top equals its computed top offset. Also list ancestors with overflow-x or overflow-y of hidden, auto or scroll that sit between the element and its intended scroller.",
+      check: "For each element with computed position 'sticky', scroll the window (or its scroll container) by 400px and assert the element's getBoundingClientRect().top equals its computed top offset. Also list ancestors with overflow-x or overflow-y of hidden, auto or scroll that sit between the element and its intended scroller. A pane of bounded height is the scroller even while its content fits. Measure the offset from inside the scroller's own padding.",
       threshold: "After scrolling 400px past the element's natural position, |rect.top - parseFloat(computed top)| <= 1px for every sticky element, and no ancestor between it and the intended scroll container has a computed overflow other than visible or clip.",
       question: null,
       alternatives: []
@@ -5912,7 +5912,7 @@ var defects_default = [
     fix: "Put a container's actions in one group on one alignment line: a single row at the end of the container, or a stack that shares one left edge. Keep icon-only controls such as a menu button out of the count.",
     detection: {
       tier: "dom",
-      check: "Check visible actions for overlapping hit areas, including nested groups. Compare row edges within each container. Inspect side-by-side columns separately. Separate a disclosure heading from its panel actions and check the expanded panel itself.",
+      check: "Check visible actions for overlapping hit areas, including nested groups. Compare row edges within each container. Inspect side-by-side columns separately. Separate a disclosure heading from its panel actions and check the expanded panel itself. A filled panel that insets its content on every side is a container. An icon-only control can be the visible end of a row.",
       threshold: "Beyond a shared border, actions must not cover each other. A container with actions in two or more rows has every row start at one left edge (within 2px) or end at one right edge (within 2px).",
       question: null,
       alternatives: []
@@ -6052,7 +6052,7 @@ var defects_default = [
     fix: "Give first-time visitors a way to add or import an item. Keep applied filters visible and offer to clear them when nothing matches.",
     detection: {
       tier: "dom",
-      check: "Read the displayed empty collection in place after navigation. Check for a local enabled action, including in collections backed by browser storage.",
+      check: "Read the displayed empty collection in place after navigation. Check for a local enabled action, including in collections backed by browser storage. The action may be a link to where the items come from, such as Go to Providers.",
       threshold: "A first-use collection offers an action without premature filters. An empty search has a usable way out.",
       question: null,
       alternatives: []
@@ -6539,6 +6539,14 @@ var probes = [
         const normalise = (text) => text.replace(/\s+/g, " ").trim().toLowerCase().replace(/[\s.…:;!>»›→→-]+$/u, "").trim();
         const findings = [];
         const hrefsByName = new Map;
+        const rowsByName = new Map;
+        const rowWords = (link) => {
+          const row = link.closest("li, tr, [role=row], [role=listitem]");
+          if (!row)
+            return "";
+          const own = (link.innerText || link.textContent || "").trim();
+          return normalise(row.innerText.replace(own, " "));
+        };
         for (const link of links) {
           const name = normalise(link.getAttribute("aria-label") ?? link.textContent ?? "");
           const href = link instanceof HTMLAnchorElement ? link.href : link.getAttribute("href") ?? "";
@@ -6553,10 +6561,19 @@ var probes = [
             const set = hrefsByName.get(name) ?? new Set;
             set.add(href);
             hrefsByName.set(name, set);
+            rowsByName.set(name, [...rowsByName.get(name) ?? [], { href, words: rowWords(link) }]);
           }
         }
         for (const [name, hrefs] of hrefsByName) {
-          if (hrefs.size > 1)
+          const hrefByWords = new Map;
+          const toldApart = !generic.has(name) && rowsByName.get(name).every(({ href, words }) => {
+            if (!words)
+              return false;
+            const other = hrefByWords.get(words);
+            hrefByWords.set(words, href);
+            return other === undefined || other === href;
+          });
+          if (hrefs.size > 1 && !toldApart)
             findings.push({
               message: `${hrefs.size} links named "${name}" point to different URLs`,
               element: [...hrefs].join(", ")
@@ -7140,6 +7157,16 @@ var probes2 = [
               }
               return sides;
             });
+            for (let side = 0;side < 4; side++) {
+              const known = [];
+              for (const row of values) {
+                const same = known.find((value) => Math.abs(parseFloat(value) - parseFloat(row[side])) < 0.25);
+                if (same)
+                  row[side] = same;
+                else
+                  known.push(row[side]);
+              }
+            }
             const tuples = new Set(values.map((row) => row.join(" ")));
             if (tuples.size === 1)
               continue;
@@ -7154,6 +7181,16 @@ var probes2 = [
               return values.every((row, i) => row.every((value, side) => i === 0 && side === start || i === values.length - 1 && side === end || value === normal[side]));
             };
             const column = boxes.every((box, i) => !i || box.top >= boxes[i - 1].bottom - 1);
+            const unpainted = items.every((item) => {
+              const style = getComputedStyle(item);
+              return style.backgroundImage === "none" && style.boxShadow === "none" && /^(transparent|rgba\(0, 0, 0, 0\))$/.test(style.backgroundColor) && parseFloat(style.borderLeftWidth) === 0 && parseFloat(style.borderRightWidth) === 0;
+            });
+            const gapOnly = (odd, side) => {
+              const usual = values[odd === 0 ? 1 : 0];
+              return parseFloat(values[odd][side]) === 0 && values.every((row, i) => row.every((value, at) => i === odd && at === side || value === usual[at]));
+            };
+            if (column && unpainted && !parent.closest('nav,[role="navigation"]') && (gapOnly(0, 0) || gapOnly(values.length - 1, 2)))
+              continue;
             const row = boxes.every((box, i) => !i || box.left >= boxes[i - 1].right - 1);
             if (column && parent.closest('nav,[role="navigation"]')) {
               const sections = items.map((item) => item.children.length === 1 && item.firstElementChild?.matches('ul[aria-label],ol[aria-label],[role="list"][aria-label]') && !Array.from(item.childNodes).some((n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim()));
@@ -8069,7 +8106,8 @@ var probes2 = [
           if (fieldRect.top < labelRect.bottom - 1 || nextRect.top < fieldRect.bottom - 1)
             continue;
           compared++;
-          const own = fieldRect.top - labelRect.bottom;
+          const described = (current.field.getAttribute("aria-describedby") ?? "").split(/\s+/).map((id) => id && document.getElementById(id)?.getBoundingClientRect()).filter((rect) => !!rect && rect.top >= labelRect.bottom - 1 && rect.bottom <= fieldRect.top + 1).reduce((total, rect) => total + rect.height, 0);
+          const own = fieldRect.top - labelRect.bottom - described;
           const away = nextRect.top - fieldRect.bottom;
           if (!(own < away)) {
             findings.push({
@@ -8362,7 +8400,16 @@ var probes2 = [
             if (independent.length < 2)
               continue;
             rows++;
-            const heights = independent.map((control) => control.getBoundingClientRect().height);
+            const heights = independent.map((control) => {
+              const height = control.getBoundingClientRect().height;
+              const frame = control.parentElement;
+              if (frame === parent)
+                return height;
+              const edges = getComputedStyle(frame);
+              const top = parseFloat(edges.borderTopWidth), bottom = parseFloat(edges.borderBottomWidth);
+              const outer = frame.getBoundingClientRect().height;
+              return top > 0 && bottom > 0 && parseFloat(edges.borderLeftWidth) > 0 && Math.abs(outer - height - top - bottom) <= 1 ? outer : height;
+            });
             const spread = Math.max(...heights) - Math.min(...heights);
             if (spread > 1) {
               findings.push({
@@ -10815,7 +10862,15 @@ var probes4 = [
           if (key)
             colors.set(key, (colors.get(key) ?? 0) + 1);
         }
-        return { seen, colors: [...colors.keys()] };
+        const channels = (key) => key.match(/\d+/g).map(Number);
+        const neutral = (key) => Math.max(...channels(key)) - Math.min(...channels(key)) <= 20;
+        const distinct = [];
+        for (const key of colors.keys()) {
+          const same = distinct.some((other) => neutral(key) && neutral(other) && channels(key).every((value, index) => Math.abs(value - channels(other)[index]) <= 16));
+          if (!same)
+            distinct.push(key);
+        }
+        return { seen, colors: distinct };
       });
       if (out.seen === 0)
         return {
@@ -10928,9 +10983,8 @@ var probes4 = [
               }
               const box = bounds;
               const layoutWidth = element instanceof HTMLElement ? element.offsetWidth : box.width;
-              const link = element.closest("a[href]");
-              const linkText = !link || (() => {
-                const walker = document.createTreeWalker(link, NodeFilter.SHOW_TEXT);
+              const showsText = (host) => !host || (() => {
+                const walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT);
                 for (let node = walker.nextNode();node; node = walker.nextNode()) {
                   if (!node.textContent?.trim() || !node.parentElement?.checkVisibility({ visibilityProperty: true, opacityProperty: true }))
                     continue;
@@ -10942,6 +10996,8 @@ var probes4 = [
                 }
                 return false;
               })();
+              const linkText = showsText(element.closest("a[href]"));
+              const hostText = () => !element.closest("input, select, textarea") && showsText(element.closest('button, [role="button"], [tabindex]:not([role="tabpanel"])'));
               const chart = element.parentElement;
               if (chart?.matches('[role="img"]') && (chart.getAttribute("aria-label")?.trim() || chart.getAttribute("aria-labelledby")?.trim()) && chart.childElementCount === 1 && !chart.textContent?.trim() && getComputedStyle(chart).backgroundColor === "rgba(0, 0, 0, 0)" && element.matches(":empty:not(button, input, select, textarea, a, [tabindex], [role], [onclick], [contenteditable])")) {
                 indicators++;
@@ -10954,7 +11010,7 @@ var probes4 = [
                   continue;
                 }
               }
-              if (element.matches('span[aria-hidden="true"]:empty') && linkText && !element.matches('[role="button"], [tabindex]') && (element.parentElement?.matches('[role="img"][aria-label], [role="status"][aria-label], [role="status"][aria-labelledby]') || !element.closest('button, input, select, textarea, [role="button"], [tabindex]:not([role="tabpanel"])')) && box.width > 0 && Math.abs(box.width - box.height) < 0.01 && layoutWidth <= parseFloat(style.fontSize) && [style.borderTopLeftRadius, style.borderTopRightRadius, style.borderBottomLeftRadius, style.borderBottomRightRadius].every((radius) => radius.endsWith("%") ? parseFloat(radius) >= 50 : parseFloat(radius) >= layoutWidth / 2)) {
+              if (element.matches('span[aria-hidden="true"]:empty') && linkText && !element.matches('[role="button"], [tabindex]') && (element.parentElement?.matches('[role="img"][aria-label], [role="status"][aria-label], [role="status"][aria-labelledby]') || hostText()) && box.width > 0 && Math.abs(box.width - box.height) < 0.01 && layoutWidth <= parseFloat(style.fontSize) && [style.borderTopLeftRadius, style.borderTopRightRadius, style.borderBottomLeftRadius, style.borderBottomRightRadius].every((radius) => radius.endsWith("%") ? parseFloat(radius) >= 50 : parseFloat(radius) >= layoutWidth / 2)) {
                 indicators++;
                 continue;
               }
@@ -11467,12 +11523,15 @@ var probes5 = [
               "slider"
             ];
             const style = getComputedStyle(target);
+            const described = (target.getAttribute("aria-describedby") ?? "").split(/\s+/);
+            if (!role && style.cursor !== "pointer" && described.some((id) => document.getElementById(id)?.getAttribute("role") === "tooltip"))
+              return null;
             if (role && !widgetRoles.includes(role) || /auto|scroll|overlay/.test(`${style.overflowX} ${style.overflowY}`) || target.matches('main, section, article, dialog, pre, table, form, summary, [contenteditable]:not([contenteditable="false"])'))
               return null;
           }
           const snapshot = () => [target, ...Array.from(target.querySelectorAll("*")).slice(0, 20)].map((node) => {
             const s = getComputedStyle(node);
-            return `${s.backgroundColor}|${s.color}|${s.boxShadow}|${s.textDecorationLine}`;
+            return `${s.backgroundColor}|${s.color}|${s.boxShadow}|${s.textDecorationLine}|${s.borderColor}`;
           }).join(";");
           return {
             slider: target.getAttribute("role") === "slider",
@@ -11499,7 +11558,7 @@ var probes5 = [
         await settle2(page);
         const hovered = await control.evaluate((element) => [element, ...Array.from(element.querySelectorAll("*")).slice(0, 20)].map((node) => {
           const s = getComputedStyle(node);
-          return `${s.backgroundColor}|${s.color}|${s.boxShadow}|${s.textDecorationLine}`;
+          return `${s.backgroundColor}|${s.color}|${s.boxShadow}|${s.textDecorationLine}|${s.borderColor}`;
         }).join(";"));
         if (hovered === rest.snapshot) {
           findings.push({
@@ -12022,7 +12081,10 @@ var probes5 = [
           const style = getComputedStyle(element);
           const record = style;
           const bordered = sides.filter((side) => parseFloat(record[`border${side}Width`]) > 0 && !["none", "hidden"].includes(record[`border${side}Style`]) && alpha(record[`border${side}Color`]) > 0).length;
-          return bordered >= 3 || style.boxShadow !== "none";
+          if (bordered >= 3 || style.boxShadow !== "none")
+            return true;
+          const parent = element.parentElement;
+          return !!parent && alpha(style.backgroundColor) > 0 && style.backgroundColor !== getComputedStyle(parent).backgroundColor && sides.every((side) => parseFloat(record[`padding${side}`]) >= 8);
         };
         const label = (element) => {
           if (element instanceof HTMLInputElement)
@@ -12091,9 +12153,13 @@ var probes5 = [
           return element.nextElementSibling === target || element.parentElement?.nextElementSibling === target || !!element.closest("h1,h2,h3,h4,h5,h6,[role=heading]");
         };
         const groups = new Map;
+        const icons = new Map;
         const visible = [];
         for (const element of root.querySelectorAll(actions)) {
-          if (!element.checkVisibility({ visibilityProperty: true }) || element.closest(skipped) || label(element) === "")
+          if (!element.checkVisibility({ visibilityProperty: true }) || element.closest(skipped))
+            continue;
+          const iconOnly = label(element) === "";
+          if (iconOnly && !element.querySelector("svg,img"))
             continue;
           const position = getComputedStyle(element).position;
           if (position === "fixed" || position === "absolute")
@@ -12114,6 +12180,11 @@ var probes5 = [
           }
           if (floating)
             continue;
+          if (iconOnly) {
+            const region = layoutRegionOf(element, container);
+            icons.set(region, [...icons.get(region) ?? [], rect]);
+            continue;
+          }
           if (rect.bottom > 0 && rect.top < innerHeight && rect.right > 0 && rect.left < innerWidth)
             visible.push({ element, rect });
           const region = layoutRegionOf(element, container);
@@ -12203,6 +12274,16 @@ var probes5 = [
             continue;
           const lefts = rows.map((row) => row.left);
           const rights = rows.map((row) => row.right);
+          const ends = rows.map((row) => {
+            const beside = (icons.get(container) ?? []).filter((icon) => Math.min(row.bottom, icon.bottom) - Math.max(row.top, icon.top) > 0.5 * Math.min(icon.height, row.bottom - row.top));
+            return {
+              left: Math.min(row.left, ...beside.map((icon) => icon.left)),
+              right: Math.max(row.right, ...beside.map((icon) => icon.right))
+            };
+          });
+          const spread = (edges) => Math.max(...edges) - Math.min(...edges);
+          if (spread(ends.map((end) => end.left)) <= 2 || spread(ends.map((end) => end.right)) <= 2)
+            continue;
           const leftSpread = Math.max(...lefts) - Math.min(...lefts);
           const rightSpread = Math.max(...rights) - Math.min(...rights);
           if (leftSpread > 2 && rightSpread > 2) {
@@ -12284,6 +12365,8 @@ var probes6 = [
         const buttons = [
           ...root.querySelectorAll("button,input[type=submit],input[type=button],input[type=reset],[role=button]")
         ].filter((button) => {
+          if (button.hasAttribute("aria-pressed") && button.parentElement?.querySelectorAll(":scope > [aria-pressed]").length !== 1)
+            return false;
           const rect = button.getBoundingClientRect();
           return rect.width > 0 && rect.height > 0;
         });
@@ -14477,7 +14560,7 @@ var probes8 = [
                 message: `scrollWidth ${element.scrollWidth} > clientWidth ${element.clientWidth} + 1 after text-spacing overrides`,
                 element: `${element.tagName.toLowerCase()}${element.className ? `.${String(element.className).split(" ").join(".")}` : ""}`
               });
-            } else if (vertical > 1 && !scrolls(computed.overflowY) && clipping && (literal || grewY)) {
+            } else if (vertical > 1 && !scrolls(computed.overflowY) && computed.overflowY !== "visible" && (literal || grewY)) {
               findings.push({
                 message: `scrollHeight ${element.scrollHeight} > clientHeight ${element.clientHeight} + 1 after text-spacing overrides`,
                 element: `${element.tagName.toLowerCase()}${element.className ? `.${String(element.className).split(" ").join(".")}` : ""}`
@@ -14527,6 +14610,10 @@ var probes8 = [
           const rect = main?.getBoundingClientRect();
           const text = root.innerText ?? "";
           const rendered = [];
+          const tabs = [];
+          const seen = (element) => element.getBoundingClientRect().width > 1 && element.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+          const reachable = [...document.querySelectorAll("a[href]")].filter(seen).map((link) => link.href);
+          const menu = [...document.querySelectorAll("button,[role=button]")].some((button) => seen(button) && /\b(menu|navigation)\b/i.test(button.getAttribute("aria-label") ?? button.textContent ?? ""));
           const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
           const range = document.createRange();
           for (let node = walker.nextNode();node; node = walker.nextNode()) {
@@ -14550,7 +14637,12 @@ var probes8 = [
             if (hidden)
               continue;
             range.selectNodeContents(node);
-            if ([...range.getClientRects()].some((rect) => rect.width > 0 && rect.height > 0))
+            if (![...range.getClientRects()].some((rect) => rect.width > 0 && rect.height > 0))
+              continue;
+            const link = parent.closest("a[href]");
+            if (link?.closest('nav,[role="navigation"]'))
+              tabs.push({ href: link.href, value });
+            else
               rendered.push(value);
           }
           const content = rendered.join(" ").replace(/\s+/g, " ");
@@ -14579,7 +14671,10 @@ var probes8 = [
             fixedStage,
             text,
             content,
-            length: content.length
+            tabs,
+            reachable,
+            menu,
+            length: [content, ...tabs.map((tab) => tab.value)].filter(Boolean).join(" ").length
           };
         });
       };
@@ -14663,7 +14758,12 @@ var probes8 = [
           for (const word of words(landscape.content))
             remaining.set(word, (remaining.get(word) ?? 0) + 1);
           let missing = 0;
-          for (const word of words(portrait.content)) {
+          if (!landscape.menu) {
+            for (const tab of portrait.tabs)
+              if (!landscape.reachable.includes(tab.href))
+                missing += tab.value.length + 1;
+          }
+          for (const word of words(portrait.content).filter(Boolean)) {
             const count = remaining.get(word) ?? 0;
             if (count)
               remaining.set(word, count - 1);
@@ -15295,7 +15395,7 @@ function checkCollectionWidth(root) {
 }
 async function inspectEmptyCollections(scope) {
   const namedActions = (name) => scope.getByRole("button", { name, disabled: false }).or(scope.getByRole("link", { name, disabled: false })).elementHandles();
-  const create = await namedActions(/\b(create|import|add|invite|start|new|save|upload|open|browse|choose|connect|load)\b/i);
+  const create = await namedActions(/\b(create|import|add|invite|start|new|save|upload|open|browse|choose|connect|load|go to)\b/i);
   const recovery = await namedActions(/\b(clear|reset|remove|show all|try again|change|edit|search|back)\b/i);
   const filterRecovery = await namedActions(/\b(?:(?:clear|reset|remove|edit|change) (?:all )?(?:filters?|search|criteria)|show all)\b/i);
   try {
@@ -16212,11 +16312,15 @@ var probeList = [
             if (!clipsX && !clipsY)
               continue;
             const outer = ancestor.getBoundingClientRect();
+            const margin = ancestorStyle.getPropertyValue("overflow-clip-margin").trim();
+            const room = /^[\d.]+px$/.test(margin) ? parseFloat(margin) : 0;
+            const roomX = ancestorStyle.overflowX === "clip" ? room : 0;
+            const roomY = ancestorStyle.overflowY === "clip" ? room : 0;
             const clip = {
-              left: outer.left + parseFloat(ancestorStyle.borderLeftWidth),
-              right: outer.right - parseFloat(ancestorStyle.borderRightWidth),
-              top: outer.top + parseFloat(ancestorStyle.borderTopWidth),
-              bottom: outer.bottom - parseFloat(ancestorStyle.borderBottomWidth)
+              left: outer.left + parseFloat(ancestorStyle.borderLeftWidth) - roomX,
+              right: outer.right - parseFloat(ancestorStyle.borderRightWidth) + roomX,
+              top: outer.top + parseFloat(ancestorStyle.borderTopWidth) - roomY,
+              bottom: outer.bottom - parseFloat(ancestorStyle.borderBottomWidth) + roomY
             };
             const inside = {
               left: box.left >= clip.left - 0.5,
@@ -17760,6 +17864,32 @@ var probes12 = [
           const hint = field.getAttribute("aria-label") || field.placeholder || field.name || field.id;
           return `${element.tagName.toLowerCase()}${field.type ? `[type=${field.type}]` : ""}${hint ? ` "${hint}"` : ""}`;
         };
+        const namedByRow = (element) => {
+          if (element.type !== "checkbox" && element.type !== "radio")
+            return false;
+          const name = element.getAttribute("aria-label") ?? Array.from(element.labels ?? [], (label) => label.textContent ?? "").join("");
+          const cell = element.closest("td, th, [role=cell], [role=gridcell], [role=rowheader], [role=columnheader]");
+          const row = cell?.closest("tr, [role=row]");
+          if (!name.trim() || !cell || !row)
+            return false;
+          return Array.from(row.querySelectorAll("td, th, [role=cell], [role=gridcell], [role=rowheader], [role=columnheader]")).some((other) => other !== cell && visible(other) && other.innerText.trim().length > 0 && !other.querySelector("input, select, textarea"));
+        };
+        const namedBesideControl = (element) => {
+          const name = element.getAttribute("aria-label")?.trim();
+          if (!name || element instanceof HTMLSelectElement)
+            return false;
+          const search = element.matches("[type=search], [role=searchbox]");
+          if (!search && !(element instanceof HTMLTextAreaElement))
+            return false;
+          const fields = "input:not([type=hidden], [type=file]), textarea, select";
+          let group = element;
+          while (group.parentElement && root.contains(group.parentElement) && Array.from(group.parentElement.querySelectorAll(fields)).filter(visible).length <= 1 && !group.matches("form"))
+            group = group.parentElement;
+          if (search && Array.from(element.parentElement?.querySelectorAll("svg") ?? []).some(visible))
+            return true;
+          const action = search ? /\bsearch\b/i : /\b(send|reply|post)\b/i;
+          return Array.from(group.querySelectorAll("button")).some((button) => visible(button) && action.test(button.innerText));
+        };
         const namedByButton = (field) => {
           if (!field.matches("input:is([type=text], [type=search], [type=email], [type=url], [type=tel], [type=number], :not([type]))") || !field.form)
             return false;
@@ -17793,7 +17923,7 @@ var probes12 = [
           checked += 1;
           const labels = Array.from(element.labels ?? []);
           const good = labels.some((label) => (label.textContent ?? "").trim().length > 0 && visible(label));
-          if (!good && !namedByButton(element)) {
+          if (!good && !namedByRow(element) && !namedByButton(element) && !namedBesideControl(element)) {
             findings.push({
               message: `${labels.length} associated label(s), none with visible non-empty text; placeholder or aria-label alone does not count`,
               element: describe(element)
@@ -19360,6 +19490,8 @@ var probes14 = [
         for (const element of root.querySelectorAll("*")) {
           if (getComputedStyle(element).position !== "fixed")
             continue;
+          if (element.matches("[role=tooltip]") && !element.checkVisibility())
+            continue;
           const rect = element.getBoundingClientRect();
           fixed.push({ element, top: rect.top, left: rect.left });
           const bad = [];
@@ -19401,7 +19533,7 @@ var probes14 = [
           const original = await page.evaluate(() => scrollY);
           try {
             await page.evaluate(() => scrollTo({ top: 600, behavior: "instant" }));
-            const after = await scope.evaluate((root) => [...root.querySelectorAll("*")].filter((element) => getComputedStyle(element).position === "fixed").map((element) => {
+            const after = await scope.evaluate((root) => [...root.querySelectorAll("*")].filter((element) => getComputedStyle(element).position === "fixed" && !(element.matches("[role=tooltip]") && !element.checkVisibility())).map((element) => {
               const rect = element.getBoundingClientRect();
               return { top: rect.top, left: rect.left };
             }));
@@ -19646,6 +19778,16 @@ var probes14 = [
         const findings = [];
         let seen = 0;
         const frame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
+        const scrollsWhenFull = (pane) => {
+          const filler = document.createElement("div");
+          filler.style.cssText = `all:initial;display:block;flex:none;grid-column:1/-1;width:1px;height:${pane.clientHeight + 200}px`;
+          pane.append(filler);
+          try {
+            return pane.scrollHeight > pane.clientHeight + 1;
+          } finally {
+            filler.remove();
+          }
+        };
         for (const sticky of root.querySelectorAll("*")) {
           const style = getComputedStyle(sticky);
           if (style.position !== "sticky")
@@ -19658,7 +19800,7 @@ var probes14 = [
           let scroller = null;
           for (let ancestor = sticky.parentElement;ancestor && ancestor !== document.body && ancestor !== document.documentElement; ancestor = ancestor.parentElement) {
             const ancestorStyle = getComputedStyle(ancestor);
-            const scrolls = /auto|scroll|overlay/.test(ancestorStyle.overflowY) && ancestor.scrollHeight > ancestor.clientHeight + 1;
+            const scrolls = /auto|scroll|overlay/.test(ancestorStyle.overflowY) && (ancestor.scrollHeight > ancestor.clientHeight + 1 || scrollsWhenFull(ancestor));
             if (scrolls) {
               scroller = ancestor;
               break;
@@ -19677,7 +19819,7 @@ var probes14 = [
           const topOffset = parseFloat(style.top);
           if (Number.isNaN(topOffset))
             continue;
-          const scrollerTop = scroller ? scroller.getBoundingClientRect().top + scroller.clientTop : 0;
+          const scrollerTop = scroller ? scroller.getBoundingClientRect().top + scroller.clientTop + parseFloat(getComputedStyle(scroller).paddingTop) : 0;
           const startScroll = scroller ? scroller.scrollTop : scrollY;
           const maximum = scroller ? scroller.scrollHeight - scroller.clientHeight : document.documentElement.scrollHeight - innerHeight;
           const delta = Math.min(400, maximum - startScroll);
@@ -23642,7 +23784,7 @@ var probeList3 = [
       let __stack = [];
       try {
         const geometry = __using(__stack, await scope.evaluateHandle(choiceGeometry), 1);
-        const outcome = await scope.evaluate((root, foldedPrefix) => {
+        const outcome = await scope.evaluate(async (root, foldedPrefix) => {
           const selector = "button,[role=button],input[type=button],input[type=submit],input[type=reset]";
           const findings = [];
           const documentElement = document.documentElement;
@@ -23828,8 +23970,13 @@ var probeList3 = [
             }
           }
           const wrapped = new Set(buttons.filter((button) => checkNavigationLabel(button, "at the original text size")));
+          const settle = async () => {
+            for (let frame = 0;frame < 3; frame++)
+              await new Promise((resolve) => requestAnimationFrame(() => resolve()));
+          };
           documentElement.style.fontSize = "200%";
           try {
+            await settle();
             for (const button of buttons) {
               if (!wrapped.has(button))
                 checkNavigationLabel(button, "at 200% text size");
@@ -23864,6 +24011,7 @@ var probeList3 = [
             }
           } finally {
             documentElement.style.fontSize = previous;
+            await settle();
           }
           const seen = new Set;
           return {
@@ -24092,11 +24240,11 @@ var probeList3 = [
                 const content = element.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
                 const expected = clamp * lineHeight;
                 if (Math.abs(content - expected) > 1) {
-                  if (!element.childElementCount && Math.abs(content - lineHeight) <= 1) {
+                  if (Math.abs(content - lineHeight) <= 1) {
                     const range = document.createRange();
                     range.selectNodeContents(element);
-                    const lines = [...range.getClientRects()].filter((rect) => rect.width && rect.height);
-                    if (lines.length === 1)
+                    const rects = [...range.getClientRects()].filter((rect) => rect.width && rect.height);
+                    if (rects.length && rects.every((rect) => Math.abs((rect.top + rect.bottom - rects[0].top - rects[0].bottom) / 2) < lineHeight / 2))
                       continue;
                   }
                   findings.push({
@@ -25374,6 +25522,8 @@ var probes19 = [
         let count = 0;
         for (const button of buttons) {
           if (!button.checkVisibility({ visibilityProperty: true }))
+            continue;
+          if (/^(radio|tab|option|checkbox|switch|menuitemradio|menuitemcheckbox)$/.test(button.getAttribute("role") ?? ""))
             continue;
           const name = (button.getAttribute("aria-label") || button.value || button.textContent || "").trim();
           const isSubmit = button.matches("input[type=submit]") || button.getAttribute("type")?.toLowerCase() === "submit" || submitName.test(name);
@@ -30063,6 +30213,7 @@ var probes24 = [
               continue;
             const walker = document.createTreeWalker(heading, NodeFilter.SHOW_TEXT);
             const words = [];
+            const codes = [];
             const range = document.createRange();
             for (let node = walker.nextNode();node; node = walker.nextNode()) {
               const text = node;
@@ -30071,8 +30222,10 @@ var probes24 = [
                 range.setStart(text, match.index);
                 range.setEnd(text, match.index + match[0].length);
                 const rect = range.getClientRects()[0];
-                if (rect)
+                if (rect) {
                   words.push(Math.round(rect.top));
+                  codes.push(text.parentElement?.closest("code,kbd,samp") ?? null);
+                }
               }
             }
             if (words.length < 2)
@@ -30087,7 +30240,9 @@ var probes24 = [
               continue;
             const lastTop = Math.max(...lines.keys());
             const lastCount = lines.get(lastTop) ?? 0;
-            if (lastCount < 2) {
+            const code = codes[words.findIndex((top) => Math.abs(top - lastTop) <= 3)];
+            const wholeCode = !!code && codes.every((other, index) => other !== code || Math.abs(words[index] - lastTop) <= 3);
+            if (lastCount < 2 && !wholeCode) {
               items.push({
                 message: `last line of a ${lines.size}-line heading holds ${lastCount} word < 2`,
                 element: heading.tagName.toLowerCase()

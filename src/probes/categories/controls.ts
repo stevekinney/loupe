@@ -146,6 +146,10 @@ export const probes: Probe[] = [
               "slider",
             ];
             const style = getComputedStyle(target);
+            // Focusable words that only open a tooltip do nothing when clicked.
+            const described = (target.getAttribute("aria-describedby") ?? "").split(/\s+/);
+            if (!role && style.cursor !== "pointer" && described.some((id) => document.getElementById(id)?.getAttribute("role") === "tooltip"))
+              return null;
             if (
               (role && !widgetRoles.includes(role)) ||
               /auto|scroll|overlay/.test(
@@ -162,7 +166,7 @@ export const probes: Probe[] = [
             [target, ...Array.from(target.querySelectorAll("*")).slice(0, 20)]
               .map((node) => {
                 const s = getComputedStyle(node);
-                return `${s.backgroundColor}|${s.color}|${s.boxShadow}|${s.textDecorationLine}`;
+                return `${s.backgroundColor}|${s.color}|${s.boxShadow}|${s.textDecorationLine}|${s.borderColor}`;
               })
               .join(";");
           return {
@@ -194,7 +198,7 @@ export const probes: Probe[] = [
           [element, ...Array.from(element.querySelectorAll("*")).slice(0, 20)]
             .map((node) => {
               const s = getComputedStyle(node);
-              return `${s.backgroundColor}|${s.color}|${s.boxShadow}|${s.textDecorationLine}`;
+              return `${s.backgroundColor}|${s.color}|${s.boxShadow}|${s.textDecorationLine}|${s.borderColor}`;
             })
             .join(";"),
         );
@@ -896,7 +900,12 @@ export const probes: Probe[] = [
               !["none", "hidden"].includes(record[`border${side}Style`]!) &&
               alpha(record[`border${side}Color`]!) > 0,
           ).length;
-          return bordered >= 3 || style.boxShadow !== "none";
+          if (bordered >= 3 || style.boxShadow !== "none") return true;
+          // A filled panel that insets its content on every side draws the same edge a border would.
+          const parent = element.parentElement;
+          return !!parent && alpha(style.backgroundColor) > 0 &&
+            style.backgroundColor !== getComputedStyle(parent).backgroundColor &&
+            sides.every((side) => parseFloat(record[`padding${side}`]!) >= 8);
         };
         // The words the person can read on the control: text under a hidden element, an SVG, or a box a pixel
         // wide or tall (a visually hidden label) is not rendered, so it does not make an icon-only control a labelled one.
@@ -966,14 +975,17 @@ export const probes: Probe[] = [
         };
         type Action = { element: Element; rect: DOMRect };
         const groups = new Map<Element, Action[]>();
+        // An icon-only control isn't measured by itself, but it can be the visible end of a row of actions.
+        const icons = new Map<Element, DOMRect[]>();
         const visible: Action[] = [];
         for (const element of root.querySelectorAll(actions)) {
           if (
             !element.checkVisibility({ visibilityProperty: true }) ||
-            element.closest(skipped) ||
-            label(element) === ""
+            element.closest(skipped)
           )
             continue;
+          const iconOnly = label(element) === "";
+          if (iconOnly && !element.querySelector("svg,img")) continue;
           // An icon-only control, a fixed or absolute box and a disabled-looking placeholder are not part of the row of actions.
           const position = getComputedStyle(element).position;
           if (position === "fixed" || position === "absolute") continue;
@@ -989,6 +1001,11 @@ export const probes: Probe[] = [
             if (wrapper === "fixed" || wrapper === "absolute") floating = true;
           }
           if (floating) continue;
+          if (iconOnly) {
+            const region = layoutRegionOf(element, container);
+            icons.set(region, [...(icons.get(region) ?? []), rect]);
+            continue;
+          }
           if (rect.bottom > 0 && rect.top < innerHeight && rect.right > 0 && rect.left < innerWidth)
             visible.push({ element, rect });
           const region = layoutRegionOf(element, container);
@@ -1076,6 +1093,16 @@ export const probes: Probe[] = [
           if (rows.length < 2) continue;
           const lefts = rows.map((row) => row.left);
           const rights = rows.map((row) => row.right);
+          const ends = rows.map((row) => {
+            const beside = (icons.get(container) ?? []).filter((icon) =>
+              Math.min(row.bottom, icon.bottom) - Math.max(row.top, icon.top) > 0.5 * Math.min(icon.height, row.bottom - row.top));
+            return {
+              left: Math.min(row.left, ...beside.map((icon) => icon.left)),
+              right: Math.max(row.right, ...beside.map((icon) => icon.right)),
+            };
+          });
+          const spread = (edges: number[]) => Math.max(...edges) - Math.min(...edges);
+          if (spread(ends.map((end) => end.left)) <= 2 || spread(ends.map((end) => end.right)) <= 2) continue;
           const leftSpread = Math.max(...lefts) - Math.min(...lefts);
           const rightSpread = Math.max(...rights) - Math.min(...rights);
           if (leftSpread > 2 && rightSpread > 2) {

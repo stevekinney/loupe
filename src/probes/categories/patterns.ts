@@ -386,6 +386,8 @@ export const probes: Probe[] = [
         let count = 0;
         for (const button of buttons) {
           if (!button.checkVisibility({ visibilityProperty: true })) continue;
+          // A choice in a group ("Send a webhook" beside "Notify me") submits nothing, whatever its verb.
+          if (/^(radio|tab|option|checkbox|switch|menuitemradio|menuitemcheckbox)$/.test(button.getAttribute("role") ?? "")) continue;
           const name = (
             button.getAttribute("aria-label") ||
             (button as HTMLInputElement).value ||

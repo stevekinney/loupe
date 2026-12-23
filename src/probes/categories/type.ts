@@ -823,6 +823,7 @@ export const probes: Probe[] = [
                 NodeFilter.SHOW_TEXT,
               );
               const words: number[] = [];
+              const codes: (Element | null)[] = [];
               const range = document.createRange();
               for (
                 let node = walker.nextNode();
@@ -839,7 +840,10 @@ export const probes: Probe[] = [
                   range.setStart(text, match.index);
                   range.setEnd(text, match.index + match[0].length);
                   const rect = range.getClientRects()[0];
-                  if (rect) words.push(Math.round(rect.top));
+                  if (rect) {
+                    words.push(Math.round(rect.top));
+                    codes.push(text.parentElement?.closest("code,kbd,samp") ?? null);
+                  }
                 }
               }
               if (words.length < 2) continue;
@@ -855,7 +859,10 @@ export const probes: Probe[] = [
               if (lines.size < 2) continue;
               const lastTop = Math.max(...lines.keys());
               const lastCount = lines.get(lastTop) ?? 0;
-              if (lastCount < 2) {
+              // An identifier set as code is a unit of its own, so it can hold the last line alone.
+              const code = codes[words.findIndex((top) => Math.abs(top - lastTop) <= 3)];
+              const wholeCode = !!code && codes.every((other, index) => other !== code || Math.abs(words[index]! - lastTop) <= 3);
+              if (lastCount < 2 && !wholeCode) {
                 items.push({
                   message: `last line of a ${lines.size}-line heading holds ${lastCount} word < 2`,
                   element: heading.tagName.toLowerCase(),

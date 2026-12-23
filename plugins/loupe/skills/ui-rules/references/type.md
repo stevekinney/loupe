@@ -44,7 +44,7 @@ Text that is harder to read than it needs to be. Each rule names the defect, the
 
 - **Why it fails**: A single word stranded on the last line of a headline looks like a mistake.
 - **Fix**: text-wrap: balance evens out the lines.
-- **Check** (Rendered measurement): At widths of 320, 375, 768, 1024 and 1280px, split each heading into words, group the words by Range rect top, and count the words on the last line.
+- **Check** (Rendered measurement): At widths of 320, 375, 768, 1024 and 1280px, split each heading into words, group the words by Range rect top, and count the words on the last line. An identifier set as code may hold the last line alone.
 - **Passes when**: For any heading wrapping to 2 or more lines, the last line holds at least 2 words.
 - **Also**: stylelint: declaration-property-value-allowed-list (require text-wrap: balance on headings)
 

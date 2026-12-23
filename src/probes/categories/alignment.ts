@@ -337,6 +337,15 @@ export const probes: Probe[] = [
               }
               return sides;
             });
+            // A padding in ch or em units computes a hair differently per item. Treat those as one value.
+            for (let side = 0; side < 4; side++) {
+              const known: string[] = [];
+              for (const row of values) {
+                const same = known.find((value) => Math.abs(parseFloat(value) - parseFloat(row[side]!)) < 0.25);
+                if (same) row[side] = same;
+                else known.push(row[side]!);
+              }
+            }
             const tuples = new Set(values.map((row) => row.join(" ")));
             if (tuples.size === 1) continue;
             // Only the two outer edges may share a larger inset. Compare every remaining edge.
@@ -352,6 +361,21 @@ export const probes: Probe[] = [
               ));
             };
             const column = boxes.every((box, i) => !i || box.top >= boxes[i - 1]!.bottom - 1);
+            // Padding used only as the gap between rows is left off the first row's top or the last
+            // row's bottom. That is even spacing unless a fill or frame makes each row's inset visible.
+            const unpainted = items.every((item) => {
+              const style = getComputedStyle(item);
+              return style.backgroundImage === "none" && style.boxShadow === "none" &&
+                /^(transparent|rgba\(0, 0, 0, 0\))$/.test(style.backgroundColor) &&
+                parseFloat(style.borderLeftWidth) === 0 && parseFloat(style.borderRightWidth) === 0;
+            });
+            const gapOnly = (odd: number, side: number) => {
+              const usual = values[odd === 0 ? 1 : 0]!;
+              return parseFloat(values[odd]![side]!) === 0 && values.every((row, i) =>
+                row.every((value, at) => (i === odd && at === side) || value === usual[at]));
+            };
+            // A navigation list mixes links and groups, whose uneven tops are a defect; it has its own rule below.
+            if (column && unpainted && !parent.closest('nav,[role="navigation"]') && (gapOnly(0, 0) || gapOnly(values.length - 1, 2))) continue;
             const row = boxes.every((box, i) => !i || box.left >= boxes[i - 1]!.right - 1);
             // A named sublist can have a section gap before it. Require a
             // repeated pattern, identical link padding and aligned side insets.
@@ -1392,7 +1416,12 @@ export const probes: Probe[] = [
           )
             continue;
           compared++;
-          const own = fieldRect.top - labelRect.bottom;
+          // The field's own description between the two is content, not a gap.
+          const described = (current.field.getAttribute("aria-describedby") ?? "").split(/\s+/)
+            .map((id) => id && document.getElementById(id)?.getBoundingClientRect())
+            .filter((rect) => !!rect && rect.top >= labelRect.bottom - 1 && rect.bottom <= fieldRect.top + 1)
+            .reduce((total, rect) => total + (rect as DOMRect).height, 0);
+          const own = fieldRect.top - labelRect.bottom - described;
           const away = nextRect.top - fieldRect.bottom;
           if (!(own < away)) {
             findings.push({
@@ -1785,9 +1814,17 @@ export const probes: Probe[] = [
             });
             if (independent.length < 2) continue;
             rows++;
-            const heights = independent.map(
-              (control) => control.getBoundingClientRect().height,
-            );
+            // A control that fills a frame of its own is as tall as that frame, which is the edge people see.
+            const heights = independent.map((control) => {
+              const height = control.getBoundingClientRect().height;
+              const frame = control.parentElement!;
+              if (frame === parent) return height;
+              const edges = getComputedStyle(frame);
+              const top = parseFloat(edges.borderTopWidth), bottom = parseFloat(edges.borderBottomWidth);
+              const outer = frame.getBoundingClientRect().height;
+              return top > 0 && bottom > 0 && parseFloat(edges.borderLeftWidth) > 0 &&
+                Math.abs(outer - height - top - bottom) <= 1 ? outer : height;
+            });
             const spread = Math.max(...heights) - Math.min(...heights);
             if (spread > 1) {
               findings.push({
