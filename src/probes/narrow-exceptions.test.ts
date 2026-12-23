@@ -1,26 +1,24 @@
 // Three layouts that work as designed and once failed, each beside the near misses that must still fail.
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { chromium, type Browser } from "playwright";
+import { chromium, type Browser, type Page } from "playwright";
 import { allProbes } from "./all";
 import { missingPageProblems } from "./not-found";
 
 let browser: Browser;
+let page: Page;
 beforeAll(async () => {
   browser = await chromium.launch();
+  // One page for every case: opening one each is most of the time a case takes.
+  page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
 }, 60_000);
 afterAll(async () => {
   await browser?.close();
 });
 
 async function status(id: string, html: string): Promise<string> {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
-  try {
-    await page.setContent(`<main style="background:#fff;padding:40px">${html}</main>`);
-    const probe = allProbes.find((candidate) => candidate.id === id)!;
-    return (await probe.run({ page, scope: page.locator("body"), mode: "fixture" })).status;
-  } finally {
-    await page.close();
-  }
+  await page.setContent(`<main style="background:#fff;padding:40px">${html}</main>`);
+  const probe = allProbes.find((candidate) => candidate.id === id)!;
+  return (await probe.run({ page, scope: page.locator("body"), mode: "fixture" })).status;
 }
 
 const hidden = "position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)";
@@ -72,6 +70,11 @@ test("UI-264 still fails an icon-only segmented control with a faint part", asyn
     switcher({ thumb: "#ddd" }),
     // The thumb is told apart from the track it lies on, not from the page behind both.
     switcher({ pseudo: true, fill: "#555", thumb: "#555" }),
+  ]) expect(await status("UI-264", html)).toBe("fail");
+});
+
+test("UI-264 still fails when the track or the thumb isn't really painted there", async () => {
+  for (const html of [
     // A track that isn't painted marks nothing.
     switcher({ pseudo: true, hide: "visibility:hidden" }),
     switcher({ pseudo: true, hide: "opacity:0" }),
