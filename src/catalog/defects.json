@@ -229,7 +229,7 @@
     "fix": "Stretch cards to the row and push actions to the bottom with margin-top: auto.",
     "detection": {
       "tier": "dom",
-      "check": "Render a row with one card holding 3 lines of text and another holding 30, then read each card's rect and its action button's rect. Skip cards packed in columns, which have no rows to level. Cards whose shared choices line up may each end at their own content.",
+      "check": "Render a row with one card holding 3 lines of text and another holding 30, then read the card and action button rects. Skip CSS columns.",
       "threshold": "All cards in the row have equal height within 1px, and all action buttons share the same getBoundingClientRect().bottom within 1px.",
       "question": null,
       "alternatives": []
@@ -4390,7 +4390,7 @@
   },
   {
     "id": "UI-302",
-    "category": "alignment",
+    "category": "feedback",
     "title": "An empty message that sits off center in its card",
     "why": "The message is centered from side to side but has far more space below it than above, so the card looks unfinished.",
     "fix": "Give the message the same space above and below, counting the card's own padding.",
@@ -4404,14 +4404,14 @@
   },
   {
     "id": "UI-303",
-    "category": "alignment",
+    "category": "overflow",
     "title": "A short card stretched into dead space",
-    "why": "A card is as tall as its longest neighbour, so its content stops partway and the rest is blank.",
-    "fix": "Pack unrelated cards in columns, let the card end at its content, or move its action to the bottom. Matching cards should stay level (UI-016).",
+    "why": "A taller neighbour sets its height, so the lower part is blank.",
+    "fix": "Pack unrelated cards in columns. Keep matching cards level (UI-016).",
     "detection": {
       "tier": "dom",
-      "check": "Compare cards of similar width that share a top and a bottom. Measure from each card's last visible content to its bottom edge. Skip lists, board columns and scrolling panels.",
-      "threshold": "Under 96px of blank space below the content, or within 72px of the fullest card beside it.",
+      "check": "Measure from the last content to the bottom of level cards. Skip lists and scroll areas.",
+      "threshold": "Under 96px blank, or within 72px of its fullest peer.",
       "question": null,
       "alternatives": []
     }

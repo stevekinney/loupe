@@ -46,8 +46,10 @@ export async function inspectEmptySpace(scope: Locator, kind: "centered" | "stre
       while (behind && !inked(getComputedStyle(behind).backgroundColor)) behind = behind.parentElement;
       return !behind || getComputedStyle(behind).backgroundColor !== style.backgroundColor;
     };
+    const solid = (element: Element) =>
+      element.matches("svg,img,video,canvas,iframe,object,input,select,textarea,button,meter,progress,hr") || painted(element);
     /** Everything drawn inside an element: words, media, controls and painted boxes. */
-    const drawn = (container: Element, skip?: Element): Box[] => {
+    const drawn = (container: Element, skip: Element[] = []): Box[] => {
       const boxes: Box[] = [];
       const add = (rect: DOMRect) => { if (rect.width > 1 && rect.height > 1) boxes.push(rect); };
       const walk = (element: Element) => {
@@ -57,9 +59,9 @@ export async function inspectEmptySpace(scope: Locator, kind: "centered" | "stre
             const range = document.createRange();
             range.selectNodeContents(node);
             for (const rect of range.getClientRects()) add(rect);
-          } else if (node instanceof Element && node !== skip && !node.matches("script,style,template")) {
+          } else if (node instanceof Element && !skip.includes(node) && !node.matches("script,style,template")) {
             if (getComputedStyle(node).display !== "contents" && !visible(node)) continue;
-            if (node.matches("svg,img,video,canvas,iframe,object,input,select,textarea,button,meter,progress,hr") || painted(node))
+            if (solid(node))
               add(node.getBoundingClientRect());
             if (!node.matches("svg,video,canvas,iframe,object,select,textarea")) walk(node);
           }
@@ -89,15 +91,29 @@ export async function inspectEmptySpace(scope: Locator, kind: "centered" | "stre
         if (!centered(union(drawn(block)))) continue;
         while (block.parentElement && block.parentElement !== card) {
           const parent: Element = block.parentElement;
-          const others = drawn(parent, block);
+          const others = drawn(parent, [block]);
           const mine = union(drawn(block))!;
           // A heading that starts at the card's edge belongs to the card, even when it is wide enough to look centered.
           const starts = others.some((box) => box.bottom <= mine.top && box.left - frame.left < 48 && frame.right - box.right > 48);
           if (starts || !centered(union(drawn(parent)))) break;
           block = parent;
         }
-        const area = union(drawn(block))!;
-        const others = drawn(card, block);
+        // An icon, a heading or an action can also sit beside the message, directly in the card.
+        const boxesOf = (element: Element): Box[] =>
+          !visible(element) ? [] : solid(element) ? [element.getBoundingClientRect(), ...drawn(element)] : drawn(element);
+        const members = [block];
+        const siblings = [...block.parentElement!.children].filter((sibling) => sibling === block || boxesOf(sibling).length);
+        const place = siblings.indexOf(block);
+        const after = siblings.slice(place + 1);
+        while (after.length && !centered(union(after.flatMap(boxesOf)))) after.pop();
+        members.push(...after);
+        for (const sibling of siblings.slice(0, place).reverse()) {
+          const box = union(boxesOf(sibling))!;
+          if (!centered(box) || union(members.flatMap(boxesOf))!.top - box.bottom > 24) break;
+          members.unshift(sibling);
+        }
+        const area = union(members.flatMap(boxesOf))!;
+        const others = drawn(card, members);
         if (others.some((box) => box.bottom > area.top + 1)) continue;
         measured++;
         const above = area.top - Math.max(frame.top, ...others.map((box) => box.bottom));

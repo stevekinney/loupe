@@ -53,13 +53,13 @@ These cards say what must be true of the result. They don't teach how to build a
 
 | Card | Rules | Covers |
 | :-- | --: | :-- |
-| [Overflow and clipping](references/overflow.md) | 14 | Content that escapes, gets cut off, or pushes its neighbors around. |
-| [Alignment and spacing](references/alignment.md) | 19 | Edges, gaps, and rhythm that drift because nothing shared a system. |
+| [Overflow and clipping](references/overflow.md) | 15 | Content that escapes, gets cut off, or pushes its neighbors around. |
+| [Alignment and spacing](references/alignment.md) | 17 | Edges, gaps, and rhythm that drift because nothing shared a system. |
 | [Typography](references/type.md) | 13 | Text that is harder to read than it needs to be. |
 | [Color and contrast](references/color.md) | 12 | Color that hides information or carries it alone. |
 | [Forms](references/forms.md) | 12 | Inputs that make people guess, retype, or fail. |
 | [Buttons and controls](references/controls.md) | 11 | Actions that are hard to find, hit, or trust. |
-| [Feedback and states](references/feedback.md) | 11 | Empty, loading, saving, and error moments left unhandled. |
+| [Feedback and states](references/feedback.md) | 12 | Empty, loading, saving, and error moments left unhandled. |
 | [Navigation and layout](references/navigation.md) | 17 | Wayfinding and page chrome that get in the way. |
 | [Tables and data](references/data.md) | 15 | Numbers, dates, and charts that mislead or slow reading. |
 | [Anti-patterns](references/patterns.md) | 10 | Designs that work against the person using them. |

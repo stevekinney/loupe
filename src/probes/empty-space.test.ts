@@ -30,6 +30,14 @@ test("UI-302 compares the space above and below a centered empty message, card p
   expect(await status("UI-302", empty(220, 260))).toBe("pass");
 });
 
+test("UI-302 measures a message whose icon and actions sit directly in the card", async () => {
+  const flat = (above: number, below: number, footer = "") =>
+    `<section class="card" style="width:600px;text-align:center;padding:${above}px 24px ${below}px"><svg width="48" height="48"></svg><p>No saved sounds yet</p><button>New sound</button> <button>Import</button>${footer}</section>`;
+  expect(await status("UI-302", flat(24, 90))).toBe("fail");
+  expect(await status("UI-302", flat(32, 32))).toBe("pass");
+  expect(await status("UI-302", flat(24, 90, '<p style="text-align:left">12 of 500 slots used</p>'))).toBe("not-applicable");
+});
+
 test("UI-302 leaves other text alone", async () => {
   expect(await status("UI-302", empty(32, 80).replace("No saved sounds yet", "Welcome back"))).toBe("not-applicable");
   expect(await status("UI-302", empty(32, 80).replace("text-align:center", "text-align:left"))).toBe("not-applicable");
@@ -71,6 +79,7 @@ test("UI-304 finds a label whose value is only a dash", async () => {
     "<div><span>Last set:</span> <span>—</span></div>",
     "<output>Latency: --</output>",
     "<p>Input clock: – </p>",
+    '<section>Clock: —<p style="opacity:0">Ready</p></section>',
   ]) expect(await status("UI-304", broken)).toBe("fail");
   expect(((await run("UI-304", "<section><div><p>Last set: —</p></div></section>")) as { findings: unknown[] }).findings).toHaveLength(1);
 });
@@ -87,5 +96,7 @@ test("UI-304 leaves dashes that carry meaning", async () => {
     "<dl><dt>Clock:</dt><dd>—</dd></dl>",
     "<pre>name: --</pre>",
     "<p>Nothing to read here</p>",
+    '<section><p style="opacity:0">Clock: —</p></section>',
+    '<section><p style="visibility:hidden">Clock: —</p></section>',
   ]) expect(await status("UI-304", skipped)).toBe("not-applicable");
 });

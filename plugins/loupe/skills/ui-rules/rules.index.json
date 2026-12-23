@@ -2088,16 +2088,16 @@
   {
     "id": "UI-302",
     "title": "An empty message that sits off center in its card",
-    "category": "alignment",
+    "category": "feedback",
     "tier": "dom",
-    "card": "references/alignment.md"
+    "card": "references/feedback.md"
   },
   {
     "id": "UI-303",
     "title": "A short card stretched into dead space",
-    "category": "alignment",
+    "category": "overflow",
     "tier": "dom",
-    "card": "references/alignment.md"
+    "card": "references/overflow.md"
   },
   {
     "id": "UI-304",

@@ -1,4 +1,5 @@
 import { choiceGeometry } from "../choice-geometry";
+import { inspectEmptySpace } from "../empty-space";
 import type { ElementHandle, Page } from "playwright";
 import { describeSkipped, pressToggle, refusalOf } from "../disclosures";
 import { resizeAndFinish } from "../page-state";
@@ -136,6 +137,15 @@ const fixtureViewportReason =
   "This rule is measured at a phone-sized viewport, and a specimen stage cannot resize the viewport it sits in. Run it in page mode.";
 
 const probeList: Probe[] = [
+  {
+    id: "UI-303",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const outcome = await inspectEmptySpace(scope, "stretched");
+      return outcome.measured ? verdict(outcome.findings) : { status: "not-applicable", reason: "No level row of similar cards in scope." };
+    },
+  },
   {
     id: "UI-301",
     tier: "dom",

@@ -23,13 +23,24 @@ export const probes: Probe[] = [
         const blocks = [root, ...root.querySelectorAll("*")].filter((element): element is HTMLElement =>
           element instanceof HTMLElement && !element.closest(skip) &&
           element.checkVisibility({ visibilityProperty: true, opacityProperty: true }));
-        const labelled = blocks.filter((element) => !element.querySelector(skip) && /[\p{L}\p{N})]:/u.test(element.innerText));
-        const broken = labelled.filter((element) => readout.test(element.innerText.trim()));
+        // innerText keeps the words of a transparent element, so join only the text a person can see.
+        const seen = (node: Node): string => {
+          if (node instanceof Text) return node.data.replace(/\s+/g, " ");
+          if (!(node instanceof HTMLElement)) return "";
+          if (node.localName === "br") return "\n";
+          const display = getComputedStyle(node).display;
+          if (display !== "contents" && !node.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return "";
+          const text = [...node.childNodes].map(seen).join("");
+          return /^(inline|contents)/.test(display) ? text : `\n${text}\n`;
+        };
+        const labelled = blocks.filter((element) => !element.querySelector(skip))
+          .map((element) => ({ element, text: seen(element).trim() })).filter(({ text }) => /[\p{L}\p{N})]:/u.test(text));
+        const broken = labelled.filter(({ text }) => readout.test(text));
         // Report the smallest element that holds both the label and its dash.
-        const findings = broken.filter((element) => !broken.some((other) => other !== element && element.contains(other)))
-          .map((element) => ({
+        const findings = broken.filter(({ element }) => !broken.some((other) => other.element !== element && element.contains(other.element)))
+          .map(({ element, text }) => ({
             element: element.localName,
-            message: `“${element.innerText.trim().replace(/\s+/g, " ").slice(0, 80)}” shows a dash in place of a value`,
+            message: `“${text.replace(/\s+/g, " ").slice(0, 80)}” shows a dash in place of a value`,
           }));
         return { measured: labelled.length, findings };
       });

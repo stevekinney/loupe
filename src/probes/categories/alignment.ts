@@ -1,5 +1,4 @@
 import type { Page } from "playwright";
-import { inspectEmptySpace } from "../empty-space";
 import { measureVideoPosters } from "../observations";
 import type { Finding, Probe, ProbeResult } from "../types";
 
@@ -42,24 +41,6 @@ async function acrossViewports(
 }
 
 export const probes: Probe[] = [
-  {
-    id: "UI-302",
-    tier: "dom",
-    calibration: { representable: true },
-    async run({ scope }) {
-      const outcome = await inspectEmptySpace(scope, "centered");
-      return outcome.measured ? verdict(outcome.findings) : { status: "not-applicable", reason: "No card in scope ends with a centered empty message." };
-    },
-  },
-  {
-    id: "UI-303",
-    tier: "dom",
-    calibration: { representable: true },
-    async run({ scope }) {
-      const outcome = await inspectEmptySpace(scope, "stretched");
-      return outcome.measured ? verdict(outcome.findings) : { status: "not-applicable", reason: "No level row of similar cards in scope." };
-    },
-  },
   {
     id: "UI-299",
     tier: "dom",

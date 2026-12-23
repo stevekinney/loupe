@@ -356,7 +356,7 @@ var defects_default = [
     fix: "Stretch cards to the row and push actions to the bottom with margin-top: auto.",
     detection: {
       tier: "dom",
-      check: "Render a row with one card holding 3 lines of text and another holding 30, then read each card's rect and its action button's rect. Skip cards packed in columns, which have no rows to level. Cards whose shared choices line up may each end at their own content.",
+      check: "Render a row with one card holding 3 lines of text and another holding 30, then read the card and action button rects. Skip CSS columns.",
       threshold: "All cards in the row have equal height within 1px, and all action buttons share the same getBoundingClientRect().bottom within 1px.",
       question: null,
       alternatives: []
@@ -4517,7 +4517,7 @@ var defects_default = [
   },
   {
     id: "UI-302",
-    category: "alignment",
+    category: "feedback",
     title: "An empty message that sits off center in its card",
     why: "The message is centered from side to side but has far more space below it than above, so the card looks unfinished.",
     fix: "Give the message the same space above and below, counting the card's own padding.",
@@ -4531,14 +4531,14 @@ var defects_default = [
   },
   {
     id: "UI-303",
-    category: "alignment",
+    category: "overflow",
     title: "A short card stretched into dead space",
-    why: "A card is as tall as its longest neighbour, so its content stops partway and the rest is blank.",
-    fix: "Pack unrelated cards in columns, let the card end at its content, or move its action to the bottom. Matching cards should stay level (UI-016).",
+    why: "A taller neighbour sets its height, so the lower part is blank.",
+    fix: "Pack unrelated cards in columns. Keep matching cards level (UI-016).",
     detection: {
       tier: "dom",
-      check: "Compare cards of similar width that share a top and a bottom. Measure from each card's last visible content to its bottom edge. Skip lists, board columns and scrolling panels.",
-      threshold: "Under 96px of blank space below the content, or within 72px of the fullest card beside it.",
+      check: "Measure from the last content to the bottom of level cards. Skip lists and scroll areas.",
+      threshold: "Under 96px blank, or within 72px of its fullest peer.",
       question: null,
       alternatives: []
     }
@@ -5321,152 +5321,6 @@ var probes = [
   }
 ];
 
-// src/probes/empty-space.ts
-async function inspectEmptySpace(scope, kind) {
-  return await scope.evaluate((root, kind) => {
-    const findings = [];
-    let measured = 0;
-    const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
-    if (!canvas)
-      return { measured, findings };
-    const inked = (color) => {
-      canvas.clearRect(0, 0, 1, 1);
-      canvas.fillStyle = color;
-      canvas.fillRect(0, 0, 1, 1);
-      return canvas.getImageData(0, 0, 1, 1).data[3] > 0;
-    };
-    const visible = (element) => element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
-    const name = (element) => {
-      const classes = (element.getAttribute("class") ?? "").trim();
-      return element.localName + (classes ? `.${classes.split(/\s+/).join(".")}` : "");
-    };
-    const sides = ["Top", "Right", "Bottom", "Left"];
-    const painted = (element) => {
-      const style = getComputedStyle(element);
-      return inked(style.backgroundColor) || style.backgroundImage !== "none" || sides.some((side) => parseFloat(style[`border${side}Width`]) > 0 && !["none", "hidden"].includes(style[`border${side}Style`]) && inked(style[`border${side}Color`]));
-    };
-    const isCard = (element) => {
-      if (!(element instanceof HTMLElement) || element === document.body || !visible(element))
-        return false;
-      const style = getComputedStyle(element);
-      if (/^(inline|contents)$/.test(style.display) || element.matches("button,a,input,select,textarea,label,table,tr,td,th"))
-        return false;
-      if (style.boxShadow !== "none")
-        return true;
-      if (sides.every((side) => parseFloat(style[`border${side}Width`]) > 0 && inked(style[`border${side}Color`])))
-        return true;
-      if (!inked(style.backgroundColor))
-        return false;
-      let behind = element.parentElement;
-      while (behind && !inked(getComputedStyle(behind).backgroundColor))
-        behind = behind.parentElement;
-      return !behind || getComputedStyle(behind).backgroundColor !== style.backgroundColor;
-    };
-    const drawn = (container, skip) => {
-      const boxes = [];
-      const add = (rect) => {
-        if (rect.width > 1 && rect.height > 1)
-          boxes.push(rect);
-      };
-      const walk = (element) => {
-        for (const node of element.childNodes) {
-          if (node instanceof Text) {
-            if (!node.data.trim())
-              continue;
-            const range = document.createRange();
-            range.selectNodeContents(node);
-            for (const rect of range.getClientRects())
-              add(rect);
-          } else if (node instanceof Element && node !== skip && !node.matches("script,style,template")) {
-            if (getComputedStyle(node).display !== "contents" && !visible(node))
-              continue;
-            if (node.matches("svg,img,video,canvas,iframe,object,input,select,textarea,button,meter,progress,hr") || painted(node))
-              add(node.getBoundingClientRect());
-            if (!node.matches("svg,video,canvas,iframe,object,select,textarea"))
-              walk(node);
-          }
-        }
-      };
-      walk(container);
-      return boxes;
-    };
-    const union = (boxes) => boxes.length ? {
-      left: Math.min(...boxes.map((box) => box.left)),
-      right: Math.max(...boxes.map((box) => box.right)),
-      top: Math.min(...boxes.map((box) => box.top)),
-      bottom: Math.max(...boxes.map((box) => box.bottom))
-    } : null;
-    if (kind === "centered") {
-      const message = /^(?:no (?!longer\b)[\w ’'-]{2,60}|nothing (?:here|to show|yet|found)\b.*|[\w ’'-]{2,45} is empty)[.!]?$/i;
-      for (const notice of root.querySelectorAll("p,h1,h2,h3,h4,h5,h6,[role=status],[role=heading]")) {
-        const text = notice.innerText.trim();
-        if (!visible(notice) || !message.test(text))
-          continue;
-        let card = notice.parentElement;
-        while (card && root.contains(card) && !isCard(card))
-          card = card.parentElement;
-        if (!card || !root.contains(card))
-          continue;
-        const frame = card.getBoundingClientRect();
-        const middle = (frame.left + frame.right) / 2;
-        const centered = (box) => !!box && Math.abs((box.left + box.right) / 2 - middle) <= 4;
-        let block = notice;
-        if (!centered(union(drawn(block))))
-          continue;
-        while (block.parentElement && block.parentElement !== card) {
-          const parent = block.parentElement;
-          const others = drawn(parent, block);
-          const mine = union(drawn(block));
-          const starts = others.some((box) => box.bottom <= mine.top && box.left - frame.left < 48 && frame.right - box.right > 48);
-          if (starts || !centered(union(drawn(parent))))
-            break;
-          block = parent;
-        }
-        const area = union(drawn(block));
-        const others = drawn(card, block);
-        if (others.some((box) => box.bottom > area.top + 1))
-          continue;
-        measured++;
-        const above = area.top - Math.max(frame.top, ...others.map((box) => box.bottom));
-        const below = frame.bottom - area.bottom;
-        const [small, large] = [Math.min(above, below), Math.max(above, below)];
-        if (large - small > 16 && large > small * 1.5)
-          findings.push({ element: name(card), message: `“${text.slice(0, 40)}” has ${Math.round(above)}px above it and ${Math.round(below)}px below it in its card` });
-      }
-      return { measured, findings };
-    }
-    for (const parent of [root, ...root.querySelectorAll("*")]) {
-      const cards = [...parent.children].filter((child) => isCard(child) && !["absolute", "fixed"].includes(getComputedStyle(child).position));
-      if (cards.length < 2)
-        continue;
-      const rects = new Map(cards.map((card) => [card, card.getBoundingClientRect()]));
-      const ends = new Map(cards.map((card) => [card, union(drawn(card))?.bottom]));
-      for (const card of cards) {
-        const box = rects.get(card);
-        const end = ends.get(card);
-        const overflow = getComputedStyle(card).overflowY;
-        if (end === undefined || /auto|scroll/.test(overflow) || card.querySelector("ul,ol,[role=list],[role=listbox],[draggable=true]"))
-          continue;
-        const peers = cards.filter((other) => {
-          const rect = rects.get(other);
-          return other !== card && Math.abs(rect.top - box.top) <= 1 && Math.max(rect.width, box.width) <= 1.5 * Math.min(rect.width, box.width);
-        });
-        if (!peers.length)
-          continue;
-        measured++;
-        const level = peers.filter((peer) => Math.abs(rects.get(peer).bottom - box.bottom) <= 1);
-        if (!level.length)
-          continue;
-        const blank = box.bottom - end;
-        const fullest = Math.min(...level.map((peer) => rects.get(peer).bottom - (ends.get(peer) ?? -Infinity)));
-        if (blank >= 96 && blank - fullest >= 72)
-          findings.push({ element: name(card), message: `${Math.round(blank)}px blank below the content of a ${Math.round(box.height)}px card, stretched to match a neighbour with ${Math.round(fullest)}px` });
-      }
-    }
-    return { measured, findings };
-  }, kind);
-}
-
 // src/probes/observations.ts
 function observeControls(root) {
   const route = location.origin + location.pathname;
@@ -5793,24 +5647,6 @@ async function acrossViewports(page, mode, widths, measure) {
   return findings;
 }
 var probes2 = [
-  {
-    id: "UI-302",
-    tier: "dom",
-    calibration: { representable: true },
-    async run({ scope }) {
-      const outcome = await inspectEmptySpace(scope, "centered");
-      return outcome.measured ? verdict2(outcome.findings) : { status: "not-applicable", reason: "No card in scope ends with a centered empty message." };
-    }
-  },
-  {
-    id: "UI-303",
-    tier: "dom",
-    calibration: { representable: true },
-    async run({ scope }) {
-      const outcome = await inspectEmptySpace(scope, "stretched");
-      return outcome.measured ? verdict2(outcome.findings) : { status: "not-applicable", reason: "No level row of similar cards in scope." };
-    }
-  },
   {
     id: "UI-299",
     tier: "dom",
@@ -11388,11 +11224,27 @@ var probes6 = [
         const readout = /(?:^|[\n.;,]\s*)([\p{L}][\p{L}\p{N} ’'()/-]{0,40}):[ \t\n]*(?:[—–−]|-{1,3})(?=\s*(?:$|[\n.;,]))/u;
         const skip = "table,dl,[role=table],[role=grid],[role=slider],button,a,label,input,select,textarea,pre,code";
         const blocks = [root, ...root.querySelectorAll("*")].filter((element) => element instanceof HTMLElement && !element.closest(skip) && element.checkVisibility({ visibilityProperty: true, opacityProperty: true }));
-        const labelled = blocks.filter((element) => !element.querySelector(skip) && /[\p{L}\p{N})]:/u.test(element.innerText));
-        const broken = labelled.filter((element) => readout.test(element.innerText.trim()));
-        const findings = broken.filter((element) => !broken.some((other) => other !== element && element.contains(other))).map((element) => ({
+        const seen = (node) => {
+          if (node instanceof Text)
+            return node.data.replace(/\s+/g, " ");
+          if (!(node instanceof HTMLElement))
+            return "";
+          if (node.localName === "br")
+            return `
+`;
+          const display = getComputedStyle(node).display;
+          if (display !== "contents" && !node.checkVisibility({ visibilityProperty: true, opacityProperty: true }))
+            return "";
+          const text = [...node.childNodes].map(seen).join("");
+          return /^(inline|contents)/.test(display) ? text : `
+${text}
+`;
+        };
+        const labelled = blocks.filter((element) => !element.querySelector(skip)).map((element) => ({ element, text: seen(element).trim() })).filter(({ text }) => /[\p{L}\p{N})]:/u.test(text));
+        const broken = labelled.filter(({ text }) => readout.test(text));
+        const findings = broken.filter(({ element }) => !broken.some((other) => other.element !== element && element.contains(other.element))).map(({ element, text }) => ({
           element: element.localName,
-          message: `“${element.innerText.trim().replace(/\s+/g, " ").slice(0, 80)}” shows a dash in place of a value`
+          message: `“${text.replace(/\s+/g, " ").slice(0, 80)}” shows a dash in place of a value`
         }));
         return { measured: labelled.length, findings };
       });
@@ -14315,6 +14167,167 @@ var probes8 = [
   shortWindow
 ];
 
+// src/probes/empty-space.ts
+async function inspectEmptySpace(scope, kind) {
+  return await scope.evaluate((root, kind) => {
+    const findings = [];
+    let measured = 0;
+    const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+    if (!canvas)
+      return { measured, findings };
+    const inked = (color) => {
+      canvas.clearRect(0, 0, 1, 1);
+      canvas.fillStyle = color;
+      canvas.fillRect(0, 0, 1, 1);
+      return canvas.getImageData(0, 0, 1, 1).data[3] > 0;
+    };
+    const visible = (element) => element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+    const name = (element) => {
+      const classes = (element.getAttribute("class") ?? "").trim();
+      return element.localName + (classes ? `.${classes.split(/\s+/).join(".")}` : "");
+    };
+    const sides = ["Top", "Right", "Bottom", "Left"];
+    const painted = (element) => {
+      const style = getComputedStyle(element);
+      return inked(style.backgroundColor) || style.backgroundImage !== "none" || sides.some((side) => parseFloat(style[`border${side}Width`]) > 0 && !["none", "hidden"].includes(style[`border${side}Style`]) && inked(style[`border${side}Color`]));
+    };
+    const isCard = (element) => {
+      if (!(element instanceof HTMLElement) || element === document.body || !visible(element))
+        return false;
+      const style = getComputedStyle(element);
+      if (/^(inline|contents)$/.test(style.display) || element.matches("button,a,input,select,textarea,label,table,tr,td,th"))
+        return false;
+      if (style.boxShadow !== "none")
+        return true;
+      if (sides.every((side) => parseFloat(style[`border${side}Width`]) > 0 && inked(style[`border${side}Color`])))
+        return true;
+      if (!inked(style.backgroundColor))
+        return false;
+      let behind = element.parentElement;
+      while (behind && !inked(getComputedStyle(behind).backgroundColor))
+        behind = behind.parentElement;
+      return !behind || getComputedStyle(behind).backgroundColor !== style.backgroundColor;
+    };
+    const solid = (element) => element.matches("svg,img,video,canvas,iframe,object,input,select,textarea,button,meter,progress,hr") || painted(element);
+    const drawn = (container, skip = []) => {
+      const boxes = [];
+      const add = (rect) => {
+        if (rect.width > 1 && rect.height > 1)
+          boxes.push(rect);
+      };
+      const walk = (element) => {
+        for (const node of element.childNodes) {
+          if (node instanceof Text) {
+            if (!node.data.trim())
+              continue;
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            for (const rect of range.getClientRects())
+              add(rect);
+          } else if (node instanceof Element && !skip.includes(node) && !node.matches("script,style,template")) {
+            if (getComputedStyle(node).display !== "contents" && !visible(node))
+              continue;
+            if (solid(node))
+              add(node.getBoundingClientRect());
+            if (!node.matches("svg,video,canvas,iframe,object,select,textarea"))
+              walk(node);
+          }
+        }
+      };
+      walk(container);
+      return boxes;
+    };
+    const union = (boxes) => boxes.length ? {
+      left: Math.min(...boxes.map((box) => box.left)),
+      right: Math.max(...boxes.map((box) => box.right)),
+      top: Math.min(...boxes.map((box) => box.top)),
+      bottom: Math.max(...boxes.map((box) => box.bottom))
+    } : null;
+    if (kind === "centered") {
+      const message = /^(?:no (?!longer\b)[\w ’'-]{2,60}|nothing (?:here|to show|yet|found)\b.*|[\w ’'-]{2,45} is empty)[.!]?$/i;
+      for (const notice of root.querySelectorAll("p,h1,h2,h3,h4,h5,h6,[role=status],[role=heading]")) {
+        const text = notice.innerText.trim();
+        if (!visible(notice) || !message.test(text))
+          continue;
+        let card = notice.parentElement;
+        while (card && root.contains(card) && !isCard(card))
+          card = card.parentElement;
+        if (!card || !root.contains(card))
+          continue;
+        const frame = card.getBoundingClientRect();
+        const middle = (frame.left + frame.right) / 2;
+        const centered = (box) => !!box && Math.abs((box.left + box.right) / 2 - middle) <= 4;
+        let block = notice;
+        if (!centered(union(drawn(block))))
+          continue;
+        while (block.parentElement && block.parentElement !== card) {
+          const parent = block.parentElement;
+          const others = drawn(parent, [block]);
+          const mine = union(drawn(block));
+          const starts = others.some((box) => box.bottom <= mine.top && box.left - frame.left < 48 && frame.right - box.right > 48);
+          if (starts || !centered(union(drawn(parent))))
+            break;
+          block = parent;
+        }
+        const boxesOf = (element) => !visible(element) ? [] : solid(element) ? [element.getBoundingClientRect(), ...drawn(element)] : drawn(element);
+        const members = [block];
+        const siblings = [...block.parentElement.children].filter((sibling) => sibling === block || boxesOf(sibling).length);
+        const place = siblings.indexOf(block);
+        const after = siblings.slice(place + 1);
+        while (after.length && !centered(union(after.flatMap(boxesOf))))
+          after.pop();
+        members.push(...after);
+        for (const sibling of siblings.slice(0, place).reverse()) {
+          const box = union(boxesOf(sibling));
+          if (!centered(box) || union(members.flatMap(boxesOf)).top - box.bottom > 24)
+            break;
+          members.unshift(sibling);
+        }
+        const area = union(members.flatMap(boxesOf));
+        const others = drawn(card, members);
+        if (others.some((box) => box.bottom > area.top + 1))
+          continue;
+        measured++;
+        const above = area.top - Math.max(frame.top, ...others.map((box) => box.bottom));
+        const below = frame.bottom - area.bottom;
+        const [small, large] = [Math.min(above, below), Math.max(above, below)];
+        if (large - small > 16 && large > small * 1.5)
+          findings.push({ element: name(card), message: `“${text.slice(0, 40)}” has ${Math.round(above)}px above it and ${Math.round(below)}px below it in its card` });
+      }
+      return { measured, findings };
+    }
+    for (const parent of [root, ...root.querySelectorAll("*")]) {
+      const cards = [...parent.children].filter((child) => isCard(child) && !["absolute", "fixed"].includes(getComputedStyle(child).position));
+      if (cards.length < 2)
+        continue;
+      const rects = new Map(cards.map((card) => [card, card.getBoundingClientRect()]));
+      const ends = new Map(cards.map((card) => [card, union(drawn(card))?.bottom]));
+      for (const card of cards) {
+        const box = rects.get(card);
+        const end = ends.get(card);
+        const overflow = getComputedStyle(card).overflowY;
+        if (end === undefined || /auto|scroll/.test(overflow) || card.querySelector("ul,ol,[role=list],[role=listbox],[draggable=true]"))
+          continue;
+        const peers = cards.filter((other) => {
+          const rect = rects.get(other);
+          return other !== card && Math.abs(rect.top - box.top) <= 1 && Math.max(rect.width, box.width) <= 1.5 * Math.min(rect.width, box.width);
+        });
+        if (!peers.length)
+          continue;
+        measured++;
+        const level = peers.filter((peer) => Math.abs(rects.get(peer).bottom - box.bottom) <= 1);
+        if (!level.length)
+          continue;
+        const blank = box.bottom - end;
+        const fullest = Math.min(...level.map((peer) => rects.get(peer).bottom - (ends.get(peer) ?? -Infinity)));
+        if (blank >= 96 && blank - fullest >= 72)
+          findings.push({ element: name(card), message: `${Math.round(blank)}px blank below the content of a ${Math.round(box.height)}px card, stretched to match a neighbour with ${Math.round(fullest)}px` });
+      }
+    }
+    return { measured, findings };
+  }, kind);
+}
+
 // src/probes/not-found.ts
 async function missingPageProblems(page) {
   return page.evaluate(() => {
@@ -14701,6 +14714,15 @@ async function emptyCollectionResponse(route) {
   }
 }
 var probes9 = [
+  {
+    id: "UI-302",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const outcome = await inspectEmptySpace(scope, "centered");
+      return outcome.measured ? verdict6(outcome.findings) : { status: "not-applicable", reason: "No card in scope ends with a centered empty message." };
+    }
+  },
   {
     id: "UI-061",
     tier: "behavior",
@@ -22753,6 +22775,15 @@ async function documentScrollFindings(page, label) {
 }
 var fixtureViewportReason = "This rule is measured at a phone-sized viewport, and a specimen stage cannot resize the viewport it sits in. Run it in page mode.";
 var probeList3 = [
+  {
+    id: "UI-303",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const outcome = await inspectEmptySpace(scope, "stretched");
+      return outcome.measured ? verdict11(outcome.findings) : { status: "not-applicable", reason: "No level row of similar cards in scope." };
+    }
+  },
   {
     id: "UI-301",
     tier: "dom",

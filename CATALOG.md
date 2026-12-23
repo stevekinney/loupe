@@ -20,13 +20,13 @@ A source pattern is a search over the changed files. A rendered measurement read
 
 | Area | Rules | Covers |
 | :-- | --: | :-- |
-| [Overflow and clipping](#overflow-and-clipping) | 14 | Content that escapes, gets cut off, or pushes its neighbors around. |
-| [Alignment and spacing](#alignment-and-spacing) | 19 | Edges, gaps, and rhythm that drift because nothing shared a system. |
+| [Overflow and clipping](#overflow-and-clipping) | 15 | Content that escapes, gets cut off, or pushes its neighbors around. |
+| [Alignment and spacing](#alignment-and-spacing) | 17 | Edges, gaps, and rhythm that drift because nothing shared a system. |
 | [Typography](#typography) | 13 | Text that is harder to read than it needs to be. |
 | [Color and contrast](#color-and-contrast) | 12 | Color that hides information or carries it alone. |
 | [Forms](#forms) | 12 | Inputs that make people guess, retype, or fail. |
 | [Buttons and controls](#buttons-and-controls) | 11 | Actions that are hard to find, hit, or trust. |
-| [Feedback and states](#feedback-and-states) | 11 | Empty, loading, saving, and error moments left unhandled. |
+| [Feedback and states](#feedback-and-states) | 12 | Empty, loading, saving, and error moments left unhandled. |
 | [Navigation and layout](#navigation-and-layout) | 17 | Wayfinding and page chrome that get in the way. |
 | [Tables and data](#tables-and-data) | 15 | Numbers, dates, and charts that mislead or slow reading. |
 | [Anti-patterns](#anti-patterns) | 10 | Designs that work against the person using them. |
@@ -134,6 +134,12 @@ The first line is only partly visible or fades into the scrolling region's edge.
 
 ![An output's first line falls under a scroll fade: the defect on the left, the fix on the right](fixtures/catalog/UI-301.png)
 
+### UI-303 A short card stretched into dead space
+
+A taller neighbour sets its height, so the lower part is blank. The fix: Pack unrelated cards in columns. Keep matching cards level (UI-016). Checked by: rendered measurement.
+
+![A short card stretched into dead space: the defect on the left, the fix on the right](fixtures/catalog/UI-303.png)
+
 ## Alignment and spacing
 
 Edges, gaps, and rhythm that drift because nothing shared a system. The checks and pass conditions are in the [Alignment and spacing card](plugins/loupe/skills/ui-rules/references/alignment.md).
@@ -239,18 +245,6 @@ The description under a checkbox label starts to the right of the label's own te
 The selected row, group rule and row rule end at different insets, making the collection look misaligned. The fix: Align the group and row rules, or align them with the selected surface. Checked by: rendered measurement.
 
 ![Three competing edges in a selected list: the defect on the left, the fix on the right](fixtures/catalog/UI-299.png)
-
-### UI-302 An empty message that sits off center in its card
-
-The message is centered from side to side but has far more space below it than above, so the card looks unfinished. The fix: Give the message the same space above and below, counting the card's own padding. Checked by: rendered measurement.
-
-![An empty message that sits off center in its card: the defect on the left, the fix on the right](fixtures/catalog/UI-302.png)
-
-### UI-303 A short card stretched into dead space
-
-A card is as tall as its longest neighbour, so its content stops partway and the rest is blank. The fix: Pack unrelated cards in columns, let the card end at its content, or move its action to the bottom. Matching cards should stay level (UI-016). Checked by: rendered measurement.
-
-![A short card stretched into dead space: the defect on the left, the fix on the right](fixtures/catalog/UI-303.png)
 
 ## Typography
 
@@ -625,6 +619,12 @@ When every item has a red count, people stop seeing any of them. The fix: Badge 
 A filter over an empty list or instructions far from the action leave people stranded. The fix: Give first-time visitors a way to add or import an item. Keep applied filters visible and offer to clear them when nothing matches. Checked by: rendered measurement.
 
 ![An empty collection without a useful next step: the defect on the left, the fix on the right](fixtures/catalog/UI-293.png)
+
+### UI-302 An empty message that sits off center in its card
+
+The message is centered from side to side but has far more space below it than above, so the card looks unfinished. The fix: Give the message the same space above and below, counting the card's own padding. Checked by: rendered measurement.
+
+![An empty message that sits off center in its card: the defect on the left, the fix on the right](fixtures/catalog/UI-302.png)
 
 ## Navigation and layout
 
