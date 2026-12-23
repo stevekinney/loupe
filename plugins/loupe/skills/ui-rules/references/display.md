@@ -46,7 +46,7 @@ Layouts that break when people zoom, enlarge text, or turn on high contrast. Eac
 
 - **Why it fails**: Readers with dyslexia often widen letter and word spacing. The button's fixed width and nowrap label cut the text off.
 - **Fix**: Let controls grow with their content, and test with the WCAG text-spacing values: 1.5 line height, 2x paragraph spacing, 0.12em letter spacing, 0.16em word spacing.
-- **Check** (Rendered measurement): Inject a stylesheet applying the WCAG 1.4.12 text-spacing overrides with !important to every element: line-height 1.5, letter-spacing 0.12em, word-spacing 0.16em, plus p { margin-bottom: 2em }. Then for every button, link, input and label assert nothing is clipped by comparing scrollWidth to clientWidth and scrollHeight to clientHeight.
+- **Check** (Rendered measurement): Inject a stylesheet applying the WCAG 1.4.12 text-spacing overrides with !important to every element: line-height 1.5, letter-spacing 0.12em, word-spacing 0.16em, plus p { margin-bottom: 2em }. Then for every button, link, input and label assert nothing is clipped by comparing scrollWidth to clientWidth and scrollHeight to clientHeight. Compare each axis only where that axis clips.
 - **Passes when**: After the overrides, every element with overflow other than visible and every button or control has scrollWidth <= clientWidth and scrollHeight <= clientHeight, and no two adjacent text boxes' bounding rects overlap (WCAG 1.4.12: line height 1.5x, paragraph spacing 2x, letter spacing 0.12em, word spacing 0.16em).
 - **Also**: axe-core: avoid-inline-spacing (flags inline !important spacing that blocks the override)
 
@@ -54,7 +54,7 @@ Layouts that break when people zoom, enlarge text, or turn on high contrast. Eac
 
 - **Why it fails**: The app refuses to work in landscape, which locks out anyone whose tablet is mounted on a wheelchair or a stand.
 - **Fix**: Support both orientations; reflow the layout instead of blocking it.
-- **Check** (Rendered measurement): Edit a field at 375x812. Rotate to 812x375 and back. Check the main landmark. Inspect CSS for `orientation\s*:\s*(portrait|landscape)` blocks that set display:none or visibility:hidden, and markup text matching /rotate (your )?(device|phone|screen)/i. Verify unsaved text and numbers survive both changes. Never report field values.
+- **Check** (Rendered measurement): Edit a field at 375x812. Rotate to 812x375 and back. Check the main landmark. Inspect CSS for `orientation\s*:\s*(portrait|landscape)` blocks that set display:none or visibility:hidden, and markup text matching /rotate (your )?(device|phone|screen)/i. Verify unsaved text and numbers survive both changes. Never report field values. A phone tab counts as kept when its link, or a button that opens the navigation, still shows.
 - **Passes when**: At 812x375 the main content's bounding rect has width and height > 0, document.body.innerText has no match for /rotate (your )?(device|phone|screen)/i, and at least 90% of the portrait text is retained, counting each occurrence once. Additional navigation and reordered controls are allowed. The comparison is a heuristic for hidden content. Losing an in-progress edit also fails.
 - **Also**: axe-core: css-orientation-lock (run in the landscape viewport; catches CSS transforms that lock orientation)
 

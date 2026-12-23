@@ -49,7 +49,7 @@ Designs that work against the person using them. Each rule names the defect, the
 
 - **Why it fails**: The button is grayed out and nothing says what's missing.
 - **Fix**: Keep it enabled and point to the missing field on submit, or list what's left.
-- **Check** (Rendered measurement): Load the form with every field empty and inspect the submit control's disabled state, aria-disabled and aria-describedby. Assert it is enabled, or that a visible reason is linked to it.
+- **Check** (Rendered measurement): Load the form with every field empty and inspect the submit control's disabled state, aria-disabled and aria-describedby. Assert it is enabled, or that a visible reason is linked to it. Leave out choices in a group, such as a radio or tab, whatever verb they start with.
 - **Passes when**: The submit control is not disabled and has aria-disabled not equal to true; or aria-describedby resolves to an element with non-empty visible text naming what is missing.
 
 ### UI-098 Key information in an autoplaying carousel

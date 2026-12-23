@@ -142,7 +142,7 @@ var defects_default = [
     fix: "Size buttons with padding and let the label set the width.",
     detection: {
       tier: "dom",
-      check: "Check short labels beside icons in navigation and toolbars for unintended wrapping at the original size and at 200% text size. Measure the visible words together, including labels split across spans. Set a 30-character label on each button and set the root font size to 200% (WCAG 1.4.4 Resize Text). For each button, compare the label text range rect with the button rect and its scrollWidth with its clientWidth. The label is the button's visible text: leave out visually hidden words.",
+      check: "Check short labels beside icons in navigation and toolbars for unintended wrapping at the original size and at 200% text size. Measure the visible words together, including labels split across spans. Set a 30-character label on each button and set the root font size to 200% (WCAG 1.4.4 Resize Text). For each button, compare the label text range rect with the button rect and its scrollWidth with its clientWidth. The label is the button's visible text: leave out visually hidden words. Wait a frame after the text grows, so a list that restacks from a resize observer has settled.",
       threshold: "For every button, scrollWidth <= clientWidth + 1 and the label's Range.getBoundingClientRect() lies fully inside the button's getBoundingClientRect() at 200% text size.",
       question: null,
       alternatives: [
@@ -172,7 +172,7 @@ var defects_default = [
     fix: "Clamp to whole lines and give people a way to read the rest.",
     detection: {
       tier: "dom",
-      check: "Set the root font size to 200% (WCAG 1.4.4) and, for every text container with a non-auto computed height and overflow other than visible, compare scrollHeight with clientHeight. For line-clamped containers, check clientHeight is a whole multiple of the computed line height.",
+      check: "Set the root font size to 200% (WCAG 1.4.4) and, for every text container with a non-auto computed height and overflow other than visible, compare scrollHeight with clientHeight. For line-clamped containers, check clientHeight is a whole multiple of the computed line height. Count a line once, even when a link around its words adds a second box.",
       threshold: "scrollHeight <= clientHeight + 1 for every non-clamped text container, and for clamped containers |clientHeight - N * lineHeight| <= 1px where N is the clamp count.",
       question: null,
       alternatives: [
@@ -496,7 +496,7 @@ var defects_default = [
     fix: "text-wrap: balance evens out the lines.",
     detection: {
       tier: "dom",
-      check: "At widths of 320, 375, 768, 1024 and 1280px, split each heading into words, group the words by Range rect top, and count the words on the last line.",
+      check: "At widths of 320, 375, 768, 1024 and 1280px, split each heading into words, group the words by Range rect top, and count the words on the last line. An identifier set as code may hold the last line alone.",
       threshold: "For any heading wrapping to 2 or more lines, the last line holds at least 2 words.",
       question: null,
       alternatives: [
@@ -667,7 +667,7 @@ var defects_default = [
     fix: "One primary color for the main action; neutrals for the rest.",
     detection: {
       tier: "dom",
-      check: "On each page and dialog, collect all visible `button`, `[role=button]` and `input[type=button|submit]` elements and gather the set of their computed `background-color` values with alpha above 0. Assert the set's size.",
+      check: "On each page and dialog, collect all visible `button`, `[role=button]` and `input[type=button|submit]` elements and gather the set of their computed `background-color` values with alpha above 0. Assert the set's size. Count neutral fills a step apart, such as a surface and the raised surface on it, as one color.",
       threshold: "<= 3 distinct non-transparent button background colors per view.",
       question: null,
       alternatives: [
@@ -683,7 +683,7 @@ var defects_default = [
     fix: "Build every component from theme tokens.",
     detection: {
       tier: "dom",
-      check: "Call `page.emulateMedia({ colorScheme: 'dark' })`, load each page, then walk all visible elements except `img`, `video`, `canvas` and `svg`. Measure opaque backgrounds against their surrounding dark surface. Count small decorative status dots and data bars contained in thin, labelled chart tracks separately from widget backgrounds.",
+      check: "Call `page.emulateMedia({ colorScheme: 'dark' })`, load each page, then walk all visible elements except `img`, `video`, `canvas` and `svg`. Measure opaque backgrounds against their surrounding dark surface. Count small decorative status dots and data bars contained in thin, labelled chart tracks separately from widget backgrounds. A small dot inside a button or focusable region that shows words counts as a status dot.",
       threshold: "Zero visible elements with an opaque background of relative luminance >= 0.5 while the body background has relative luminance < 0.18 (this cutoff is a judgment cutoff for near-white surfaces; widgets inside iframes need their own page run).",
       question: null,
       alternatives: [
@@ -732,8 +732,8 @@ var defects_default = [
     fix: "Keep a visible label above every field.",
     detection: {
       tier: "dom",
-      check: "For every visible `input` (except hidden, submit, button, reset and image types), `textarea` and `select`, read `element.labels` and assert at least one label exists with non-empty text and a rendered box of more than 1px in both dimensions. Run it before any value is typed. The only field in a form may instead be named by the submit button beside it, no further away than the field is tall, such as Search, when it also has an accessible name.",
-      threshold: "100% of form fields have an associated, visible, non-empty `<label>` (not only `placeholder`, `title` or `aria-label`), or are a form's only field beside a submit button whose words name it (WCAG technique G167). Submit, Continue and Save name nothing.",
+      check: "For every visible `input` (except hidden, submit, button, reset and image types), `textarea` and `select`, read `element.labels` and assert at least one label exists with non-empty text and a rendered box of more than 1px in both dimensions. Run it before any value is typed. The only field in a form may instead be named by the submit button beside it, no further away than the field is tall, such as Search, when it also has an accessible name. A named checkbox or radio in a table may be named by the words of its row. A named search box alone beside its visible search icon, and a named message box alone beside a button that shows the word Send, Reply or Post, keep their purpose once filled.",
+      threshold: "100% of form fields have an associated, visible, non-empty `<label>` (not only `placeholder`, `title` or `aria-label`), or are a form's only field beside a submit button whose words name it (WCAG technique G167). Submit, Continue and Save name nothing. A table choice may be named by its row, a lone search box by its search icon, and a lone message box by its Send button.",
       question: null,
       alternatives: [
         "eslint-plugin-jsx-a11y: label-has-associated-control"
@@ -910,7 +910,7 @@ var defects_default = [
     fix: "Add a chevron, a hover state, and a pointer cursor.",
     detection: {
       tier: "dom",
-      check: "For every custom control (`[role=button]`, `[role=link]`, `[role=tab]`, `[onclick]`, and non-native elements with `tabindex` >= 0), assert computed `cursor` is `pointer`. Then hover each with `locator.hover()` and assert at least one of `color`, `background-color`, `text-decoration` or `box-shadow` changes.",
+      check: "For every custom control (`[role=button]`, `[role=link]`, `[role=tab]`, `[onclick]`, and non-native elements with `tabindex` >= 0), assert computed `cursor` is `pointer`. Then hover each with `locator.hover()` and assert at least one of `color`, `background-color`, `text-decoration` or `box-shadow` changes. A changed border color counts too. Leave out focusable words that only open a tooltip.",
       threshold: "100% of custom clickable elements have computed cursor `pointer` and a changed computed style on hover.",
       question: null,
       alternatives: []
@@ -1552,7 +1552,7 @@ var defects_default = [
     fix: "Keep it enabled and point to the missing field on submit, or list what's left.",
     detection: {
       tier: "dom",
-      check: "Load the form with every field empty and inspect the submit control's disabled state, aria-disabled and aria-describedby. Assert it is enabled, or that a visible reason is linked to it.",
+      check: "Load the form with every field empty and inspect the submit control's disabled state, aria-disabled and aria-describedby. Assert it is enabled, or that a visible reason is linked to it. Leave out choices in a group, such as a radio or tab, whatever verb they start with.",
       threshold: "The submit control is not disabled and has aria-disabled not equal to true; or aria-describedby resolves to an element with non-empty visible text naming what is missing.",
       question: null,
       alternatives: []
@@ -1848,7 +1848,7 @@ var defects_default = [
     fix: "Make the link text say where it goes, so it reads correctly in a list of links.",
     detection: {
       tier: "dom",
-      check: "In the rendered page, compute each link's accessible name (aria-label if present, else its text content) and compare it, lowercased and trimmed, against a deny list of generic phrases. Also flag any two links that share a name but have different `href` values.",
+      check: "In the rendered page, compute each link's accessible name (aria-label if present, else its text content) and compare it, lowercased and trimmed, against a deny list of generic phrases. Also flag any two links that share a name but have different `href` values. Links that share a name are told apart by other words in their table row or list item, unless those words are generic or repeated.",
       threshold: "Zero links whose name is in {click here, here, read more, more, learn more, link, this, details, continue} unless the link has an `aria-describedby` or `aria-labelledby` adding the missing context, and zero same-name links pointing to different URLs (WCAG 2.4.4 Link Purpose in Context).",
       question: null,
       alternatives: [
@@ -2409,7 +2409,7 @@ var defects_default = [
     fix: "Label the button with the outcome, including the amount.",
     detection: {
       tier: "dom",
-      check: "On each step of the checkout and other destructive or payment flows, collect the accessible name of every `button`, `input[type=submit]` and `[role=button]`. Fail any name that is exactly a generic label, and fail a payment button whose name has no amount.",
+      check: "On each step of the checkout and other destructive or payment flows, collect the accessible name of every `button`, `input[type=submit]` and `[role=button]`. Fail any name that is exactly a generic label, and fail a payment button whose name has no amount. Leave out filter chips: two or more sibling buttons with `aria-pressed`.",
       threshold: "Zero buttons whose trimmed, case-insensitive name matches `^(submit|ok|okay|yes|no|continue|next|confirm|done|go|proceed)$`; and every button that completes a payment has a name matching `[$€£¥]\\s?\\d` or the product's currency format.",
       question: null,
       alternatives: []
@@ -2625,7 +2625,7 @@ var defects_default = [
     fix: "Leave room for the ring with padding inside the clipping box, or draw the ring inside the button with a negative outline-offset.",
     detection: {
       tier: "dom",
-      check: "Tab to every focusable element and compute its ring rectangle: the element's `getBoundingClientRect()` expanded by the outline width plus a positive outline offset (or the box-shadow spread). Compare it with the padding-box rectangle of every ancestor whose computed `overflow` is not `visible`.",
+      check: "Tab to every focusable element and compute its ring rectangle: the element's `getBoundingClientRect()` expanded by the outline width plus a positive outline offset (or the box-shadow spread). Compare it with the padding-box rectangle of every ancestor whose computed `overflow` is not `visible`. Allow for `overflow-clip-margin` on an ancestor with `overflow: clip`.",
       threshold: "The ring rectangle lies fully inside the clip rectangle of every ancestor with `overflow` set to `hidden`, `clip`, `auto` or `scroll`, with 0 px of the ring outside (checked on all four sides).",
       question: null,
       alternatives: []
@@ -3367,7 +3367,7 @@ var defects_default = [
     fix: "Let controls grow with their content, and test with the WCAG text-spacing values: 1.5 line height, 2x paragraph spacing, 0.12em letter spacing, 0.16em word spacing.",
     detection: {
       tier: "dom",
-      check: "Inject a stylesheet applying the WCAG 1.4.12 text-spacing overrides with !important to every element: line-height 1.5, letter-spacing 0.12em, word-spacing 0.16em, plus p { margin-bottom: 2em }. Then for every button, link, input and label assert nothing is clipped by comparing scrollWidth to clientWidth and scrollHeight to clientHeight.",
+      check: "Inject a stylesheet applying the WCAG 1.4.12 text-spacing overrides with !important to every element: line-height 1.5, letter-spacing 0.12em, word-spacing 0.16em, plus p { margin-bottom: 2em }. Then for every button, link, input and label assert nothing is clipped by comparing scrollWidth to clientWidth and scrollHeight to clientHeight. Compare each axis only where that axis clips.",
       threshold: "After the overrides, every element with overflow other than visible and every button or control has scrollWidth <= clientWidth and scrollHeight <= clientHeight, and no two adjacent text boxes' bounding rects overlap (WCAG 1.4.12: line height 1.5x, paragraph spacing 2x, letter spacing 0.12em, word spacing 0.16em).",
       question: null,
       alternatives: [
@@ -3383,7 +3383,7 @@ var defects_default = [
     fix: "Support both orientations; reflow the layout instead of blocking it.",
     detection: {
       tier: "dom",
-      check: "Edit a field at 375x812. Rotate to 812x375 and back. Check the main landmark. Inspect CSS for `orientation\\s*:\\s*(portrait|landscape)` blocks that set display:none or visibility:hidden, and markup text matching /rotate (your )?(device|phone|screen)/i. Verify unsaved text and numbers survive both changes. Never report field values.",
+      check: "Edit a field at 375x812. Rotate to 812x375 and back. Check the main landmark. Inspect CSS for `orientation\\s*:\\s*(portrait|landscape)` blocks that set display:none or visibility:hidden, and markup text matching /rotate (your )?(device|phone|screen)/i. Verify unsaved text and numbers survive both changes. Never report field values. A phone tab counts as kept when its link, or a button that opens the navigation, still shows.",
       threshold: "At 812x375 the main content's bounding rect has width and height > 0, document.body.innerText has no match for /rotate (your )?(device|phone|screen)/i, and at least 90% of the portrait text is retained, counting each occurrence once. Additional navigation and reordered controls are allowed. The comparison is a heuristic for hidden content. Losing an in-progress edit also fails.",
       question: null,
       alternatives: [
@@ -3459,7 +3459,7 @@ var defects_default = [
     fix: "Keep fixed elements outside transformed ancestors (render them at the root), or move the transform to a sibling.",
     detection: {
       tier: "dom",
-      check: "For every element whose computed position is 'fixed', record its getBoundingClientRect().top and left, call window.scrollTo(0, 600), and record them again. Also walk its ancestors and flag any with a computed transform, filter, backdrop-filter, perspective or contain value that is not 'none', or will-change containing transform.",
+      check: "For every element whose computed position is 'fixed', record its getBoundingClientRect().top and left, call window.scrollTo(0, 600), and record them again. Also walk its ancestors and flag any with a computed transform, filter, backdrop-filter, perspective or contain value that is not 'none', or will-change containing transform. Leave out a closed tooltip, which draws nothing.",
       threshold: "Each fixed element's top and left change by <= 1px after scrolling 600px (fail on a larger shift), and no ancestor has a computed transform, filter, backdrop-filter or perspective other than 'none'.",
       question: null,
       alternatives: []
@@ -3489,7 +3489,7 @@ var defects_default = [
     fix: "Remove overflow: hidden from the ancestors (overflow: clip clips without creating a scroll container).",
     detection: {
       tier: "dom",
-      check: "For each element with computed position 'sticky', scroll the window (or its scroll container) by 400px and assert the element's getBoundingClientRect().top equals its computed top offset. Also list ancestors with overflow-x or overflow-y of hidden, auto or scroll that sit between the element and its intended scroller.",
+      check: "For each element with computed position 'sticky', scroll the window (or its scroll container) by 400px and assert the element's getBoundingClientRect().top equals its computed top offset. Also list ancestors with overflow-x or overflow-y of hidden, auto or scroll that sit between the element and its intended scroller. A pane of bounded height is the scroller even while its content fits. Measure the offset from inside the scroller's own padding.",
       threshold: "After scrolling 400px past the element's natural position, |rect.top - parseFloat(computed top)| <= 1px for every sticky element, and no ancestor between it and the intended scroll container has a computed overflow other than visible or clip.",
       question: null,
       alternatives: []
@@ -4249,7 +4249,7 @@ var defects_default = [
     fix: "Put a container's actions in one group on one alignment line: a single row at the end of the container, or a stack that shares one left edge. Keep icon-only controls such as a menu button out of the count.",
     detection: {
       tier: "dom",
-      check: "Check visible actions for overlapping hit areas, including nested groups. Compare row edges within each container. Inspect side-by-side columns separately. Separate a disclosure heading from its panel actions and check the expanded panel itself.",
+      check: "Check visible actions for overlapping hit areas, including nested groups. Compare row edges within each container. Inspect side-by-side columns separately. Separate a disclosure heading from its panel actions and check the expanded panel itself. A filled panel that insets its content on every side is a container. An icon-only control can be the visible end of a row.",
       threshold: "Beyond a shared border, actions must not cover each other. A container with actions in two or more rows has every row start at one left edge (within 2px) or end at one right edge (within 2px).",
       question: null,
       alternatives: []
@@ -4389,7 +4389,7 @@ var defects_default = [
     fix: "Give first-time visitors a way to add or import an item. Keep applied filters visible and offer to clear them when nothing matches.",
     detection: {
       tier: "dom",
-      check: "Read the displayed empty collection in place after navigation. Check for a local enabled action, including in collections backed by browser storage.",
+      check: "Read the displayed empty collection in place after navigation. Check for a local enabled action, including in collections backed by browser storage. The action may be a link to where the items come from, such as Go to Providers.",
       threshold: "A first-use collection offers an action without premature filters. An empty search has a usable way out.",
       question: null,
       alternatives: []

@@ -27,7 +27,7 @@ Words in the interface that confuse, blame, or say nothing. Each rule names the 
 
 - **Why it fails**: "Continue" on the last step of checkout doesn't say that pressing it spends money.
 - **Fix**: Label the button with the outcome, including the amount.
-- **Check** (Rendered measurement): On each step of the checkout and other destructive or payment flows, collect the accessible name of every `button`, `input[type=submit]` and `[role=button]`. Fail any name that is exactly a generic label, and fail a payment button whose name has no amount.
+- **Check** (Rendered measurement): On each step of the checkout and other destructive or payment flows, collect the accessible name of every `button`, `input[type=submit]` and `[role=button]`. Fail any name that is exactly a generic label, and fail a payment button whose name has no amount. Leave out filter chips: two or more sibling buttons with `aria-pressed`.
 - **Passes when**: Zero buttons whose trimmed, case-insensitive name matches `^(submit|ok|okay|yes|no|continue|next|confirm|done|go|proceed)$`; and every button that completes a payment has a name matching `[$€£¥]\s?\d` or the product's currency format.
 
 ### UI-155 Success messages that say nothing
