@@ -57,7 +57,7 @@ export const probes: Probe[] = [
           );
         };
         // One named field alone with what shows its purpose keeps that purpose once it is filled: a search
-        // box beside its icon or button, or a composer beside its send button (WCAG technique G167).
+        // box beside its icon or button, or a composer beside a button that shows the word Send (WCAG technique G167).
         const namedBesideControl = (element: HTMLElement) => {
           const name = element.getAttribute("aria-label")?.trim();
           if (!name || element instanceof HTMLSelectElement) return false;
@@ -70,7 +70,31 @@ export const probes: Probe[] = [
           if (search && Array.from(element.parentElement?.querySelectorAll("svg") ?? []).some(visible)) return true;
           const action = search ? /\bsearch\b/i : /\b(send|reply|post)\b/i;
           return Array.from(group.querySelectorAll<HTMLElement>("button")).some((button) =>
-            visible(button) && action.test(button.getAttribute("aria-label") ?? button.innerText));
+            visible(button) && action.test(button.innerText));
+        };
+        // One field beside a button that says what it's for, such as Search, is labelled by that button (WCAG technique
+        // G167). It still needs a name for assistive technology, and a word that fits any form names nothing.
+        const namedByButton = (field: HTMLInputElement) => {
+          if (!field.matches("input:is([type=text], [type=search], [type=email], [type=url], [type=tel], [type=number], :not([type]))") || !field.form)
+            return false;
+          const named = [...(field.labels ?? [])].some((label) => label.textContent?.trim()) || field.getAttribute("aria-label")?.trim() ||
+            (field.getAttribute("aria-labelledby") ?? "").split(/\s+/).some((id) => id && document.getElementById(id)?.textContent?.trim());
+          const fields = [...field.form.elements].filter((item) => item.matches("input, textarea, select") &&
+            !skippedTypes.has((item as HTMLInputElement).type) && visible(item));
+          if (!named || fields.length !== 1) return false;
+          const own = field.getBoundingClientRect();
+          return [...field.form.elements].some((item) => {
+            const button = item as HTMLButtonElement | HTMLInputElement;
+            if (button.type !== "submit" || !visible(button) || !button.checkVisibility({ opacityProperty: true })) return false;
+            // The words themselves have to be painted.
+            const ink = getComputedStyle(button);
+            if (parseFloat(ink.fontSize) < 1 || /^(transparent|rgba\(.*, 0\))$/.test(ink.color)) return false;
+            const words = (button instanceof HTMLInputElement ? button.value : button.innerText).trim();
+            if (!words || /^(submit|continue|next|go|ok|okay|save|send|done|apply|confirm|add)$/i.test(words)) return false;
+            const box = button.getBoundingClientRect();
+            const gap = Math.max(box.left - own.right, own.left - box.right);
+            return gap >= -1 && gap <= own.height && Math.min(box.bottom, own.bottom) - Math.max(box.top, own.top) > own.height / 2;
+          });
         };
         const findings: { message: string; element: string }[] = [];
         let checked = 0;
@@ -90,7 +114,7 @@ export const probes: Probe[] = [
             (label) =>
               (label.textContent ?? "").trim().length > 0 && visible(label),
           );
-          if (!good && !namedByRow(element) && !namedBesideControl(element)) {
+          if (!good && !namedByRow(element) && !namedByButton(element) && !namedBesideControl(element)) {
             findings.push({
               message: `${labels.length} associated label(s), none with visible non-empty text; placeholder or aria-label alone does not count`,
               element: describe(element),

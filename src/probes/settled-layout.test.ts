@@ -208,8 +208,9 @@ test("UI-041 accepts a lone search box or composer beside its icon or button, no
   expect((await run("UI-041", `<div>${icon}${search}</div>`)).status).toBe("pass");
   expect((await run("UI-041", `<div>${search}</div>`)).status).toBe("fail");
   expect((await run("UI-041", `<div>${icon}<input type="search" placeholder="Search"></div>`)).status).toBe("fail");
-  const send = '<button aria-label="Send">Go</button>';
+  const send = '<button type="button">Send</button>';
   expect((await run("UI-041", `<div><textarea aria-label="Message"></textarea>${send}</div>`)).status).toBe("pass");
+  expect((await run("UI-041", '<div><textarea aria-label="Message"></textarea><button aria-label="Send"><svg width="16" height="16"></svg></button></div>')).status).toBe("fail");
   expect((await run("UI-041", '<div><textarea aria-label="Message"></textarea></div>')).status).toBe("fail");
   expect((await run("UI-041", `<form><input placeholder="Email" aria-label="Email"><textarea aria-label="Message"></textarea>${send}</form>`)).status).toBe("fail");
 });
