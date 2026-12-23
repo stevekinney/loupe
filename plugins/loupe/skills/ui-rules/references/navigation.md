@@ -117,7 +117,7 @@ Wayfinding and page chrome that get in the way. Each rule names the defect, the 
 - **Why it fails**: A plain label beside buttons looks like status text. Opening it can leave the navigation with no current view.
 - **Fix**: Put peer destinations together. Give a separate link a visible cue at rest and mark the current view where people navigate.
 - **Check** (Rendered measurement): Check navigation at rest, including selection insets and overlap. Compare its edges across states at the same width and theme. Flag a visible, named nav or role=navigation whose only destinations are radio-style choices; exclude radiogroups in forms, tabs, and navs that contain links.
-- **Passes when**: Mark destinations among actions. Preserve insets and avoid overlap. Keep shared navigation edges within 1px across views. A named navigation region uses links or tabs for destinations rather than only radio-style choices.
+- **Passes when**: Mark destinations among actions. Preserve insets and avoid overlap. Keep shared navigation edges within 1px across views. Navigation inside the page may move down with the whole page by the height of a status message above it; the main navigation may not. A named navigation region uses links or tabs for destinations rather than only radio-style choices.
 
 ### UI-291 A whole workspace squeezed to reading width
 
