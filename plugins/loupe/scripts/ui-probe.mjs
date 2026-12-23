@@ -16796,7 +16796,10 @@ var probes12 = [
           const own = field.getBoundingClientRect();
           return [...field.form.elements].some((item) => {
             const button = item;
-            if (button.type !== "submit" || !visible(button))
+            if (button.type !== "submit" || !visible(button) || !button.checkVisibility({ opacityProperty: true }))
+              return false;
+            const ink = getComputedStyle(button);
+            if (parseFloat(ink.fontSize) < 1 || /^(transparent|rgba\(.*, 0\))$/.test(ink.color))
               return false;
             const words = (button instanceof HTMLInputElement ? button.value : button.innerText).trim();
             if (!words || /^(submit|continue|next|go|ok|okay|save|send|done|apply|confirm|add)$/i.test(words))

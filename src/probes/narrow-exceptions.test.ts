@@ -42,6 +42,10 @@ test("UI-041 still wants a visible label when the button can't stand in for one"
     oneField("<button>Capture</button>", "", ""),
     oneField('<button style="margin-top:80px">Capture</button>'),
     oneField('<button style="margin-left:300px">Capture</button>'),
+    oneField('<button style="opacity:0">Capture</button>'),
+    oneField('<span style="opacity:0"><button>Capture</button></span>'),
+    oneField('<button style="font-size:0;padding:9px 30px">Capture</button>'),
+    oneField('<button style="color:transparent">Capture</button>'),
     `<form><label for="p" style="${hidden}">Password</label><input id="p" type="password"><button>Sign in</button></form>`,
   ]) expect(await status("UI-041", html)).toBe("fail");
 });

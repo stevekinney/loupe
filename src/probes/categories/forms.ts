@@ -58,7 +58,10 @@ export const probes: Probe[] = [
           const own = field.getBoundingClientRect();
           return [...field.form.elements].some((item) => {
             const button = item as HTMLButtonElement | HTMLInputElement;
-            if (button.type !== "submit" || !visible(button)) return false;
+            if (button.type !== "submit" || !visible(button) || !button.checkVisibility({ opacityProperty: true })) return false;
+            // The words themselves have to be painted.
+            const ink = getComputedStyle(button);
+            if (parseFloat(ink.fontSize) < 1 || /^(transparent|rgba\(.*, 0\))$/.test(ink.color)) return false;
             const words = (button instanceof HTMLInputElement ? button.value : button.innerText).trim();
             if (!words || /^(submit|continue|next|go|ok|okay|save|send|done|apply|confirm|add)$/i.test(words)) return false;
             const box = button.getBoundingClientRect();
