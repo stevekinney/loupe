@@ -477,6 +477,8 @@ export const probes: Probe[] = [
         const fixed: { element: HTMLElement; top: number; left: number }[] = [];
         for (const element of root.querySelectorAll<HTMLElement>("*")) {
           if (getComputedStyle(element).position !== "fixed") continue;
+          // A closed tooltip draws nothing here, and many move to the page body when they open.
+          if (element.matches("[role=tooltip]") && !element.checkVisibility()) continue;
           const rect = element.getBoundingClientRect();
           fixed.push({ element, top: rect.top, left: rect.left });
           const bad: string[] = [];
@@ -530,7 +532,8 @@ export const probes: Probe[] = [
             const after = await scope.evaluate((root) =>
               [...root.querySelectorAll<HTMLElement>("*")]
                 .filter(
-                  (element) => getComputedStyle(element).position === "fixed",
+                  (element) => getComputedStyle(element).position === "fixed" &&
+                    !(element.matches("[role=tooltip]") && !element.checkVisibility()),
                 )
                 .map((element) => {
                   const rect = element.getBoundingClientRect();

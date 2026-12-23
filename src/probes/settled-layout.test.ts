@@ -96,3 +96,40 @@ test("UI-280 counts an icon-only control at the end of a row of actions", async 
   expect((await run("UI-280", page("", 328))).status).toBe("fail");
   expect((await run("UI-280", page(search, 300))).status).toBe("fail");
 });
+
+test("UI-004 counts a clamped line once when a link holds its words", async () => {
+  const title = (words: string, height = "auto") => `<style>.title{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;
+      width:300px;height:${height};font:20px/20px sans-serif}.title a{display:inline-block;padding-bottom:4px;margin-bottom:-4px}</style>
+    <div class="title"><a href="#">${words}</a></div>`;
+  expect((await run("UI-004", title("Goal attempts", "1lh"))).status).toBe("pass");
+  expect((await run("UI-004", title("Goal attempts that ran for longer than anyone expected them to", "1lh"))).status).toBe("fail");
+});
+
+test("UI-169 allows a ring the room its ancestor's overflow-clip-margin gives", async () => {
+  const cell = (style: string) => `<style>button:focus{outline:2px solid blue}</style>
+    <div style="width:200px;margin:20px;${style}"><button style="display:block;width:100%">Show</button></div>`;
+  expect((await run("UI-169", cell("overflow:clip;overflow-clip-margin:10px"))).status).toBe("pass");
+  expect((await run("UI-169", cell("overflow:clip;overflow-clip-margin:1px"))).status).toBe("fail");
+  expect((await run("UI-169", cell("overflow:clip"))).status).toBe("fail");
+  // The margin has no effect on a box that hides its overflow.
+  expect((await run("UI-169", cell("overflow:hidden;overflow-clip-margin:10px"))).status).toBe("fail");
+});
+
+test("UI-225 leaves out a closed tooltip, not a closed dialog or an open tooltip", async () => {
+  const fixed = (attributes: string, display: string) =>
+    `<div style="transform:translateY(-1px)"><span ${attributes} style="position:fixed;top:0;display:${display}">Copy</span></div>`;
+  expect((await run("UI-225", fixed('role="tooltip"', "none"))).status).not.toBe("fail");
+  expect((await run("UI-225", fixed('role="tooltip"', "block"))).status).toBe("fail");
+  expect((await run("UI-225", fixed('role="dialog"', "none"))).status).toBe("fail");
+});
+
+test("UI-220 accepts phone tabs that become a menu button, not tabs or text that vanish", async () => {
+  const page = (menu: string, text = "") => `<style>@media (min-width:600px){.phone{display:none}}</style>
+    <header>${menu}</header><main><p>Pick a workflow to run.</p><p class="phone">${text}</p></main>
+    <nav class="phone" aria-label="Main tabs"><a href="/">Home</a> <a href="/chat">Chat</a> <a href="/reviews">Reviews</a></nav>`;
+  const menu = '<button aria-label="Open navigation" aria-expanded="false"><svg width="16" height="16"></svg></button>';
+  expect((await run("UI-220", page(menu))).status).toBe("pass");
+  expect((await run("UI-220", page('<a href="/">Home</a> <a href="/chat">Chat</a> <a href="/reviews">Reviews</a>'))).status).toBe("pass");
+  expect((await run("UI-220", page(""))).status).toBe("fail");
+  expect((await run("UI-220", page(menu, "It cannot be undone once it has started."))).status).toBe("fail");
+});

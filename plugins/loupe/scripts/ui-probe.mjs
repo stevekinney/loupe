@@ -5831,7 +5831,7 @@ var probes2 = [
               const usual = values[odd === 0 ? 1 : 0];
               return parseFloat(values[odd][side]) === 0 && values.every((row, i) => row.every((value, at) => i === odd && at === side || value === usual[at]));
             };
-            if (column && unpainted && (gapOnly(0, 0) || gapOnly(values.length - 1, 2)))
+            if (column && unpainted && !parent.closest('nav,[role="navigation"]') && (gapOnly(0, 0) || gapOnly(values.length - 1, 2)))
               continue;
             const row = boxes.every((box, i) => !i || box.left >= boxes[i - 1].right - 1);
             if (column && parent.closest('nav,[role="navigation"]')) {
@@ -13274,6 +13274,10 @@ var probes8 = [
           const rect = main?.getBoundingClientRect();
           const text = root.innerText ?? "";
           const rendered = [];
+          const tabs = [];
+          const seen = (element) => element.getBoundingClientRect().width > 1 && element.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+          const reachable = [...document.querySelectorAll("a[href]")].filter(seen).map((link) => link.href);
+          const menu = [...document.querySelectorAll("button,[role=button]")].some((button) => seen(button) && /\b(menu|navigation)\b/i.test(button.getAttribute("aria-label") ?? button.textContent ?? ""));
           const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
           const range = document.createRange();
           for (let node = walker.nextNode();node; node = walker.nextNode()) {
@@ -13297,7 +13301,12 @@ var probes8 = [
             if (hidden)
               continue;
             range.selectNodeContents(node);
-            if ([...range.getClientRects()].some((rect) => rect.width > 0 && rect.height > 0))
+            if (![...range.getClientRects()].some((rect) => rect.width > 0 && rect.height > 0))
+              continue;
+            const link = parent.closest("a[href]");
+            if (link?.closest('nav,[role="navigation"]'))
+              tabs.push({ href: link.href, value });
+            else
               rendered.push(value);
           }
           const content = rendered.join(" ").replace(/\s+/g, " ");
@@ -13326,7 +13335,10 @@ var probes8 = [
             fixedStage,
             text,
             content,
-            length: content.length
+            tabs,
+            reachable,
+            menu,
+            length: [content, ...tabs.map((tab) => tab.value)].filter(Boolean).join(" ").length
           };
         });
       };
@@ -13410,7 +13422,12 @@ var probes8 = [
           for (const word of words(landscape.content))
             remaining.set(word, (remaining.get(word) ?? 0) + 1);
           let missing = 0;
-          for (const word of words(portrait.content)) {
+          if (!landscape.menu) {
+            for (const tab of portrait.tabs)
+              if (!landscape.reachable.includes(tab.href))
+                missing += tab.value.length + 1;
+          }
+          for (const word of words(portrait.content).filter(Boolean)) {
             const count = remaining.get(word) ?? 0;
             if (count)
               remaining.set(word, count - 1);
@@ -15230,11 +15247,15 @@ var probeList = [
             if (!clipsX && !clipsY)
               continue;
             const outer = ancestor.getBoundingClientRect();
+            const margin = ancestorStyle.getPropertyValue("overflow-clip-margin").trim();
+            const room = /^[\d.]+px$/.test(margin) ? parseFloat(margin) : 0;
+            const roomX = ancestorStyle.overflowX === "clip" ? room : 0;
+            const roomY = ancestorStyle.overflowY === "clip" ? room : 0;
             const clip = {
-              left: outer.left + parseFloat(ancestorStyle.borderLeftWidth),
-              right: outer.right - parseFloat(ancestorStyle.borderRightWidth),
-              top: outer.top + parseFloat(ancestorStyle.borderTopWidth),
-              bottom: outer.bottom - parseFloat(ancestorStyle.borderBottomWidth)
+              left: outer.left + parseFloat(ancestorStyle.borderLeftWidth) - roomX,
+              right: outer.right - parseFloat(ancestorStyle.borderRightWidth) + roomX,
+              top: outer.top + parseFloat(ancestorStyle.borderTopWidth) - roomY,
+              bottom: outer.bottom - parseFloat(ancestorStyle.borderBottomWidth) + roomY
             };
             const inside = {
               left: box.left >= clip.left - 0.5,
@@ -18355,6 +18376,8 @@ var probes14 = [
         for (const element of root.querySelectorAll("*")) {
           if (getComputedStyle(element).position !== "fixed")
             continue;
+          if (element.matches("[role=tooltip]") && !element.checkVisibility())
+            continue;
           const rect = element.getBoundingClientRect();
           fixed.push({ element, top: rect.top, left: rect.left });
           const bad = [];
@@ -18396,7 +18419,7 @@ var probes14 = [
           const original = await page.evaluate(() => scrollY);
           try {
             await page.evaluate(() => scrollTo({ top: 600, behavior: "instant" }));
-            const after = await scope.evaluate((root) => [...root.querySelectorAll("*")].filter((element) => getComputedStyle(element).position === "fixed").map((element) => {
+            const after = await scope.evaluate((root) => [...root.querySelectorAll("*")].filter((element) => getComputedStyle(element).position === "fixed" && !(element.matches("[role=tooltip]") && !element.checkVisibility())).map((element) => {
               const rect = element.getBoundingClientRect();
               return { top: rect.top, left: rect.left };
             }));
@@ -23103,11 +23126,11 @@ var probeList3 = [
                 const content = element.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
                 const expected = clamp * lineHeight;
                 if (Math.abs(content - expected) > 1) {
-                  if (!element.childElementCount && Math.abs(content - lineHeight) <= 1) {
+                  if (Math.abs(content - lineHeight) <= 1) {
                     const range = document.createRange();
                     range.selectNodeContents(element);
-                    const lines = [...range.getClientRects()].filter((rect) => rect.width && rect.height);
-                    if (lines.length === 1)
+                    const rects = [...range.getClientRects()].filter((rect) => rect.width && rect.height);
+                    if (rects.length && rects.every((rect) => Math.abs((rect.top + rect.bottom - rects[0].top - rects[0].bottom) / 2) < lineHeight / 2))
                       continue;
                   }
                   findings.push({

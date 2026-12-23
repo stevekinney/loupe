@@ -374,7 +374,8 @@ export const probes: Probe[] = [
               return parseFloat(values[odd]![side]!) === 0 && values.every((row, i) =>
                 row.every((value, at) => (i === odd && at === side) || value === usual[at]));
             };
-            if (column && unpainted && (gapOnly(0, 0) || gapOnly(values.length - 1, 2))) continue;
+            // A navigation list mixes links and groups, whose uneven tops are a defect; it has its own rule below.
+            if (column && unpainted && !parent.closest('nav,[role="navigation"]') && (gapOnly(0, 0) || gapOnly(values.length - 1, 2))) continue;
             const row = boxes.every((box, i) => !i || box.left >= boxes[i - 1]!.right - 1);
             // A named sublist can have a section gap before it. Require a
             // repeated pattern, identical link padding and aligned side insets.
