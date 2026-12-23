@@ -59,7 +59,9 @@ const paintSnapshot = (element: Element) => {
   return {
     fill: ground,
     ink:
-      element.textContent?.trim() || element.querySelector("svg")
+      element.textContent?.trim() ||
+      (element instanceof HTMLInputElement && element.value.trim()) ||
+      element.querySelector("svg")
         ? over(style.color)
         : null,
     border:

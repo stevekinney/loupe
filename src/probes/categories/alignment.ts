@@ -1840,7 +1840,7 @@ export const probes: Probe[] = [
           'input:not([type="button"]):not([type="submit"]):not([type="reset"]),select,[role="combobox"],[role="textbox"],[role="searchbox"]';
         const partOf = (row: Element, control: Element) =>
           [...row.children].find((part) => part.contains(control))!;
-        // The edge people see: the outermost close frame drawn around this control alone.
+        // The edge people see: the outermost close frame around this control, with any actions set inside it.
         const visibleBox = (control: HTMLElement, row: Element) => {
           let box = control.getBoundingClientRect();
           for (
@@ -1852,7 +1852,9 @@ export const probes: Probe[] = [
             const edges = getComputedStyle(frame);
             if (
               outer.height > control.getBoundingClientRect().height + 24 ||
-              controls.some((other) => other !== control && frame.contains(other))
+              controls.filter(
+                (other) => other.matches(fieldSelector) && frame.contains(other),
+              ).length > 1
             )
               break;
             if (

@@ -3789,8 +3789,14 @@ test("UI-058 rejects a hover color nobody can see", async () => {
   expect(JSON.stringify(faint)).toContain("too faint to see");
   expect((await runProbe(page("transparent", "rgb(255 255 255 / 1%)"), false, "UI-058")).status).toBe("fail");
   expect((await runProbe(page("transparent", "rgb(255 255 255 / 12%)"), false, "UI-058")).status).toBe("pass");
+});
+
+test("UI-058 accepts slow fades, input buttons and changes of hue", async () => {
+  const page = (rest: string, hover: string, extra = "") => `<style>body{background:#191b1b}button{appearance:none;border:0;color:#fff;background:${rest};${extra}}button:hover{background:${hover}}button:active{transform:translateY(1px)}</style><button>Slow vibrato</button>`;
   // A slow fade is measured where it ends, not where it was after a moment.
   expect((await runProbe(page("transparent", "#333", "transition:background .6s cubic-bezier(.9,0,1,1)"), false, "UI-058")).status).toBe("pass");
+  // An input button keeps its label in its value.
+  expect((await runProbe('<style>input{appearance:none;border:0;background:#fff;color:#888}input:hover{color:#000}input:active{color:#333}</style><input type="submit" value="Save">', false, "UI-058")).status).toBe("pass");
   // The same lightness in another hue is still a visible change.
   expect((await runProbe(page("#a03030", "#306030"), false, "UI-058")).status).toBe("pass");
 });

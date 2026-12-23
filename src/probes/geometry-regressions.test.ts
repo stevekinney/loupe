@@ -119,6 +119,12 @@ test("UI-162 compares a field with the select and buttons beside it when each ha
   expect((await run(`<div style="display:flex;gap:8px;align-items:end">
     <div><div style="display:flex;align-items:end;height:40px;border:1px solid"><span><svg width="16" height="16"></svg></span><span><input style="border:0;height:24px"></span></div></div>
     <div><div><button style="height:40px">Search</button></div></div></div>`)).status).not.toBe("fail");
+  // So is one with a clear button inside, and a frame of the wrong height still fails.
+  const search = (height: number) => `<div style="display:flex;gap:8px;align-items:end">
+    <div><div style="display:flex;width:200px;height:40px;border:1px solid"><input style="border:0;height:38px;flex:1;min-width:0"><button style="border:0;height:38px">x</button></div></div>
+    <div><div><button style="height:${height}px">Search</button></div></div></div>`;
+  expect((await run(search(40))).status).not.toBe("fail");
+  expect((await run(search(32))).status).toBe("fail");
 });
 
 test("UI-015 compares gaps within groups separated by a divider", async () => {

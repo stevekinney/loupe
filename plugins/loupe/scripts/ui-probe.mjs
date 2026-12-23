@@ -7112,7 +7112,7 @@ var probes2 = [
           for (let frame = control.parentElement;frame && frame !== row; frame = frame.parentElement) {
             const outer = frame.getBoundingClientRect();
             const edges = getComputedStyle(frame);
-            if (outer.height > control.getBoundingClientRect().height + 24 || controls.some((other) => other !== control && frame.contains(other)))
+            if (outer.height > control.getBoundingClientRect().height + 24 || controls.filter((other) => other.matches(fieldSelector) && frame.contains(other)).length > 1)
               break;
             if ([edges.borderTopWidth, edges.borderBottomWidth, edges.borderLeftWidth].every((width) => parseFloat(width) > 0))
               box = outer;
@@ -10212,7 +10212,7 @@ var paintSnapshot = (element) => {
   };
   return {
     fill: ground,
-    ink: element.textContent?.trim() || element.querySelector("svg") ? over(style.color) : null,
+    ink: element.textContent?.trim() || element instanceof HTMLInputElement && element.value.trim() || element.querySelector("svg") ? over(style.color) : null,
     border: parseFloat(style.borderTopWidth) > 0 ? over(style.borderTopColor) : null
   };
 };
