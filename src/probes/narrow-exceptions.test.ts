@@ -132,12 +132,13 @@ const sections = (above = "", inside = "", style = "") => `<div style="display:g
   </main></div></div>`;
 const notice = '<div role="status" style="height:45px">You’re offline.</div>';
 
-async function statusAfter(before: string, after: string): Promise<string> {
-  await page.setContent(before);
+async function statusAfter(before: string, after: string, scroll = 0): Promise<string> {
+  await page.setContent("<!doctype html>" + before);
   const scope = page.locator("body");
   const peer = await scope.evaluate(observeControls);
   expect(peer.bars.length).toBeGreaterThan(0);
-  await page.setContent(after);
+  await page.setContent("<!doctype html>" + after);
+  if (scroll) expect(await page.locator("#panel").evaluate((node, by) => (node.scrollTop = by), scroll)).toBe(scroll);
   const probe = allProbes.find((candidate) => candidate.id === "UI-290")!;
   return (await probe.run({ page, scope, mode: "fixture", peers: [peer] })).status;
 }
@@ -171,4 +172,15 @@ test("UI-290 gives no allowance to sections that are pinned outside the page", a
     expect(await statusAfter(pinned(position), pinned(position, notice))).toBe("pass");
     expect(await statusAfter(pinned(position), pinned(position, notice, 105))).toBe("fail");
   }
+});
+
+test("UI-290 measures a pushed page the same way inside a scrolled panel", async () => {
+  const panel = (above = "", style = "") => `<div id="panel" style="height:300px;overflow:auto">${sections(above, "", style)}<div style="height:900px"></div></div>`;
+  expect(await statusAfter(panel(), panel(notice), 20)).toBe("pass");
+  expect(await statusAfter(panel(), panel(notice, "margin-top:8px"), 20)).toBe("fail");
+});
+
+test("UI-290 passes sections held at the bottom of the window when a message appears", async () => {
+  const held = (above = "") => sections(above, '<div style="height:2000px"></div>').replace('role="tablist"', 'role="tablist" style="position:sticky;bottom:0"');
+  expect(await statusAfter(held(), held(notice))).toBe("pass");
 });

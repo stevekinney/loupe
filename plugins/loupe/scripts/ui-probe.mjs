@@ -5316,9 +5316,12 @@ function observeControls(root) {
         return false;
     return true;
   };
+  let scrolled = 0;
+  for (let node = main?.parentElement;node; node = node.parentElement)
+    scrolled += node === document.scrollingElement ? scrollY : node.scrollTop;
   const messages = "[role=status],[role=alert]";
   const pushed = main && {
-    top: main.getBoundingClientRect().top + scrollY,
+    top: main.getBoundingClientRect().top + scrolled,
     messages: [...document.querySelectorAll(messages)].filter((item) => visible(item) && !item.parentElement?.closest(messages) && !item.contains(main) && item.compareDocumentPosition(main) === Node.DOCUMENT_POSITION_FOLLOWING && inFlow(item)).reduce((sum, item) => sum + item.getBoundingClientRect().height, 0)
   };
   const movesWithPage = (bar) => {
@@ -5418,7 +5421,8 @@ function navigationMoved(a, b) {
   const distance = (axis, edge) => {
     const from = a.sticky?.[axis];
     const to = b.sticky?.[axis];
-    const shift = b[edge] - a[edge] - (axis === "y" && !from?.start && !to?.start ? moved : 0);
+    const held = [from, to].some((side) => side?.start || side?.end);
+    const shift = b[edge] - a[edge] - (axis === "y" && !held ? moved : 0);
     if (!from || !to)
       return Math.abs(shift);
     if (Math.abs(to.inset - from.inset) > 1)
