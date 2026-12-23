@@ -19,7 +19,10 @@ export const probes: Probe[] = [
     async run({ scope }) {
       const outcome = await scope.evaluate((root) => {
         const readout = /(?:^|[\n.;,\uFFFC]\s*)([\p{L}][\p{L}\p{N} ’'()/-]{0,40}):[ \t\n]*(?:[—–−]|-{1,3})(?=\s*(?:$|[\n.;,\uFFFC]))/u;
-        const skip = "table,dl,[role=table],[role=grid],[role=slider],button,a,label,input,select,textarea,pre,code";
+        const controls = ["button", "checkbox", "combobox", "link", "listbox", "menu", "menubar", "option", "radio", "searchbox",
+          "slider", "spinbutton", "switch", "tab", "textbox", "tree"];
+        const skip = ["table,dl,button,a,label,input,select,textarea,summary,pre,code,[contenteditable]:not([contenteditable=false])",
+          ...["table", "grid", "treegrid", ...controls].map((role) => `[role=${role}]`), "[role^=menuitem]"].join(",");
         const blocks = [root, ...root.querySelectorAll("*")].filter((element): element is HTMLElement =>
           element instanceof HTMLElement && !element.closest(skip) &&
           element.checkVisibility({ visibilityProperty: true, opacityProperty: true }));
