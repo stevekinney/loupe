@@ -85,6 +85,9 @@ export async function inspectEmptySpace(scope: Locator, kind: "centered" | "stre
         if (!card || !root.contains(card)) continue;
         const frame = card.getBoundingClientRect();
         const middle = (frame.left + frame.right) / 2;
+        // A filled band or a rule across the card marks off its header, whatever the header's words align to.
+        const banded = (element: Element) => [element, ...element.querySelectorAll("*")].some((part) =>
+          visible(part) && (part.localName === "hr" || painted(part)) && part.getBoundingClientRect().width >= frame.width * 0.8);
         const centered = (box: Box | null) => !!box && Math.abs((box.left + box.right) / 2 - middle) <= 4;
         // Take the largest group around the message that is still centered as a whole: its icon, words and actions.
         let block: Element = notice;
@@ -95,7 +98,7 @@ export async function inspectEmptySpace(scope: Locator, kind: "centered" | "stre
           const mine = union(drawn(block))!;
           // A heading that starts at the card's edge belongs to the card, even when it is wide enough to look centered.
           const starts = others.some((box) => box.bottom <= mine.top && box.left - frame.left < 48 && frame.right - box.right > 48);
-          if (starts || !centered(union(drawn(parent)))) break;
+          if (starts || [...parent.children].some((child) => child !== block && banded(child)) || !centered(union(drawn(parent)))) break;
           block = parent;
         }
         // An icon, a heading or an action can also sit beside the message, directly in the card.
@@ -109,7 +112,7 @@ export async function inspectEmptySpace(scope: Locator, kind: "centered" | "stre
         members.push(...after);
         for (const sibling of siblings.slice(0, place).reverse()) {
           const box = union(boxesOf(sibling))!;
-          if (!centered(box) || union(members.flatMap(boxesOf))!.top - box.bottom > 24) break;
+          if (banded(sibling) || !centered(box) || union(members.flatMap(boxesOf))!.top - box.bottom > 24) break;
           members.unshift(sibling);
         }
         const area = union(members.flatMap(boxesOf))!;

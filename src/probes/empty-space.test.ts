@@ -45,6 +45,26 @@ test("UI-302 measures a message whose wrapper has no box of its own", async () =
   expect(await status("UI-302", wrapped(24))).toBe("pass");
 });
 
+test("UI-302 keeps a full-width header out of the message group", async () => {
+  const headed = (header: string, below: number, wrap = false) => {
+    const content = `${header}<p style="text-align:center;margin-top:24px">No saved sounds yet</p>`;
+    return `<section class="card" style="width:600px;padding:0 0 ${below}px">${wrap ? `<div>${content}</div>` : content}</section>`;
+  };
+  const filled = '<header style="background:#ddd;height:40px">Library</header>';
+  const centered = '<header style="background:#ddd;height:40px;text-align:center">Library</header>';
+  const nested = `<div>${filled}</div>`;
+  const ruled = '<h2 style="text-align:center">Library</h2><hr style="margin:0">';
+  for (const header of [filled, centered, nested, ruled]) {
+    for (const wrap of [false, true]) {
+      expect(await status("UI-302", headed(header, 24, wrap))).toBe("pass");
+      expect(await status("UI-302", headed(header, 90, wrap))).toBe("fail");
+    }
+  }
+  // A small badge above the words is part of the message.
+  const badge = '<div style="width:60px;height:60px;margin:auto;background:#ddd"></div>';
+  expect(await status("UI-302", headed(badge, 24).replace("padding:0", "padding:24px"))).toBe("pass");
+});
+
 test("UI-302 leaves other text alone", async () => {
   expect(await status("UI-302", empty(32, 80).replace("No saved sounds yet", "Welcome back"))).toBe("not-applicable");
   expect(await status("UI-302", empty(32, 80).replace("text-align:center", "text-align:left"))).toBe("not-applicable");

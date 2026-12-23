@@ -14282,6 +14282,7 @@ async function inspectEmptySpace(scope, kind) {
           continue;
         const frame = card.getBoundingClientRect();
         const middle = (frame.left + frame.right) / 2;
+        const banded = (element) => [element, ...element.querySelectorAll("*")].some((part) => visible(part) && (part.localName === "hr" || painted(part)) && part.getBoundingClientRect().width >= frame.width * 0.8);
         const centered = (box) => !!box && Math.abs((box.left + box.right) / 2 - middle) <= 4;
         let block = notice;
         if (!centered(union(drawn(block))))
@@ -14291,7 +14292,7 @@ async function inspectEmptySpace(scope, kind) {
           const others = drawn(parent, [block]);
           const mine = union(drawn(block));
           const starts = others.some((box) => box.bottom <= mine.top && box.left - frame.left < 48 && frame.right - box.right > 48);
-          if (starts || !centered(union(drawn(parent))))
+          if (starts || [...parent.children].some((child) => child !== block && banded(child)) || !centered(union(drawn(parent))))
             break;
           block = parent;
         }
@@ -14305,7 +14306,7 @@ async function inspectEmptySpace(scope, kind) {
         members.push(...after);
         for (const sibling of siblings.slice(0, place).reverse()) {
           const box = union(boxesOf(sibling));
-          if (!centered(box) || union(members.flatMap(boxesOf)).top - box.bottom > 24)
+          if (banded(sibling) || !centered(box) || union(members.flatMap(boxesOf)).top - box.bottom > 24)
             break;
           members.unshift(sibling);
         }
