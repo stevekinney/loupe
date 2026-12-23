@@ -220,6 +220,31 @@ test("UI-038 distinguishes labeled artwork and theme inversions from a stuck whi
   expect((await runProbe(shell.replace("background: black; color: white", "background: white; color: black"), "UI-038", "page")).status).toBe("fail");
 });
 
+test("UI-038 recognizes an inversion on a page the person fixed to dark", async () => {
+  const page = await browser.newPage();
+  try {
+    const probe = allProbes.find((candidate) => candidate.id === "UI-038")!;
+    const read = async (link: string, root = 'data-theme="dark"') => {
+      await page.setContent(`<!doctype html><html ${root}><style>
+        :root { color-scheme: light dark } :root[data-theme=dark] { color-scheme: dark }
+        body { background: light-dark(white, black); color: light-dark(black, white) }
+        a { display:block; width:160px; ${link} }
+      </style><body><a href="#main">Skip to content</a></body></html>`);
+      return (await probe.run({ page, scope: page.locator("body"), mode: "page", stepped: false })).status;
+    };
+    const inverse = "background: light-dark(black, white); color: light-dark(white, black)";
+    expect(await read(inverse, "")).toBe("pass");
+    expect(await read(inverse)).toBe("pass");
+    expect(await page.evaluate(() => [getComputedStyle(document.documentElement).colorScheme, document.documentElement.getAttribute("style")])).toEqual(["dark", null]);
+    expect(await read(inverse, 'data-theme="dark" style="color-scheme: dark !important; margin: 0px"')).toBe("pass");
+    expect(await page.evaluate(() => document.documentElement.getAttribute("style"))).toBe("color-scheme: dark !important; margin: 0px");
+    expect(await read("background: white; color: black")).toBe("fail");
+    expect(await read("background: light-dark(white, white); color: black", "")).toBe("fail");
+  } finally {
+    await page.close();
+  }
+});
+
 test("UI-032 measures the interpolated gradient between readable stops", async () => {
   const sample = (start: string) => `<div style="background:black"><span style="display:inline-block;font:16px monospace;background:linear-gradient(90deg in srgb,${start},lime);background-clip:text;-webkit-text-fill-color:transparent">Gradient label</span></div>`;
   expect((await runProbe(sample("red"), "UI-032")).status).toBe("fail");
