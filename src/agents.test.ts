@@ -17,14 +17,20 @@ const changingTools = [
   "Task",
 ];
 
-test("ui-reviewer can only read: its tool list names no tool that writes, edits, runs commands or delegates", async () => {
-  const source = await Bun.file(join(agentsPath, "ui-reviewer.md")).text();
-  const frontmatter = source.match(/^---\n([\s\S]*?)\n---/)?.[1] ?? "";
-  const tools = frontmatter
-    .match(/^tools:\s*(.*)$/m)?.[1]
-    ?.split(",")
-    .map((tool) => tool.trim());
-  // A missing tools line would inherit every tool, so it fails too.
-  expect(tools).toEqual(["Read", "Grep", "Glob"]);
-  expect(tools?.filter((tool) => changingTools.includes(tool))).toEqual([]);
-});
+test.each([
+  ["ui-reviewer", ["Read", "Grep", "Glob"]],
+  ["first-look", ["Read"]],
+])(
+  "%s can only read: its tool list names no tool that writes, edits, runs commands or delegates",
+  async (agent, allowed) => {
+    const source = await Bun.file(join(agentsPath, `${agent}.md`)).text();
+    const frontmatter = source.match(/^---\n([\s\S]*?)\n---/)?.[1] ?? "";
+    const tools = frontmatter
+      .match(/^tools:\s*(.*)$/m)?.[1]
+      ?.split(",")
+      .map((tool) => tool.trim());
+    // A missing tools line would inherit every tool, so it fails too.
+    expect(tools).toEqual(allowed);
+    expect(tools?.filter((tool) => changingTools.includes(tool))).toEqual([]);
+  },
+);

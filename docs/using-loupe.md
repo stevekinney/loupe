@@ -22,6 +22,7 @@ There is one command, and you can also just say what you want.
 | An existing page reviewed, whether or not the agent built it | `/loupe:ui-verify http://localhost:3000/settings` |
 | Every width from 320 to 1920 px, in light and dark | `/loupe:ui-verify full` |
 | Only the measurements for a page, with no screenshots or review | "Probe http://localhost:3000/settings against the forms and focus rules" |
+| A blunt first impression of finished pages | "Give these captures a first look" |
 | A design critique of screenshots you already have | "Have ui-reviewer look at these captures" |
 | A screen that looks wrong fixed | Say what you see, with your browser width and a screenshot if you can |
 
