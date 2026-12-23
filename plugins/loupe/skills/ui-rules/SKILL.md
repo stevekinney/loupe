@@ -6,7 +6,7 @@ description: Use while designing, writing, or editing user-interface code, style
 
 # Interface rules
 
-This skill holds 298 rules for interface work, one per known defect, grouped into reference cards by area. Each rule says why the defect fails, what the fix does, and how to check for it, with a pass condition you can measure or a question a reviewer can answer.
+This skill holds 301 rules for interface work, one per known defect, grouped into reference cards by area. Each rule says why the defect fails, what the fix does, and how to check for it, with a pass condition you can measure or a question a reviewer can answer.
 
 ## Precedence
 
@@ -54,7 +54,7 @@ These cards say what must be true of the result. They don't teach how to build a
 | Card | Rules | Covers |
 | :-- | --: | :-- |
 | [Overflow and clipping](references/overflow.md) | 14 | Content that escapes, gets cut off, or pushes its neighbors around. |
-| [Alignment and spacing](references/alignment.md) | 17 | Edges, gaps, and rhythm that drift because nothing shared a system. |
+| [Alignment and spacing](references/alignment.md) | 19 | Edges, gaps, and rhythm that drift because nothing shared a system. |
 | [Typography](references/type.md) | 13 | Text that is harder to read than it needs to be. |
 | [Color and contrast](references/color.md) | 12 | Color that hides information or carries it alone. |
 | [Forms](references/forms.md) | 12 | Inputs that make people guess, retype, or fail. |
@@ -68,7 +68,7 @@ These cards say what must be true of the result. They don't teach how to build a
 | [Touch and mobile](references/touch.md) | 11 | Desktop assumptions that fall apart on a phone. |
 | [Internationalization](references/i18n.md) | 11 | Text, names, and numbers that only work in one language or country. |
 | [Images and media](references/media.md) | 10 | Pictures, video, and icons that crop, blur, blare, or clash. |
-| [Microcopy](references/copy.md) | 15 | Words in the interface that confuse, blame, or say nothing. |
+| [Microcopy](references/copy.md) | 16 | Words in the interface that confuse, blame, or say nothing. |
 | [Keyboard and focus](references/focus.md) | 12 | Focus that gets clipped, hidden, lost, or sent somewhere the person can't see. |
 | [Form mechanics](references/formmech.md) | 12 | Form wiring that looks right and behaves wrong: the wrong button submits, the wrong field turns red. |
 | [State and timing](references/async.md) | 10 | Interfaces that tell the wrong story once requests are slow, fail, or arrive out of order. |

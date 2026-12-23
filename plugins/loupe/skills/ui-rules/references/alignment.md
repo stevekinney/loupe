@@ -41,7 +41,7 @@ Edges, gaps, and rhythm that drift because nothing shared a system. Each rule na
 
 - **Why it fails**: Content length sets each card's height, so the actions land at different heights.
 - **Fix**: Stretch cards to the row and push actions to the bottom with margin-top: auto.
-- **Check** (Rendered measurement): Render a row with one card holding 3 lines of text and another holding 30, then read each card's rect and its action button's rect.
+- **Check** (Rendered measurement): Render a row with one card holding 3 lines of text and another holding 30, then read each card's rect and its action button's rect. Skip cards packed in columns, which have no rows to level. Cards whose shared choices line up may each end at their own content.
 - **Passes when**: All cards in the row have equal height within 1px, and all action buttons share the same getBoundingClientRect().bottom within 1px.
 
 ### UI-017 One orphan stranded in the last row
@@ -122,3 +122,17 @@ Edges, gaps, and rhythm that drift because nothing shared a system. Each rule na
 - **Fix**: Align the group and row rules, or align them with the selected surface.
 - **Check** (Rendered measurement): Compare the painted selected row and its own collection's group and row rule edges. Allow two pixels for rounding.
 - **Passes when**: The three edges are not all distinct by more than two pixels.
+
+### UI-302 An empty message that sits off center in its card
+
+- **Why it fails**: The message is centered from side to side but has far more space below it than above, so the card looks unfinished.
+- **Fix**: Give the message the same space above and below, counting the card's own padding.
+- **Check** (Rendered measurement): In a visible card that ends with a centered empty message, measure from the content above it (or the card's top) to the message group, then from the group to the card's bottom.
+- **Passes when**: The two spaces differ by 16px or less, or the larger is at most 1.5 times the smaller.
+
+### UI-303 A short card stretched into dead space
+
+- **Why it fails**: A card is as tall as its longest neighbour, so its content stops partway and the rest is blank.
+- **Fix**: Pack unrelated cards in columns, let the card end at its content, or move its action to the bottom. Matching cards should stay level (UI-016).
+- **Check** (Rendered measurement): Compare cards of similar width that share a top and a bottom. Measure from each card's last visible content to its bottom edge. Skip lists, board columns and scrolling panels.
+- **Passes when**: Under 96px of blank space below the content, or within 72px of the fullest card beside it.

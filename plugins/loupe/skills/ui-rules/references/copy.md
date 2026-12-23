@@ -106,3 +106,10 @@ Words in the interface that confuse, blame, or say nothing. Each rule names the 
 - **Fix**: Name the scope and the consequence. For a view choice, show both alternatives together, such as “All tracks” and “Vocals only”. For a deferred change, say when it takes effect and show the pending result.
 - **Check** (Human judgment): Before opening help, quote the visible action and predict which item changes, what changes and when. For all, more or selected, name the set that grows and what stays the same. Compare visible items before and after. Check the preview, the result and the reverse action in a safe test state. Flag unexplained abbreviations and plausible alternate interpretations. Do not perform irreversible or external actions to verify wording.
 - **Reviewer asks**: Can a first-time user tell what changes, where and when, and distinguish a draft edit from saving or applying it without opening help?
+
+### UI-304 A readout that shows only a dash
+
+- **Why it fails**: “Last set: —” takes up room to say nothing, and people can't tell whether it means none, unknown or broken.
+- **Fix**: Leave the readout out until it has a value, or say what is missing and how to get it.
+- **Check** (Rendered measurement): Read visible text for a label and colon followed by nothing but a dash. Skip tables, definition lists, form fields and controls, where a dash can keep a column aligned.
+- **Passes when**: No labelled readout shows only a dash.

@@ -13,6 +13,30 @@ const messageSelector =
 
 export const probes: Probe[] = [
   {
+    id: "UI-304",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const outcome = await scope.evaluate((root) => {
+        const readout = /(?:^|[\n.;,]\s*)([\p{L}][\p{L}\p{N} ’'()/-]{0,40}):[ \t\n]*(?:[—–−]|-{1,3})(?=\s*(?:$|[\n.;,]))/u;
+        const skip = "table,dl,[role=table],[role=grid],[role=slider],button,a,label,input,select,textarea,pre,code";
+        const blocks = [root, ...root.querySelectorAll("*")].filter((element): element is HTMLElement =>
+          element instanceof HTMLElement && !element.closest(skip) &&
+          element.checkVisibility({ visibilityProperty: true, opacityProperty: true }));
+        const labelled = blocks.filter((element) => !element.querySelector(skip) && /[\p{L}\p{N})]:/u.test(element.innerText));
+        const broken = labelled.filter((element) => readout.test(element.innerText.trim()));
+        // Report the smallest element that holds both the label and its dash.
+        const findings = broken.filter((element) => !broken.some((other) => other !== element && element.contains(other)))
+          .map((element) => ({
+            element: element.localName,
+            message: `“${element.innerText.trim().replace(/\s+/g, " ").slice(0, 80)}” shows a dash in place of a value`,
+          }));
+        return { measured: labelled.length, findings };
+      });
+      return outcome.measured ? verdict(outcome.findings) : { status: "not-applicable", reason: "No labelled readout in scope." };
+    },
+  },
+  {
     id: "UI-154",
     tier: "dom",
     calibration: { representable: true },

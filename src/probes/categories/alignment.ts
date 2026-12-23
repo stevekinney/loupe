@@ -1,4 +1,5 @@
 import type { Page } from "playwright";
+import { inspectEmptySpace } from "../empty-space";
 import { measureVideoPosters } from "../observations";
 import type { Finding, Probe, ProbeResult } from "../types";
 
@@ -41,6 +42,24 @@ async function acrossViewports(
 }
 
 export const probes: Probe[] = [
+  {
+    id: "UI-302",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const outcome = await inspectEmptySpace(scope, "centered");
+      return outcome.measured ? verdict(outcome.findings) : { status: "not-applicable", reason: "No card in scope ends with a centered empty message." };
+    },
+  },
+  {
+    id: "UI-303",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const outcome = await inspectEmptySpace(scope, "stretched");
+      return outcome.measured ? verdict(outcome.findings) : { status: "not-applicable", reason: "No level row of similar cards in scope." };
+    },
+  },
   {
     id: "UI-299",
     tier: "dom",
@@ -1185,6 +1204,9 @@ export const probes: Probe[] = [
         const findings: { message: string; element: string }[] = [];
         let rowsChecked = 0;
         for (const parent of [root, ...root.querySelectorAll<Element>("*")]) {
+          // Cards packed in columns end at their own content. They have no rows to level.
+          const layout = getComputedStyle(parent);
+          if (layout.columnCount !== "auto" || layout.columnWidth !== "auto") continue;
           const groups = new Map<string, HTMLElement[]>();
           for (const child of parent.children) {
             if (!(child instanceof HTMLElement)) continue;
@@ -1238,6 +1260,7 @@ export const probes: Probe[] = [
               );
               const actions = row.map((card) => [...card.querySelectorAll(actionSelector)]);
               let footers = actions.map((buttons) => buttons.at(-1)!);
+              let sharedChoices = false;
               // Some cards append another setting after the shared segmented control.
               // Compare the same choices at the same position. A later command button
               // or an unmatched set must still use the ordinary last-action check.
@@ -1260,13 +1283,18 @@ export const probes: Probe[] = [
                         button.matches('[role="radio"]') && button.closest('[role="radiogroup"]'),
                       );
                   });
-                  if (comparable) footers = matches.map((items) => items.at(-1)!);
+                  if (comparable) {
+                    footers = matches.map((items) => items.at(-1)!);
+                    // With the shared choices level, a card without the extra setting may end after its last control.
+                    sharedChoices = row.every((card, i) =>
+                      card.getBoundingClientRect().bottom - actions[i]!.at(-1)!.getBoundingClientRect().bottom <= 32);
+                  }
                 }
               }
               const bottoms = footers.map((button) => button.getBoundingClientRect().bottom);
               const heightSpread = Math.max(...heights) - Math.min(...heights);
               const bottomSpread = Math.max(...bottoms) - Math.min(...bottoms);
-              if (heightSpread > 1) {
+              if (heightSpread > 1 && !sharedChoices) {
                 findings.push({
                   message: `card heights ${heights.map((height) => Math.round(height)).join(", ")}px differ by ${heightSpread.toFixed(1)}px > 1px`,
                   element: name(row[0]!),

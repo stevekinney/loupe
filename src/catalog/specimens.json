@@ -3258,5 +3258,20 @@
     "id": "UI-301",
     "defect": { "style": "", "html": "<div style=\"height:60px;overflow:auto;mask-image:linear-gradient(black calc(100% - 24px),transparent)\"><div style=\"height:45px\"></div><div id=\"specimen-output-bad\"><pre style=\"margin:0\">output</pre></div><div style=\"height:40px\"></div></div><button aria-expanded=\"true\" aria-controls=\"specimen-output-bad\">Output</button>" },
     "fixed": { "style": "", "html": "<div style=\"height:60px;overflow:auto;mask-image:linear-gradient(black calc(100% - 24px),transparent)\"><div id=\"specimen-output-good\"><pre style=\"margin:0\">output</pre></div><div style=\"height:80px\"></div></div><button aria-expanded=\"true\" aria-controls=\"specimen-output-good\">Output</button>" }
+  },
+  {
+    "id": "UI-302",
+    "defect": { "style": "", "html": "<div class=\"ux-box\" style=\"width:200px;padding:0\"><b style=\"display:block;padding:8px 10px 0\">Library</b><div style=\"text-align:center;padding:12px 10px 56px\"><p style=\"margin:0 0 6px\">No saved sounds yet</p><button type=\"button\" class=\"ux-btn ux-p\">New sound</button></div></div>" },
+    "fixed": { "style": "", "html": "<div class=\"ux-box\" style=\"width:200px;padding:0\"><b style=\"display:block;padding:8px 10px 0\">Library</b><div style=\"text-align:center;padding:28px 10px 28px\"><p style=\"margin:0 0 6px\">No saved sounds yet</p><button type=\"button\" class=\"ux-btn ux-p\">New sound</button></div></div>" }
+  },
+  {
+    "id": "UI-303",
+    "defect": { "style": "", "html": "<div style=\"display:flex;gap:8px;align-items:stretch\"><div class=\"ux-box\" style=\"width:110px\"><b>Tempo</b><div class=\"ux-sm\">120 BPM</div></div><div class=\"ux-box\" style=\"width:110px\"><b>Calibration</b><div class=\"ux-sm\" style=\"height:118px;display:flex;flex-direction:column;justify-content:space-between\"><span>Low</span><span>Medium</span><span>High</span><span>Very high</span></div></div></div>" },
+    "fixed": { "style": "", "html": "<div style=\"display:flex;gap:8px;align-items:flex-start\"><div class=\"ux-box\" style=\"width:110px\"><b>Tempo</b><div class=\"ux-sm\">120 BPM</div></div><div class=\"ux-box\" style=\"width:110px\"><b>Calibration</b><div class=\"ux-sm\" style=\"height:118px;display:flex;flex-direction:column;justify-content:space-between\"><span>Low</span><span>Medium</span><span>High</span><span>Very high</span></div></div></div>" }
+  },
+  {
+    "id": "UI-304",
+    "defect": { "style": "", "html": "<div class=\"ux-box\"><b>Tempo</b><p class=\"ux-sm\">Last set: —. Input clock: —</p></div>" },
+    "fixed": { "style": "", "html": "<div class=\"ux-box\"><b>Tempo</b><p class=\"ux-sm\">Last set: 120 BPM</p></div>" }
   }
 ]

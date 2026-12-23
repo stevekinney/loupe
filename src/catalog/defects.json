@@ -229,7 +229,7 @@
     "fix": "Stretch cards to the row and push actions to the bottom with margin-top: auto.",
     "detection": {
       "tier": "dom",
-      "check": "Render a row with one card holding 3 lines of text and another holding 30, then read each card's rect and its action button's rect.",
+      "check": "Render a row with one card holding 3 lines of text and another holding 30, then read each card's rect and its action button's rect. Skip cards packed in columns, which have no rows to level. Cards whose shared choices line up may each end at their own content.",
       "threshold": "All cards in the row have equal height within 1px, and all action buttons share the same getBoundingClientRect().bottom within 1px.",
       "question": null,
       "alternatives": []
@@ -4384,6 +4384,48 @@
       "tier": "dom",
       "check": "In an open disclosure, measure the first output line against its clipping scroll region and bottom mask fade without scrolling it. Leave an output scrolled within its own viewport alone.",
       "threshold": "The first line remains inside the unfaded visible region, allowing one pixel for rounding.",
+      "question": null,
+      "alternatives": []
+    }
+  },
+  {
+    "id": "UI-302",
+    "category": "alignment",
+    "title": "An empty message that sits off center in its card",
+    "why": "The message is centered from side to side but has far more space below it than above, so the card looks unfinished.",
+    "fix": "Give the message the same space above and below, counting the card's own padding.",
+    "detection": {
+      "tier": "dom",
+      "check": "In a visible card that ends with a centered empty message, measure from the content above it (or the card's top) to the message group, then from the group to the card's bottom.",
+      "threshold": "The two spaces differ by 16px or less, or the larger is at most 1.5 times the smaller.",
+      "question": null,
+      "alternatives": []
+    }
+  },
+  {
+    "id": "UI-303",
+    "category": "alignment",
+    "title": "A short card stretched into dead space",
+    "why": "A card is as tall as its longest neighbour, so its content stops partway and the rest is blank.",
+    "fix": "Pack unrelated cards in columns, let the card end at its content, or move its action to the bottom. Matching cards should stay level (UI-016).",
+    "detection": {
+      "tier": "dom",
+      "check": "Compare cards of similar width that share a top and a bottom. Measure from each card's last visible content to its bottom edge. Skip lists, board columns and scrolling panels.",
+      "threshold": "Under 96px of blank space below the content, or within 72px of the fullest card beside it.",
+      "question": null,
+      "alternatives": []
+    }
+  },
+  {
+    "id": "UI-304",
+    "category": "copy",
+    "title": "A readout that shows only a dash",
+    "why": "“Last set: —” takes up room to say nothing, and people can't tell whether it means none, unknown or broken.",
+    "fix": "Leave the readout out until it has a value, or say what is missing and how to get it.",
+    "detection": {
+      "tier": "dom",
+      "check": "Read visible text for a label and colon followed by nothing but a dash. Skip tables, definition lists, form fields and controls, where a dash can keep a column aligned.",
+      "threshold": "No labelled readout shows only a dash.",
       "question": null,
       "alternatives": []
     }
