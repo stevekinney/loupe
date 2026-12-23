@@ -11318,7 +11318,25 @@ var probes4 = [
               })];
               const surface = backdrop(group.parentElement);
               const before = getComputedStyle(group, "::before");
-              const drawn = !["none", "normal"].includes(before.content) && before.position === "absolute" && before.visibility === "visible" && before.display !== "none" && parseFloat(before.width) >= place.width * options.length * 0.6;
+              const px = (value) => parseFloat(value) || 0;
+              const plain = getComputedStyle(group).position !== "static" && before.position === "absolute" && !["none", "normal"].includes(before.content) && before.display !== "none" && before.visibility === "visible" && [before.transform, before.translate, before.scale, before.rotate, before.clipPath, before.maskImage, before.filter].every((value) => !value || value === "none");
+              const inner = {
+                left: bounds.left + group.clientLeft,
+                top: bounds.top + group.clientTop,
+                right: bounds.left + group.clientLeft + group.clientWidth,
+                bottom: bounds.top + group.clientTop + group.clientHeight
+              };
+              const box = {
+                left: inner.left + px(before.left) + px(before.marginLeft),
+                top: inner.top + px(before.top) + px(before.marginTop),
+                right: inner.right - px(before.right) - px(before.marginRight),
+                bottom: inner.bottom - px(before.bottom) - px(before.marginBottom)
+              };
+              const enclosed = [...options.map((item) => item.querySelector("svg, img")), ...thumbs.filter((item) => item !== chosen)];
+              const drawn = plain && enclosed.every((item) => {
+                const r = item.getBoundingClientRect();
+                return r.left >= box.left - 1 && r.right <= box.right + 1 && r.top >= box.top - 1 && r.bottom <= box.bottom + 1;
+              });
               const track = Math.max(0, ...edges(group, surface), ...drawn ? edges(group, surface, "::before") : []);
               const inside = drawn ? parse(before.backgroundColor) : null;
               const under = inside && inside.alpha > 0 ? blend({ ...inside, alpha: inside.alpha * parseFloat(before.opacity) }, backdrop(group)) : backdrop(group);
