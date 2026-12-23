@@ -114,6 +114,10 @@ Every probe has to fail a page with its defect and pass the same page with the f
 - **132 probes** measure something a specimen can't hold, such as a phone-sized viewport, a route change, a network response, or a real dialog. Each is proven against a purpose-built page pair in `fixtures/pages/<rule>/`, served from a local server.
 - **2 probes** can't be proven in a headless browser against a local server. `fixtures/pages/unprovable.json` records why, and the tests fail if any other probe lacks a proof.
 
+## The first-look agent
+
+Measurements find broken things, and the detailed reviewer finds many small ones. Neither reliably says that a page simply looks bad. The first look does only that. It sees each page as it is now, never beside an earlier version, and reports the stray edges, the rows that say little, and whatever the eye lands on that it shouldn't. It can only read files. The pages it is tested on, how to run them and what it gets wrong are in `calibration/first-look/README.md`.
+
 ## The ui-reviewer agent
 
 The reviewer is a subagent that can only read files. Its tool list is Read, Grep and Glob, and a test fails if that changes. It runs in a fresh context, so it has not seen the conversation that produced the screen, and it is told nothing about what the builder changed.
@@ -145,7 +149,7 @@ The bars are recall of at least 0.90 on planted judgment defects and zero false 
 ## Repository layout
 
 - `.claude-plugin/marketplace.json`: the marketplace this repository publishes.
-- `plugins/loupe/`: the installable plugin. The `ui-rules` skill and the eval cases are generated; don't edit them by hand. The design card is copied from `src/templates/design-card.md`. The `ui-verify` skill and the `ui-reviewer` agent are hand-written, and `scripts/` is compiled from `src/cli/`.
+- `plugins/loupe/`: the installable plugin. The `ui-rules` skill and the eval cases are generated; don't edit them by hand. The design card is copied from `src/templates/design-card.md`. The `ui-verify` skill and both agents are hand-written, and `scripts/` is compiled from `src/cli/`.
 - `CATALOG.md`: every rule on one page, generated from the catalog, with the specimen pictures in `fixtures/catalog/`.
 - `src/catalog/`: the defect catalog, the single source for every rule.
 - `src/generate/`: the generator that writes the skill, fixtures, and evals from the catalog.

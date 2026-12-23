@@ -115,11 +115,17 @@ The script refuses while any capture is unjudged, and the report lists any verdi
 
 Your own verdicts are not the review. You know what the screen is supposed to look like, and that is what stops you seeing it. For every change a person can see, and for every page a person asked you to check, get the captures in front of a reviewer that has not seen your work, after your verdicts are written and before you report. The only changes that skip it are ones that alter no rendered pixel.
 
+Two reviews run, and the first one is the one that says whether the page is any good.
+
+**First look.** Dispatch the read-only `first-look` agent with only the captures of the changed pages as they are now: each page at phone and desktop width, up to eight images to a dispatch, unlabelled beyond page and width. Never give it a before capture, the comparison, a change summary, or a list of settled points. A reviewer shown before and after answers "is it better?", and a page can be better and still be a mess. Fix every finding or say in the report why it stays; its one-word verdict runs harsh, so act on what it found and not on the word. Do this before the detailed review, so that review sees the repaired page.
+
+**Detailed review.** Then:
+
 - **Claude Code**: dispatch the read-only `ui-reviewer` agent.
-- **Codex**: run the same review as a fresh read-only role in the current session, following `<Loupe plugin root>/agents/ui-reviewer.md`. It uses only read-only inspection, judges each capture before opening comparisons, and returns `Not reviewed` for anything the evidence cannot establish.
+- **Codex**: run each review as its own fresh read-only role, the first look following `<Loupe plugin root>/agents/first-look.md` and the detailed one following `<Loupe plugin root>/agents/ui-reviewer.md`. The detailed one uses only read-only inspection, judges each capture before opening comparisons, and returns `Not reviewed` for anything the evidence cannot establish.
 - **With Peanut Gallery**: when it owns the design review, hand it this record and use its required independent reviewer in place of this one.
 
-Give the reviewer the record folder, which cells are neighbours and not part of the change, the design or design rows if there are any, and the changed source paths. Don't tell it what you changed or what you think is wrong: that would teach it to see what you see. Require the nine-section report the agent file specifies.
+Give the detailed reviewer the record folder, which cells are neighbours and not part of the change, the design or design rows if there are any, and the changed source paths. Don't tell it what you changed or what you think is wrong: that would teach it to see what you see. Require the nine-section report the agent file specifies.
 
 ## Repair
 
@@ -141,6 +147,7 @@ Report to the person from that output:
 
 - what you captured, with the environment line exactly as the script printed it;
 - each blocker you fixed and each one left;
+- what the first look found on each page, and each finding you fixed or left;
 - the reviewer's disposition and each finding you fixed or left, or that no review ran and why;
 - everything under the reviewer's Show the person heading, each with its capture, unanswered;
 - the capture files for the main states, so the person can look without running anything;

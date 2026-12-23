@@ -54,12 +54,13 @@ The pictures come from `fixtures/specimens.html`, which you can open from a chec
 
 ## The pieces
 
-Loupe is two skills, one reviewer agent and two scripts. Almost all of it runs without you asking.
+Loupe is two skills, two reviewer agents and two scripts. Almost all of it runs without you asking.
 
 | Piece | What it does | Who starts it |
 | :-- | :-- | :-- |
 | `ui-rules` skill | Has the agent design the screen first, then follow the rule cards for the areas it is touching | The agent, whenever it designs, writes or edits interface code, styles or copy |
 | `ui-verify` skill | Captures every page and state, runs the browser checks, has the agent judge each capture, gets a fresh review, and reports | The agent, before it calls interface work done or when you say something looks wrong. You can also type `/loupe:ui-verify` |
+| `first-look` agent | Looks at each finished page on its own, as an owner opening it for the first time, and says what looks wrong | The agent, from `ui-verify`, before the detailed review |
 | `ui-reviewer` agent | Judges the captures for defects and for design in a fresh context, read-only | The agent, from `ui-verify` |
 | `ui-verify.mjs` script | Takes the screenshots, runs the steps and checks, and keeps the record | The agent, from `ui-verify`. You can run it yourself or in CI |
 | `ui-probe.mjs` script | Measures one page against the rules, with no screenshots | The agent, when you ask for measurements only. You can run it yourself |
