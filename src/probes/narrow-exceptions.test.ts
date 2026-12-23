@@ -1,6 +1,7 @@
-// Three layouts that work as designed and once failed, each beside the near misses that must still fail.
+// Layouts that work as designed and once failed, each beside the near misses that must still fail.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { chromium, type Browser, type Page } from "playwright";
+import { observeControls } from "./observations";
 import { allProbes } from "./all";
 import { missingPageProblems } from "./not-found";
 
@@ -121,4 +122,45 @@ test("UI-068 still reports a missing page that leads nowhere useful", async () =
   expect(await missing('<a href="/dashboard">Home</a><a href="/dashboard?from=404">Dashboard</a>')).toEqual([nowhere]);
   expect(await missing('<a href="/dashboard">Back home</a><a href="/inbox">Go to your Inbox</a>')).toEqual([]);
   expect(await missing('<a href="/inbox">Go to your Inbox</a>')).toEqual(["no visible link to the home page"]);
+});
+
+// A page with a section menu, and room for whatever pushes it. The notice sits above the page, in the page or over it.
+const sections = (above = "", inside = "", style = "") => `<div style="display:grid;grid-template-columns:200px 1fr;align-items:start">
+  <nav aria-label="Main"><a href="/" aria-current="page">Home</a><a href="/settings">Settings</a></nav>
+  <div>${above}<header style="height:50px">Settings</header><main style="${style}">${inside}
+    <div role="tablist" aria-label="Sections"><button role="tab" aria-selected="true">General</button><button role="tab" aria-selected="false">Data</button></div>
+  </main></div></div>`;
+const notice = '<div role="status" style="height:45px">You’re offline.</div>';
+
+async function statusAfter(before: string, after: string): Promise<string> {
+  await page.setContent(before);
+  const scope = page.locator("body");
+  const peer = await scope.evaluate(observeControls);
+  expect(peer.bars.length).toBeGreaterThan(0);
+  await page.setContent(after);
+  const probe = allProbes.find((candidate) => candidate.id === "UI-290")!;
+  return (await probe.run({ page, scope, mode: "fixture", peers: [peer] })).status;
+}
+
+test("UI-290 lets a status message above the page move the page's own sections", async () => {
+  const status = [sections(), sections(notice), sections('<div role="alert" style="height:99px">You’re signed out.</div>'),
+    sections(`<div role="status">${notice}${notice}</div>`), sections('<div role="status"></div>')];
+  for (const before of status) for (const after of status) expect(await statusAfter(before, after)).toBe("pass");
+});
+
+test("UI-290 still fails sections that move for any other reason", async () => {
+  for (const after of [
+    // Something else above the page, or a message inside it.
+    sections('<div style="height:45px">Filters</div>'),
+    sections('<div role="toolbar" style="height:45px"><button>Filter</button></div>'),
+    sections("", notice),
+    // A message that covers the page doesn't explain a page that moved.
+    sections(notice.replace("height", "position:absolute;height"), "", "margin-top:45px"),
+    // More movement than the message accounts for, above the page or in it.
+    sections(notice, "", "margin-top:8px"),
+    sections(notice, "", "padding-top:8px"),
+    sections(notice, "", "padding-left:8px"),
+    // The main navigation never moves.
+    `${notice}${sections()}`,
+  ]) expect(await statusAfter(sections(), after)).toBe("fail");
 });

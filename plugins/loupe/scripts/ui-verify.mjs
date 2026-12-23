@@ -267,6 +267,18 @@ function observeControls(root) {
       textWidth: lengths.reduce((sum, length) => sum + length, 0)
     });
   }
+  const main = document.querySelector("main, [role=main]");
+  const inFlow = (element) => {
+    for (let node = element;node && !node.contains(main); node = node.parentElement)
+      if (/absolute|fixed|sticky/.test(getComputedStyle(node).position))
+        return false;
+    return true;
+  };
+  const messages = "[role=status],[role=alert]";
+  const pushed = main && {
+    top: main.getBoundingClientRect().top + scrollY,
+    messages: [...document.querySelectorAll(messages)].filter((item) => visible(item) && !item.parentElement?.closest(messages) && !item.contains(main) && item.compareDocumentPosition(main) === Node.DOCUMENT_POSITION_FOLLOWING && inFlow(item)).reduce((sum, item) => sum + item.getBoundingClientRect().height, 0)
+  };
   const bars = [];
   const instances = new Map;
   const navigation = "nav, [role=navigation], [role=tablist]";
@@ -344,16 +356,19 @@ function observeControls(root) {
       x: x + dx,
       y: y + dy,
       bottom: box.bottom + dy,
-      sticky
+      sticky,
+      page: main?.contains(bar) && main !== bar ? pushed ?? undefined : undefined
     });
   }
   return { selects, bars };
 }
 function navigationMoved(a, b) {
+  const down = a.page && b.page ? b.page.top - a.page.top : 0;
+  const moved = a.page && b.page && Math.abs(down - (b.page.messages - a.page.messages)) <= 1 ? down : 0;
   const distance = (axis, edge) => {
     const from = a.sticky?.[axis];
     const to = b.sticky?.[axis];
-    const shift = b[edge] - a[edge];
+    const shift = b[edge] - a[edge] - (axis === "y" && !from?.start && !to?.start ? moved : 0);
     if (!from || !to)
       return Math.abs(shift);
     if (Math.abs(to.inset - from.inset) > 1)
@@ -1619,7 +1634,7 @@ var plugin_default = {
   name: "loupe",
   displayName: "Loupe",
   icon: "./assets/icon.png",
-  version: "0.20.11",
+  version: "0.20.13",
   description: "Plan interfaces before building them, check rendered screens against a catalog of known defects, and review screenshots of each state. Every rule includes a fix and a way to verify it.",
   author: {
     name: "Lost Gradient",
@@ -5996,7 +6011,7 @@ var defects_default = [
     detection: {
       tier: "dom",
       check: "Check navigation at rest, including selection insets and overlap. Compare its edges across states at the same width and theme. Flag a visible, named nav or role=navigation whose only destinations are radio-style choices; exclude radiogroups in forms, tabs, and navs that contain links.",
-      threshold: "Mark destinations among actions. Preserve insets and avoid overlap. Keep shared navigation edges within 1px across views. A named navigation region uses links or tabs for destinations rather than only radio-style choices.",
+      threshold: "Mark destinations among actions. Preserve insets and avoid overlap. Keep shared navigation edges within 1px across views. Navigation inside the page may move down with the whole page by the height of a status message above it; the main navigation may not. A named navigation region uses links or tabs for destinations rather than only radio-style choices.",
       question: null,
       alternatives: []
     }

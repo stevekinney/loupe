@@ -27,6 +27,20 @@ export function observeControls(root: Element) {
       longest: Math.max(0, ...lengths), em: parseFloat(style.fontSize),
       textWidth: lengths.reduce((sum, length) => sum + length, 0) });
   }
+  // A status message above the page takes its own space and moves the whole page down by its height.
+  const main = document.querySelector<HTMLElement>("main, [role=main]");
+  const inFlow = (element: Element) => {
+    for (let node: Element | null = element; node && !node.contains(main); node = node.parentElement)
+      if (/absolute|fixed|sticky/.test(getComputedStyle(node).position)) return false;
+    return true;
+  };
+  const messages = '[role=status],[role=alert]';
+  const pushed = main && {
+    top: main.getBoundingClientRect().top + scrollY,
+    messages: [...document.querySelectorAll(messages)].filter((item) => visible(item) && !item.parentElement?.closest(messages) &&
+      !item.contains(main) && item.compareDocumentPosition(main) === Node.DOCUMENT_POSITION_FOLLOWING && inFlow(item))
+      .reduce((sum, item) => sum + item.getBoundingClientRect().height, 0),
+  };
   const bars = [];
   const instances = new Map<string, number>();
   const navigation = 'nav, [role=navigation], [role=tablist]';
@@ -97,7 +111,8 @@ export function observeControls(root: Element) {
       };
     }
     bars.push({ key: identity + "#" + instance, name, insetX: x - box.x, insetY: y - box.y, height: box.height,
-      x: x + dx, y: y + dy, bottom: box.bottom + dy, sticky });
+      x: x + dx, y: y + dy, bottom: box.bottom + dy, sticky,
+      page: main?.contains(bar) && main !== bar ? pushed ?? undefined : undefined });
   }
   return { selects, bars };
 }
@@ -107,10 +122,13 @@ export type Observations = ReturnType<typeof observeControls>;
 type NavigationBar = Observations["bars"][number];
 
 export function navigationMoved(a: NavigationBar, b: NavigationBar) {
+  // Navigation inside the page may move with it, only as far as status messages above the page explain.
+  const down = a.page && b.page ? b.page.top - a.page.top : 0;
+  const moved = a.page && b.page && Math.abs(down - (b.page.messages - a.page.messages)) <= 1 ? down : 0;
   const distance = (axis: "x" | "y", edge: "x" | "y" | "bottom") => {
     const from = a.sticky?.[axis];
     const to = b.sticky?.[axis];
-    const shift = b[edge] - a[edge];
+    const shift = b[edge] - a[edge] - (axis === "y" && !from?.start && !to?.start ? moved : 0);
     if (!from || !to) return Math.abs(shift);
     if (Math.abs(to.inset - from.inset) > 1) return Math.abs(to.inset - from.inset);
     if (from.offset === to.offset) return Math.abs(shift);
