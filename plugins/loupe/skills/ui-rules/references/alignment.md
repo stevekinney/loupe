@@ -77,7 +77,7 @@ Edges, gaps, and rhythm that drift because nothing shared a system. Each rule na
 
 - **Why it fails**: A tall select, a medium button, and a short link sit on a shared bottom edge, so their text lands on three different lines.
 - **Fix**: Align mixed-height controls on their centers, or better, give sibling controls one height.
-- **Check** (Rendered measurement): Put an input, a select and a button in one row and read each control's bounding rect height. Include controls that each sit in their own wrapper with a label, when a flex or grid row places them side by side on one bottom edge.
+- **Check** (Rendered measurement): Read the bounding rect height of each input, select and button in one row, including controls in their own labelled wrappers.
 - **Passes when**: Max minus min height <= 1px across the controls in a row.
 
 ### UI-163 A long label squeezes its icon
