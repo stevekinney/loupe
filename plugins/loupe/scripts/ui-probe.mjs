@@ -5799,6 +5799,16 @@ var probes2 = [
               }
               return sides;
             });
+            for (let side = 0;side < 4; side++) {
+              const known = [];
+              for (const row of values) {
+                const same = known.find((value) => Math.abs(parseFloat(value) - parseFloat(row[side])) < 0.25);
+                if (same)
+                  row[side] = same;
+                else
+                  known.push(row[side]);
+              }
+            }
             const tuples = new Set(values.map((row) => row.join(" ")));
             if (tuples.size === 1)
               continue;
@@ -5813,6 +5823,16 @@ var probes2 = [
               return values.every((row, i) => row.every((value, side) => i === 0 && side === start || i === values.length - 1 && side === end || value === normal[side]));
             };
             const column = boxes.every((box, i) => !i || box.top >= boxes[i - 1].bottom - 1);
+            const unpainted = items.every((item) => {
+              const style = getComputedStyle(item);
+              return style.backgroundImage === "none" && style.boxShadow === "none" && /^(transparent|rgba\(0, 0, 0, 0\))$/.test(style.backgroundColor) && parseFloat(style.borderLeftWidth) === 0 && parseFloat(style.borderRightWidth) === 0;
+            });
+            const gapOnly = (odd, side) => {
+              const usual = values[odd === 0 ? 1 : 0];
+              return parseFloat(values[odd][side]) === 0 && values.every((row, i) => row.every((value, at) => i === odd && at === side || value === usual[at]));
+            };
+            if (column && unpainted && (gapOnly(0, 0) || gapOnly(values.length - 1, 2)))
+              continue;
             const row = boxes.every((box, i) => !i || box.left >= boxes[i - 1].right - 1);
             if (column && parent.closest('nav,[role="navigation"]')) {
               const sections = items.map((item) => item.children.length === 1 && item.firstElementChild?.matches('ul[aria-label],ol[aria-label],[role="list"][aria-label]') && !Array.from(item.childNodes).some((n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim()));
@@ -6728,7 +6748,8 @@ var probes2 = [
           if (fieldRect.top < labelRect.bottom - 1 || nextRect.top < fieldRect.bottom - 1)
             continue;
           compared++;
-          const own = fieldRect.top - labelRect.bottom;
+          const described = (current.field.getAttribute("aria-describedby") ?? "").split(/\s+/).map((id) => id && document.getElementById(id)?.getBoundingClientRect()).filter((rect) => !!rect && rect.top >= labelRect.bottom - 1 && rect.bottom <= fieldRect.top + 1).reduce((total, rect) => total + rect.height, 0);
+          const own = fieldRect.top - labelRect.bottom - described;
           const away = nextRect.top - fieldRect.bottom;
           if (!(own < away)) {
             findings.push({
@@ -7021,7 +7042,16 @@ var probes2 = [
             if (independent.length < 2)
               continue;
             rows++;
-            const heights = independent.map((control) => control.getBoundingClientRect().height);
+            const heights = independent.map((control) => {
+              const height = control.getBoundingClientRect().height;
+              const frame = control.parentElement;
+              if (frame === parent)
+                return height;
+              const edges = getComputedStyle(frame);
+              const top = parseFloat(edges.borderTopWidth), bottom = parseFloat(edges.borderBottomWidth);
+              const outer = frame.getBoundingClientRect().height;
+              return top > 0 && bottom > 0 && parseFloat(edges.borderLeftWidth) > 0 && Math.abs(outer - height - top - bottom) <= 1 ? outer : height;
+            });
             const spread = Math.max(...heights) - Math.min(...heights);
             if (spread > 1) {
               findings.push({
@@ -10706,9 +10736,13 @@ var probes5 = [
           return element.nextElementSibling === target || element.parentElement?.nextElementSibling === target || !!element.closest("h1,h2,h3,h4,h5,h6,[role=heading]");
         };
         const groups = new Map;
+        const icons = new Map;
         const visible = [];
         for (const element of root.querySelectorAll(actions)) {
-          if (!element.checkVisibility({ visibilityProperty: true }) || element.closest(skipped) || label(element) === "")
+          if (!element.checkVisibility({ visibilityProperty: true }) || element.closest(skipped))
+            continue;
+          const iconOnly = label(element) === "";
+          if (iconOnly && !element.querySelector("svg,img"))
             continue;
           const position = getComputedStyle(element).position;
           if (position === "fixed" || position === "absolute")
@@ -10729,6 +10763,11 @@ var probes5 = [
           }
           if (floating)
             continue;
+          if (iconOnly) {
+            const region = layoutRegionOf(element, container);
+            icons.set(region, [...icons.get(region) ?? [], rect]);
+            continue;
+          }
           if (rect.bottom > 0 && rect.top < innerHeight && rect.right > 0 && rect.left < innerWidth)
             visible.push({ element, rect });
           const region = layoutRegionOf(element, container);
@@ -10818,6 +10857,16 @@ var probes5 = [
             continue;
           const lefts = rows.map((row) => row.left);
           const rights = rows.map((row) => row.right);
+          const ends = rows.map((row) => {
+            const beside = (icons.get(container) ?? []).filter((icon) => Math.min(row.bottom, icon.bottom) - Math.max(row.top, icon.top) > 0.5 * Math.min(icon.height, row.bottom - row.top));
+            return {
+              left: Math.min(row.left, ...beside.map((icon) => icon.left)),
+              right: Math.max(row.right, ...beside.map((icon) => icon.right))
+            };
+          });
+          const spread = (edges) => Math.max(...edges) - Math.min(...edges);
+          if (spread(ends.map((end) => end.left)) <= 2 || spread(ends.map((end) => end.right)) <= 2)
+            continue;
           const leftSpread = Math.max(...lefts) - Math.min(...lefts);
           const rightSpread = Math.max(...rights) - Math.min(...rights);
           if (leftSpread > 2 && rightSpread > 2) {
@@ -18592,6 +18641,16 @@ var probes14 = [
         const findings = [];
         let seen = 0;
         const frame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
+        const scrollsWhenFull = (pane) => {
+          const filler = document.createElement("div");
+          filler.style.cssText = `all:initial;display:block;flex:none;grid-column:1/-1;width:1px;height:${pane.clientHeight + 200}px`;
+          pane.append(filler);
+          try {
+            return pane.scrollHeight > pane.clientHeight + 1;
+          } finally {
+            filler.remove();
+          }
+        };
         for (const sticky of root.querySelectorAll("*")) {
           const style = getComputedStyle(sticky);
           if (style.position !== "sticky")
@@ -18604,7 +18663,7 @@ var probes14 = [
           let scroller = null;
           for (let ancestor = sticky.parentElement;ancestor && ancestor !== document.body && ancestor !== document.documentElement; ancestor = ancestor.parentElement) {
             const ancestorStyle = getComputedStyle(ancestor);
-            const scrolls = /auto|scroll|overlay/.test(ancestorStyle.overflowY) && ancestor.scrollHeight > ancestor.clientHeight + 1;
+            const scrolls = /auto|scroll|overlay/.test(ancestorStyle.overflowY) && (ancestor.scrollHeight > ancestor.clientHeight + 1 || scrollsWhenFull(ancestor));
             if (scrolls) {
               scroller = ancestor;
               break;
@@ -18623,7 +18682,7 @@ var probes14 = [
           const topOffset = parseFloat(style.top);
           if (Number.isNaN(topOffset))
             continue;
-          const scrollerTop = scroller ? scroller.getBoundingClientRect().top + scroller.clientTop : 0;
+          const scrollerTop = scroller ? scroller.getBoundingClientRect().top + scroller.clientTop + parseFloat(getComputedStyle(scroller).paddingTop) : 0;
           const startScroll = scroller ? scroller.scrollTop : scrollY;
           const maximum = scroller ? scroller.scrollHeight - scroller.clientHeight : document.documentElement.scrollHeight - innerHeight;
           const delta = Math.min(400, maximum - startScroll);
@@ -22588,7 +22647,7 @@ var probeList3 = [
       let __stack = [];
       try {
         const geometry = __using(__stack, await scope.evaluateHandle(choiceGeometry), 1);
-        const outcome = await scope.evaluate((root, foldedPrefix) => {
+        const outcome = await scope.evaluate(async (root, foldedPrefix) => {
           const selector = "button,[role=button],input[type=button],input[type=submit],input[type=reset]";
           const findings = [];
           const documentElement = document.documentElement;
@@ -22774,8 +22833,13 @@ var probeList3 = [
             }
           }
           const wrapped = new Set(buttons.filter((button) => checkNavigationLabel(button, "at the original text size")));
+          const settle = async () => {
+            for (let frame = 0;frame < 3; frame++)
+              await new Promise((resolve) => requestAnimationFrame(() => resolve()));
+          };
           documentElement.style.fontSize = "200%";
           try {
+            await settle();
             for (const button of buttons) {
               if (!wrapped.has(button))
                 checkNavigationLabel(button, "at 200% text size");
@@ -22810,6 +22874,7 @@ var probeList3 = [
             }
           } finally {
             documentElement.style.fontSize = previous;
+            await settle();
           }
           const seen = new Set;
           return {
@@ -29009,6 +29074,7 @@ var probes24 = [
               continue;
             const walker = document.createTreeWalker(heading, NodeFilter.SHOW_TEXT);
             const words = [];
+            const codes = [];
             const range = document.createRange();
             for (let node = walker.nextNode();node; node = walker.nextNode()) {
               const text = node;
@@ -29017,8 +29083,10 @@ var probes24 = [
                 range.setStart(text, match.index);
                 range.setEnd(text, match.index + match[0].length);
                 const rect = range.getClientRects()[0];
-                if (rect)
+                if (rect) {
                   words.push(Math.round(rect.top));
+                  codes.push(text.parentElement?.closest("code,kbd,samp") ?? null);
+                }
               }
             }
             if (words.length < 2)
@@ -29033,7 +29101,9 @@ var probes24 = [
               continue;
             const lastTop = Math.max(...lines.keys());
             const lastCount = lines.get(lastTop) ?? 0;
-            if (lastCount < 2) {
+            const code = codes[words.findIndex((top) => Math.abs(top - lastTop) <= 3)];
+            const wholeCode = !!code && codes.every((other, index) => other !== code || Math.abs(words[index] - lastTop) <= 3);
+            if (lastCount < 2 && !wholeCode) {
               items.push({
                 message: `last line of a ${lines.size}-line heading holds ${lastCount} word < 2`,
                 element: heading.tagName.toLowerCase()

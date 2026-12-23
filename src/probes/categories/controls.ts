@@ -966,14 +966,17 @@ export const probes: Probe[] = [
         };
         type Action = { element: Element; rect: DOMRect };
         const groups = new Map<Element, Action[]>();
+        // An icon-only control isn't measured by itself, but it can be the visible end of a row of actions.
+        const icons = new Map<Element, DOMRect[]>();
         const visible: Action[] = [];
         for (const element of root.querySelectorAll(actions)) {
           if (
             !element.checkVisibility({ visibilityProperty: true }) ||
-            element.closest(skipped) ||
-            label(element) === ""
+            element.closest(skipped)
           )
             continue;
+          const iconOnly = label(element) === "";
+          if (iconOnly && !element.querySelector("svg,img")) continue;
           // An icon-only control, a fixed or absolute box and a disabled-looking placeholder are not part of the row of actions.
           const position = getComputedStyle(element).position;
           if (position === "fixed" || position === "absolute") continue;
@@ -989,6 +992,11 @@ export const probes: Probe[] = [
             if (wrapper === "fixed" || wrapper === "absolute") floating = true;
           }
           if (floating) continue;
+          if (iconOnly) {
+            const region = layoutRegionOf(element, container);
+            icons.set(region, [...(icons.get(region) ?? []), rect]);
+            continue;
+          }
           if (rect.bottom > 0 && rect.top < innerHeight && rect.right > 0 && rect.left < innerWidth)
             visible.push({ element, rect });
           const region = layoutRegionOf(element, container);
@@ -1076,6 +1084,16 @@ export const probes: Probe[] = [
           if (rows.length < 2) continue;
           const lefts = rows.map((row) => row.left);
           const rights = rows.map((row) => row.right);
+          const ends = rows.map((row) => {
+            const beside = (icons.get(container) ?? []).filter((icon) =>
+              Math.min(row.bottom, icon.bottom) - Math.max(row.top, icon.top) > 0.5 * Math.min(icon.height, row.bottom - row.top));
+            return {
+              left: Math.min(row.left, ...beside.map((icon) => icon.left)),
+              right: Math.max(row.right, ...beside.map((icon) => icon.right)),
+            };
+          });
+          const spread = (edges: number[]) => Math.max(...edges) - Math.min(...edges);
+          if (spread(ends.map((end) => end.left)) <= 2 || spread(ends.map((end) => end.right)) <= 2) continue;
           const leftSpread = Math.max(...lefts) - Math.min(...lefts);
           const rightSpread = Math.max(...rights) - Math.min(...rights);
           if (leftSpread > 2 && rightSpread > 2) {
