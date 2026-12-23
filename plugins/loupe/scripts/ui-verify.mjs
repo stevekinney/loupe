@@ -12539,7 +12539,7 @@ var probes6 = [
     calibration: { representable: true },
     async run({ scope }) {
       const outcome = await scope.evaluate((root) => {
-        const readout = /(?:^|[\n.;,]\s*)([\p{L}][\p{L}\p{N} ’'()/-]{0,40}):[ \t\n]*(?:[—–−]|-{1,3})(?=\s*(?:$|[\n.;,]))/u;
+        const readout = /(?:^|[\n.;,\uFFFC]\s*)([\p{L}][\p{L}\p{N} ’'()/-]{0,40}):[ \t\n]*(?:[—–−]|-{1,3})(?=\s*(?:$|[\n.;,\uFFFC]))/u;
         const skip = "table,dl,[role=table],[role=grid],[role=slider],button,a,label,input,select,textarea,pre,code";
         const blocks = [root, ...root.querySelectorAll("*")].filter((element) => element instanceof HTMLElement && !element.closest(skip) && element.checkVisibility({ visibilityProperty: true, opacityProperty: true }));
         const seen = (node) => {
@@ -12550,6 +12550,8 @@ var probes6 = [
           if (node.localName === "br")
             return `
 `;
+          if (node.matches(skip))
+            return "￼";
           const display = getComputedStyle(node).display;
           if (display !== "contents" && !node.checkVisibility({ visibilityProperty: true, opacityProperty: true }))
             return "";
@@ -12558,11 +12560,11 @@ var probes6 = [
 ${text}
 `;
         };
-        const labelled = blocks.filter((element) => !element.querySelector(skip)).map((element) => ({ element, text: seen(element).trim() })).filter(({ text }) => /[\p{L}\p{N})]:/u.test(text));
+        const labelled = blocks.map((element) => ({ element, text: seen(element).trim() })).filter(({ text }) => /[\p{L}\p{N})]:/u.test(text));
         const broken = labelled.filter(({ text }) => readout.test(text));
         const findings = broken.filter(({ element }) => !broken.some((other) => other.element !== element && element.contains(other.element))).map(({ element, text }) => ({
           element: element.localName,
-          message: `“${text.replace(/\s+/g, " ").slice(0, 80)}” shows a dash in place of a value`
+          message: `“${text.replace(/[\s\uFFFC]+/g, " ").trim().slice(0, 80)}” shows a dash in place of a value`
         }));
         return { measured: labelled.length, findings };
       });

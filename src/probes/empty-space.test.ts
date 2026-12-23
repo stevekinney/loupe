@@ -86,6 +86,8 @@ test("UI-304 finds a label whose value is only a dash", async () => {
     "<div><span>Last set:</span> <span>—</span></div>",
     "<output>Latency: --</output>",
     "<p>Input clock: – </p>",
+    "<p>Clock: — <button>Retry</button></p>",
+    '<p><a href="#">Help</a> Clock: —</p>',
     '<section>Clock: —<p style="opacity:0">Ready</p></section>',
   ]) expect(await status("UI-304", broken)).toBe("fail");
   expect(((await run("UI-304", "<section><div><p>Last set: —</p></div></section>")) as { findings: unknown[] }).findings).toHaveLength(1);
@@ -97,6 +99,7 @@ test("UI-304 leaves dashes that carry meaning", async () => {
     "<p>Offset: -5 ms</p>",
     "<p>Note: — as the manual says — this erases the loop.</p>",
     "<p>Range: 60–200</p>",
+    "<p>Offset: <input value='4'> — <button>Reset</button></p>",
   ]) expect(await status("UI-304", fine)).toBe("pass");
   for (const skipped of [
     "<table><tr><th>Clock:</th><td>—</td></tr></table>",
