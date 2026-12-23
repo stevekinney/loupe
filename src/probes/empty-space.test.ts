@@ -87,6 +87,7 @@ test("UI-304 finds a label whose value is only a dash", async () => {
     "<output>Latency: --</output>",
     "<p>Input clock: – </p>",
     "<p>Clock: — <button>Retry</button></p>",
+    '<p style="white-space:pre-line">Last set: —\nInput clock: —</p>',
     '<p><a href="#">Help</a> Clock: —</p>',
     '<section>Clock: —<p style="opacity:0">Ready</p></section>',
   ]) expect(await status("UI-304", broken)).toBe("fail");

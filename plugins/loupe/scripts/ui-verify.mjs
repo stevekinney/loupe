@@ -12543,8 +12543,10 @@ var probes6 = [
         const skip = "table,dl,[role=table],[role=grid],[role=slider],button,a,label,input,select,textarea,pre,code";
         const blocks = [root, ...root.querySelectorAll("*")].filter((element) => element instanceof HTMLElement && !element.closest(skip) && element.checkVisibility({ visibilityProperty: true, opacityProperty: true }));
         const seen = (node) => {
-          if (node instanceof Text)
-            return node.data.replace(/\s+/g, " ");
+          if (node instanceof Text) {
+            const collapse = node.parentElement ? getComputedStyle(node.parentElement).whiteSpaceCollapse : "collapse";
+            return node.data.replace(/^collapse$|^$/.test(collapse) ? /\s+/g : /[^\S\n]+/g, " ");
+          }
           if (!(node instanceof HTMLElement))
             return "";
           if (node.localName === "br")

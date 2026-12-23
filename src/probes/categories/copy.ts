@@ -25,7 +25,10 @@ export const probes: Probe[] = [
           element.checkVisibility({ visibilityProperty: true, opacityProperty: true }));
         // innerText keeps the words of a transparent element, so join only the text a person can see.
         const seen = (node: Node): string => {
-          if (node instanceof Text) return node.data.replace(/\s+/g, " ");
+          if (node instanceof Text) {
+            const collapse = node.parentElement ? getComputedStyle(node.parentElement).whiteSpaceCollapse : "collapse";
+            return node.data.replace(/^collapse$|^$/.test(collapse) ? /\s+/g : /[^\S\n]+/g, " ");
+          }
           if (!(node instanceof HTMLElement)) return "";
           if (node.localName === "br") return "\n";
           // Mark a skipped part instead of dropping it, so a label never joins a dash on the far side of a field.
