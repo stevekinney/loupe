@@ -861,8 +861,8 @@
     "fix": "Shift the color on hover and nudge the button on press.",
     "detection": {
       "tier": "behavior",
-      "check": "For each button, record its computed style, call `locator.hover()` and compare, then `page.mouse.down()` and compare again before `page.mouse.up()`. Skip contexts matching `@media (hover: none)`.",
-      "threshold": "For each button, `background-color`, `color`, `box-shadow`, `border-color`, `transform` or `filter` differs from the rest state in both the hover state and the pressed state.",
+      "check": "For one button of each kind, record its computed style, call `locator.hover()` and compare, then `page.mouse.down()` and compare again before `page.mouse.up()`. Skip the option already chosen in a single-choice group, and contexts matching `@media (hover: none)`.",
+      "threshold": "For each button, `background-color`, `color`, `box-shadow`, `border-color`, `transform` or `filter` differs from the rest state in both the hover state and the pressed state. When only colors change on hover, one of them reaches 1.05:1 against its rest color or moves a color channel by at least 12 of 255.",
       "question": null,
       "alternatives": [
         "stylelint: selector-pseudo-class-no-unknown"
@@ -2402,8 +2402,8 @@
     "fix": "Align mixed-height controls on their centers, or better, give sibling controls one height.",
     "detection": {
       "tier": "dom",
-      "check": "Put an input, a select and a button in one row and read each control's bounding rect height.",
-      "threshold": "Max minus min height <= 1px across sibling controls in a row.",
+      "check": "Put an input, a select and a button in one row and read each control's bounding rect height. Include controls that each sit in their own wrapper with a label, when a flex or grid row places them side by side on one bottom edge.",
+      "threshold": "Max minus min height <= 1px across the controls in a row.",
       "question": null,
       "alternatives": []
     }

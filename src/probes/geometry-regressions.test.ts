@@ -95,6 +95,32 @@ test("UI-162 compares independent controls, not inset actions", async () => {
   expect((await probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false })).status).not.toBe("fail");
 });
 
+test("UI-162 compares a field with the select and buttons beside it when each has its own wrapper", async () => {
+  await using page = await browser.newPage();
+  const probe = allProbes.find((candidate) => candidate.id === "UI-162")!;
+  const run = async (body: string) => {
+    await page.setContent(`<style>*{box-sizing:border-box;margin:0}input,select,button{display:block;border:1px solid;padding:0 8px}label{display:block}</style>${body}`);
+    return probe.run({ page, scope: page.locator("body"), mode: "page", stepped: false });
+  };
+  // A name, a type and the actions, each wrapped with its label, along one bottom edge.
+  const header = (field: number, align = "end") => `<header style="display:grid;grid-template-columns:1fr 160px auto;gap:16px;align-items:${align}">
+    <div><div><label>Name</label></div><div><input style="width:100%;height:${field}px"></div></div>
+    <div><label>Type</label><div><div><select style="width:100%;height:32px"><option>Variation</option></select></div></div></div>
+    <div><div style="display:flex;gap:8px"><button style="height:32px">New</button><button style="height:32px">Save</button></div></div></header>`;
+  const uneven = await run(header(48));
+  expect(uneven.status).toBe("fail");
+  expect(JSON.stringify(uneven)).toContain("48.0");
+  expect((await run(header(32))).status).toBe("pass");
+  // Separate regions side by side are not one row, even when controls in them happen to end level.
+  expect((await run(`<div style="display:flex;gap:16px;align-items:end">
+    <main style="height:400px;display:flex;align-items:end"><div><input style="height:48px"></div></main>
+    <aside style="height:400px;display:flex;align-items:end"><div><button style="height:32px">Save</button></div></aside></div>`)).status).not.toBe("fail");
+  // A framed search box is as tall as its frame.
+  expect((await run(`<div style="display:flex;gap:8px;align-items:end">
+    <div><div style="display:flex;align-items:end;height:40px;border:1px solid"><span><svg width="16" height="16"></svg></span><span><input style="border:0;height:24px"></span></div></div>
+    <div><div><button style="height:40px">Search</button></div></div></div>`)).status).not.toBe("fail");
+});
+
 test("UI-015 compares gaps within groups separated by a divider", async () => {
   await using page = await browser.newPage();
   const probe = allProbes.find((candidate) => candidate.id === "UI-015")!;

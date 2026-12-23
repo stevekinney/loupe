@@ -27,6 +27,76 @@ const changed = (
   keys: string[],
 ) => keys.filter((key) => first[key] !== second[key]);
 
+// What a button paints, with see-through colors laid over whatever is behind it. The ink counts only where
+// there is text or an icon, and the border only where it has a width.
+const paintSnapshot = (element: Element) => {
+  const context = document
+    .createElement("canvas")
+    .getContext("2d", { willReadFrequently: true });
+  if (!context) return null;
+  const chain: Element[] = [];
+  for (let node: Element | null = element; node; node = node.parentElement)
+    chain.unshift(node);
+  context.fillStyle = "#fff";
+  context.fillRect(0, 0, 1, 1);
+  const lay = (color: string) => {
+    context.fillStyle = color;
+    context.fillRect(0, 0, 1, 1);
+    return [...context.getImageData(0, 0, 1, 1).data].slice(0, 3);
+  };
+  let ground = [255, 255, 255];
+  for (const node of chain) {
+    const style = getComputedStyle(node);
+    // A picture or gradient has no single color to compare.
+    if (style.backgroundImage !== "none") return null;
+    ground = lay(style.backgroundColor);
+  }
+  const style = getComputedStyle(element);
+  const over = (color: string) => {
+    lay(`rgb(${ground.join(" ")})`);
+    return lay(color);
+  };
+  return {
+    fill: ground,
+    ink:
+      element.textContent?.trim() || element.querySelector("svg")
+        ? over(style.color)
+        : null,
+    border:
+      parseFloat(style.borderTopWidth) > 0 ? over(style.borderTopColor) : null,
+  };
+};
+
+const luminance = (color: number[]) => {
+  const [red = 0, green = 0, blue = 0] = color.map((value) => {
+    const channel = value / 255;
+    return channel <= 0.04045
+      ? channel / 12.92
+      : ((channel + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+};
+
+// The largest contrast among the painted colors that changed, or null when a change in hue makes it plain anyway.
+const faintest = (
+  first: NonNullable<ReturnType<typeof paintSnapshot>>,
+  second: NonNullable<ReturnType<typeof paintSnapshot>>,
+) => {
+  let contrast = 1;
+  for (const key of ["fill", "ink", "border"] as const) {
+    const before = first[key];
+    const after = second[key];
+    if (!before || !after) continue;
+    if (before.some((value, index) => Math.abs(value - after[index]!) >= 12))
+      return null;
+    const [light, dark] = [luminance(before), luminance(after)].sort(
+      (a, b) => b - a,
+    ) as [number, number];
+    contrast = Math.max(contrast, (light + 0.05) / (dark + 0.05));
+  }
+  return contrast < 1.05 ? contrast : null;
+};
+
 export const probes: Probe[] = [
   {
     id: "UI-051",
@@ -539,7 +609,33 @@ export const probes: Probe[] = [
       const buttons = scope.locator(
         'button, input[type=button], input[type=submit], [role="button"]',
       );
-      const count = await buttons.count();
+      // One button of each kind, told apart by its own styling hooks and its parent's, so a page's later buttons
+      // aren't missed behind a toolbar of identical ones.
+      const kinds = await buttons.evaluateAll((elements) => {
+        const seen = new Set<string>();
+        return elements.flatMap((element, index) => {
+          if (
+            !(element as HTMLElement).checkVisibility() ||
+            (element as HTMLButtonElement).disabled ||
+            element.getAttribute("aria-disabled") === "true" ||
+            // Choosing the current option of a single-choice group again does nothing, so it needn't react.
+            element.matches(
+              '[role="radio"][aria-checked="true"],[role="tab"][aria-selected="true"]',
+            )
+          )
+            return [];
+          const kind = JSON.stringify([
+            element.getAttribute("aria-pressed"),
+            element.getAttribute("class"),
+            element.getAttribute("style"),
+            element.getAttribute("data-variant"),
+            element.parentElement?.getAttribute("class"),
+          ]);
+          if (seen.has(kind)) return [];
+          seen.add(kind);
+          return [index];
+        });
+      });
       const findings: Finding[] = [];
       let tested = 0;
       const keys = [
@@ -550,7 +646,7 @@ export const probes: Probe[] = [
         "transform",
         "filter",
       ];
-      for (let index = 0; index < Math.min(count, 8); index += 1) {
+      for (const index of kinds.slice(0, 12)) {
         const button = buttons.nth(index);
         const usable = await button.evaluate((element) => {
           element.scrollIntoView({ block: "center", behavior: "instant" });
@@ -570,6 +666,7 @@ export const probes: Probe[] = [
         await page.mouse.move(0, 0);
         await settle(page);
         const rest = await snapshot();
+        const restPaint = await button.evaluate(paintSnapshot);
         try {
           await button.hover({ timeout: 1500 });
         } catch {
@@ -584,6 +681,29 @@ export const probes: Probe[] = [
               "no hover change in background-color, color, box-shadow, border-color, transform or filter",
             element: label,
           });
+        else if (
+          restPaint &&
+          hoverDiff.every((key) =>
+            ["backgroundColor", "color", "borderColor"].includes(key),
+          )
+        ) {
+          // Let a fade finish, so a slow one is measured where it ends.
+          await button.evaluate((element) =>
+            Promise.race([
+              Promise.allSettled(
+                element.getAnimations().map((animation) => animation.finished),
+              ),
+              new Promise((resolve) => setTimeout(resolve, 1500)),
+            ]).then(() => undefined),
+          );
+          const hoverPaint = await button.evaluate(paintSnapshot);
+          const contrast = hoverPaint && faintest(restPaint, hoverPaint);
+          if (contrast)
+            findings.push({
+              message: `hover change is too faint to see: its strongest color change is ${contrast.toFixed(3)}:1 < 1.05:1`,
+              element: label,
+            });
+        }
         await page.mouse.down();
         await settle(page);
         const pressed = await snapshot();

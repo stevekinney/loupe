@@ -3782,6 +3782,33 @@ test("UI-058 includes filter feedback without accepting an unchanged button", as
   expect((await runProbe(button, false, "UI-058")).status).toBe("fail");
 });
 
+test("UI-058 rejects a hover color nobody can see", async () => {
+  const page = (rest: string, hover: string, extra = "") => `<style>body{background:#191b1b}button{appearance:none;border:0;color:#fff;background:${rest};${extra}}button:hover{background:${hover}}button:active{transform:translateY(1px)}</style><button>Slow vibrato</button>`;
+  const faint = await runProbe(page("transparent", "#1a1b1b"), false, "UI-058");
+  expect(faint.status).toBe("fail");
+  expect(JSON.stringify(faint)).toContain("too faint to see");
+  expect((await runProbe(page("transparent", "rgb(255 255 255 / 1%)"), false, "UI-058")).status).toBe("fail");
+  expect((await runProbe(page("transparent", "rgb(255 255 255 / 12%)"), false, "UI-058")).status).toBe("pass");
+  // A slow fade is measured where it ends, not where it was after a moment.
+  expect((await runProbe(page("transparent", "#333", "transition:background .6s cubic-bezier(.9,0,1,1)"), false, "UI-058")).status).toBe("pass");
+  // The same lightness in another hue is still a visible change.
+  expect((await runProbe(page("#a03030", "#306030"), false, "UI-058")).status).toBe("pass");
+});
+
+test("UI-058 tests each kind of button, not only the first eight", async () => {
+  const good = '<button class="good">Preset</button>'.repeat(10);
+  const css = '<style>button{background:#ddd;border:0}.good:hover,.good:active{background:#888}</style>';
+  expect((await runProbe(css + good, false, "UI-058")).status).toBe("pass");
+  expect((await runProbe(css + good + '<div class="starters"><button>Slow vibrato</button></div>', false, "UI-058")).status).toBe("fail");
+});
+
+test("UI-058 leaves out the chosen option of a single-choice group and still tests the others", async () => {
+  const group = (hover: string) => `<style>button{background:#ddd;border:0}[aria-checked=true]{background:#111;color:#fff}${hover}</style>
+    <div role="radiogroup"><button role="radio" aria-checked="true">All modules</button><button role="radio" aria-checked="false">Character only</button></div>`;
+  expect((await runProbe(group("[aria-checked=false]:hover{background:#aaa}"), false, "UI-058")).status).toBe("pass");
+  expect((await runProbe(group(""), false, "UI-058")).status).toBe("fail");
+});
+
 test("UI-187 skips disabled choices but counts stale disabled selections", async () => {
   const group = (selected: boolean) => `<div role="radiogroup"><button role="radio" aria-checked="true">One</button><button disabled role="radio" aria-checked="${selected}">Two</button></div>`;
   expect((await runProbe(group(false), false, "UI-187")).status).toBe("pass");
