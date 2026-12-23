@@ -21,7 +21,7 @@ Actions that are hard to find, hit, or trust. Each rule names the defect, the fi
 
 - **Why it fails**: The rows are links, but nothing about them says so.
 - **Fix**: Add a chevron, a hover state, and a pointer cursor.
-- **Check** (Rendered measurement): For every custom control (`[role=button]`, `[role=link]`, `[role=tab]`, `[onclick]`, and non-native elements with `tabindex` >= 0), assert computed `cursor` is `pointer`. Then hover each with `locator.hover()` and assert at least one of `color`, `background-color`, `text-decoration` or `box-shadow` changes.
+- **Check** (Rendered measurement): For every custom control (`[role=button]`, `[role=link]`, `[role=tab]`, `[onclick]`, and non-native elements with `tabindex` >= 0), assert computed `cursor` is `pointer`. Then hover each with `locator.hover()` and assert at least one of `color`, `background-color`, `text-decoration` or `box-shadow` changes. A changed border color counts too. Leave out focusable words that only open a tooltip.
 - **Passes when**: 100% of custom clickable elements have computed cursor `pointer` and a changed computed style on hover.
 
 ### UI-054 Mystery-meat icon buttons
@@ -78,5 +78,5 @@ Actions that are hard to find, hit, or trust. Each rule names the defect, the fi
 
 - **Why it fails**: The card's buttons sit on a different left edge and a different right edge in each row, so the eye has no line to follow and has to hunt for the next action.
 - **Fix**: Put a container's actions in one group on one alignment line: a single row at the end of the container, or a stack that shares one left edge. Keep icon-only controls such as a menu button out of the count.
-- **Check** (Rendered measurement): Check visible actions for overlapping hit areas, including nested groups. Compare row edges within each container. Inspect side-by-side columns separately. Separate a disclosure heading from its panel actions and check the expanded panel itself.
+- **Check** (Rendered measurement): Check visible actions for overlapping hit areas, including nested groups. Compare row edges within each container. Inspect side-by-side columns separately. Separate a disclosure heading from its panel actions and check the expanded panel itself. A filled panel that insets its content on every side is a container. An icon-only control can be the visible end of a row.
 - **Passes when**: Beyond a shared border, actions must not cover each other. A container with actions in two or more rows has every row start at one left edge (within 2px) or end at one right edge (within 2px).

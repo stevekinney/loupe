@@ -45,6 +45,33 @@ export const probes: Probe[] = [
             field.id;
           return `${element.tagName.toLowerCase()}${field.type ? `[type=${field.type}]` : ""}${hint ? ` "${hint}"` : ""}`;
         };
+        // A named checkbox or radio in a table is labelled on screen by the words of its row.
+        const namedByRow = (element: HTMLInputElement) => {
+          if (element.type !== "checkbox" && element.type !== "radio") return false;
+          const name = element.getAttribute("aria-label") ?? Array.from(element.labels ?? [], (label) => label.textContent ?? "").join("");
+          const cell = element.closest("td, th, [role=cell], [role=gridcell], [role=rowheader], [role=columnheader]");
+          const row = cell?.closest("tr, [role=row]");
+          if (!name.trim() || !cell || !row) return false;
+          return Array.from(row.querySelectorAll("td, th, [role=cell], [role=gridcell], [role=rowheader], [role=columnheader]")).some(
+            (other) => other !== cell && visible(other) && (other as HTMLElement).innerText.trim().length > 0 && !other.querySelector("input, select, textarea"),
+          );
+        };
+        // One named field alone with what shows its purpose keeps that purpose once it is filled: a search
+        // box beside its icon or button, or a composer beside a button that shows the word Send (WCAG technique G167).
+        const namedBesideControl = (element: HTMLElement) => {
+          const name = element.getAttribute("aria-label")?.trim();
+          if (!name || element instanceof HTMLSelectElement) return false;
+          const search = element.matches("[type=search], [role=searchbox]");
+          if (!search && !(element instanceof HTMLTextAreaElement)) return false;
+          const fields = "input:not([type=hidden], [type=file]), textarea, select";
+          let group: Element = element;
+          while (group.parentElement && root.contains(group.parentElement) &&
+            Array.from(group.parentElement.querySelectorAll(fields)).filter(visible).length <= 1 && !group.matches("form")) group = group.parentElement;
+          if (search && Array.from(element.parentElement?.querySelectorAll("svg") ?? []).some(visible)) return true;
+          const action = search ? /\bsearch\b/i : /\b(send|reply|post)\b/i;
+          return Array.from(group.querySelectorAll<HTMLElement>("button")).some((button) =>
+            visible(button) && action.test(button.innerText));
+        };
         // One field beside a button that says what it's for, such as Search, is labelled by that button (WCAG technique
         // G167). It still needs a name for assistive technology, and a word that fits any form names nothing.
         const namedByButton = (field: HTMLInputElement) => {
@@ -87,7 +114,7 @@ export const probes: Probe[] = [
             (label) =>
               (label.textContent ?? "").trim().length > 0 && visible(label),
           );
-          if (!good && !namedByButton(element)) {
+          if (!good && !namedByRow(element) && !namedByButton(element) && !namedBesideControl(element)) {
             findings.push({
               message: `${labels.length} associated label(s), none with visible non-empty text; placeholder or aria-label alone does not count`,
               element: describe(element),

@@ -625,7 +625,7 @@ const probeList: Probe[] = [
     calibration: { representable: true },
     async run({ scope }) {
       await using geometry = await scope.evaluateHandle(choiceGeometry);
-      const outcome = await scope.evaluate((root, foldedPrefix) => {
+      const outcome = await scope.evaluate(async (root, foldedPrefix) => {
         const selector =
           "button,[role=button],input[type=button],input[type=submit],input[type=reset]";
         const findings: { message: string; element: string }[] = [];
@@ -842,9 +842,16 @@ const probeList: Probe[] = [
             checkNavigationLabel(button, "at the original text size"),
           ),
         );
+        // A list that restacks from a resize observer does so a frame after the text grows, so
+        // wait for it here and again after the size goes back, before the next probe reads the page.
+        const settle = async () => {
+          for (let frame = 0; frame < 3; frame++)
+            await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+        };
         // WCAG 1.4.4 Resize Text: text at 200%.
         documentElement.style.fontSize = "200%";
         try {
+          await settle();
           for (const button of buttons) {
             if (!wrapped.has(button))
               checkNavigationLabel(button, "at 200% text size");
@@ -885,6 +892,7 @@ const probeList: Probe[] = [
           }
         } finally {
           documentElement.style.fontSize = previous;
+          await settle();
         }
         // The same defect can be reported for the real and the stress label; keep one finding per button.
         const seen = new Set<string>();
@@ -1130,11 +1138,12 @@ const probeList: Probe[] = [
               if (Math.abs(content - expected) > 1) {
                 // A clamp is a ceiling. Font metrics and generated decoration can
                 // overhang one complete line even when no second line exists.
-                if (!element.childElementCount && Math.abs(content - lineHeight) <= 1) {
+                if (Math.abs(content - lineHeight) <= 1) {
                   const range = document.createRange();
                   range.selectNodeContents(element);
-                  const lines = [...range.getClientRects()].filter((rect) => rect.width && rect.height);
-                  if (lines.length === 1) continue;
+                  const rects = [...range.getClientRects()].filter((rect) => rect.width && rect.height);
+                  // A link around the words adds a second box on the same line.
+                  if (rects.length && rects.every((rect) => Math.abs((rect.top + rect.bottom - rects[0]!.top - rects[0]!.bottom) / 2) < lineHeight / 2)) continue;
                 }
                 findings.push({
                   message: `clamped to ${clamp} lines but the visible height ${content.toFixed(1)}px is not ${clamp} x lineHeight ${lineHeight.toFixed(1)} = ${expected.toFixed(1)}px (limit 1px): a line is sliced`,

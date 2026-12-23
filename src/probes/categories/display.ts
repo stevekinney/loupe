@@ -1077,7 +1077,8 @@ export const probes: Probe[] = [
             } else if (
               vertical > 1 &&
               !scrolls(computed.overflowY) &&
-              clipping &&
+              // overflow-x: clip leaves the vertical axis open, so nothing is cut there.
+              computed.overflowY !== "visible" &&
               (literal || grewY)
             ) {
               findings.push({
@@ -1133,6 +1134,14 @@ export const probes: Probe[] = [
           // innerText joins labels on either side of an inline field when
           // reflow removes their whitespace. Preserve text-node boundaries.
           const rendered: string[] = [];
+          // Phone tabs often become a sidebar or a menu button when there is room. A tab is kept when
+          // its link, or a button that opens the navigation, still shows. Its label is not page text.
+          const tabs: { href: string; value: string }[] = [];
+          const seen = (element: Element) => element.getBoundingClientRect().width > 1 &&
+            element.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+          const reachable = [...document.querySelectorAll<HTMLAnchorElement>("a[href]")].filter(seen).map((link) => link.href);
+          const menu = [...document.querySelectorAll("button,[role=button]")].some((button) => seen(button) &&
+            /\b(menu|navigation)\b/i.test(button.getAttribute("aria-label") ?? button.textContent ?? ""));
           const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
           const range = document.createRange();
           for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -1155,7 +1164,10 @@ export const probes: Probe[] = [
             }
             if (hidden) continue;
             range.selectNodeContents(node);
-            if ([...range.getClientRects()].some(rect => rect.width > 0 && rect.height > 0)) rendered.push(value);
+            if (![...range.getClientRects()].some(rect => rect.width > 0 && rect.height > 0)) continue;
+            const link = parent.closest<HTMLAnchorElement>("a[href]");
+            if (link?.closest('nav,[role="navigation"]')) tabs.push({ href: link.href, value });
+            else rendered.push(value);
           }
           const content = rendered.join(" ").replace(/\s+/g, " ");
           // A fixed full-screen panel can leave its main landmark with no flow height.
@@ -1207,7 +1219,10 @@ export const probes: Probe[] = [
             fixedStage,
             text,
             content,
-            length: content.length,
+            tabs,
+            reachable,
+            menu,
+            length: [content, ...tabs.map((tab) => tab.value)].filter(Boolean).join(" ").length,
           };
         });
       };
@@ -1305,7 +1320,10 @@ export const probes: Probe[] = [
           for (const word of words(landscape.content))
             remaining.set(word, (remaining.get(word) ?? 0) + 1);
           let missing = 0;
-          for (const word of words(portrait.content)) {
+          if (!landscape.menu)
+            for (const tab of portrait.tabs)
+              if (!landscape.reachable.includes(tab.href)) missing += tab.value.length + 1;
+          for (const word of words(portrait.content).filter(Boolean)) {
             const count = remaining.get(word) ?? 0;
             if (count) remaining.set(word, count - 1);
             else missing += word.length + 1;

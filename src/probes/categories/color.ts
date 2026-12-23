@@ -771,7 +771,16 @@ export const probes: Probe[] = [
           const key = normalize(background);
           if (key) colors.set(key, (colors.get(key) ?? 0) + 1);
         }
-        return { seen, colors: [...colors.keys()] };
+        // Neutral fills a step apart (a surface and the raised surface on it) read as one color.
+        const channels = (key: string) => key.match(/\d+/g)!.map(Number);
+        const neutral = (key: string) => Math.max(...channels(key)) - Math.min(...channels(key)) <= 20;
+        const distinct: string[] = [];
+        for (const key of colors.keys()) {
+          const same = distinct.some((other) => neutral(key) && neutral(other) &&
+            channels(key).every((value, index) => Math.abs(value - channels(other)[index]!) <= 16));
+          if (!same) distinct.push(key);
+        }
+        return { seen, colors: distinct };
       });
       if (out.seen === 0)
         return {
@@ -907,9 +916,8 @@ export const probes: Probe[] = [
               // Font sizes and corner radii are layout lengths. Compare them with
               // layout dimensions, retaining painted bounds for shape and containment.
               const layoutWidth = element instanceof HTMLElement ? element.offsetWidth : box.width;
-              const link = element.closest('a[href]');
-              const linkText = !link || (() => {
-                const walker = document.createTreeWalker(link, NodeFilter.SHOW_TEXT);
+              const showsText = (host: Element | null) => !host || (() => {
+                const walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT);
                 for (let node = walker.nextNode(); node; node = walker.nextNode()) {
                   if (!node.textContent?.trim() || !node.parentElement?.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
                   const range = document.createRange();
@@ -919,6 +927,10 @@ export const probes: Probe[] = [
                 }
                 return false;
               })();
+              const linkText = showsText(element.closest('a[href]'));
+              // A button or focusable region that shows words is named by them, and a dot in it only decorates it.
+              const hostText = () => !element.closest('input, select, textarea') &&
+                showsText(element.closest('button, [role="button"], [tabindex]:not([role="tabpanel"])'));
               // A small bar painted within a labelled chart is data, even if the
               // whole chart belongs to a selectable row. Its track and any
               // focusable descendants still get their own surface checks.
@@ -954,7 +966,7 @@ export const probes: Probe[] = [
                 linkText &&
                 !element.matches('[role="button"], [tabindex]') &&
                 (element.parentElement?.matches('[role="img"][aria-label], [role="status"][aria-label], [role="status"][aria-labelledby]') ||
-                  !element.closest('button, input, select, textarea, [role="button"], [tabindex]:not([role="tabpanel"])')) &&
+                  hostText()) &&
                 // A fractional translation can round the two painted edges differently.
                 // Compare the rendered dimensions so a stretched dot is still checked.
                 box.width > 0 && Math.abs(box.width - box.height) < 0.01 && layoutWidth <= parseFloat(style.fontSize) &&

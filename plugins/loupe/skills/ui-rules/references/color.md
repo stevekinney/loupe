@@ -51,7 +51,7 @@ Color that hides information or carries it alone. Each rule names the defect, th
 
 - **Why it fails**: When every action is loud, nothing stands out and the screen looks like a toy box.
 - **Fix**: One primary color for the main action; neutrals for the rest.
-- **Check** (Rendered measurement): On each page and dialog, collect all visible `button`, `[role=button]` and `input[type=button|submit]` elements and gather the set of their computed `background-color` values with alpha above 0. Assert the set's size.
+- **Check** (Rendered measurement): On each page and dialog, collect all visible `button`, `[role=button]` and `input[type=button|submit]` elements and gather the set of their computed `background-color` values with alpha above 0. Assert the set's size. Count neutral fills a step apart, such as a surface and the raised surface on it, as one color.
 - **Passes when**: <= 3 distinct non-transparent button background colors per view.
 - **Also**: stylelint: declaration-property-value-allowed-list (restrict button backgrounds to design tokens)
 
@@ -59,7 +59,7 @@ Color that hides information or carries it alone. Each rule names the defect, th
 
 - **Why it fails**: An embedded date picker kept its hard-coded white background and glares out of the dark page.
 - **Fix**: Build every component from theme tokens.
-- **Check** (Rendered measurement): Call `page.emulateMedia({ colorScheme: 'dark' })`, load each page, then walk all visible elements except `img`, `video`, `canvas` and `svg`. Measure opaque backgrounds against their surrounding dark surface. Count small decorative status dots and data bars contained in thin, labelled chart tracks separately from widget backgrounds.
+- **Check** (Rendered measurement): Call `page.emulateMedia({ colorScheme: 'dark' })`, load each page, then walk all visible elements except `img`, `video`, `canvas` and `svg`. Measure opaque backgrounds against their surrounding dark surface. Count small decorative status dots and data bars contained in thin, labelled chart tracks separately from widget backgrounds. A small dot inside a button or focusable region that shows words counts as a status dot.
 - **Passes when**: Zero visible elements with an opaque background of relative luminance >= 0.5 while the body background has relative luminance < 0.18 (this cutoff is a judgment cutoff for near-white surfaces; widgets inside iframes need their own page run).
 - **Also**: stylelint: color-no-hex (forces use of theme tokens instead of literals)
 

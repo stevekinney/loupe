@@ -6,7 +6,7 @@ Focus that gets clipped, hidden, lost, or sent somewhere the person can't see. E
 
 - **Why it fails**: The button sits flush inside a box with overflow: hidden, so the part of the focus ring outside the button is cut off.
 - **Fix**: Leave room for the ring with padding inside the clipping box, or draw the ring inside the button with a negative outline-offset.
-- **Check** (Rendered measurement): Tab to every focusable element and compute its ring rectangle: the element's `getBoundingClientRect()` expanded by the outline width plus a positive outline offset (or the box-shadow spread). Compare it with the padding-box rectangle of every ancestor whose computed `overflow` is not `visible`.
+- **Check** (Rendered measurement): Tab to every focusable element and compute its ring rectangle: the element's `getBoundingClientRect()` expanded by the outline width plus a positive outline offset (or the box-shadow spread). Compare it with the padding-box rectangle of every ancestor whose computed `overflow` is not `visible`. Allow for `overflow-clip-margin` on an ancestor with `overflow: clip`.
 - **Passes when**: The ring rectangle lies fully inside the clip rectangle of every ancestor with `overflow` set to `hidden`, `clip`, `auto` or `scroll`, with 0 px of the ring outside (checked on all four sides).
 
 ### UI-170 A closed drawer that still takes focus

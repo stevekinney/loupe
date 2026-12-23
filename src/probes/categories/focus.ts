@@ -424,12 +424,17 @@ const probeList: Probe[] = [
             const clipsY = ancestorStyle.overflowY !== "visible";
             if (!clipsX && !clipsY) continue;
             const outer = ancestor.getBoundingClientRect();
+            // overflow:clip paints this far past its padding box. The margin does nothing for hidden or auto.
+            const margin = ancestorStyle.getPropertyValue("overflow-clip-margin").trim();
+            const room = /^[\d.]+px$/.test(margin) ? parseFloat(margin) : 0;
+            const roomX = ancestorStyle.overflowX === "clip" ? room : 0;
+            const roomY = ancestorStyle.overflowY === "clip" ? room : 0;
             const clip = {
-              left: outer.left + parseFloat(ancestorStyle.borderLeftWidth),
-              right: outer.right - parseFloat(ancestorStyle.borderRightWidth),
-              top: outer.top + parseFloat(ancestorStyle.borderTopWidth),
+              left: outer.left + parseFloat(ancestorStyle.borderLeftWidth) - roomX,
+              right: outer.right - parseFloat(ancestorStyle.borderRightWidth) + roomX,
+              top: outer.top + parseFloat(ancestorStyle.borderTopWidth) - roomY,
               bottom:
-                outer.bottom - parseFloat(ancestorStyle.borderBottomWidth),
+                outer.bottom - parseFloat(ancestorStyle.borderBottomWidth) + roomY,
             };
             // A side counts only when the element's own box is inside the clip there: an element
             // scrolled partly out of a list is hidden for another reason, not because of its ring.
