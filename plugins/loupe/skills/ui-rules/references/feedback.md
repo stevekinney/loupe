@@ -56,8 +56,8 @@ Empty, loading, saving, and error moments left unhandled. Each rule names the de
 
 - **Why it fails**: A bare status code leaves people with nowhere to go but the Back button.
 - **Fix**: Explain in plain words and offer search and likely destinations.
-- **Check** (Scripted interaction): Navigate to a URL that does not exist and capture the main response and page content. Assert the status, a heading with explanatory text, a link to the home page, and a search input.
-- **Passes when**: response.status() === 404 AND heading text with >= 1 sentence of explanation AND a[href="/"] (or home link) visible AND an input[type=search] or [role=search] present.
+- **Check** (Scripted interaction): Navigate to a URL that does not exist and capture the main response and page content. Assert the status, a heading with explanatory text, a link to the home page, and a search input or another working link in the main content.
+- **Passes when**: response.status() === 404 AND heading text with >= 1 sentence of explanation AND a[href="/"] (or home link) visible AND an input[type=search] or [role=search] present. In a product with no search, one more link to a page of its own in the main content will do.
 
 ### UI-069 A full-page spinner for one slow widget
 

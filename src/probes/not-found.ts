@@ -29,11 +29,18 @@ export async function missingPageProblems(page: Page): Promise<string[]> {
     )].some(field => visible(field) && !field.closest('[inert], [aria-disabled=true]') &&
       !field.matches(':disabled, [readonly], input[type=hidden]') &&
       field.matches('input:is([type=search], [type=text], :not([type])), textarea, [contenteditable=true]'));
+    // A product with no search can still offer a second place to go, in the page's own words rather than its frame.
+    const elsewhere = [...content.querySelectorAll<HTMLAnchorElement>("a[href]")].some((anchor) => {
+      const url = URL.parse(anchor.href);
+      return visible(anchor) && !!anchor.innerText.trim() && url?.origin === location.origin &&
+        url.pathname !== "/" && url.pathname !== location.pathname &&
+        !anchor.closest("nav, header, footer, aside, [inert], [role=navigation], [role=banner], [role=contentinfo]");
+    });
     const problems: string[] = [];
     if (!heading) problems.push("no visible heading on the 404 page");
     if (words < 6) problems.push(`only ${words} word(s) of explanation in the main content beside the heading, outside links and navigation (need >= 6, a sentence)`);
     if (!home) problems.push("no visible link to the home page");
-    if (!search) problems.push("no visible, enabled search field");
+    if (!search && !elsewhere) problems.push("no visible, enabled search field, and no other place to go in the main content");
     return problems;
   });
 }

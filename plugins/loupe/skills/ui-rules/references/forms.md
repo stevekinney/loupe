@@ -6,8 +6,8 @@ Inputs that make people guess, retype, or fail. Each rule names the defect, the 
 
 - **Why it fails**: Once a field is filled, the placeholder is gone and nobody can tell which field held what.
 - **Fix**: Keep a visible label above every field.
-- **Check** (Rendered measurement): For every visible `input` (except hidden, submit, button, reset and image types), `textarea` and `select`, read `element.labels` and assert at least one label exists with non-empty text and a rendered box of more than 1px in both dimensions. Run it before any value is typed.
-- **Passes when**: 100% of form fields have an associated, visible, non-empty `<label>` (not only `placeholder`, `title` or `aria-label`).
+- **Check** (Rendered measurement): For every visible `input` (except hidden, submit, button, reset and image types), `textarea` and `select`, read `element.labels` and assert at least one label exists with non-empty text and a rendered box of more than 1px in both dimensions. Run it before any value is typed. The only field in a form may instead be named by the submit button beside it, such as Search, when it also has an accessible name.
+- **Passes when**: 100% of form fields have an associated, visible, non-empty `<label>` (not only `placeholder`, `title` or `aria-label`), or are a form's only field beside a submit button whose words name it (WCAG technique G167). Submit, Continue and Save name nothing.
 - **Also**: eslint-plugin-jsx-a11y: label-has-associated-control
 
 ### UI-042 A vague error at the top of the form

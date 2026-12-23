@@ -613,8 +613,8 @@
     "fix": "Keep a visible label above every field.",
     "detection": {
       "tier": "dom",
-      "check": "For every visible `input` (except hidden, submit, button, reset and image types), `textarea` and `select`, read `element.labels` and assert at least one label exists with non-empty text and a rendered box of more than 1px in both dimensions. Run it before any value is typed.",
-      "threshold": "100% of form fields have an associated, visible, non-empty `<label>` (not only `placeholder`, `title` or `aria-label`).",
+      "check": "For every visible `input` (except hidden, submit, button, reset and image types), `textarea` and `select`, read `element.labels` and assert at least one label exists with non-empty text and a rendered box of more than 1px in both dimensions. Run it before any value is typed. The only field in a form may instead be named by the submit button beside it, such as Search, when it also has an accessible name.",
+      "threshold": "100% of form fields have an associated, visible, non-empty `<label>` (not only `placeholder`, `title` or `aria-label`), or are a form's only field beside a submit button whose words name it (WCAG technique G167). Submit, Continue and Save name nothing.",
       "question": null,
       "alternatives": [
         "eslint-plugin-jsx-a11y: label-has-associated-control"
@@ -1006,8 +1006,8 @@
     "fix": "Explain in plain words and offer search and likely destinations.",
     "detection": {
       "tier": "behavior",
-      "check": "Navigate to a URL that does not exist and capture the main response and page content. Assert the status, a heading with explanatory text, a link to the home page, and a search input.",
-      "threshold": "response.status() === 404 AND heading text with >= 1 sentence of explanation AND a[href=\"/\"] (or home link) visible AND an input[type=search] or [role=search] present.",
+      "check": "Navigate to a URL that does not exist and capture the main response and page content. Assert the status, a heading with explanatory text, a link to the home page, and a search input or another working link in the main content.",
+      "threshold": "response.status() === 404 AND heading text with >= 1 sentence of explanation AND a[href=\"/\"] (or home link) visible AND an input[type=search] or [role=search] present. In a product with no search, one more link to a page of its own in the main content will do.",
       "question": null,
       "alternatives": []
     }
@@ -3901,7 +3901,7 @@
     "fix": "Give each control's edge, icon and checked mark at least 3:1 contrast against what sits behind it.",
     "detection": {
       "tier": "dom",
-      "check": "For every enabled text field, select, textarea and custom checkbox, radio or switch, compute the contrast of its border, outline, shadow and fill against the surface behind it. An icon or a checked mark inside a control that has no text of its own is not measured: judge it by eye against the same 3:1.",
+      "check": "For every enabled text field, select, textarea and custom checkbox, radio or switch, compute the contrast of its border, outline, shadow and fill against the surface behind it. In a segmented control, measure the track around the segments and the chosen segment. An icon or a checked mark inside a control that has no text of its own is not measured: judge it by eye against the same 3:1.",
       "threshold": "Each control has a border, outline, shadow or fill with contrast >= 3:1 against the surface behind it (WCAG 1.4.11 Non-text Contrast). Disabled controls are exempt.",
       "question": null,
       "alternatives": []

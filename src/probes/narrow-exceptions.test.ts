@@ -1,0 +1,95 @@
+// Three layouts that work as designed and once failed, each beside the near misses that must still fail.
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { chromium, type Browser } from "playwright";
+import { allProbes } from "./all";
+import { missingPageProblems } from "./not-found";
+
+let browser: Browser;
+beforeAll(async () => {
+  browser = await chromium.launch();
+}, 60_000);
+afterAll(async () => {
+  await browser?.close();
+});
+
+async function status(id: string, html: string): Promise<string> {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  try {
+    await page.setContent(`<main style="background:#fff;padding:40px">${html}</main>`);
+    const probe = allProbes.find((candidate) => candidate.id === id)!;
+    return (await probe.run({ page, scope: page.locator("body"), mode: "fixture" })).status;
+  } finally {
+    await page.close();
+  }
+}
+
+const hidden = "position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)";
+const oneField = (button: string, extra = "", label = `<label for="f" style="${hidden}">Capture a task</label>`) =>
+  `<form style="display:flex">${label}<input id="f" type="text" placeholder="What’s on your mind?">${extra}${button}</form>`;
+
+test("UI-041 accepts one field that the button beside it names", async () => {
+  expect(await status("UI-041", oneField("<button>Capture</button>"))).toBe("pass");
+  expect(await status("UI-041", oneField('<input type="submit" value="Search">'))).toBe("pass");
+});
+
+test("UI-041 still wants a visible label when the button can't stand in for one", async () => {
+  for (const html of [
+    oneField(""),
+    oneField("<button>Continue</button>"),
+    oneField('<button aria-label="Capture"><svg width="16" height="16"></svg></button>'),
+    oneField('<button type="button">Capture</button>'),
+    oneField("<button>Capture</button>", '<input type="text" aria-label="Note">'),
+    oneField("<button>Capture</button>", "", ""),
+    oneField('<button style="margin-top:80px">Capture</button>'),
+    `<form><label for="p" style="${hidden}">Password</label><input id="p" type="password"><button>Sign in</button></form>`,
+  ]) expect(await status("UI-041", html)).toBe("fail");
+});
+
+const switcher = ({ track = "#555", thumb = "#555", name = 'aria-label="Light"', at = 3, pseudo = false } = {}) => `
+  <style>.t{position:relative;display:inline-flex;padding:2px;border:1px solid ${pseudo ? "transparent" : track};border-radius:99px}
+  ${pseudo ? `.t::before{content:"";position:absolute;inset:-1px;border:1px solid ${track};border-radius:99px}` : ""}
+  .t button{width:34px;height:26px;border:0;padding:0;background:transparent;position:relative}
+  .t span{position:absolute;top:2px;left:${at - 1}px;width:34px;height:26px;border-radius:99px;box-shadow:inset 0 0 0 1px ${thumb}}</style>
+  <div class="t" role="radiogroup" aria-label="Theme"><span aria-hidden="true"></span>
+  <button role="radio" aria-checked="true" ${name}><svg width="15" height="15"></svg></button><button role="radio" aria-checked="false" aria-label="Dark"><svg width="15" height="15"></svg></button></div>`;
+
+test("UI-264 measures the track and the thumb of an icon-only segmented control", async () => {
+  expect(await status("UI-264", switcher())).toBe("pass");
+  expect(await status("UI-264", switcher({ pseudo: true }))).toBe("pass");
+});
+
+test("UI-264 still fails an icon-only segmented control with a faint part", async () => {
+  for (const html of [
+    switcher({ track: "#ddd" }),
+    switcher({ track: "#ddd", pseudo: true }),
+    switcher({ thumb: "#ddd" }),
+    switcher({ name: "" }),
+    switcher({ at: 37 }),
+  ]) expect(await status("UI-264", html)).toBe("fail");
+});
+
+async function missing(links: string): Promise<string[]> {
+  const page = await browser.newPage();
+  try {
+    await page.route("**/*", (route) => route.fulfill({ status: 404, contentType: "text/html", body: `<header><a href="/inbox">Barnegat</a></header>
+      <main><h1>We couldn’t find that</h1><p>The page may have moved, or the link is wrong.</p>${links}</main>` }));
+    await page.goto("http://loupe.test/nowhere");
+    return await missingPageProblems(page);
+  } finally {
+    await page.close();
+  }
+}
+
+test("UI-068 accepts home and one more place to go when there is no search", async () => {
+  expect(await missing('<a href="/">Go to Home</a><a href="/inbox">Go to your Inbox</a>')).toEqual([]);
+  expect(await missing('<a href="/">Go to Home</a><input type="search">')).toEqual([]);
+});
+
+test("UI-068 still reports a missing page that leads nowhere useful", async () => {
+  const nowhere = "no visible, enabled search field, and no other place to go in the main content";
+  expect(await missing('<a href="/">Go to Home</a>')).toEqual([nowhere]);
+  for (const link of ["/nowhere", "#top", "/", "https://example.com/help", "javascript:history.back()"])
+    expect(await missing(`<a href="/">Go to Home</a><a href="${link}">Elsewhere</a>`)).toEqual([nowhere]);
+  expect(await missing('<a href="/">Go to Home</a><a href="/inbox" style="visibility:hidden">Inbox</a>')).toEqual([nowhere]);
+  expect(await missing('<a href="/inbox">Go to your Inbox</a>')).toEqual(["no visible link to the home page"]);
+});
