@@ -4923,6 +4923,14 @@ var probes = [
         const normalise = (text) => text.replace(/\s+/g, " ").trim().toLowerCase().replace(/[\s.…:;!>»›→→-]+$/u, "").trim();
         const findings = [];
         const hrefsByName = new Map;
+        const rowsByName = new Map;
+        const rowWords = (link) => {
+          const row = link.closest("li, tr, [role=row], [role=listitem]");
+          if (!row)
+            return "";
+          const own = (link.innerText || link.textContent || "").trim();
+          return normalise(row.innerText.replace(own, " "));
+        };
         for (const link of links) {
           const name = normalise(link.getAttribute("aria-label") ?? link.textContent ?? "");
           const href = link instanceof HTMLAnchorElement ? link.href : link.getAttribute("href") ?? "";
@@ -4937,10 +4945,19 @@ var probes = [
             const set = hrefsByName.get(name) ?? new Set;
             set.add(href);
             hrefsByName.set(name, set);
+            rowsByName.set(name, [...rowsByName.get(name) ?? [], { href, words: rowWords(link) }]);
           }
         }
         for (const [name, hrefs] of hrefsByName) {
-          if (hrefs.size > 1)
+          const hrefByWords = new Map;
+          const toldApart = !generic.has(name) && rowsByName.get(name).every(({ href, words }) => {
+            if (!words)
+              return false;
+            const other = hrefByWords.get(words);
+            hrefByWords.set(words, href);
+            return other === undefined || other === href;
+          });
+          if (hrefs.size > 1 && !toldApart)
             findings.push({
               message: `${hrefs.size} links named "${name}" point to different URLs`,
               element: [...hrefs].join(", ")
@@ -9504,7 +9521,15 @@ var probes4 = [
           if (key)
             colors.set(key, (colors.get(key) ?? 0) + 1);
         }
-        return { seen, colors: [...colors.keys()] };
+        const channels = (key) => key.match(/\d+/g).map(Number);
+        const neutral = (key) => Math.max(...channels(key)) - Math.min(...channels(key)) <= 20;
+        const distinct = [];
+        for (const key of colors.keys()) {
+          const same = distinct.some((other) => neutral(key) && neutral(other) && channels(key).every((value, index) => Math.abs(value - channels(other)[index]) <= 16));
+          if (!same)
+            distinct.push(key);
+        }
+        return { seen, colors: distinct };
       });
       if (out.seen === 0)
         return {
@@ -9617,9 +9642,8 @@ var probes4 = [
               }
               const box = bounds;
               const layoutWidth = element instanceof HTMLElement ? element.offsetWidth : box.width;
-              const link = element.closest("a[href]");
-              const linkText = !link || (() => {
-                const walker = document.createTreeWalker(link, NodeFilter.SHOW_TEXT);
+              const showsText = (host) => !host || (() => {
+                const walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT);
                 for (let node = walker.nextNode();node; node = walker.nextNode()) {
                   if (!node.textContent?.trim() || !node.parentElement?.checkVisibility({ visibilityProperty: true, opacityProperty: true }))
                     continue;
@@ -9631,6 +9655,8 @@ var probes4 = [
                 }
                 return false;
               })();
+              const linkText = showsText(element.closest("a[href]"));
+              const hostText = () => !element.closest("input, select, textarea") && showsText(element.closest('button, [role="button"], [tabindex]:not([role="tabpanel"])'));
               const chart = element.parentElement;
               if (chart?.matches('[role="img"]') && (chart.getAttribute("aria-label")?.trim() || chart.getAttribute("aria-labelledby")?.trim()) && chart.childElementCount === 1 && !chart.textContent?.trim() && getComputedStyle(chart).backgroundColor === "rgba(0, 0, 0, 0)" && element.matches(":empty:not(button, input, select, textarea, a, [tabindex], [role], [onclick], [contenteditable])")) {
                 indicators++;
@@ -9643,7 +9669,7 @@ var probes4 = [
                   continue;
                 }
               }
-              if (element.matches('span[aria-hidden="true"]:empty') && linkText && !element.matches('[role="button"], [tabindex]') && (element.parentElement?.matches('[role="img"][aria-label], [role="status"][aria-label], [role="status"][aria-labelledby]') || !element.closest('button, input, select, textarea, [role="button"], [tabindex]:not([role="tabpanel"])')) && box.width > 0 && Math.abs(box.width - box.height) < 0.01 && layoutWidth <= parseFloat(style.fontSize) && [style.borderTopLeftRadius, style.borderTopRightRadius, style.borderBottomLeftRadius, style.borderBottomRightRadius].every((radius) => radius.endsWith("%") ? parseFloat(radius) >= 50 : parseFloat(radius) >= layoutWidth / 2)) {
+              if (element.matches('span[aria-hidden="true"]:empty') && linkText && !element.matches('[role="button"], [tabindex]') && (element.parentElement?.matches('[role="img"][aria-label], [role="status"][aria-label], [role="status"][aria-labelledby]') || hostText()) && box.width > 0 && Math.abs(box.width - box.height) < 0.01 && layoutWidth <= parseFloat(style.fontSize) && [style.borderTopLeftRadius, style.borderTopRightRadius, style.borderBottomLeftRadius, style.borderBottomRightRadius].every((radius) => radius.endsWith("%") ? parseFloat(radius) >= 50 : parseFloat(radius) >= layoutWidth / 2)) {
                 indicators++;
                 continue;
               }
@@ -10112,12 +10138,15 @@ var probes5 = [
               "slider"
             ];
             const style = getComputedStyle(target);
+            const described = (target.getAttribute("aria-describedby") ?? "").split(/\s+/);
+            if (!role && style.cursor !== "pointer" && described.some((id) => document.getElementById(id)?.getAttribute("role") === "tooltip"))
+              return null;
             if (role && !widgetRoles.includes(role) || /auto|scroll|overlay/.test(`${style.overflowX} ${style.overflowY}`) || target.matches('main, section, article, dialog, pre, table, form, summary, [contenteditable]:not([contenteditable="false"])'))
               return null;
           }
           const snapshot = () => [target, ...Array.from(target.querySelectorAll("*")).slice(0, 20)].map((node) => {
             const s = getComputedStyle(node);
-            return `${s.backgroundColor}|${s.color}|${s.boxShadow}|${s.textDecorationLine}`;
+            return `${s.backgroundColor}|${s.color}|${s.boxShadow}|${s.textDecorationLine}|${s.borderColor}`;
           }).join(";");
           return {
             slider: target.getAttribute("role") === "slider",
@@ -10144,7 +10173,7 @@ var probes5 = [
         await settle2(page);
         const hovered = await control.evaluate((element) => [element, ...Array.from(element.querySelectorAll("*")).slice(0, 20)].map((node) => {
           const s = getComputedStyle(node);
-          return `${s.backgroundColor}|${s.color}|${s.boxShadow}|${s.textDecorationLine}`;
+          return `${s.backgroundColor}|${s.color}|${s.boxShadow}|${s.textDecorationLine}|${s.borderColor}`;
         }).join(";"));
         if (hovered === rest.snapshot) {
           findings.push({
@@ -10667,7 +10696,10 @@ var probes5 = [
           const style = getComputedStyle(element);
           const record = style;
           const bordered = sides.filter((side) => parseFloat(record[`border${side}Width`]) > 0 && !["none", "hidden"].includes(record[`border${side}Style`]) && alpha(record[`border${side}Color`]) > 0).length;
-          return bordered >= 3 || style.boxShadow !== "none";
+          if (bordered >= 3 || style.boxShadow !== "none")
+            return true;
+          const parent = element.parentElement;
+          return !!parent && alpha(style.backgroundColor) > 0 && style.backgroundColor !== getComputedStyle(parent).backgroundColor && sides.every((side) => parseFloat(record[`padding${side}`]) >= 8);
         };
         const label = (element) => {
           if (element instanceof HTMLInputElement)
@@ -10948,6 +10980,8 @@ var probes6 = [
         const buttons = [
           ...root.querySelectorAll("button,input[type=submit],input[type=button],input[type=reset],[role=button]")
         ].filter((button) => {
+          if (button.hasAttribute("aria-pressed") && button.parentElement?.querySelectorAll(":scope > [aria-pressed]").length !== 1)
+            return false;
           const rect = button.getBoundingClientRect();
           return rect.width > 0 && rect.height > 0;
         });
@@ -13224,7 +13258,7 @@ var probes8 = [
                 message: `scrollWidth ${element.scrollWidth} > clientWidth ${element.clientWidth} + 1 after text-spacing overrides`,
                 element: `${element.tagName.toLowerCase()}${element.className ? `.${String(element.className).split(" ").join(".")}` : ""}`
               });
-            } else if (vertical > 1 && !scrolls(computed.overflowY) && clipping && (literal || grewY)) {
+            } else if (vertical > 1 && !scrolls(computed.overflowY) && computed.overflowY !== "visible" && (literal || grewY)) {
               findings.push({
                 message: `scrollHeight ${element.scrollHeight} > clientHeight ${element.clientHeight} + 1 after text-spacing overrides`,
                 element: `${element.tagName.toLowerCase()}${element.className ? `.${String(element.className).split(" ").join(".")}` : ""}`
@@ -16799,6 +16833,32 @@ var probes12 = [
           const hint = field.getAttribute("aria-label") || field.placeholder || field.name || field.id;
           return `${element.tagName.toLowerCase()}${field.type ? `[type=${field.type}]` : ""}${hint ? ` "${hint}"` : ""}`;
         };
+        const namedByRow = (element) => {
+          if (element.type !== "checkbox" && element.type !== "radio")
+            return false;
+          const name = element.getAttribute("aria-label") ?? Array.from(element.labels ?? [], (label) => label.textContent ?? "").join("");
+          const cell = element.closest("td, th, [role=cell], [role=gridcell], [role=rowheader], [role=columnheader]");
+          const row = cell?.closest("tr, [role=row]");
+          if (!name.trim() || !cell || !row)
+            return false;
+          return Array.from(row.querySelectorAll("td, th, [role=cell], [role=gridcell], [role=rowheader], [role=columnheader]")).some((other) => other !== cell && visible(other) && other.innerText.trim().length > 0 && !other.querySelector("input, select, textarea"));
+        };
+        const namedBesideControl = (element) => {
+          const name = element.getAttribute("aria-label")?.trim();
+          if (!name || element instanceof HTMLSelectElement)
+            return false;
+          const search = element.matches("[type=search], [role=searchbox]");
+          if (!search && !(element instanceof HTMLTextAreaElement))
+            return false;
+          const fields = "input:not([type=hidden], [type=file]), textarea, select";
+          let group = element;
+          while (group.parentElement && root.contains(group.parentElement) && Array.from(group.parentElement.querySelectorAll(fields)).filter(visible).length <= 1 && !group.matches("form"))
+            group = group.parentElement;
+          if (search && Array.from(element.parentElement?.querySelectorAll("svg") ?? []).some(visible))
+            return true;
+          const action = search ? /\bsearch\b/i : /\b(send|reply|post)\b/i;
+          return Array.from(group.querySelectorAll("button")).some((button) => visible(button) && action.test(button.getAttribute("aria-label") ?? button.innerText));
+        };
         const findings = [];
         let checked = 0;
         for (const element of root.querySelectorAll("input, textarea, select")) {
@@ -16809,7 +16869,7 @@ var probes12 = [
           checked += 1;
           const labels = Array.from(element.labels ?? []);
           const good = labels.some((label) => (label.textContent ?? "").trim().length > 0 && visible(label));
-          if (!good) {
+          if (!good && !namedByRow(element) && !namedBesideControl(element)) {
             findings.push({
               message: `${labels.length} associated label(s), none with visible non-empty text; placeholder or aria-label alone does not count`,
               element: describe(element)
@@ -24408,6 +24468,8 @@ var probes19 = [
         let count = 0;
         for (const button of buttons) {
           if (!button.checkVisibility({ visibilityProperty: true }))
+            continue;
+          if (/^(radio|tab|option|checkbox|switch|menuitemradio|menuitemcheckbox)$/.test(button.getAttribute("role") ?? ""))
             continue;
           const name = (button.getAttribute("aria-label") || button.value || button.textContent || "").trim();
           const isSubmit = button.matches("input[type=submit]") || button.getAttribute("type")?.toLowerCase() === "submit" || submitName.test(name);

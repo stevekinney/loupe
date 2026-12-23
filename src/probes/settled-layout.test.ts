@@ -179,3 +179,44 @@ test("UI-219 judges each axis by its own overflow", async () => {
   expect((await run("UI-219", box("overflow:hidden"))).status).toBe("fail");
   expect((await run("UI-219", box("overflow-x:clip;overflow-y:visible;white-space:nowrap"))).status).toBe("fail");
 });
+
+test("UI-097 leaves out a disabled choice that starts with a submit verb, not a disabled submit", async () => {
+  const form = (role: string) => `<form><label for="u">URL</label><input id="u"><button type="button" ${role} aria-disabled="true">Send a webhook</button></form>`;
+  expect((await run("UI-097", form('role="radio" aria-checked="true"'))).status).not.toBe("fail");
+  expect((await run("UI-097", form(""))).status).toBe("fail");
+});
+
+test("UI-154 leaves out a filter chip's value, not a lone toggle or an action", async () => {
+  const chips = '<div><button aria-pressed="false">Running</button><button aria-pressed="false">Done</button></div>';
+  expect((await run("UI-154", chips)).status).not.toBe("fail");
+  expect((await run("UI-154", '<div><button aria-pressed="false">Done</button></div>')).status).toBe("fail");
+  expect((await run("UI-154", "<div><button>Running</button><button>Done</button></div>")).status).toBe("fail");
+});
+
+test("UI-117 tells same-named links apart by their row's words, never generic or repeated ones", async () => {
+  const rows = (name: string, ...words: string[]) => `<ul>${words.map((word, at) => `<li><a href="/runs/${at}">${name}</a> <span>${word}</span></li>`).join("")}</ul>`;
+  expect((await run("UI-117", rows("Summarize refunds", "Done, 2 minutes ago", "Failed, 3 days ago"))).status).toBe("pass");
+  expect((await run("UI-117", rows("Summarize refunds", "Done", "Done"))).status).toBe("fail");
+  expect((await run("UI-117", rows("Summarize refunds", "", ""))).status).toBe("fail");
+  expect((await run("UI-117", rows("Learn more", "Refunds", "Orders"))).status).toBe("fail");
+  expect((await run("UI-117", '<p><a href="/a">Runs</a> <a href="/b">Runs</a></p>')).status).toBe("fail");
+});
+
+test("UI-041 accepts a lone search box or composer beside its icon or button, not a form's fields", async () => {
+  const icon = '<svg width="16" height="16"><circle r="6" cx="8" cy="8"/></svg>';
+  const search = '<input type="search" aria-label="Search agents" placeholder="Search">';
+  expect((await run("UI-041", `<div>${icon}${search}</div>`)).status).toBe("pass");
+  expect((await run("UI-041", `<div>${search}</div>`)).status).toBe("fail");
+  expect((await run("UI-041", `<div>${icon}<input type="search" placeholder="Search"></div>`)).status).toBe("fail");
+  const send = '<button aria-label="Send">Go</button>';
+  expect((await run("UI-041", `<div><textarea aria-label="Message"></textarea>${send}</div>`)).status).toBe("pass");
+  expect((await run("UI-041", '<div><textarea aria-label="Message"></textarea></div>')).status).toBe("fail");
+  expect((await run("UI-041", `<form><input placeholder="Email" aria-label="Email"><textarea aria-label="Message"></textarea>${send}</form>`)).status).toBe("fail");
+});
+
+test("UI-038 leaves out a dot beside a button's words, not a wordless button or a bright pill", async () => {
+  const button = (width: string, words: string) => `<main style="background:black;color:white"><button style="background:#111;color:white"><span aria-hidden="true" style="display:inline-block;width:${width};height:8px;border-radius:50%;background:#fc6"></span>${words}</button></main>`;
+  expect((await run("UI-038", button("8px", " Needs attention"))).status).toBe("pass");
+  expect((await run("UI-038", button("8px", ""))).status).toBe("fail");
+  expect((await run("UI-038", button("80px", " Needs attention"))).status).toBe("fail");
+});

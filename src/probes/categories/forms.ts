@@ -56,6 +56,22 @@ export const probes: Probe[] = [
             (other) => other !== cell && visible(other) && (other as HTMLElement).innerText.trim().length > 0 && !other.querySelector("input, select, textarea"),
           );
         };
+        // One named field alone with what shows its purpose keeps that purpose once it is filled: a search
+        // box beside its icon or button, or a composer beside its send button (WCAG technique G167).
+        const namedBesideControl = (element: HTMLElement) => {
+          const name = element.getAttribute("aria-label")?.trim();
+          if (!name || element instanceof HTMLSelectElement) return false;
+          const search = element.matches("[type=search], [role=searchbox]");
+          if (!search && !(element instanceof HTMLTextAreaElement)) return false;
+          const fields = "input:not([type=hidden], [type=file]), textarea, select";
+          let group: Element = element;
+          while (group.parentElement && root.contains(group.parentElement) &&
+            Array.from(group.parentElement.querySelectorAll(fields)).filter(visible).length <= 1 && !group.matches("form")) group = group.parentElement;
+          if (search && Array.from(element.parentElement?.querySelectorAll("svg") ?? []).some(visible)) return true;
+          const action = search ? /\bsearch\b/i : /\b(send|reply|post)\b/i;
+          return Array.from(group.querySelectorAll<HTMLElement>("button")).some((button) =>
+            visible(button) && action.test(button.getAttribute("aria-label") ?? button.innerText));
+        };
         const findings: { message: string; element: string }[] = [];
         let checked = 0;
         for (const element of root.querySelectorAll<HTMLInputElement>(
@@ -74,7 +90,7 @@ export const probes: Probe[] = [
             (label) =>
               (label.textContent ?? "").trim().length > 0 && visible(label),
           );
-          if (!good && !namedByRow(element)) {
+          if (!good && !namedByRow(element) && !namedBesideControl(element)) {
             findings.push({
               message: `${labels.length} associated label(s), none with visible non-empty text; placeholder or aria-label alone does not count`,
               element: describe(element),

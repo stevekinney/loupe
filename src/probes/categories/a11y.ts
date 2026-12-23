@@ -481,6 +481,15 @@ export const probes: Probe[] = [
             .trim();
         const findings: { message: string; element: string }[] = [];
         const hrefsByName = new Map<string, Set<string>>();
+        // WCAG 2.4.4 reads a link with its list item or table row. Rows that also say something of their
+        // own ("Refunds", "2 minutes ago") tell same-named links apart; repeated or wordless rows do not.
+        const rowsByName = new Map<string, { href: string; words: string }[]>();
+        const rowWords = (link: HTMLElement) => {
+          const row = link.closest("li, tr, [role=row], [role=listitem]");
+          if (!row) return "";
+          const own = (link.innerText || link.textContent || "").trim();
+          return normalise((row as HTMLElement).innerText.replace(own, " "));
+        };
         for (const link of links) {
           const name = normalise(
             link.getAttribute("aria-label") ?? link.textContent ?? "",
@@ -503,10 +512,18 @@ export const probes: Probe[] = [
             const set = hrefsByName.get(name) ?? new Set();
             set.add(href);
             hrefsByName.set(name, set);
+            rowsByName.set(name, [...(rowsByName.get(name) ?? []), { href, words: rowWords(link) }]);
           }
         }
         for (const [name, hrefs] of hrefsByName) {
-          if (hrefs.size > 1)
+          const hrefByWords = new Map<string, string>();
+          const toldApart = !generic.has(name) && rowsByName.get(name)!.every(({ href, words }) => {
+            if (!words) return false;
+            const other = hrefByWords.get(words);
+            hrefByWords.set(words, href);
+            return other === undefined || other === href;
+          });
+          if (hrefs.size > 1 && !toldApart)
             findings.push({
               message: `${hrefs.size} links named "${name}" point to different URLs`,
               element: [...hrefs].join(", "),
