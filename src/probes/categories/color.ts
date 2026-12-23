@@ -1239,11 +1239,11 @@ export const probes: Probe[] = [
           return colors;
         };
         /** Every contrast ratio a box's own border, outline, shadow and fill reach against `surface`. */
-        const edges = (box: Element, surface: number[]) => {
-          const style = getComputedStyle(box);
+        const edges = (box: Element, surface: number[], pseudo?: "::before") => {
+          const style = getComputedStyle(box, pseudo);
           // Opacity fades the whole box, edge included: the box's own, and that of each ancestor up to the one that
           // paints the surface (past there, the edge and the surface fade together).
-          let opacity = parseFloat(style.opacity);
+          let opacity = parseFloat(style.opacity) * (pseudo ? parseFloat(getComputedStyle(box).opacity) : 1);
           for (let node = box.parentElement; node; node = node.parentElement) {
             const fill = parse(getComputedStyle(node).backgroundColor);
             if (fill && fill.alpha > 0) break;
@@ -1432,6 +1432,60 @@ export const probes: Probe[] = [
             if (tight && selected.length === 1 &&
                 Math.max(0, ...edges(selected[0]!, backdrop(group))) >= 3)
               ratios.push(...edges(group, backdrop(group.parentElement)));
+          }
+          // An icon-only strip is one control too: a track around its segments, and a thumb behind the chosen one. The
+          // thumb may be a decorative sibling, and the track may be painted by ::before. Both must be visible.
+          if (field.matches('[role="radio"][aria-checked]') && group?.matches('[role="radiogroup"]')) {
+            const options = [...group.children].filter((item) => item.matches('[role="radio"]') && item.getClientRects().length);
+            const selected = options.filter((item) => item.matches('[aria-checked="true"]'));
+            const bounds = group.getBoundingClientRect();
+            const rectangles = options.map((item) => item.getBoundingClientRect()).sort((a, b) => a.left - b.left);
+            const strip = options.length > 1 && selected.length === 1 && options.every((item) =>
+              !item.textContent?.trim() && item.getAttribute("aria-label")?.trim() && item.querySelector("svg, img")) &&
+              rectangles.every((r, index) => Math.abs(r.top - bounds.top) <= 4 && Math.abs(r.bottom - bounds.bottom) <= 4 &&
+                (index === 0 ? r.left - bounds.left <= 4 : Math.abs(r.left - rectangles[index - 1]!.right) <= 2)) &&
+              bounds.right - rectangles.at(-1)!.right <= 4;
+            if (strip) {
+              const chosen = selected[0]!;
+              const place = chosen.getBoundingClientRect();
+              const icon = chosen.querySelector("svg, img")!.getBoundingClientRect();
+              const middle = { x: icon.left + icon.width / 2, y: icon.top + icon.height / 2 };
+              // A thumb sits behind the chosen icon, is about one segment wide, and isn't covered by the option's own fill.
+              const cover = parse(getComputedStyle(chosen).backgroundColor);
+              const thumbs: Element[] = [chosen, ...(cover && cover.alpha > 0 ? [] : [...group.children]).filter((item): item is HTMLElement => {
+                const r = item.getBoundingClientRect();
+                return item instanceof HTMLElement && item.matches('[aria-hidden="true"]') && !item.textContent?.trim() && shown(item) &&
+                  r.left < middle.x && r.right > middle.x && r.top < middle.y && r.bottom > middle.y &&
+                  r.width >= place.height / 2 && r.width <= place.width + 4;
+              })];
+              const surface = backdrop(group.parentElement);
+              const before = getComputedStyle(group, "::before");
+              // A pseudo-element can't be measured directly. One counts as the track only when its place is certain,
+              // from its insets, and it encloses every icon and the thumb.
+              const px = (value: string) => parseFloat(value) || 0;
+              const plain = getComputedStyle(group).position !== "static" && before.position === "absolute" &&
+                !["none", "normal"].includes(before.content) && before.display !== "none" && before.visibility === "visible" &&
+                [before.transform, before.translate, before.scale, before.rotate, before.clipPath, before.maskImage, before.filter]
+                  .every((value) => !value || value === "none");
+              const inner = {
+                left: bounds.left + group.clientLeft, top: bounds.top + group.clientTop,
+                right: bounds.left + group.clientLeft + group.clientWidth, bottom: bounds.top + group.clientTop + group.clientHeight,
+              };
+              const box = {
+                left: inner.left + px(before.left) + px(before.marginLeft), top: inner.top + px(before.top) + px(before.marginTop),
+                right: inner.right - px(before.right) - px(before.marginRight), bottom: inner.bottom - px(before.bottom) - px(before.marginBottom),
+              };
+              const enclosed = [...options.map((item) => item.querySelector("svg, img")!), ...thumbs.filter((item) => item !== chosen)];
+              const drawn = plain && enclosed.every((item) => {
+                const r = item.getBoundingClientRect();
+                return r.left >= box.left - 1 && r.right <= box.right + 1 && r.top >= box.top - 1 && r.bottom <= box.bottom + 1;
+              });
+              const track = Math.max(0, ...edges(group, surface), ...(drawn ? edges(group, surface, "::before") : []));
+              const inside = drawn ? parse(before.backgroundColor) : null;
+              const under = inside && inside.alpha > 0 ? blend({ ...inside, alpha: inside.alpha * parseFloat(before.opacity) }, backdrop(group)) : backdrop(group);
+              const thumb = Math.max(0, ...thumbs.flatMap((item) => edges(item, under)));
+              ratios.push(Math.min(track, thumb));
+            }
           }
           const best = Math.max(0, ...ratios);
           if (best < 3)

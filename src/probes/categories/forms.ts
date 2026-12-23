@@ -45,6 +45,30 @@ export const probes: Probe[] = [
             field.id;
           return `${element.tagName.toLowerCase()}${field.type ? `[type=${field.type}]` : ""}${hint ? ` "${hint}"` : ""}`;
         };
+        // One field beside a button that says what it's for, such as Search, is labelled by that button (WCAG technique
+        // G167). It still needs a name for assistive technology, and a word that fits any form names nothing.
+        const namedByButton = (field: HTMLInputElement) => {
+          if (!field.matches("input:is([type=text], [type=search], [type=email], [type=url], [type=tel], [type=number], :not([type]))") || !field.form)
+            return false;
+          const named = [...(field.labels ?? [])].some((label) => label.textContent?.trim()) || field.getAttribute("aria-label")?.trim() ||
+            (field.getAttribute("aria-labelledby") ?? "").split(/\s+/).some((id) => id && document.getElementById(id)?.textContent?.trim());
+          const fields = [...field.form.elements].filter((item) => item.matches("input, textarea, select") &&
+            !skippedTypes.has((item as HTMLInputElement).type) && visible(item));
+          if (!named || fields.length !== 1) return false;
+          const own = field.getBoundingClientRect();
+          return [...field.form.elements].some((item) => {
+            const button = item as HTMLButtonElement | HTMLInputElement;
+            if (button.type !== "submit" || !visible(button) || !button.checkVisibility({ opacityProperty: true })) return false;
+            // The words themselves have to be painted.
+            const ink = getComputedStyle(button);
+            if (parseFloat(ink.fontSize) < 1 || /^(transparent|rgba\(.*, 0\))$/.test(ink.color)) return false;
+            const words = (button instanceof HTMLInputElement ? button.value : button.innerText).trim();
+            if (!words || /^(submit|continue|next|go|ok|okay|save|send|done|apply|confirm|add)$/i.test(words)) return false;
+            const box = button.getBoundingClientRect();
+            const gap = Math.max(box.left - own.right, own.left - box.right);
+            return gap >= -1 && gap <= own.height && Math.min(box.bottom, own.bottom) - Math.max(box.top, own.top) > own.height / 2;
+          });
+        };
         const findings: { message: string; element: string }[] = [];
         let checked = 0;
         for (const element of root.querySelectorAll<HTMLInputElement>(
@@ -63,7 +87,7 @@ export const probes: Probe[] = [
             (label) =>
               (label.textContent ?? "").trim().length > 0 && visible(label),
           );
-          if (!good) {
+          if (!good && !namedByButton(element)) {
             findings.push({
               message: `${labels.length} associated label(s), none with visible non-empty text; placeholder or aria-label alone does not count`,
               element: describe(element),

@@ -4,13 +4,21 @@ var __using = (stack, value, async) => {
   if (value != null) {
     if (typeof value !== "object" && typeof value !== "function")
       throw TypeError('Object expected to be assigned to "using" declaration');
-    var dispose;
+    var dispose, inner;
     if (async)
       dispose = value[__asyncDispose];
-    if (dispose === undefined)
-      dispose = value[__dispose];
+    if (dispose == null)
+      dispose = inner = value[__dispose];
     if (typeof dispose !== "function")
       throw TypeError("Object not disposable");
+    if (async && inner)
+      dispose = function() {
+        try {
+          inner.call(this);
+        } catch (e) {
+          return Promise.reject(e);
+        }
+      };
     stack.push([async, dispose, value]);
   } else if (async) {
     stack.push([async]);
@@ -205,20 +213,26 @@ async function missingPageProblems(page) {
         explanation.push(node.textContent.trim());
     }
     const words = explanation.join(" ").split(/\s+/).filter(Boolean).length;
-    const home = [...document.querySelectorAll("a[href]")].some((anchor) => {
+    const isHome = (anchor) => {
       const url = URL.parse(anchor.href);
       return visible(anchor) && url?.origin === location.origin && (url.pathname === "/" || /\b(home|homepage|back to (the )?(site|start))\b/i.test(anchor.innerText));
-    });
+    };
+    const homes = [...document.querySelectorAll("a[href]")].filter(isHome);
+    const homePaths = new Set(homes.map((anchor) => URL.parse(anchor.href)?.pathname));
     const search = [...document.querySelectorAll("input[type=search], input[name=q], input[name=search], input[name=query], [role=searchbox], [role=search] input, search input")].some((field) => visible(field) && !field.closest("[inert], [aria-disabled=true]") && !field.matches(":disabled, [readonly], input[type=hidden]") && field.matches("input:is([type=search], [type=text], :not([type])), textarea, [contenteditable=true]"));
+    const elsewhere = [...content.querySelectorAll("a[href]")].some((anchor) => {
+      const url = URL.parse(anchor.href);
+      return visible(anchor) && !!anchor.innerText.trim() && url?.origin === location.origin && !homePaths.has(url.pathname) && url.pathname !== "/" && url.pathname !== location.pathname && !anchor.closest("nav, header, footer, aside, [inert], [role=navigation], [role=banner], [role=contentinfo]");
+    });
     const problems = [];
     if (!heading)
       problems.push("no visible heading on the 404 page");
     if (words < 6)
       problems.push(`only ${words} word(s) of explanation in the main content beside the heading, outside links and navigation (need >= 6, a sentence)`);
-    if (!home)
+    if (!homes.length)
       problems.push("no visible link to the home page");
-    if (!search)
-      problems.push("no visible, enabled search field");
+    if (!search && !elsewhere)
+      problems.push("no visible, enabled search field, and no other place to go in the main content");
     return problems;
   });
 }
@@ -1605,7 +1619,7 @@ var plugin_default = {
   name: "loupe",
   displayName: "Loupe",
   icon: "./assets/icon.png",
-  version: "0.20.10",
+  version: "0.20.11",
   description: "Plan interfaces before building them, check rendered screens against a catalog of known defects, and review screenshots of each state. Every rule includes a fix and a way to verify it.",
   author: {
     name: "Lost Gradient",
@@ -2366,8 +2380,8 @@ var defects_default = [
     fix: "Keep a visible label above every field.",
     detection: {
       tier: "dom",
-      check: "For every visible `input` (except hidden, submit, button, reset and image types), `textarea` and `select`, read `element.labels` and assert at least one label exists with non-empty text and a rendered box of more than 1px in both dimensions. Run it before any value is typed.",
-      threshold: "100% of form fields have an associated, visible, non-empty `<label>` (not only `placeholder`, `title` or `aria-label`).",
+      check: "For every visible `input` (except hidden, submit, button, reset and image types), `textarea` and `select`, read `element.labels` and assert at least one label exists with non-empty text and a rendered box of more than 1px in both dimensions. Run it before any value is typed. The only field in a form may instead be named by the submit button beside it, no further away than the field is tall, such as Search, when it also has an accessible name.",
+      threshold: "100% of form fields have an associated, visible, non-empty `<label>` (not only `placeholder`, `title` or `aria-label`), or are a form's only field beside a submit button whose words name it (WCAG technique G167). Submit, Continue and Save name nothing.",
       question: null,
       alternatives: [
         "eslint-plugin-jsx-a11y: label-has-associated-control"
@@ -2759,8 +2773,8 @@ var defects_default = [
     fix: "Explain in plain words and offer search and likely destinations.",
     detection: {
       tier: "behavior",
-      check: "Navigate to a URL that does not exist and capture the main response and page content. Assert the status, a heading with explanatory text, a link to the home page, and a search input.",
-      threshold: 'response.status() === 404 AND heading text with >= 1 sentence of explanation AND a[href="/"] (or home link) visible AND an input[type=search] or [role=search] present.',
+      check: "Navigate to a URL that does not exist and capture the main response and page content. Assert the status, a heading with explanatory text, a link to the home page, and a search input or, in a product with no search, a second link in the main content to another page of the same site.",
+      threshold: 'response.status() === 404 AND heading text with >= 1 sentence of explanation AND a[href="/"] (or home link) visible AND an input[type=search] or [role=search] present. In a product with no search, one more link to a page of its own in the main content will do.',
       question: null,
       alternatives: []
     }
@@ -5654,7 +5668,7 @@ var defects_default = [
     fix: "Give each control's edge, icon and checked mark at least 3:1 contrast against what sits behind it.",
     detection: {
       tier: "dom",
-      check: "For every enabled text field, select, textarea and custom checkbox, radio or switch, compute the contrast of its border, outline, shadow and fill against the surface behind it. An icon or a checked mark inside a control that has no text of its own is not measured: judge it by eye against the same 3:1.",
+      check: "For every enabled text field, select, textarea and custom checkbox, radio or switch, compute the contrast of its border, outline, shadow and fill against the surface behind it. In a segmented control, measure the track around the segments and the chosen segment. An icon or a checked mark inside a control that has no text of its own is not measured: judge it by eye against the same 3:1.",
       threshold: "Each control has a border, outline, shadow or fill with contrast >= 3:1 against the surface behind it (WCAG 1.4.11 Non-text Contrast). Disabled controls are exempt.",
       question: null,
       alternatives: []
@@ -11146,9 +11160,9 @@ var probes4 = [
           }
           return colors;
         };
-        const edges = (box, surface) => {
-          const style = getComputedStyle(box);
-          let opacity = parseFloat(style.opacity);
+        const edges = (box, surface, pseudo) => {
+          const style = getComputedStyle(box, pseudo);
+          let opacity = parseFloat(style.opacity) * (pseudo ? parseFloat(getComputedStyle(box).opacity) : 1);
           for (let node = box.parentElement;node; node = node.parentElement) {
             const fill = parse(getComputedStyle(node).backgroundColor);
             if (fill && fill.alpha > 0)
@@ -11286,6 +11300,50 @@ var probes4 = [
             const tight = options.length > 1 && options.every((item) => item.matches('[role="radio"]') && item.textContent?.trim()) && rectangles.every((r, index) => Math.abs(r.top - bounds.top) <= 2 && Math.abs(r.bottom - bounds.bottom) <= 2 && Math.abs(r.left - (rectangles[index - 1]?.right ?? bounds.left)) <= 2) && Math.abs(bounds.right - rectangles.at(-1).right) <= 2;
             if (tight && selected.length === 1 && Math.max(0, ...edges(selected[0], backdrop(group))) >= 3)
               ratios.push(...edges(group, backdrop(group.parentElement)));
+          }
+          if (field.matches('[role="radio"][aria-checked]') && group?.matches('[role="radiogroup"]')) {
+            const options = [...group.children].filter((item) => item.matches('[role="radio"]') && item.getClientRects().length);
+            const selected = options.filter((item) => item.matches('[aria-checked="true"]'));
+            const bounds = group.getBoundingClientRect();
+            const rectangles = options.map((item) => item.getBoundingClientRect()).sort((a, b) => a.left - b.left);
+            const strip = options.length > 1 && selected.length === 1 && options.every((item) => !item.textContent?.trim() && item.getAttribute("aria-label")?.trim() && item.querySelector("svg, img")) && rectangles.every((r, index) => Math.abs(r.top - bounds.top) <= 4 && Math.abs(r.bottom - bounds.bottom) <= 4 && (index === 0 ? r.left - bounds.left <= 4 : Math.abs(r.left - rectangles[index - 1].right) <= 2)) && bounds.right - rectangles.at(-1).right <= 4;
+            if (strip) {
+              const chosen = selected[0];
+              const place = chosen.getBoundingClientRect();
+              const icon = chosen.querySelector("svg, img").getBoundingClientRect();
+              const middle = { x: icon.left + icon.width / 2, y: icon.top + icon.height / 2 };
+              const cover = parse(getComputedStyle(chosen).backgroundColor);
+              const thumbs = [chosen, ...(cover && cover.alpha > 0 ? [] : [...group.children]).filter((item) => {
+                const r = item.getBoundingClientRect();
+                return item instanceof HTMLElement && item.matches('[aria-hidden="true"]') && !item.textContent?.trim() && shown(item) && r.left < middle.x && r.right > middle.x && r.top < middle.y && r.bottom > middle.y && r.width >= place.height / 2 && r.width <= place.width + 4;
+              })];
+              const surface = backdrop(group.parentElement);
+              const before = getComputedStyle(group, "::before");
+              const px = (value) => parseFloat(value) || 0;
+              const plain = getComputedStyle(group).position !== "static" && before.position === "absolute" && !["none", "normal"].includes(before.content) && before.display !== "none" && before.visibility === "visible" && [before.transform, before.translate, before.scale, before.rotate, before.clipPath, before.maskImage, before.filter].every((value) => !value || value === "none");
+              const inner = {
+                left: bounds.left + group.clientLeft,
+                top: bounds.top + group.clientTop,
+                right: bounds.left + group.clientLeft + group.clientWidth,
+                bottom: bounds.top + group.clientTop + group.clientHeight
+              };
+              const box = {
+                left: inner.left + px(before.left) + px(before.marginLeft),
+                top: inner.top + px(before.top) + px(before.marginTop),
+                right: inner.right - px(before.right) - px(before.marginRight),
+                bottom: inner.bottom - px(before.bottom) - px(before.marginBottom)
+              };
+              const enclosed = [...options.map((item) => item.querySelector("svg, img")), ...thumbs.filter((item) => item !== chosen)];
+              const drawn = plain && enclosed.every((item) => {
+                const r = item.getBoundingClientRect();
+                return r.left >= box.left - 1 && r.right <= box.right + 1 && r.top >= box.top - 1 && r.bottom <= box.bottom + 1;
+              });
+              const track = Math.max(0, ...edges(group, surface), ...drawn ? edges(group, surface, "::before") : []);
+              const inside = drawn ? parse(before.backgroundColor) : null;
+              const under = inside && inside.alpha > 0 ? blend({ ...inside, alpha: inside.alpha * parseFloat(before.opacity) }, backdrop(group)) : backdrop(group);
+              const thumb = Math.max(0, ...thumbs.flatMap((item) => edges(item, under)));
+              ratios.push(Math.min(track, thumb));
+            }
           }
           const best = Math.max(0, ...ratios);
           if (best < 3)
@@ -12852,7 +12910,7 @@ var probes7 = [
       reason: "The specimen is static markup with no data request to route: the check replaces the numbers a page fetches with 1234567.891, 0.4567 and 1e21 and reloads, which a stage with hard-coded text cannot exercise."
     },
     async run({ page, scope, mode }) {
-      const values = [1234567.891, 0.4567, 1000000000000000000000];
+      const values = [1234567.891, 0.4567, 1e21];
       let next = 0;
       const rewrite = (value) => {
         if (typeof value === "number")
@@ -13950,7 +14008,7 @@ var probes8 = [
                     if (element.matches(rule.selectorText) && rule.style.height)
                       declared = rule.style.height;
                   } catch {}
-                } else if (rule instanceof CSSMediaRule ? matchMedia(rule.conditionText).matches : ("cssRules" in rule)) {
+                } else if (rule instanceof CSSMediaRule ? matchMedia(rule.conditionText).matches : "cssRules" in rule) {
                   visit(rule.cssRules);
                 }
               }
@@ -14766,7 +14824,7 @@ var probes8 = [
                     fixedByRule.add(match);
                   else
                     fixedByRule.delete(match);
-              } else if (rule instanceof CSSMediaRule ? matchMedia(rule.conditionText).matches : ("cssRules" in rule)) {
+              } else if (rule instanceof CSSMediaRule ? matchMedia(rule.conditionText).matches : "cssRules" in rule) {
                 visit(rule.cssRules);
               }
             }
@@ -17687,6 +17745,29 @@ var probes12 = [
           const hint = field.getAttribute("aria-label") || field.placeholder || field.name || field.id;
           return `${element.tagName.toLowerCase()}${field.type ? `[type=${field.type}]` : ""}${hint ? ` "${hint}"` : ""}`;
         };
+        const namedByButton = (field) => {
+          if (!field.matches("input:is([type=text], [type=search], [type=email], [type=url], [type=tel], [type=number], :not([type]))") || !field.form)
+            return false;
+          const named = [...field.labels ?? []].some((label) => label.textContent?.trim()) || field.getAttribute("aria-label")?.trim() || (field.getAttribute("aria-labelledby") ?? "").split(/\s+/).some((id) => id && document.getElementById(id)?.textContent?.trim());
+          const fields = [...field.form.elements].filter((item) => item.matches("input, textarea, select") && !skippedTypes.has(item.type) && visible(item));
+          if (!named || fields.length !== 1)
+            return false;
+          const own = field.getBoundingClientRect();
+          return [...field.form.elements].some((item) => {
+            const button = item;
+            if (button.type !== "submit" || !visible(button) || !button.checkVisibility({ opacityProperty: true }))
+              return false;
+            const ink = getComputedStyle(button);
+            if (parseFloat(ink.fontSize) < 1 || /^(transparent|rgba\(.*, 0\))$/.test(ink.color))
+              return false;
+            const words = (button instanceof HTMLInputElement ? button.value : button.innerText).trim();
+            if (!words || /^(submit|continue|next|go|ok|okay|save|send|done|apply|confirm|add)$/i.test(words))
+              return false;
+            const box = button.getBoundingClientRect();
+            const gap = Math.max(box.left - own.right, own.left - box.right);
+            return gap >= -1 && gap <= own.height && Math.min(box.bottom, own.bottom) - Math.max(box.top, own.top) > own.height / 2;
+          });
+        };
         const findings = [];
         let checked = 0;
         for (const element of root.querySelectorAll("input, textarea, select")) {
@@ -17697,7 +17778,7 @@ var probes12 = [
           checked += 1;
           const labels = Array.from(element.labels ?? []);
           const good = labels.some((label) => (label.textContent ?? "").trim().length > 0 && visible(label));
-          if (!good) {
+          if (!good && !namedByButton(element)) {
             findings.push({
               message: `${labels.length} associated label(s), none with visible non-empty text; placeholder or aria-label alone does not count`,
               element: describe(element)
