@@ -1448,18 +1448,23 @@ export const probes: Probe[] = [
             if (strip) {
               const chosen = selected[0]!;
               const place = chosen.getBoundingClientRect();
+              const icon = chosen.querySelector("svg, img")!.getBoundingClientRect();
+              const middle = { x: icon.left + icon.width / 2, y: icon.top + icon.height / 2 };
+              // A thumb sits behind the chosen icon and is about one segment wide.
               const thumbs: Element[] = [chosen, ...[...group.children].filter((item): item is HTMLElement => {
                 const r = item.getBoundingClientRect();
                 return item instanceof HTMLElement && item.matches('[aria-hidden="true"]') && !item.textContent?.trim() && shown(item) &&
-                  r.left >= place.left - 2 && r.right <= place.right + 2 && r.width >= place.height / 2 &&
-                  Math.abs(r.top + r.height / 2 - place.top - place.height / 2) <= 2;
+                  r.left < middle.x && r.right > middle.x && r.top < middle.y && r.bottom > middle.y &&
+                  r.width >= place.height / 2 && r.width <= place.width + 4;
               })];
               const surface = backdrop(group.parentElement);
               const before = getComputedStyle(group, "::before");
               const drawn = !["none", "normal"].includes(before.content) && before.position === "absolute" &&
                 parseFloat(before.width) >= place.width * options.length * 0.6;
               const track = Math.max(0, ...edges(group, surface), ...(drawn ? edges(group, surface, "::before") : []));
-              const thumb = Math.max(0, ...thumbs.flatMap((item) => edges(item, backdrop(group))));
+              const inside = drawn ? parse(before.backgroundColor) : null;
+              const under = inside && inside.alpha > 0 ? blend(inside, backdrop(group)) : backdrop(group);
+              const thumb = Math.max(0, ...thumbs.flatMap((item) => edges(item, under)));
               ratios.push(Math.min(track, thumb));
             }
           }
