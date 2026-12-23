@@ -79,3 +79,10 @@ Empty, loading, saving, and error moments left unhandled. Each rule names the de
 - **Fix**: Give first-time visitors a way to add or import an item. Keep applied filters visible and offer to clear them when nothing matches.
 - **Check** (Rendered measurement): Read the displayed empty collection in place after navigation. Check for a local enabled action, including in collections backed by browser storage. The action may be a link to where the items come from, such as Go to Providers.
 - **Passes when**: A first-use collection offers an action without premature filters. An empty search has a usable way out.
+
+### UI-302 An empty message that sits off center in its card
+
+- **Why it fails**: The message is centered from side to side but has far more space below it than above, so the card looks unfinished.
+- **Fix**: Give the message the same space above and below, counting the card's own padding.
+- **Check** (Rendered measurement): In a visible card that ends with a centered empty message, measure from the content above it (or the card's top) to the message group, then from the group to the card's bottom.
+- **Passes when**: The two spaces differ by 16px or less, or the larger is at most 1.5 times the smaller.

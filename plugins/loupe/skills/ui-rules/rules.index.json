@@ -2084,5 +2084,26 @@
     "category": "overflow",
     "tier": "dom",
     "card": "references/overflow.md"
+  },
+  {
+    "id": "UI-302",
+    "title": "An empty message that sits off center in its card",
+    "category": "feedback",
+    "tier": "dom",
+    "card": "references/feedback.md"
+  },
+  {
+    "id": "UI-303",
+    "title": "A short card stretched into dead space",
+    "category": "overflow",
+    "tier": "dom",
+    "card": "references/overflow.md"
+  },
+  {
+    "id": "UI-304",
+    "title": "A readout that shows only a dash",
+    "category": "copy",
+    "tier": "dom",
+    "card": "references/copy.md"
   }
 ]

@@ -1,3 +1,4 @@
+import { inspectEmptySpace } from "../empty-space";
 import { missingPageProblems } from "../not-found";
 import { inspectEmptyCollections } from "../workspace";
 import type { Page, Route } from "playwright";
@@ -69,6 +70,15 @@ async function emptyCollectionResponse(route: Route): Promise<void> {
 }
 
 export const probes: Probe[] = [
+  {
+    id: "UI-302",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const outcome = await inspectEmptySpace(scope, "centered");
+      return outcome.measured ? verdict(outcome.findings) : { status: "not-applicable", reason: "No card in scope ends with a centered empty message." };
+    },
+  },
   {
     id: "UI-061",
     tier: "behavior",

@@ -41,7 +41,7 @@ Edges, gaps, and rhythm that drift because nothing shared a system. Each rule na
 
 - **Why it fails**: Content length sets each card's height, so the actions land at different heights.
 - **Fix**: Stretch cards to the row and push actions to the bottom with margin-top: auto.
-- **Check** (Rendered measurement): Render a row with one card holding 3 lines of text and another holding 30, then read each card's rect and its action button's rect.
+- **Check** (Rendered measurement): Render a row with one card holding 3 lines of text and another holding 30, then read the card and action button rects. Skip CSS columns.
 - **Passes when**: All cards in the row have equal height within 1px, and all action buttons share the same getBoundingClientRect().bottom within 1px.
 
 ### UI-017 One orphan stranded in the last row

@@ -1,6 +1,6 @@
 # The Loupe catalog
 
-Every defect Loupe looks for: 298 rules in 25 areas. Each rule names the defect, why it fails the person using the screen, and the fix, with a picture of the defect on the left and the fixed version on the right. This page is generated from `src/catalog/defects.json`; don't edit it by hand.
+Every defect Loupe looks for: 301 rules in 25 areas. Each rule names the defect, why it fails the person using the screen, and the fix, with a picture of the defect on the left and the fixed version on the right. This page is generated from `src/catalog/defects.json`; don't edit it by hand.
 
 The pictures are screenshots of `fixtures/specimens.html`, which holds every rule as a planted defect beside its fixed control. Open it from a checkout to try the ones that respond to hover, focus or typing. A still can't show a defect that only appears on interaction, at another width, or over time, so some pairs look alike.
 
@@ -9,7 +9,7 @@ The pictures are screenshots of `fixtures/specimens.html`, which holds every rul
 | Check | Rules |
 | :-- | --: |
 | Source pattern | 15 |
-| Rendered measurement | 121 |
+| Rendered measurement | 124 |
 | Accessibility engine | 11 |
 | Scripted interaction | 117 |
 | Human judgment | 34 |
@@ -20,13 +20,13 @@ A source pattern is a search over the changed files. A rendered measurement read
 
 | Area | Rules | Covers |
 | :-- | --: | :-- |
-| [Overflow and clipping](#overflow-and-clipping) | 14 | Content that escapes, gets cut off, or pushes its neighbors around. |
+| [Overflow and clipping](#overflow-and-clipping) | 15 | Content that escapes, gets cut off, or pushes its neighbors around. |
 | [Alignment and spacing](#alignment-and-spacing) | 17 | Edges, gaps, and rhythm that drift because nothing shared a system. |
 | [Typography](#typography) | 13 | Text that is harder to read than it needs to be. |
 | [Color and contrast](#color-and-contrast) | 12 | Color that hides information or carries it alone. |
 | [Forms](#forms) | 12 | Inputs that make people guess, retype, or fail. |
 | [Buttons and controls](#buttons-and-controls) | 11 | Actions that are hard to find, hit, or trust. |
-| [Feedback and states](#feedback-and-states) | 11 | Empty, loading, saving, and error moments left unhandled. |
+| [Feedback and states](#feedback-and-states) | 12 | Empty, loading, saving, and error moments left unhandled. |
 | [Navigation and layout](#navigation-and-layout) | 17 | Wayfinding and page chrome that get in the way. |
 | [Tables and data](#tables-and-data) | 15 | Numbers, dates, and charts that mislead or slow reading. |
 | [Anti-patterns](#anti-patterns) | 10 | Designs that work against the person using them. |
@@ -35,7 +35,7 @@ A source pattern is a search over the changed files. A rendered measurement read
 | [Touch and mobile](#touch-and-mobile) | 11 | Desktop assumptions that fall apart on a phone. |
 | [Internationalization](#internationalization) | 11 | Text, names, and numbers that only work in one language or country. |
 | [Images and media](#images-and-media) | 10 | Pictures, video, and icons that crop, blur, blare, or clash. |
-| [Microcopy](#microcopy) | 15 | Words in the interface that confuse, blame, or say nothing. |
+| [Microcopy](#microcopy) | 16 | Words in the interface that confuse, blame, or say nothing. |
 | [Keyboard and focus](#keyboard-and-focus) | 12 | Focus that gets clipped, hidden, lost, or sent somewhere the person can't see. |
 | [Form mechanics](#form-mechanics) | 12 | Form wiring that looks right and behaves wrong: the wrong button submits, the wrong field turns red. |
 | [State and timing](#state-and-timing) | 10 | Interfaces that tell the wrong story once requests are slow, fail, or arrive out of order. |
@@ -133,6 +133,12 @@ A square is widest partway through a turn. An icon flush with the edge pokes a f
 The first line is only partly visible or fades into the scrolling region's edge. The fix: Bring the first line fully into the unfaded area when the output opens. Checked by: rendered measurement.
 
 ![An output's first line falls under a scroll fade: the defect on the left, the fix on the right](fixtures/catalog/UI-301.png)
+
+### UI-303 A short card stretched into dead space
+
+A taller neighbour sets its height, so the lower part is blank. The fix: Pack unrelated cards in columns. Keep matching cards level (UI-016). Checked by: rendered measurement.
+
+![A short card stretched into dead space: the defect on the left, the fix on the right](fixtures/catalog/UI-303.png)
 
 ## Alignment and spacing
 
@@ -613,6 +619,12 @@ When every item has a red count, people stop seeing any of them. The fix: Badge 
 A filter over an empty list or instructions far from the action leave people stranded. The fix: Give first-time visitors a way to add or import an item. Keep applied filters visible and offer to clear them when nothing matches. Checked by: rendered measurement.
 
 ![An empty collection without a useful next step: the defect on the left, the fix on the right](fixtures/catalog/UI-293.png)
+
+### UI-302 An empty message that sits off center in its card
+
+The message is centered from side to side but has far more space below it than above, so the card looks unfinished. The fix: Give the message the same space above and below, counting the card's own padding. Checked by: rendered measurement.
+
+![An empty message that sits off center in its card: the defect on the left, the fix on the right](fixtures/catalog/UI-302.png)
 
 ## Navigation and layout
 
@@ -1315,6 +1327,12 @@ A text button such as “Export help” competes with Export. A question mark al
 “Show all controls” could reveal advanced settings or show the same settings for more items. “Use this order” leaves people guessing when it takes effect. The fix: Name the scope and the consequence. For a view choice, show both alternatives together, such as “All tracks” and “Vocals only”. For a deferred change, say when it takes effect and show the pending result. Checked by: human judgment.
 
 ![An action makes sense only after you try it: the defect on the left, the fix on the right](fixtures/catalog/UI-295.png)
+
+### UI-304 A readout that shows only a dash
+
+“Last set: —” takes up room to say nothing, and people can't tell whether it means none, unknown or broken. The fix: Leave the readout out until it has a value, or say what is missing and how to get it. Checked by: rendered measurement.
+
+![A readout that shows only a dash: the defect on the left, the fix on the right](fixtures/catalog/UI-304.png)
 
 ## Keyboard and focus
 

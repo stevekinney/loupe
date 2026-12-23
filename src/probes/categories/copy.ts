@@ -13,6 +13,49 @@ const messageSelector =
 
 export const probes: Probe[] = [
   {
+    id: "UI-304",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const outcome = await scope.evaluate((root) => {
+        const readout = /(?:^|[\n.;,\uFFFC]\s*)([\p{L}][\p{L}\p{N} ’'()/-]{0,40}):[ \t\n]*(?:[—–−]|-{1,3})(?=\s*(?:$|[\n.;,\uFFFC]))/u;
+        const controls = ["button", "checkbox", "combobox", "link", "listbox", "menu", "menubar", "option", "radio", "searchbox",
+          "slider", "spinbutton", "switch", "tab", "textbox", "tree"];
+        const skip = ["table,dl,button,a,label,input,select,textarea,summary,pre,code,[contenteditable]:not([contenteditable=false])",
+          ...["table", "grid", "treegrid", ...controls].map((role) => `[role=${role}]`), "[role^=menuitem]"].join(",");
+        const blocks = [root, ...root.querySelectorAll("*")].filter((element): element is HTMLElement =>
+          element instanceof HTMLElement && !element.closest(skip) &&
+          element.checkVisibility({ visibilityProperty: true, opacityProperty: true }));
+        // innerText keeps the words of a transparent element, so join only the text a person can see.
+        const seen = (node: Node): string => {
+          if (node instanceof Text) {
+            const collapse = node.parentElement ? getComputedStyle(node.parentElement).whiteSpaceCollapse : "collapse";
+            return node.data.replace(/^collapse$|^$/.test(collapse) ? /\s+/g : /[^\S\n]+/g, " ");
+          }
+          if (!(node instanceof HTMLElement)) return "";
+          if (node.localName === "br") return "\n";
+          // Mark a skipped part instead of dropping it, so a label never joins a dash on the far side of a field.
+          if (node.matches(skip)) return "\uFFFC";
+          const display = getComputedStyle(node).display;
+          if (display !== "contents" && !node.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return "";
+          const text = [...node.childNodes].map(seen).join("");
+          return /^(inline|contents)/.test(display) ? text : `\n${text}\n`;
+        };
+        const labelled = blocks
+          .map((element) => ({ element, text: seen(element).trim() })).filter(({ text }) => /[\p{L}\p{N})]:/u.test(text));
+        const broken = labelled.filter(({ text }) => readout.test(text));
+        // Report the smallest element that holds both the label and its dash.
+        const findings = broken.filter(({ element }) => !broken.some((other) => other.element !== element && element.contains(other.element)))
+          .map(({ element, text }) => ({
+            element: element.localName,
+            message: `“${text.replace(/[\s\uFFFC]+/g, " ").trim().slice(0, 80)}” shows a dash in place of a value`,
+          }));
+        return { measured: labelled.length, findings };
+      });
+      return outcome.measured ? verdict(outcome.findings) : { status: "not-applicable", reason: "No labelled readout in scope." };
+    },
+  },
+  {
     id: "UI-154",
     tier: "dom",
     calibration: { representable: true },

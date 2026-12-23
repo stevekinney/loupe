@@ -105,3 +105,10 @@ Content that escapes, gets cut off, or pushes its neighbors around. Each rule na
 - **Fix**: Bring the first line fully into the unfaded area when the output opens.
 - **Check** (Rendered measurement): In an open disclosure, measure the first output line against its clipping scroll region and bottom mask fade without scrolling it. Leave an output scrolled within its own viewport alone.
 - **Passes when**: The first line remains inside the unfaded visible region, allowing one pixel for rounding.
+
+### UI-303 A short card stretched into dead space
+
+- **Why it fails**: A taller neighbour sets its height, so the lower part is blank.
+- **Fix**: Pack unrelated cards in columns. Keep matching cards level (UI-016).
+- **Check** (Rendered measurement): Measure from the last content to the bottom of level cards. Skip lists and scroll areas.
+- **Passes when**: Under 96px blank, or within 72px of its fullest peer.
