@@ -3797,6 +3797,8 @@ test("UI-058 accepts slow fades, input buttons and changes of hue", async () => 
   expect((await runProbe(page("transparent", "#333", "transition:background .6s cubic-bezier(.9,0,1,1)"), false, "UI-058")).status).toBe("pass");
   // An input button keeps its label in its value.
   expect((await runProbe('<style>input{appearance:none;border:0;background:#fff;color:#888}input:hover{color:#000}input:active{color:#333}</style><input type="submit" value="Save">', false, "UI-058")).status).toBe("pass");
+  // An underline drawn as a bottom border alone is a visible change too.
+  expect((await runProbe('<style>button{appearance:none;background:none;border:solid #888;border-width:0 0 2px}button:hover{border-bottom-color:#000}button:active{border-bottom-color:#333}</style><button>Save</button>', false, "UI-058")).status).toBe("pass");
   // The same lightness in another hue is still a visible change.
   expect((await runProbe(page("#a03030", "#306030"), false, "UI-058")).status).toBe("pass");
 });
@@ -3806,6 +3808,16 @@ test("UI-058 tests each kind of button, not only the first eight", async () => {
   const css = '<style>button{background:#ddd;border:0}.good:hover,.good:active{background:#888}</style>';
   expect((await runProbe(css + good, false, "UI-058")).status).toBe("pass");
   expect((await runProbe(css + good + '<div class="starters"><button>Slow vibrato</button></div>', false, "UI-058")).status).toBe("fail");
+});
+
+test("UI-058 doesn't judge a hover color that is still fading", async () => {
+  const css = "<style>body{background:#fff}button{appearance:none;border:0;background:#fff;transition:background 10s linear(0, .01 1%, .01 99%, 1)}button:hover{background:#000}button:active{transform:translateY(1px)}</style>";
+  expect((await runProbe(css + "<button>Save</button>", false, "UI-058")).status).toBe("pass");
+});
+
+test("UI-058 tests an input button beside a native one", async () => {
+  const css = "<style>button,input{appearance:none;background:#ddd;border:0}button:hover,button:active{background:#888}</style>";
+  expect((await runProbe(css + '<button>Preview</button><input type="submit" value="Save">', false, "UI-058")).status).toBe("fail");
 });
 
 test("UI-058 leaves out the chosen option of a single-choice group and still tests the others", async () => {

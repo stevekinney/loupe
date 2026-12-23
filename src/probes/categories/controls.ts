@@ -11,7 +11,7 @@ const styleSnapshot = (element: Element) => {
     backgroundColor: style.backgroundColor,
     color: style.color,
     boxShadow: style.boxShadow,
-    borderColor: style.borderTopColor,
+    borderColor: style.borderColor,
     transform: style.transform,
     filter: style.filter,
     textDecoration: style.textDecorationLine,
@@ -28,7 +28,7 @@ const changed = (
 ) => keys.filter((key) => first[key] !== second[key]);
 
 // What a button paints, with see-through colors laid over whatever is behind it. The ink counts only where
-// there is text or an icon, and the border only where it has a width.
+// there is text or an icon, and each border side only where it has a width.
 const paintSnapshot = (element: Element) => {
   const context = document
     .createElement("canvas")
@@ -64,8 +64,11 @@ const paintSnapshot = (element: Element) => {
       element.querySelector("svg")
         ? over(style.color)
         : null,
-    border:
-      parseFloat(style.borderTopWidth) > 0 ? over(style.borderTopColor) : null,
+    borders: (["top", "right", "bottom", "left"] as const).map((side) =>
+      parseFloat(style.getPropertyValue(`border-${side}-width`)) > 0
+        ? over(style.getPropertyValue(`border-${side}-color`))
+        : null,
+    ),
   };
 };
 
@@ -85,9 +88,12 @@ const faintest = (
   second: NonNullable<ReturnType<typeof paintSnapshot>>,
 ) => {
   let contrast = 1;
-  for (const key of ["fill", "ink", "border"] as const) {
-    const before = first[key];
-    const after = second[key];
+  const pairs = [
+    [first.fill, second.fill],
+    [first.ink, second.ink],
+    ...first.borders.map((border, index) => [border, second.borders[index]]),
+  ];
+  for (const [before, after] of pairs) {
     if (!before || !after) continue;
     if (before.some((value, index) => Math.abs(value - after[index]!) >= 12))
       return null;
@@ -627,6 +633,9 @@ export const probes: Probe[] = [
           )
             return [];
           const kind = JSON.stringify([
+            element.tagName,
+            element.getAttribute("type"),
+            element.getAttribute("role"),
             element.getAttribute("aria-pressed"),
             element.getAttribute("class"),
             element.getAttribute("style"),
@@ -689,16 +698,20 @@ export const probes: Probe[] = [
             ["backgroundColor", "color", "borderColor"].includes(key),
           )
         ) {
-          // Let a fade finish, so a slow one is measured where it ends.
-          await button.evaluate((element) =>
+          // Let a fade finish, so a slow one is measured where it ends. One still running says nothing yet.
+          const settled = await button.evaluate((element) =>
             Promise.race([
               Promise.allSettled(
                 element.getAnimations().map((animation) => animation.finished),
               ),
               new Promise((resolve) => setTimeout(resolve, 1500)),
-            ]).then(() => undefined),
+            ]).then(() =>
+              element
+                .getAnimations()
+                .every((animation) => animation.playState !== "running"),
+            ),
           );
-          const hoverPaint = await button.evaluate(paintSnapshot);
+          const hoverPaint = settled && (await button.evaluate(paintSnapshot));
           const contrast = hoverPaint && faintest(restPaint, hoverPaint);
           if (contrast)
             findings.push({

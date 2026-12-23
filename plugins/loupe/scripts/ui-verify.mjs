@@ -11494,7 +11494,7 @@ var styleSnapshot = (element) => {
     backgroundColor: style.backgroundColor,
     color: style.color,
     boxShadow: style.boxShadow,
-    borderColor: style.borderTopColor,
+    borderColor: style.borderColor,
     transform: style.transform,
     filter: style.filter,
     textDecoration: style.textDecorationLine
@@ -11531,7 +11531,7 @@ var paintSnapshot = (element) => {
   return {
     fill: ground,
     ink: element.textContent?.trim() || element instanceof HTMLInputElement && element.value.trim() || element.querySelector("svg") ? over(style.color) : null,
-    border: parseFloat(style.borderTopWidth) > 0 ? over(style.borderTopColor) : null
+    borders: ["top", "right", "bottom", "left"].map((side) => parseFloat(style.getPropertyValue(`border-${side}-width`)) > 0 ? over(style.getPropertyValue(`border-${side}-color`)) : null)
   };
 };
 var luminance = (color) => {
@@ -11543,9 +11543,12 @@ var luminance = (color) => {
 };
 var faintest = (first, second) => {
   let contrast = 1;
-  for (const key of ["fill", "ink", "border"]) {
-    const before = first[key];
-    const after = second[key];
+  const pairs = [
+    [first.fill, second.fill],
+    [first.ink, second.ink],
+    ...first.borders.map((border, index) => [border, second.borders[index]])
+  ];
+  for (const [before, after] of pairs) {
     if (!before || !after)
       continue;
     if (before.some((value, index) => Math.abs(value - after[index]) >= 12))
@@ -11917,6 +11920,9 @@ var probes5 = [
           if (!element.checkVisibility() || element.disabled || element.getAttribute("aria-disabled") === "true" || element.matches('[role="radio"][aria-checked="true"],[role="tab"][aria-selected="true"]'))
             return [];
           const kind = JSON.stringify([
+            element.tagName,
+            element.getAttribute("type"),
+            element.getAttribute("role"),
             element.getAttribute("aria-pressed"),
             element.getAttribute("class"),
             element.getAttribute("style"),
@@ -11968,13 +11974,11 @@ var probes5 = [
             element: label
           });
         else if (restPaint && hoverDiff.every((key) => ["backgroundColor", "color", "borderColor"].includes(key))) {
-          await button.evaluate((element) => Promise.race([
+          const settled = await button.evaluate((element) => Promise.race([
             Promise.allSettled(element.getAnimations().map((animation) => animation.finished)),
             new Promise((resolve) => setTimeout(resolve, 1500))
-          ]).then(() => {
-            return;
-          }));
-          const hoverPaint = await button.evaluate(paintSnapshot);
+          ]).then(() => element.getAnimations().every((animation) => animation.playState !== "running")));
+          const hoverPaint = settled && await button.evaluate(paintSnapshot);
           const contrast = hoverPaint && faintest(restPaint, hoverPaint);
           if (contrast)
             findings.push({
