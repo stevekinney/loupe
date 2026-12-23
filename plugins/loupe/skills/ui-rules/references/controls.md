@@ -56,8 +56,8 @@ Actions that are hard to find, hit, or trust. Each rule names the defect, the fi
 
 - **Why it fails**: The buttons don't respond to the pointer, so they feel dead. Hover and press each one.
 - **Fix**: Shift the color on hover and nudge the button on press.
-- **Check** (Scripted interaction): For each button, record its computed style, call `locator.hover()` and compare, then `page.mouse.down()` and compare again before `page.mouse.up()`. Skip contexts matching `@media (hover: none)`.
-- **Passes when**: For each button, `background-color`, `color`, `box-shadow`, `border-color`, `transform` or `filter` differs from the rest state in both the hover state and the pressed state.
+- **Check** (Scripted interaction): For one button of each kind, record its computed style, call `locator.hover()` and compare, then `page.mouse.down()` and compare again before `page.mouse.up()`. Skip the option already chosen in a single-choice group, and contexts matching `@media (hover: none)`.
+- **Passes when**: For each button, `background-color`, `color`, `box-shadow`, `border-color`, `transform` or `filter` differs from the rest state in both the hover state and the pressed state. When only colors change on hover, one of them reaches 1.05:1 against its rest color or moves a color channel by at least 12 of 255.
 - **Also**: stylelint: selector-pseudo-class-no-unknown
 
 ### UI-059 No loading state invites double charges

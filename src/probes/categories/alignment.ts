@@ -1834,6 +1834,120 @@ export const probes: Probe[] = [
             }
           }
         }
+        // Controls wrapped more deeply still read as one row: a field and its label in one box, a select in another,
+        // a toolbar in a third. Compare a field with its neighbour when a flex or grid row places them level.
+        const fieldSelector =
+          'input:not([type="button"]):not([type="submit"]):not([type="reset"]),select,[role="combobox"],[role="textbox"],[role="searchbox"]';
+        const partOf = (row: Element, control: Element) =>
+          [...row.children].find((part) => part.contains(control))!;
+        // The edge people see: the outermost close frame around this control, with any actions set inside it.
+        const visibleBox = (control: HTMLElement, row: Element) => {
+          let box = control.getBoundingClientRect();
+          for (
+            let frame = control.parentElement;
+            frame && frame !== row;
+            frame = frame.parentElement
+          ) {
+            const outer = frame.getBoundingClientRect();
+            const edges = getComputedStyle(frame);
+            if (
+              outer.height > control.getBoundingClientRect().height + 24 ||
+              controls.filter(
+                (other) => other.matches(fieldSelector) && frame.contains(other),
+              ).length > 1
+            )
+              break;
+            if (
+              [edges.borderTopWidth, edges.borderBottomWidth, edges.borderLeftWidth].every(
+                (width) => parseFloat(width) > 0,
+              )
+            )
+              box = outer;
+          }
+          return box;
+        };
+        const grouped = new Map<HTMLElement, Element>();
+        for (const [parent, members] of byParent)
+          for (const member of members) grouped.set(member, parent);
+        // A border drawn tightly around one field makes it a single control, with any actions inside belonging to it.
+        const isFieldFrame = (frame: Element, field: HTMLElement) => {
+          const edges = getComputedStyle(frame);
+          return (
+            [edges.borderTopWidth, edges.borderBottomWidth, edges.borderLeftWidth].every(
+              (width) => parseFloat(width) > 0,
+            ) &&
+            frame.getBoundingClientRect().height <=
+              field.getBoundingClientRect().height +
+                (parseFloat(getComputedStyle(field).borderBottomWidth) > 0 ? 8 : 24) &&
+            controls.filter(
+              (other) => other.matches(fieldSelector) && frame.contains(other),
+            ).length === 1
+          );
+        };
+        // Actions inside a field's frame, or laid over the field, are part of that field and never its neighbours.
+        const inset = new Set<HTMLElement>();
+        const fields = controls.filter((control) => control.matches(fieldSelector));
+        for (const field of fields) {
+          let frame: Element | null = field.parentElement;
+          while (frame && !isFieldFrame(frame, field)) frame = frame.parentElement;
+          const outer = field.getBoundingClientRect();
+          for (const other of controls) {
+            if (fields.includes(other)) continue;
+            const box = other.getBoundingClientRect();
+            if (
+              frame?.contains(other) ||
+              (box.left >= outer.left && box.right <= outer.right &&
+                box.top >= outer.top && box.bottom <= outer.bottom)
+            )
+              inset.add(other);
+          }
+        }
+        const neighbours = controls.filter((control) => !inset.has(control));
+        const reported = new Set<Element>();
+        for (const field of fields) {
+          let row = field.parentElement?.parentElement;
+          while (
+            row &&
+            row !== root.parentElement &&
+            !neighbours.some(
+              (other) => grouped.get(other) !== grouped.get(field) && row!.contains(other),
+            )
+          )
+            row = row.parentElement;
+          if (!row || row === root.parentElement || reported.has(row)) continue;
+          if (!/flex|grid/.test(getComputedStyle(row).display)) continue;
+          const own = partOf(row, field);
+          const fieldBox = visibleBox(field, row);
+          const level = neighbours.filter((other) => {
+            if (other === field || !row!.contains(other)) return false;
+            const part = partOf(row!, other);
+            // Parts of a form row are about as tall as a labelled control. Taller ones are regions of the page.
+            if (
+              part === own ||
+              [part, own].some(
+                (candidate) => candidate.getBoundingClientRect().height > 120,
+              )
+            )
+              return false;
+            const box = visibleBox(other, row!);
+            const gap = Math.max(box.left - fieldBox.right, fieldBox.left - box.right);
+            return (
+              gap >= 0 && gap <= 48 && Math.abs(box.bottom - fieldBox.bottom) <= 1.5
+            );
+          });
+          if (level.length === 0) continue;
+          rows++;
+          const heights = [fieldBox, ...level.map((other) => visibleBox(other, row!))].map(
+            (box) => box.height,
+          );
+          const spread = Math.max(...heights) - Math.min(...heights);
+          if (spread <= 1) continue;
+          reported.add(row);
+          findings.push({
+            message: `controls level on their bottoms are ${heights.map((height) => height.toFixed(1)).join(", ")}px tall and differ by ${spread.toFixed(1)}px > 1px`,
+            element: name(row),
+          });
+        }
         return { rows, findings };
       });
       if (outcome.rows === 0)

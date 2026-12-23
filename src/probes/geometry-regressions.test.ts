@@ -95,6 +95,52 @@ test("UI-162 compares independent controls, not inset actions", async () => {
   expect((await probe.run({ page, scope: page.locator("body"), mode: "fixture", stepped: false })).status).not.toBe("fail");
 });
 
+test("UI-162 compares a field with the select and buttons beside it when each has its own wrapper", async () => {
+  await using page = await browser.newPage();
+  const probe = allProbes.find((candidate) => candidate.id === "UI-162")!;
+  const run = async (body: string) => {
+    await page.setContent(`<style>*{box-sizing:border-box;margin:0}input,select,button{display:block;border:1px solid;padding:0 8px}label{display:block}</style>${body}`);
+    return probe.run({ page, scope: page.locator("body"), mode: "page", stepped: false });
+  };
+  // A name, a type and the actions, each wrapped with its label, along one bottom edge.
+  const header = (field: number, align = "end") => `<header style="display:grid;grid-template-columns:1fr 160px auto;gap:16px;align-items:${align}">
+    <div><div><label>Name</label></div><div><input style="width:100%;height:${field}px"></div></div>
+    <div><label>Type</label><div><div><select style="width:100%;height:32px"><option>Variation</option></select></div></div></div>
+    <div><div style="display:flex;gap:8px"><button style="height:32px">New</button><button style="height:32px">Save</button></div></div></header>`;
+  const uneven = await run(header(48));
+  expect(uneven.status).toBe("fail");
+  expect(JSON.stringify(uneven)).toContain("48.0");
+  expect((await run(header(32))).status).toBe("pass");
+  // Separate regions side by side are not one row, even when controls in them happen to end level.
+  expect((await run(`<div style="display:flex;gap:16px;align-items:end">
+    <main style="height:400px;display:flex;align-items:end"><div><input style="height:48px"></div></main>
+    <aside style="height:400px;display:flex;align-items:end"><div><button style="height:32px">Save</button></div></aside></div>`)).status).not.toBe("fail");
+  // A framed search box is as tall as its frame.
+  expect((await run(`<div style="display:flex;gap:8px;align-items:end">
+    <div><div style="display:flex;align-items:end;height:40px;border:1px solid"><span><svg width="16" height="16"></svg></span><span><input style="border:0;height:24px"></span></div></div>
+    <div><div><button style="height:40px">Search</button></div></div></div>`)).status).not.toBe("fail");
+  // So is one with a clear button inside, and a frame of the wrong height still fails.
+  const search = (height: number) => `<div style="display:flex;gap:8px;align-items:end">
+    <div><div style="display:flex;width:200px;height:40px;border:1px solid"><input style="border:0;height:38px;flex:1;min-width:0"><button style="border:0;height:38px">x</button></div></div>
+    <div><div><button style="height:${height}px">Search</button></div></div></div>`;
+  expect((await run(search(40))).status).not.toBe("fail");
+  expect((await run(search(32))).status).toBe("fail");
+  // A frame isn't a row of its own: the action inside it may be smaller than the field.
+  const inset = `<div style="display:flex;align-items:end;width:200px;height:40px;border:1px solid"><div><div><input style="border:0;height:38px;width:150px"></div></div><button style="border:0;height:24px">x</button></div>`;
+  expect((await run(inset)).status).not.toBe("fail");
+  expect((await run(`<div style="display:flex;gap:8px;align-items:end"><div>${inset}</div><div><div><button style="height:32px">Search</button></div></div></div>`)).status).toBe("fail");
+  // The same goes for an action inside a neighbouring field, framed, padded or laid over the input.
+  const beside = (field: string, height = 56) => `<div style="display:flex;gap:8px;align-items:end"><div><div><input style="height:${height}px"></div></div><div>${field}</div></div>`;
+  const clear = '<button style="border:0;height:24px">x</button>';
+  const framed = `<div style="display:flex;align-items:end;height:56px;border:1px solid"><div><input style="border:0;height:54px;width:120px"></div>${clear}</div>`;
+  const padded = `<div style="display:flex;align-items:end;height:56px;padding:15px 8px;border:1px solid"><div><input style="border:0;height:24px;width:120px"></div>${clear.replace("24px", "20px")}</div>`;
+  const overlaid = '<div style="position:relative"><div><input style="height:56px;width:150px"></div><button style="position:absolute;left:0;bottom:0;border:0;height:24px">x</button></div>';
+  for (const field of [framed, padded, overlaid]) {
+    expect((await run(beside(field))).status).not.toBe("fail");
+  }
+  expect((await run(beside(framed, 40))).status).toBe("fail");
+});
+
 test("UI-015 compares gaps within groups separated by a divider", async () => {
   await using page = await browser.newPage();
   const probe = allProbes.find((candidate) => candidate.id === "UI-015")!;

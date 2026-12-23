@@ -4,21 +4,13 @@ var __using = (stack, value, async) => {
   if (value != null) {
     if (typeof value !== "object" && typeof value !== "function")
       throw TypeError('Object expected to be assigned to "using" declaration');
-    var dispose, inner;
+    var dispose;
     if (async)
       dispose = value[__asyncDispose];
-    if (dispose == null)
-      dispose = inner = value[__dispose];
+    if (dispose === undefined)
+      dispose = value[__dispose];
     if (typeof dispose !== "function")
       throw TypeError("Object not disposable");
-    if (async && inner)
-      dispose = function() {
-        try {
-          inner.call(this);
-        } catch (e) {
-          return Promise.reject(e);
-        }
-      };
     stack.push([async, dispose, value]);
   } else if (async) {
     stack.push([async]);
@@ -988,8 +980,8 @@ var defects_default = [
     fix: "Shift the color on hover and nudge the button on press.",
     detection: {
       tier: "behavior",
-      check: "For each button, record its computed style, call `locator.hover()` and compare, then `page.mouse.down()` and compare again before `page.mouse.up()`. Skip contexts matching `@media (hover: none)`.",
-      threshold: "For each button, `background-color`, `color`, `box-shadow`, `border-color`, `transform` or `filter` differs from the rest state in both the hover state and the pressed state.",
+      check: "For one button of each kind, record its computed style, call `locator.hover()` and compare, then `page.mouse.down()` and compare again before `page.mouse.up()`. Skip the option already chosen in a single-choice group, and contexts matching `@media (hover: none)`.",
+      threshold: "For each button, `background-color`, `color`, `box-shadow`, `border-color`, `transform` or `filter` differs from the rest state in both the hover state and the pressed state. When only colors change on hover, one of them reaches 1.05:1 against its rest color or moves a color channel by at least 12 of 255.",
       question: null,
       alternatives: [
         "stylelint: selector-pseudo-class-no-unknown"
@@ -2529,8 +2521,8 @@ var defects_default = [
     fix: "Align mixed-height controls on their centers, or better, give sibling controls one height.",
     detection: {
       tier: "dom",
-      check: "Put an input, a select and a button in one row and read each control's bounding rect height.",
-      threshold: "Max minus min height <= 1px across sibling controls in a row.",
+      check: "Read the bounding rect height of each input, select and button in one row, including controls in their own labelled wrappers.",
+      threshold: "Max minus min height <= 1px across the controls in a row.",
       question: null,
       alternatives: []
     }
@@ -7113,6 +7105,78 @@ var probes2 = [
             }
           }
         }
+        const fieldSelector = 'input:not([type="button"]):not([type="submit"]):not([type="reset"]),select,[role="combobox"],[role="textbox"],[role="searchbox"]';
+        const partOf = (row, control) => [...row.children].find((part) => part.contains(control));
+        const visibleBox = (control, row) => {
+          let box = control.getBoundingClientRect();
+          for (let frame = control.parentElement;frame && frame !== row; frame = frame.parentElement) {
+            const outer = frame.getBoundingClientRect();
+            const edges = getComputedStyle(frame);
+            if (outer.height > control.getBoundingClientRect().height + 24 || controls.filter((other) => other.matches(fieldSelector) && frame.contains(other)).length > 1)
+              break;
+            if ([edges.borderTopWidth, edges.borderBottomWidth, edges.borderLeftWidth].every((width) => parseFloat(width) > 0))
+              box = outer;
+          }
+          return box;
+        };
+        const grouped = new Map;
+        for (const [parent, members] of byParent)
+          for (const member of members)
+            grouped.set(member, parent);
+        const isFieldFrame = (frame, field) => {
+          const edges = getComputedStyle(frame);
+          return [edges.borderTopWidth, edges.borderBottomWidth, edges.borderLeftWidth].every((width) => parseFloat(width) > 0) && frame.getBoundingClientRect().height <= field.getBoundingClientRect().height + (parseFloat(getComputedStyle(field).borderBottomWidth) > 0 ? 8 : 24) && controls.filter((other) => other.matches(fieldSelector) && frame.contains(other)).length === 1;
+        };
+        const inset = new Set;
+        const fields = controls.filter((control) => control.matches(fieldSelector));
+        for (const field of fields) {
+          let frame = field.parentElement;
+          while (frame && !isFieldFrame(frame, field))
+            frame = frame.parentElement;
+          const outer = field.getBoundingClientRect();
+          for (const other of controls) {
+            if (fields.includes(other))
+              continue;
+            const box = other.getBoundingClientRect();
+            if (frame?.contains(other) || box.left >= outer.left && box.right <= outer.right && box.top >= outer.top && box.bottom <= outer.bottom)
+              inset.add(other);
+          }
+        }
+        const neighbours = controls.filter((control) => !inset.has(control));
+        const reported = new Set;
+        for (const field of fields) {
+          let row = field.parentElement?.parentElement;
+          while (row && row !== root.parentElement && !neighbours.some((other) => grouped.get(other) !== grouped.get(field) && row.contains(other)))
+            row = row.parentElement;
+          if (!row || row === root.parentElement || reported.has(row))
+            continue;
+          if (!/flex|grid/.test(getComputedStyle(row).display))
+            continue;
+          const own = partOf(row, field);
+          const fieldBox = visibleBox(field, row);
+          const level = neighbours.filter((other) => {
+            if (other === field || !row.contains(other))
+              return false;
+            const part = partOf(row, other);
+            if (part === own || [part, own].some((candidate) => candidate.getBoundingClientRect().height > 120))
+              return false;
+            const box = visibleBox(other, row);
+            const gap = Math.max(box.left - fieldBox.right, fieldBox.left - box.right);
+            return gap >= 0 && gap <= 48 && Math.abs(box.bottom - fieldBox.bottom) <= 1.5;
+          });
+          if (level.length === 0)
+            continue;
+          rows++;
+          const heights = [fieldBox, ...level.map((other) => visibleBox(other, row))].map((box) => box.height);
+          const spread = Math.max(...heights) - Math.min(...heights);
+          if (spread <= 1)
+            continue;
+          reported.add(row);
+          findings.push({
+            message: `controls level on their bottoms are ${heights.map((height) => height.toFixed(1)).join(", ")}px tall and differ by ${spread.toFixed(1)}px > 1px`,
+            element: name(row)
+          });
+        }
         return { rows, findings };
       });
       if (outcome.rows === 0)
@@ -10132,7 +10196,7 @@ var styleSnapshot = (element) => {
     backgroundColor: style.backgroundColor,
     color: style.color,
     boxShadow: style.boxShadow,
-    borderColor: style.borderTopColor,
+    borderColor: style.borderColor,
     transform: style.transform,
     filter: style.filter,
     textDecoration: style.textDecorationLine
@@ -10140,6 +10204,62 @@ var styleSnapshot = (element) => {
 };
 var settle2 = (page) => page.waitForTimeout(120);
 var changed = (first, second, keys) => keys.filter((key) => first[key] !== second[key]);
+var paintSnapshot = (element) => {
+  const context = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  if (!context)
+    return null;
+  const chain = [];
+  for (let node = element;node; node = node.parentElement)
+    chain.unshift(node);
+  context.fillStyle = "#fff";
+  context.fillRect(0, 0, 1, 1);
+  const lay = (color) => {
+    context.fillStyle = color;
+    context.fillRect(0, 0, 1, 1);
+    return [...context.getImageData(0, 0, 1, 1).data].slice(0, 3);
+  };
+  let ground = [255, 255, 255];
+  for (const node of chain) {
+    const style = getComputedStyle(node);
+    if (style.backgroundImage !== "none")
+      return null;
+    ground = lay(style.backgroundColor);
+  }
+  const style = getComputedStyle(element);
+  const over = (color) => {
+    lay(`rgb(${ground.join(" ")})`);
+    return lay(color);
+  };
+  return {
+    fill: ground,
+    ink: element.textContent?.trim() || element instanceof HTMLInputElement && element.value.trim() || element.querySelector("svg") ? over(style.color) : null,
+    borders: ["top", "right", "bottom", "left"].map((side) => parseFloat(style.getPropertyValue(`border-${side}-width`)) > 0 ? over(style.getPropertyValue(`border-${side}-color`)) : ground)
+  };
+};
+var luminance = (color) => {
+  const [red = 0, green = 0, blue = 0] = color.map((value) => {
+    const channel = value / 255;
+    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+};
+var faintest = (first, second) => {
+  let contrast = 1;
+  const pairs = [
+    [first.fill, second.fill],
+    [first.ink, second.ink],
+    ...first.borders.map((border, index) => [border, second.borders[index]])
+  ];
+  for (const [before, after] of pairs) {
+    if (!before || !after)
+      continue;
+    if (before.some((value, index) => Math.abs(value - after[index]) >= 12))
+      return null;
+    const [light, dark] = [luminance(before), luminance(after)].sort((a, b) => b - a);
+    contrast = Math.max(contrast, (light + 0.05) / (dark + 0.05));
+  }
+  return contrast < 1.05 ? contrast : null;
+};
 var probes5 = [
   {
     id: "UI-051",
@@ -10496,7 +10616,27 @@ var probes5 = [
           reason: "Context matches (hover: none)"
         };
       const buttons = scope.locator('button, input[type=button], input[type=submit], [role="button"]');
-      const count = await buttons.count();
+      const kinds = await buttons.evaluateAll((elements) => {
+        const seen = new Set;
+        return elements.flatMap((element, index) => {
+          if (!element.checkVisibility({ visibilityProperty: true }) || element.disabled || element.getAttribute("aria-disabled") === "true" || element.matches('[role="radio"][aria-checked="true"],[role="tab"][aria-selected="true"]'))
+            return [];
+          const kind = JSON.stringify([
+            element.tagName,
+            element.getAttribute("type"),
+            element.getAttribute("role"),
+            element.getAttribute("aria-pressed"),
+            element.getAttribute("class"),
+            element.getAttribute("style"),
+            element.getAttribute("data-variant"),
+            element.parentElement?.getAttribute("class")
+          ]);
+          if (seen.has(kind))
+            return [];
+          seen.add(kind);
+          return [index];
+        });
+      });
       const findings = [];
       let tested = 0;
       const keys = [
@@ -10507,7 +10647,7 @@ var probes5 = [
         "transform",
         "filter"
       ];
-      for (let index = 0;index < Math.min(count, 8); index += 1) {
+      for (const index of kinds.slice(0, 12)) {
         const button = buttons.nth(index);
         const usable = await button.evaluate((element) => {
           element.scrollIntoView({ block: "center", behavior: "instant" });
@@ -10521,6 +10661,7 @@ var probes5 = [
         await page.mouse.move(0, 0);
         await settle2(page);
         const rest = await snapshot();
+        const restPaint = await button.evaluate(paintSnapshot);
         try {
           await button.hover({ timeout: 1500 });
         } catch {
@@ -10534,6 +10675,19 @@ var probes5 = [
             message: "no hover change in background-color, color, box-shadow, border-color, transform or filter",
             element: label
           });
+        else if (restPaint && hoverDiff.every((key) => ["backgroundColor", "color", "borderColor"].includes(key))) {
+          const settled = await button.evaluate((element) => Promise.race([
+            Promise.allSettled(element.getAnimations().map((animation) => animation.finished)),
+            new Promise((resolve) => setTimeout(resolve, 1500))
+          ]).then(() => element.getAnimations().every((animation) => animation.playState !== "running")));
+          const hoverPaint = settled && await button.evaluate(paintSnapshot);
+          const contrast = hoverPaint && faintest(restPaint, hoverPaint);
+          if (contrast)
+            findings.push({
+              message: `hover change is too faint to see: its strongest color change is ${contrast.toFixed(3)}:1 < 1.05:1`,
+              element: label
+            });
+        }
         await page.mouse.down();
         await settle2(page);
         const pressed = await snapshot();
@@ -11702,7 +11856,7 @@ var probes7 = [
       reason: "The specimen is static markup with no data request to route: the check replaces the numbers a page fetches with 1234567.891, 0.4567 and 1e21 and reloads, which a stage with hard-coded text cannot exercise."
     },
     async run({ page, scope, mode }) {
-      const values = [1234567.891, 0.4567, 1e21];
+      const values = [1234567.891, 0.4567, 1000000000000000000000];
       let next = 0;
       const rewrite = (value) => {
         if (typeof value === "number")
@@ -12883,7 +13037,7 @@ var probes8 = [
                     if (element.matches(rule.selectorText) && rule.style.height)
                       declared = rule.style.height;
                   } catch {}
-                } else if (rule instanceof CSSMediaRule ? matchMedia(rule.conditionText).matches : "cssRules" in rule) {
+                } else if (rule instanceof CSSMediaRule ? matchMedia(rule.conditionText).matches : ("cssRules" in rule)) {
                   visit(rule.cssRules);
                 }
               }
@@ -13716,7 +13870,7 @@ var probes8 = [
                     fixedByRule.add(match);
                   else
                     fixedByRule.delete(match);
-              } else if (rule instanceof CSSMediaRule ? matchMedia(rule.conditionText).matches : "cssRules" in rule) {
+              } else if (rule instanceof CSSMediaRule ? matchMedia(rule.conditionText).matches : ("cssRules" in rule)) {
                 visit(rule.cssRules);
               }
             }
