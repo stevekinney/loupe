@@ -125,6 +125,10 @@ test("UI-162 compares a field with the select and buttons beside it when each ha
     <div><div><button style="height:${height}px">Search</button></div></div></div>`;
   expect((await run(search(40))).status).not.toBe("fail");
   expect((await run(search(32))).status).toBe("fail");
+  // A frame isn't a row of its own: the action inside it may be smaller than the field.
+  const inset = `<div style="display:flex;align-items:end;width:200px;height:40px;border:1px solid"><div><div><input style="border:0;height:38px;width:150px"></div></div><button style="border:0;height:24px">x</button></div>`;
+  expect((await run(inset)).status).not.toBe("fail");
+  expect((await run(`<div style="display:flex;gap:8px;align-items:end"><div>${inset}</div><div><div><button style="height:32px">Search</button></div></div></div>`)).status).toBe("fail");
 });
 
 test("UI-015 compares gaps within groups separated by a divider", async () => {

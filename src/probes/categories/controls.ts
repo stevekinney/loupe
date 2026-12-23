@@ -623,7 +623,7 @@ export const probes: Probe[] = [
         const seen = new Set<string>();
         return elements.flatMap((element, index) => {
           if (
-            !(element as HTMLElement).checkVisibility() ||
+            !(element as HTMLElement).checkVisibility({ visibilityProperty: true }) ||
             (element as HTMLButtonElement).disabled ||
             element.getAttribute("aria-disabled") === "true" ||
             // Choosing the current option of a single-choice group again does nothing, so it needn't react.

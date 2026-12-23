@@ -8441,10 +8441,17 @@ var probes2 = [
         for (const [parent, members] of byParent)
           for (const member of members)
             grouped.set(member, parent);
+        const isFieldFrame = (frame, field) => {
+          const edges = getComputedStyle(frame);
+          return [edges.borderTopWidth, edges.borderBottomWidth, edges.borderLeftWidth].every((width) => parseFloat(width) > 0) && frame.getBoundingClientRect().height <= field.getBoundingClientRect().height + 8 && controls.filter((other) => other.matches(fieldSelector) && frame.contains(other)).length === 1;
+        };
         const reported = new Set;
         for (const field of controls.filter((control) => control.matches(fieldSelector))) {
+          let frame = field.parentElement;
+          while (frame && !isFieldFrame(frame, field))
+            frame = frame.parentElement;
           let row = field.parentElement?.parentElement;
-          while (row && row !== root.parentElement && !controls.some((other) => grouped.get(other) !== grouped.get(field) && row.contains(other)))
+          while (row && row !== root.parentElement && !controls.some((other) => grouped.get(other) !== grouped.get(field) && row.contains(other) && !frame?.contains(other)))
             row = row.parentElement;
           if (!row || row === root.parentElement || reported.has(row))
             continue;
@@ -11917,7 +11924,7 @@ var probes5 = [
       const kinds = await buttons.evaluateAll((elements) => {
         const seen = new Set;
         return elements.flatMap((element, index) => {
-          if (!element.checkVisibility() || element.disabled || element.getAttribute("aria-disabled") === "true" || element.matches('[role="radio"][aria-checked="true"],[role="tab"][aria-selected="true"]'))
+          if (!element.checkVisibility({ visibilityProperty: true }) || element.disabled || element.getAttribute("aria-disabled") === "true" || element.matches('[role="radio"][aria-checked="true"],[role="tab"][aria-selected="true"]'))
             return [];
           const kind = JSON.stringify([
             element.tagName,

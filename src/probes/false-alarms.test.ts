@@ -3810,6 +3810,11 @@ test("UI-058 tests each kind of button, not only the first eight", async () => {
   expect((await runProbe(css + good + '<div class="starters"><button>Slow vibrato</button></div>', false, "UI-058")).status).toBe("fail");
 });
 
+test("UI-058 tests a visible button behind a hidden one of the same kind", async () => {
+  const css = "<style>button{appearance:none;background:#ddd;border:0}</style>";
+  expect((await runProbe(css + '<div style="visibility:hidden"><button>Save</button></div><div><button>Save</button></div>', false, "UI-058")).status).toBe("fail");
+});
+
 test("UI-058 counts a border that appears on hover", async () => {
   const css = "<style>button{appearance:none;background:#fff;border:0 solid #fff}button:hover{border:2px solid #000}button:active{transform:translateY(1px)}</style>";
   expect((await runProbe(css + "<button>Save</button>", false, "UI-058")).status).toBe("pass");

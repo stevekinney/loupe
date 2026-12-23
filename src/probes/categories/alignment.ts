@@ -1869,14 +1869,33 @@ export const probes: Probe[] = [
         const grouped = new Map<HTMLElement, Element>();
         for (const [parent, members] of byParent)
           for (const member of members) grouped.set(member, parent);
+        // A border drawn tightly around one field makes it a single control, with any actions inside belonging to it.
+        const isFieldFrame = (frame: Element, field: HTMLElement) => {
+          const edges = getComputedStyle(frame);
+          return (
+            [edges.borderTopWidth, edges.borderBottomWidth, edges.borderLeftWidth].every(
+              (width) => parseFloat(width) > 0,
+            ) &&
+            frame.getBoundingClientRect().height <=
+              field.getBoundingClientRect().height + 8 &&
+            controls.filter(
+              (other) => other.matches(fieldSelector) && frame.contains(other),
+            ).length === 1
+          );
+        };
         const reported = new Set<Element>();
         for (const field of controls.filter((control) => control.matches(fieldSelector))) {
+          let frame: Element | null = field.parentElement;
+          while (frame && !isFieldFrame(frame, field)) frame = frame.parentElement;
           let row = field.parentElement?.parentElement;
           while (
             row &&
             row !== root.parentElement &&
             !controls.some(
-              (other) => grouped.get(other) !== grouped.get(field) && row!.contains(other),
+              (other) =>
+                grouped.get(other) !== grouped.get(field) &&
+                row!.contains(other) &&
+                !frame?.contains(other),
             )
           )
             row = row.parentElement;
