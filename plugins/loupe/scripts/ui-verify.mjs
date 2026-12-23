@@ -4,21 +4,13 @@ var __using = (stack, value, async) => {
   if (value != null) {
     if (typeof value !== "object" && typeof value !== "function")
       throw TypeError('Object expected to be assigned to "using" declaration');
-    var dispose, inner;
+    var dispose;
     if (async)
       dispose = value[__asyncDispose];
-    if (dispose == null)
-      dispose = inner = value[__dispose];
+    if (dispose === undefined)
+      dispose = value[__dispose];
     if (typeof dispose !== "function")
       throw TypeError("Object not disposable");
-    if (async && inner)
-      dispose = function() {
-        try {
-          inner.call(this);
-        } catch (e) {
-          return Promise.reject(e);
-        }
-      };
     stack.push([async, dispose, value]);
   } else if (async) {
     stack.push([async]);
@@ -1646,7 +1638,7 @@ var plugin_default = {
   name: "loupe",
   displayName: "Loupe",
   icon: "./assets/icon.png",
-  version: "0.22.1",
+  version: "0.23.0",
   description: "Plan interfaces before building them, check rendered screens against a catalog of known defects, and review screenshots of each state. Every rule includes a fix and a way to verify it.",
   author: {
     name: "Lost Gradient",
@@ -6220,6 +6212,48 @@ var defects_default = [
       tier: "dom",
       check: "Read visible text for a label and colon followed by nothing but a dash. Skip tables, definition lists, form fields and controls, where a dash can keep a column aligned.",
       threshold: "No labelled readout shows only a dash.",
+      question: null,
+      alternatives: []
+    }
+  },
+  {
+    id: "UI-305",
+    category: "rich",
+    title: "A color field that shows no color",
+    why: "Nobody can read “oklch(0.62 0.19 259)” as a blue, and a picker kept somewhere else looks like a second setting.",
+    fix: "Put a swatch of the value inside the field and open the picker from it. Keep the text as it was typed.",
+    detection: {
+      tier: "dom",
+      check: "For each visible text field whose value is a hex or functional CSS color, look at the elements that belong to that field alone, within 120px of it, for one that paints the same color. A closed picker shows nothing.",
+      threshold: "Every field that holds a color has that color painted beside it.",
+      question: null,
+      alternatives: []
+    }
+  },
+  {
+    id: "UI-306",
+    category: "forms",
+    title: "A number and its unit in two boxes",
+    why: "Side by side, two full-size controls read as two settings, and the unit takes more room than the number people came to change.",
+    fix: "Draw one field and put the unit menu inside it at the end, only as wide as its longest unit.",
+    detection: {
+      tier: "dom",
+      check: "Find each menu whose options are all units and the number field on the same line. Measure the gap between them, look for one frame drawn round both, and compare their widths.",
+      threshold: "The two touch or share one frame, and the unit is no wider than the number. A pair with a gap between two frames fails.",
+      question: null,
+      alternatives: []
+    }
+  },
+  {
+    id: "UI-307",
+    category: "controls",
+    title: "Move up, Move down and Remove spelled out on every row",
+    why: "The same words on each row take a line of their own and crowd out what tells the rows apart.",
+    fix: "Use arrow and trash icon buttons at the end of the row’s title line. Name the row in each accessible name, and give each a tooltip.",
+    detection: {
+      tier: "dom",
+      check: "Collect the word-only buttons that sit side by side and include a Move action. Group the sets that say the same words.",
+      threshold: "No set of two or more word-only actions that includes Move repeats on two or more rows.",
       question: null,
       alternatives: []
     }
@@ -11576,6 +11610,140 @@ var probes4 = [
   }
 ];
 
+// src/probes/composed-controls.ts
+async function inspectComposedControls(scope, kind) {
+  return await scope.evaluate((root, kind) => {
+    const findings = [];
+    let measured = 0;
+    const visible = (element) => {
+      const box = element.getBoundingClientRect();
+      return box.width > 1 && box.height > 1 && element.checkVisibility({
+        visibilityProperty: true,
+        opacityProperty: true
+      });
+    };
+    const name = (element) => {
+      const label = element.getAttribute("aria-label") ?? (element.id ? document.querySelector(`label[for="${CSS.escape(element.id)}"]`)?.textContent?.trim() : undefined);
+      return element.localName + (label ? ` “${label}”` : element.id ? `#${element.id}` : "");
+    };
+    const all = (selector) => [...root.querySelectorAll(selector)].filter(visible);
+    const textFields = "input:not([type]),input[type=text],input[type=number],input[type=search],textarea";
+    if (kind === "color") {
+      const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+      if (!canvas)
+        return { measured, findings };
+      const pixel = (color) => {
+        canvas.clearRect(0, 0, 1, 1);
+        canvas.fillStyle = "#000";
+        canvas.fillStyle = color;
+        canvas.fillRect(0, 0, 1, 1);
+        return [...canvas.getImageData(0, 0, 1, 1).data];
+      };
+      const colors = /#[\da-f]{3,8}\b|(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\([^()]*\)/gi;
+      const written = /^(?:#[\da-f]{3,8}|(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\([^()]*\))$/i;
+      for (const field of all(textFields)) {
+        const value = field.value.trim();
+        if (!written.test(value) || !CSS.supports("color", value))
+          continue;
+        measured += 1;
+        const wanted = pixel(value);
+        const shows = (text) => (text.match(colors) ?? []).some((color) => pixel(color).every((channel, index) => Math.abs(channel - wanted[index]) <= 3));
+        let group = field;
+        while (group.parentElement && root.contains(group.parentElement) && [...group.parentElement.querySelectorAll(textFields)].filter(visible).length === 1)
+          group = group.parentElement;
+        const box = field.getBoundingClientRect();
+        const shown = [group, ...group.querySelectorAll("*")].some((element) => {
+          if (!visible(element))
+            return false;
+          const near = element.getBoundingClientRect();
+          if (near.top > box.bottom + 120 || near.bottom < box.top - 120 || near.width * near.height > 160000)
+            return false;
+          if (element.matches("input[type=color]"))
+            return shows(element.value);
+          return ["", "::before", "::after"].some((pseudo) => {
+            const style = getComputedStyle(element, pseudo || null);
+            if (pseudo && ["none", "normal"].includes(style.content))
+              return false;
+            return shows(style.backgroundColor) || shows(style.backgroundImage) || element.matches("svg *") && shows(style.fill);
+          });
+        });
+        if (!shown)
+          findings.push({
+            element: name(field),
+            message: `the field holds ${value} and shows that color nowhere beside it`
+          });
+      }
+      return { measured, findings };
+    }
+    if (kind === "unit") {
+      const unit = /^(?:px|r?em|ch|ex|fr|%|[sld]?v(?:w|h|min|max|i|b)|m?s|secs?|seconds?|mins?|minutes?|hrs?|hours?|days?|deg|g?rad|turn|°[cf]?|mm|cm|km|m|in|ft|yd|mi|mg|kg|g|lbs?|oz|ml|l|[kmgt]i?b|bytes?|k?hz|bpm|db)$/i;
+      const drawn = (element) => {
+        const style = getComputedStyle(element);
+        return ["Top", "Right", "Bottom", "Left"].filter((side) => parseFloat(style.getPropertyValue(`border-${side.toLowerCase()}-width`)) > 0 && !["none", "hidden"].includes(style.getPropertyValue(`border-${side.toLowerCase()}-style`)) && !/(?:, 0\)|\/ 0\)|^transparent$)/.test(style.getPropertyValue(`border-${side.toLowerCase()}-color`))).length >= 4 || style.boxShadow !== "none";
+      };
+      const fields = all("input:not([type]),input[type=text],input[type=number]");
+      for (const menu of all("select")) {
+        const options = [...menu.options].map((option) => option.text.trim());
+        if (!options.length || !options.every((option) => unit.test(option)))
+          continue;
+        const end = menu.getBoundingClientRect();
+        const partner = fields.map((field) => ({ field, box: field.getBoundingClientRect() })).filter(({ box }) => {
+          const shared = Math.min(box.bottom, end.bottom) - Math.max(box.top, end.top);
+          const gap = Math.max(end.left - box.right, box.left - end.right);
+          return shared >= Math.min(box.height, end.height) / 2 && gap >= -2 && gap <= 32;
+        }).toSorted((a, b) => Math.abs(end.left - a.box.right) - Math.abs(end.left - b.box.right))[0];
+        if (!partner)
+          continue;
+        measured += 1;
+        const { field, box } = partner;
+        const gap = Math.max(end.left - box.right, box.left - end.right);
+        let frame = field.parentElement;
+        while (frame && !frame.contains(menu))
+          frame = frame.parentElement;
+        const joined = !!frame && drawn(frame) && !drawn(menu) && frame.querySelectorAll("input:not([type=hidden]),select,textarea").length === 2;
+        if (!joined && gap > 1)
+          findings.push({
+            element: name(menu),
+            message: `the unit is a box of its own, ${Math.round(gap)}px from its number`
+          });
+        else if (end.width > box.width)
+          findings.push({
+            element: name(menu),
+            message: `the unit takes ${Math.round(end.width)}px and its number ${Math.round(box.width)}px`
+          });
+      }
+      return { measured, findings };
+    }
+    const verb = /^(?:move (?:up|down|left|right)|remove|delete|duplicate)$/i;
+    const actions = all("button,a[href],[role=button]").filter((action) => verb.test(action.innerText.trim()));
+    const sets = new Map;
+    for (const action of actions) {
+      const parent = action.parentElement;
+      sets.set(parent, [...sets.get(parent) ?? [], action]);
+    }
+    const rows = [...sets.values()].filter((set) => set.some((action) => /^move /i.test(action.innerText.trim())));
+    const signature = (set) => set.map((action) => action.innerText.trim().toLowerCase()).join(", ");
+    const groups = new Map;
+    for (const set of rows)
+      groups.set(signature(set), [...groups.get(signature(set)) ?? [], set]);
+    for (const [words, repeated] of groups) {
+      if (repeated.length < 2)
+        continue;
+      measured += 1;
+      const plain = repeated.filter((set) => set.length >= 2 && set.every((action) => !action.querySelector("svg,img,[class*=icon i]")));
+      if (plain.length >= 2)
+        findings.push({
+          element: name(plain[0][0]),
+          message: `${plain.length} rows each spell out “${words}”`
+        });
+    }
+    const labelled = all("button,[role=button]").filter((action) => !action.innerText.trim() && /^move .*(?:up|down)$/i.test(action.getAttribute("aria-label") ?? ""));
+    if (labelled.length >= 2)
+      measured += 1;
+    return { measured, findings };
+  }, kind);
+}
+
 // src/probes/categories/controls.ts
 var done = (findings) => findings.length > 0 ? { status: "fail", findings } : { status: "pass" };
 var styleSnapshot = (element) => {
@@ -11649,6 +11817,15 @@ var faintest = (first, second) => {
   return contrast < 1.05 ? contrast : null;
 };
 var probes5 = [
+  {
+    id: "UI-307",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const outcome = await inspectComposedControls(scope, "reorder");
+      return outcome.measured ? done(outcome.findings) : { status: "not-applicable", reason: "No repeated rows in scope can be moved." };
+    }
+  },
   {
     id: "UI-051",
     tier: "dom",
@@ -13306,7 +13483,7 @@ var probes7 = [
       reason: "The specimen is static markup with no data request to route: the check replaces the numbers a page fetches with 1234567.891, 0.4567 and 1e21 and reloads, which a stage with hard-coded text cannot exercise."
     },
     async run({ page, scope, mode }) {
-      const values = [1234567.891, 0.4567, 1e21];
+      const values = [1234567.891, 0.4567, 1000000000000000000000];
       let next = 0;
       const rewrite = (value) => {
         if (typeof value === "number")
@@ -14404,7 +14581,7 @@ var probes8 = [
                     if (element.matches(rule.selectorText) && rule.style.height)
                       declared = rule.style.height;
                   } catch {}
-                } else if (rule instanceof CSSMediaRule ? matchMedia(rule.conditionText).matches : "cssRules" in rule) {
+                } else if (rule instanceof CSSMediaRule ? matchMedia(rule.conditionText).matches : ("cssRules" in rule)) {
                   visit(rule.cssRules);
                 }
               }
@@ -15237,7 +15414,7 @@ var probes8 = [
                     fixedByRule.add(match);
                   else
                     fixedByRule.delete(match);
-              } else if (rule instanceof CSSMediaRule ? matchMedia(rule.conditionText).matches : "cssRules" in rule) {
+              } else if (rule instanceof CSSMediaRule ? matchMedia(rule.conditionText).matches : ("cssRules" in rule)) {
                 visit(rule.cssRules);
               }
             }
@@ -18311,6 +18488,15 @@ var probes11 = [
 var done3 = (findings) => findings.length > 0 ? { status: "fail", findings } : { status: "pass" };
 var settleFrames = (page) => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
 var probes12 = [
+  {
+    id: "UI-306",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const outcome = await inspectComposedControls(scope, "unit");
+      return outcome.measured ? done3(outcome.findings) : { status: "not-applicable", reason: "No number sits beside a menu of units." };
+    }
+  },
   {
     id: "UI-041",
     tier: "dom",
@@ -27328,6 +27514,15 @@ var describeElement = (element) => element.evaluate((node) => {
   return `${node.tagName.toLowerCase()}${node.id ? `#${node.id}` : ""}${label ? `[${label}]` : ""}`;
 });
 var probes21 = [
+  {
+    id: "UI-305",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const outcome = await inspectComposedControls(scope, "color");
+      return outcome.measured ? result3(outcome.findings) : { status: "not-applicable", reason: "No text field in scope holds a color." };
+    }
+  },
   {
     id: "UI-234",
     tier: "behavior",

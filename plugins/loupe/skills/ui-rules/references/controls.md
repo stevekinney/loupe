@@ -80,3 +80,10 @@ Actions that are hard to find, hit, or trust. Each rule names the defect, the fi
 - **Fix**: Put a container's actions in one group on one alignment line: a single row at the end of the container, or a stack that shares one left edge. Keep icon-only controls such as a menu button out of the count.
 - **Check** (Rendered measurement): Check visible actions for overlapping hit areas, including nested groups. Compare row edges within each container. Inspect side-by-side columns separately. Separate a disclosure heading from its panel actions and check the expanded panel itself. A filled panel that insets its content on every side is a container. An icon-only control can be the visible end of a row.
 - **Passes when**: Beyond a shared border, actions must not cover each other. A container with actions in two or more rows has every row start at one left edge (within 2px) or end at one right edge (within 2px).
+
+### UI-307 Move up, Move down and Remove spelled out on every row
+
+- **Why it fails**: The same words on each row take a line of their own and crowd out what tells the rows apart.
+- **Fix**: Use arrow and trash icon buttons at the end of the row’s title line. Name the row in each accessible name, and give each a tooltip.
+- **Check** (Rendered measurement): Collect the word-only buttons that sit side by side and include a Move action. Group the sets that say the same words.
+- **Passes when**: No set of two or more word-only actions that includes Move repeats on two or more rows.
