@@ -38,6 +38,13 @@ test("UI-302 measures a message whose icon and actions sit directly in the card"
   expect(await status("UI-302", flat(24, 90, '<p style="text-align:left">12 of 500 slots used</p>'))).toBe("not-applicable");
 });
 
+test("UI-302 measures a message whose wrapper has no box of its own", async () => {
+  const wrapped = (below: number) =>
+    `<section class="card" style="width:600px;padding:24px 24px ${below}px"><div style="display:contents"><p style="text-align:center">No saved sounds yet</p></div></section>`;
+  expect(await status("UI-302", wrapped(90))).toBe("fail");
+  expect(await status("UI-302", wrapped(24))).toBe("pass");
+});
+
 test("UI-302 leaves other text alone", async () => {
   expect(await status("UI-302", empty(32, 80).replace("No saved sounds yet", "Welcome back"))).toBe("not-applicable");
   expect(await status("UI-302", empty(32, 80).replace("text-align:center", "text-align:left"))).toBe("not-applicable");

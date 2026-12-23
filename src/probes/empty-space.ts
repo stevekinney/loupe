@@ -100,7 +100,7 @@ export async function inspectEmptySpace(scope: Locator, kind: "centered" | "stre
         }
         // An icon, a heading or an action can also sit beside the message, directly in the card.
         const boxesOf = (element: Element): Box[] =>
-          !visible(element) ? [] : solid(element) ? [element.getBoundingClientRect(), ...drawn(element)] : drawn(element);
+          getComputedStyle(element).display === "contents" ? drawn(element) : !visible(element) ? [] : solid(element) ? [element.getBoundingClientRect(), ...drawn(element)] : drawn(element);
         const members = [block];
         const siblings = [...block.parentElement!.children].filter((sibling) => sibling === block || boxesOf(sibling).length);
         const place = siblings.indexOf(block);

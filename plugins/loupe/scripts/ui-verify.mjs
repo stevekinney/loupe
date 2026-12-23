@@ -15504,7 +15504,7 @@ async function inspectEmptySpace(scope, kind) {
             break;
           block = parent;
         }
-        const boxesOf = (element) => !visible(element) ? [] : solid(element) ? [element.getBoundingClientRect(), ...drawn(element)] : drawn(element);
+        const boxesOf = (element) => getComputedStyle(element).display === "contents" ? drawn(element) : !visible(element) ? [] : solid(element) ? [element.getBoundingClientRect(), ...drawn(element)] : drawn(element);
         const members = [block];
         const siblings = [...block.parentElement.children].filter((sibling) => sibling === block || boxesOf(sibling).length);
         const place = siblings.indexOf(block);
