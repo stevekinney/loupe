@@ -1077,7 +1077,8 @@ export const probes: Probe[] = [
             } else if (
               vertical > 1 &&
               !scrolls(computed.overflowY) &&
-              clipping &&
+              // overflow-x: clip leaves the vertical axis open, so nothing is cut there.
+              computed.overflowY !== "visible" &&
               (literal || grewY)
             ) {
               findings.push({

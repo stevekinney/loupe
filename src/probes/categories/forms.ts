@@ -45,6 +45,17 @@ export const probes: Probe[] = [
             field.id;
           return `${element.tagName.toLowerCase()}${field.type ? `[type=${field.type}]` : ""}${hint ? ` "${hint}"` : ""}`;
         };
+        // A named checkbox or radio in a table is labelled on screen by the words of its row.
+        const namedByRow = (element: HTMLInputElement) => {
+          if (element.type !== "checkbox" && element.type !== "radio") return false;
+          const name = element.getAttribute("aria-label") ?? Array.from(element.labels ?? [], (label) => label.textContent ?? "").join("");
+          const cell = element.closest("td, th, [role=cell], [role=gridcell], [role=rowheader], [role=columnheader]");
+          const row = cell?.closest("tr, [role=row]");
+          if (!name.trim() || !cell || !row) return false;
+          return Array.from(row.querySelectorAll("td, th, [role=cell], [role=gridcell], [role=rowheader], [role=columnheader]")).some(
+            (other) => other !== cell && visible(other) && (other as HTMLElement).innerText.trim().length > 0 && !other.querySelector("input, select, textarea"),
+          );
+        };
         const findings: { message: string; element: string }[] = [];
         let checked = 0;
         for (const element of root.querySelectorAll<HTMLInputElement>(
@@ -63,7 +74,7 @@ export const probes: Probe[] = [
             (label) =>
               (label.textContent ?? "").trim().length > 0 && visible(label),
           );
-          if (!good) {
+          if (!good && !namedByRow(element)) {
             findings.push({
               message: `${labels.length} associated label(s), none with visible non-empty text; placeholder or aria-label alone does not count`,
               element: describe(element),

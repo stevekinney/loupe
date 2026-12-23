@@ -146,6 +146,10 @@ export const probes: Probe[] = [
               "slider",
             ];
             const style = getComputedStyle(target);
+            // Focusable words that only open a tooltip do nothing when clicked.
+            const described = (target.getAttribute("aria-describedby") ?? "").split(/\s+/);
+            if (!role && style.cursor !== "pointer" && described.some((id) => document.getElementById(id)?.getAttribute("role") === "tooltip"))
+              return null;
             if (
               (role && !widgetRoles.includes(role)) ||
               /auto|scroll|overlay/.test(
@@ -162,7 +166,7 @@ export const probes: Probe[] = [
             [target, ...Array.from(target.querySelectorAll("*")).slice(0, 20)]
               .map((node) => {
                 const s = getComputedStyle(node);
-                return `${s.backgroundColor}|${s.color}|${s.boxShadow}|${s.textDecorationLine}`;
+                return `${s.backgroundColor}|${s.color}|${s.boxShadow}|${s.textDecorationLine}|${s.borderColor}`;
               })
               .join(";");
           return {
@@ -194,7 +198,7 @@ export const probes: Probe[] = [
           [element, ...Array.from(element.querySelectorAll("*")).slice(0, 20)]
             .map((node) => {
               const s = getComputedStyle(node);
-              return `${s.backgroundColor}|${s.color}|${s.boxShadow}|${s.textDecorationLine}`;
+              return `${s.backgroundColor}|${s.color}|${s.boxShadow}|${s.textDecorationLine}|${s.borderColor}`;
             })
             .join(";"),
         );
@@ -896,7 +900,12 @@ export const probes: Probe[] = [
               !["none", "hidden"].includes(record[`border${side}Style`]!) &&
               alpha(record[`border${side}Color`]!) > 0,
           ).length;
-          return bordered >= 3 || style.boxShadow !== "none";
+          if (bordered >= 3 || style.boxShadow !== "none") return true;
+          // A filled panel that insets its content on every side draws the same edge a border would.
+          const parent = element.parentElement;
+          return !!parent && alpha(style.backgroundColor) > 0 &&
+            style.backgroundColor !== getComputedStyle(parent).backgroundColor &&
+            sides.every((side) => parseFloat(record[`padding${side}`]!) >= 8);
         };
         // The words the person can read on the control: text under a hidden element, an SVG, or a box a pixel
         // wide or tall (a visually hidden label) is not rendered, so it does not make an icon-only control a labelled one.

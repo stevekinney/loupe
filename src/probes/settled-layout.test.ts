@@ -133,3 +133,49 @@ test("UI-220 accepts phone tabs that become a menu button, not tabs or text that
   expect((await run("UI-220", page(""))).status).toBe("fail");
   expect((await run("UI-220", page(menu, "It cannot be undone once it has started."))).status).toBe("fail");
 });
+
+test("UI-041 takes a table row's words as its checkbox's label, never a text field's", async () => {
+  const table = (control: string, words: string) => `<table><tr><td>${control}</td><td>${words}</td></tr></table>`;
+  const box = '<input type="checkbox" aria-label="Select order 4471">';
+  expect((await run("UI-041", table(box, "Order 4471"))).status).toBe("pass");
+  expect((await run("UI-041", table(box, ""))).status).toBe("fail");
+  expect((await run("UI-041", table('<input type="checkbox">', "Order 4471"))).status).toBe("fail");
+  expect((await run("UI-041", table('<input placeholder="Quantity" aria-label="Quantity">', "Order 4471"))).status).toBe("fail");
+  expect((await run("UI-041", `<div>${box} Order 4471</div>`)).status).toBe("fail");
+});
+
+test("UI-280 measures a filled panel's actions apart from the page's, and still reports uneven rows", async () => {
+  const page = (panel: string) => `<section style="width:328px"><button style="width:328px;display:block">General</button>
+    <div style="${panel}"><button>Revert</button> <button>Restart</button></div></section>`;
+  expect((await run("UI-280", page("background:#432;padding:12px"))).status).not.toBe("fail");
+  expect((await run("UI-280", page("padding:12px"))).status).toBe("fail");
+  expect((await run("UI-280", page("background:#432;padding:0 0 0 12px"))).status).toBe("fail");
+  const uneven = '<div style="background:#432;padding:12px;width:300px"><div><button style="margin-left:40px">One action</button></div><div><button>Other</button></div></div>';
+  expect((await run("UI-280", uneven)).status).toBe("fail");
+});
+
+test("UI-037 counts neutral fills a step apart as one color, and every loud one", async () => {
+  const buttons = (...fills: string[]) => fills.map((fill) => `<button style="background:${fill}">Go</button>`).join("");
+  expect((await run("UI-037", buttons("rgb(20,25,37)", "rgb(24,30,43)", "#fff", "rgb(131,159,252)"))).status).toBe("pass");
+  expect((await run("UI-037", buttons("rgb(20,25,37)", "rgb(58,34,31)", "#fff", "rgb(131,159,252)"))).status).toBe("fail");
+  expect((await run("UI-037", buttons("rgb(200,40,40)", "rgb(210,50,30)", "rgb(40,160,60)", "rgb(40,60,200)"))).status).toBe("fail");
+});
+
+test("UI-053 reads a border as hover feedback, and leaves out words that only open a tooltip", async () => {
+  const card = (hover: string) => `<style>[role=radio]{cursor:pointer;border:1px solid #888;width:200px}[role=radio]:hover{${hover}}</style>
+    <div role="radio" tabindex="0" aria-checked="false">MCP server</div>`;
+  expect((await run("UI-053", card("border-color:#00f"))).status).toBe("pass");
+  expect((await run("UI-053", card(""))).status).toBe("fail");
+  const words = (role: string, style = "") => `<span tabindex="0" aria-describedby="tip" style="${style}">agents/a.md</span><span id="tip" role="${role}" hidden>agents/a.md</span>`;
+  expect((await run("UI-053", words("tooltip"))).status).not.toBe("fail");
+  expect((await run("UI-053", words("tooltip", "cursor:pointer"))).status).toBe("fail");
+  expect((await run("UI-053", words("note"))).status).toBe("fail");
+});
+
+test("UI-219 judges each axis by its own overflow", async () => {
+  const box = (overflow: string) => `<div style="width:120px;height:20px;line-height:20px;${overflow}">All the statuses that wrap here</div>`;
+  expect((await run("UI-219", box("overflow-x:clip;overflow-y:visible;overflow-wrap:anywhere"))).status).not.toBe("fail");
+  expect((await run("UI-219", box("overflow:clip"))).status).toBe("fail");
+  expect((await run("UI-219", box("overflow:hidden"))).status).toBe("fail");
+  expect((await run("UI-219", box("overflow-x:clip;overflow-y:visible;white-space:nowrap"))).status).toBe("fail");
+});

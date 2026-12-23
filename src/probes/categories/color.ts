@@ -771,7 +771,16 @@ export const probes: Probe[] = [
           const key = normalize(background);
           if (key) colors.set(key, (colors.get(key) ?? 0) + 1);
         }
-        return { seen, colors: [...colors.keys()] };
+        // Neutral fills a step apart (a surface and the raised surface on it) read as one color.
+        const channels = (key: string) => key.match(/\d+/g)!.map(Number);
+        const neutral = (key: string) => Math.max(...channels(key)) - Math.min(...channels(key)) <= 20;
+        const distinct: string[] = [];
+        for (const key of colors.keys()) {
+          const same = distinct.some((other) => neutral(key) && neutral(other) &&
+            channels(key).every((value, index) => Math.abs(value - channels(other)[index]!) <= 16));
+          if (!same) distinct.push(key);
+        }
+        return { seen, colors: distinct };
       });
       if (out.seen === 0)
         return {
