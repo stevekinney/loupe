@@ -1646,7 +1646,7 @@ var plugin_default = {
   name: "loupe",
   displayName: "Loupe",
   icon: "./assets/icon.png",
-  version: "0.22.0",
+  version: "0.22.1",
   description: "Plan interfaces before building them, check rendered screens against a catalog of known defects, and review screenshots of each state. Every rule includes a fix and a way to verify it.",
   author: {
     name: "Lost Gradient",
@@ -2358,7 +2358,7 @@ var defects_default = [
     fix: "Build every component from theme tokens.",
     detection: {
       tier: "dom",
-      check: "Call `page.emulateMedia({ colorScheme: 'dark' })`, load each page, then walk all visible elements except `img`, `video`, `canvas` and `svg`. Measure opaque backgrounds against their surrounding dark surface. Count small decorative status dots and data bars contained in thin, labelled chart tracks separately from widget backgrounds. A small dot inside a button or focusable region that shows words counts as a status dot.",
+      check: "Call `page.emulateMedia({ colorScheme: 'dark' })`, load each page, then walk all visible elements except `img`, `video`, `canvas` and `svg`. Measure opaque backgrounds against their surrounding dark surface. Count small decorative status dots and data bars contained in thin, labelled chart tracks separately from widget backgrounds. A small dot inside a button or focusable region that shows words counts as a status dot. A surface that is dark with light text in the light theme and light with dark text in the dark one is a deliberate inversion; on a page fixed to dark, read the light side with the root's `color-scheme` set to light.",
       threshold: "Zero visible elements with an opaque background of relative luminance >= 0.5 while the body background has relative luminance < 0.18 (this cutoff is a judgment cutoff for near-white surfaces; widgets inside iframes need their own page run).",
       question: null,
       alternatives: [
@@ -11026,8 +11026,15 @@ var probes4 = [
     async run({ page, scope, mode }) {
       if (mode === "page")
         await page.emulateMedia({ colorScheme: "light" });
-      const light = await scope.evaluateHandle((root) => {
+      const light = await scope.evaluateHandle((root, pageMode) => {
         const colors = new WeakMap;
+        const page = document.documentElement;
+        const fixed = pageMode && getComputedStyle(page).colorScheme === "dark";
+        const written = page.getAttribute("style");
+        if (fixed) {
+          page.style.setProperty("color-scheme", "light", "important");
+          getComputedStyle(document.body).backgroundColor;
+        }
         for (const transition of document.getAnimations()) {
           if (transition instanceof CSSTransition)
             transition.finish();
@@ -11036,8 +11043,15 @@ var probes4 = [
           const style = getComputedStyle(node);
           colors.set(node, { background: style.backgroundColor, foreground: style.color });
         }
+        if (fixed) {
+          page.getAttribute("style");
+          if (written === null)
+            page.removeAttribute("style");
+          else
+            page.setAttribute("style", written);
+        }
         return colors;
-      });
+      }, mode === "page");
       try {
         if (mode === "page")
           await page.emulateMedia({ colorScheme: "dark" });

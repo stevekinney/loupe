@@ -805,8 +805,17 @@ export const probes: Probe[] = [
     calibration: { representable: true },
     async run({ page, scope, mode }) {
       if (mode === "page") await page.emulateMedia({ colorScheme: "light" });
-      const light = await scope.evaluateHandle((root) => {
+      const light = await scope.evaluateHandle((root, pageMode) => {
         const colors = new WeakMap<Element, { background: string; foreground: string }>();
+        // A page the person fixed to dark ignores the light emulation, so an inversion it draws on
+        // purpose has no light version to be compared with. Ask the page itself for one.
+        const page = document.documentElement;
+        const fixed = pageMode && getComputedStyle(page).colorScheme === "dark";
+        const written = page.getAttribute("style");
+        if (fixed) {
+          page.style.setProperty("color-scheme", "light", "important");
+          getComputedStyle(document.body).backgroundColor;
+        }
         for (const transition of document.getAnimations()) {
           if (transition instanceof CSSTransition) transition.finish();
         }
@@ -814,8 +823,14 @@ export const probes: Probe[] = [
           const style = getComputedStyle(node);
           colors.set(node, { background: style.backgroundColor, foreground: style.color });
         }
+        if (fixed) {
+          // Chromium writes the attribute lazily: reading it first is what lets it be removed.
+          page.getAttribute("style");
+          if (written === null) page.removeAttribute("style");
+          else page.setAttribute("style", written);
+        }
         return colors;
-      });
+      }, mode === "page");
       try {
         if (mode === "page") await page.emulateMedia({ colorScheme: "dark" });
         const out = await scope.evaluate((root, before) => {
