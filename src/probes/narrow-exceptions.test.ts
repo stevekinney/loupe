@@ -72,6 +72,8 @@ test("UI-264 still fails an icon-only segmented control with a faint part", asyn
     switcher({ pseudo: true, hide: "visibility:hidden" }),
     switcher({ pseudo: true, hide: "opacity:0" }),
     switcher({ pseudo: true, hide: "display:none" }),
+    // A see-through track lets the group's own fill through, so this dark thumb is lost against it.
+    `<div class="dark">${switcher({ pseudo: true, fill: "#fff", hide: "opacity:.1", thumb: "#222" })}</div><style>.dark .t{background:#000}</style>`,
     switcher({ name: "" }),
     switcher({ at: 37 }),
   ]) expect(await status("UI-264", html)).toBe("fail");

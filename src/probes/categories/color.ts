@@ -1464,7 +1464,7 @@ export const probes: Probe[] = [
                 parseFloat(before.width) >= place.width * options.length * 0.6;
               const track = Math.max(0, ...edges(group, surface), ...(drawn ? edges(group, surface, "::before") : []));
               const inside = drawn ? parse(before.backgroundColor) : null;
-              const under = inside && inside.alpha > 0 ? blend(inside, backdrop(group)) : backdrop(group);
+              const under = inside && inside.alpha > 0 ? blend({ ...inside, alpha: inside.alpha * parseFloat(before.opacity) }, backdrop(group)) : backdrop(group);
               const thumb = Math.max(0, ...thumbs.flatMap((item) => edges(item, under)));
               ratios.push(Math.min(track, thumb));
             }
