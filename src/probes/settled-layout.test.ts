@@ -220,3 +220,10 @@ test("UI-038 leaves out a dot beside a button's words, not a wordless button or 
   expect((await run("UI-038", button("8px", ""))).status).toBe("fail");
   expect((await run("UI-038", button("80px", " Needs attention"))).status).toBe("fail");
 });
+
+test("UI-293 counts a link that goes to where items come from, not a bare Go", async () => {
+  const empty = (action: string) => `<main><section><h2>No models yet</h2><p>Models appear here once you connect a provider.</p>${action}</section></main>`;
+  expect((await run("UI-293", empty('<a href="/providers">Go to Providers</a>'))).status).toBe("pass");
+  expect((await run("UI-293", empty('<a href="/providers">Go</a>'))).status).toBe("fail");
+  expect((await run("UI-293", empty(""))).status).toBe("fail");
+});

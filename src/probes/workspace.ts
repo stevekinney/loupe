@@ -364,7 +364,7 @@ export function checkCollectionWidth(root: Element): ProbeResult {
 export async function inspectEmptyCollections(scope: Locator) {
   const namedActions = (name: RegExp) =>
     scope.getByRole("button", { name, disabled: false }).or(scope.getByRole("link", { name, disabled: false })).elementHandles();
-  const create = await namedActions(/\b(create|import|add|invite|start|new|save|upload|open|browse|choose|connect|load)\b/i);
+  const create = await namedActions(/\b(create|import|add|invite|start|new|save|upload|open|browse|choose|connect|load|go to)\b/i);
   const recovery = await namedActions(/\b(clear|reset|remove|show all|try again|change|edit|search|back)\b/i);
   const filterRecovery = await namedActions(/\b(?:(?:clear|reset|remove|edit|change) (?:all )?(?:filters?|search|criteria)|show all)\b/i);
   try {
