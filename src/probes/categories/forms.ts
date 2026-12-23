@@ -62,7 +62,8 @@ export const probes: Probe[] = [
             const words = (button instanceof HTMLInputElement ? button.value : button.innerText).trim();
             if (!words || /^(submit|continue|next|go|ok|okay|save|send|done|apply|confirm|add)$/i.test(words)) return false;
             const box = button.getBoundingClientRect();
-            return (box.left >= own.right - 1 || box.right <= own.left + 1) && Math.min(box.bottom, own.bottom) - Math.max(box.top, own.top) > own.height / 2;
+            const gap = Math.max(box.left - own.right, own.left - box.right);
+            return gap >= -1 && gap <= own.height && Math.min(box.bottom, own.bottom) - Math.max(box.top, own.top) > own.height / 2;
           });
         };
         const findings: { message: string; element: string }[] = [];

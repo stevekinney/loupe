@@ -740,7 +740,7 @@ var defects_default = [
     fix: "Keep a visible label above every field.",
     detection: {
       tier: "dom",
-      check: "For every visible `input` (except hidden, submit, button, reset and image types), `textarea` and `select`, read `element.labels` and assert at least one label exists with non-empty text and a rendered box of more than 1px in both dimensions. Run it before any value is typed. The only field in a form may instead be named by the submit button beside it, such as Search, when it also has an accessible name.",
+      check: "For every visible `input` (except hidden, submit, button, reset and image types), `textarea` and `select`, read `element.labels` and assert at least one label exists with non-empty text and a rendered box of more than 1px in both dimensions. Run it before any value is typed. The only field in a form may instead be named by the submit button beside it, no further away than the field is tall, such as Search, when it also has an accessible name.",
       threshold: "100% of form fields have an associated, visible, non-empty `<label>` (not only `placeholder`, `title` or `aria-label`), or are a form's only field beside a submit button whose words name it (WCAG technique G167). Submit, Continue and Save name nothing.",
       question: null,
       alternatives: [
@@ -1133,7 +1133,7 @@ var defects_default = [
     fix: "Explain in plain words and offer search and likely destinations.",
     detection: {
       tier: "behavior",
-      check: "Navigate to a URL that does not exist and capture the main response and page content. Assert the status, a heading with explanatory text, a link to the home page, and a search input or another working link in the main content.",
+      check: "Navigate to a URL that does not exist and capture the main response and page content. Assert the status, a heading with explanatory text, a link to the home page, and a search input or, in a product with no search, a second link in the main content to another page of the same site.",
       threshold: 'response.status() === 404 AND heading text with >= 1 sentence of explanation AND a[href="/"] (or home link) visible AND an input[type=search] or [role=search] present. In a product with no search, one more link to a page of its own in the main content will do.',
       question: null,
       alternatives: []
@@ -16782,7 +16782,8 @@ var probes12 = [
             if (!words || /^(submit|continue|next|go|ok|okay|save|send|done|apply|confirm|add)$/i.test(words))
               return false;
             const box = button.getBoundingClientRect();
-            return (box.left >= own.right - 1 || box.right <= own.left + 1) && Math.min(box.bottom, own.bottom) - Math.max(box.top, own.top) > own.height / 2;
+            const gap = Math.max(box.left - own.right, own.left - box.right);
+            return gap >= -1 && gap <= own.height && Math.min(box.bottom, own.bottom) - Math.max(box.top, own.top) > own.height / 2;
           });
         };
         const findings = [];
