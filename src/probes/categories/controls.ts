@@ -28,7 +28,7 @@ const changed = (
 ) => keys.filter((key) => first[key] !== second[key]);
 
 // What a button paints, with see-through colors laid over whatever is behind it. The ink counts only where
-// there is text or an icon, and each border side only where it has a width.
+// there is text or an icon, and a side with no border shows the fill.
 const paintSnapshot = (element: Element) => {
   const context = document
     .createElement("canvas")
@@ -67,7 +67,7 @@ const paintSnapshot = (element: Element) => {
     borders: (["top", "right", "bottom", "left"] as const).map((side) =>
       parseFloat(style.getPropertyValue(`border-${side}-width`)) > 0
         ? over(style.getPropertyValue(`border-${side}-color`))
-        : null,
+        : ground,
     ),
   };
 };

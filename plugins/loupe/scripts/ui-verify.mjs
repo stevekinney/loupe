@@ -11531,7 +11531,7 @@ var paintSnapshot = (element) => {
   return {
     fill: ground,
     ink: element.textContent?.trim() || element instanceof HTMLInputElement && element.value.trim() || element.querySelector("svg") ? over(style.color) : null,
-    borders: ["top", "right", "bottom", "left"].map((side) => parseFloat(style.getPropertyValue(`border-${side}-width`)) > 0 ? over(style.getPropertyValue(`border-${side}-color`)) : null)
+    borders: ["top", "right", "bottom", "left"].map((side) => parseFloat(style.getPropertyValue(`border-${side}-width`)) > 0 ? over(style.getPropertyValue(`border-${side}-color`)) : ground)
   };
 };
 var luminance = (color) => {
