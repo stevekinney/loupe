@@ -625,7 +625,7 @@ const probeList: Probe[] = [
     calibration: { representable: true },
     async run({ scope }) {
       await using geometry = await scope.evaluateHandle(choiceGeometry);
-      const outcome = await scope.evaluate((root, foldedPrefix) => {
+      const outcome = await scope.evaluate(async (root, foldedPrefix) => {
         const selector =
           "button,[role=button],input[type=button],input[type=submit],input[type=reset]";
         const findings: { message: string; element: string }[] = [];
@@ -842,9 +842,16 @@ const probeList: Probe[] = [
             checkNavigationLabel(button, "at the original text size"),
           ),
         );
+        // A list that restacks from a resize observer does so a frame after the text grows, so
+        // wait for it here and again after the size goes back, before the next probe reads the page.
+        const settle = async () => {
+          for (let frame = 0; frame < 3; frame++)
+            await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+        };
         // WCAG 1.4.4 Resize Text: text at 200%.
         documentElement.style.fontSize = "200%";
         try {
+          await settle();
           for (const button of buttons) {
             if (!wrapped.has(button))
               checkNavigationLabel(button, "at 200% text size");
@@ -885,6 +892,7 @@ const probeList: Probe[] = [
           }
         } finally {
           documentElement.style.fontSize = previous;
+          await settle();
         }
         // The same defect can be reported for the real and the stress label; keep one finding per button.
         const seen = new Set<string>();

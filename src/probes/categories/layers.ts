@@ -794,6 +794,15 @@ export const probes: Probe[] = [
           new Promise<void>((resolve) =>
             requestAnimationFrame(() => resolve()),
           );
+        // A pane of bounded height is the scroller even while its content fits. A wrapper that only
+        // scrolls sideways grows with its content instead, so it still stops the element from sticking.
+        const scrollsWhenFull = (pane: HTMLElement) => {
+          const filler = document.createElement("div");
+          filler.style.cssText = `all:initial;display:block;flex:none;grid-column:1/-1;width:1px;height:${pane.clientHeight + 200}px`;
+          pane.append(filler);
+          try { return pane.scrollHeight > pane.clientHeight + 1; }
+          finally { filler.remove(); }
+        };
         for (const sticky of root.querySelectorAll<HTMLElement>("*")) {
           const style = getComputedStyle(sticky);
           if (style.position !== "sticky") continue;
@@ -813,7 +822,7 @@ export const probes: Probe[] = [
             const ancestorStyle = getComputedStyle(ancestor);
             const scrolls =
               /auto|scroll|overlay/.test(ancestorStyle.overflowY) &&
-              ancestor.scrollHeight > ancestor.clientHeight + 1;
+              (ancestor.scrollHeight > ancestor.clientHeight + 1 || scrollsWhenFull(ancestor));
             if (scrolls) {
               scroller = ancestor;
               break;
@@ -835,8 +844,10 @@ export const probes: Probe[] = [
           const topOffset = parseFloat(style.top);
           if (Number.isNaN(topOffset)) continue;
           // Scroll the scroller and confirm the element holds its offset once it is scrolled past.
+          // A sticky offset is measured from inside the scroller's own padding.
           const scrollerTop = scroller
-            ? scroller.getBoundingClientRect().top + scroller.clientTop
+            ? scroller.getBoundingClientRect().top + scroller.clientTop +
+              parseFloat(getComputedStyle(scroller).paddingTop)
             : 0;
           const startScroll = scroller ? scroller.scrollTop : scrollY;
           const maximum = scroller
