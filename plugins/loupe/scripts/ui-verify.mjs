@@ -11162,7 +11162,7 @@ var probes4 = [
         };
         const edges = (box, surface, pseudo) => {
           const style = getComputedStyle(box, pseudo);
-          let opacity = parseFloat(style.opacity);
+          let opacity = parseFloat(style.opacity) * (pseudo ? parseFloat(getComputedStyle(box).opacity) : 1);
           for (let node = box.parentElement;node; node = node.parentElement) {
             const fill = parse(getComputedStyle(node).backgroundColor);
             if (fill && fill.alpha > 0)

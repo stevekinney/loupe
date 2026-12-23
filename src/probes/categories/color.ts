@@ -1243,7 +1243,7 @@ export const probes: Probe[] = [
           const style = getComputedStyle(box, pseudo);
           // Opacity fades the whole box, edge included: the box's own, and that of each ancestor up to the one that
           // paints the surface (past there, the edge and the surface fade together).
-          let opacity = parseFloat(style.opacity);
+          let opacity = parseFloat(style.opacity) * (pseudo ? parseFloat(getComputedStyle(box).opacity) : 1);
           for (let node = box.parentElement; node; node = node.parentElement) {
             const fill = parse(getComputedStyle(node).backgroundColor);
             if (fill && fill.alpha > 0) break;

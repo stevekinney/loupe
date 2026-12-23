@@ -79,6 +79,8 @@ test("UI-264 still fails an icon-only segmented control with a faint part", asyn
     // Nor does one that is painted somewhere other than around the segments.
     ...["transform:translateX(300px)", "translate:0 60px", "scale:.2", "rotate:90deg", "clip-path:inset(50%)", "inset:-1px -90px -1px 60px",
       "inset:40px -1px -40px", "margin-left:200px", "inset:auto -1px -6px;height:2px"].map((hide) => switcher({ pseudo: true, hide })),
+    // Fading the control fades its painted track too.
+    `<div class="faded">${switcher({ pseudo: true, thumb: "#000" })}</div><style>.faded .t{opacity:.5}</style>`,
     // A see-through track lets the group's own fill through, so this dark thumb is lost against it.
     `<div class="dark">${switcher({ pseudo: true, fill: "#fff", hide: "opacity:.1", thumb: "#222" })}</div><style>.dark .t{background:#000}</style>`,
     switcher({ name: "" }),
