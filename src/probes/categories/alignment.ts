@@ -1877,25 +1877,40 @@ export const probes: Probe[] = [
               (width) => parseFloat(width) > 0,
             ) &&
             frame.getBoundingClientRect().height <=
-              field.getBoundingClientRect().height + 8 &&
+              field.getBoundingClientRect().height +
+                (parseFloat(getComputedStyle(field).borderBottomWidth) > 0 ? 8 : 24) &&
             controls.filter(
               (other) => other.matches(fieldSelector) && frame.contains(other),
             ).length === 1
           );
         };
-        const reported = new Set<Element>();
-        for (const field of controls.filter((control) => control.matches(fieldSelector))) {
+        // Actions inside a field's frame, or laid over the field, are part of that field and never its neighbours.
+        const inset = new Set<HTMLElement>();
+        const fields = controls.filter((control) => control.matches(fieldSelector));
+        for (const field of fields) {
           let frame: Element | null = field.parentElement;
           while (frame && !isFieldFrame(frame, field)) frame = frame.parentElement;
+          const outer = field.getBoundingClientRect();
+          for (const other of controls) {
+            if (fields.includes(other)) continue;
+            const box = other.getBoundingClientRect();
+            if (
+              frame?.contains(other) ||
+              (box.left >= outer.left && box.right <= outer.right &&
+                box.top >= outer.top && box.bottom <= outer.bottom)
+            )
+              inset.add(other);
+          }
+        }
+        const neighbours = controls.filter((control) => !inset.has(control));
+        const reported = new Set<Element>();
+        for (const field of fields) {
           let row = field.parentElement?.parentElement;
           while (
             row &&
             row !== root.parentElement &&
-            !controls.some(
-              (other) =>
-                grouped.get(other) !== grouped.get(field) &&
-                row!.contains(other) &&
-                !frame?.contains(other),
+            !neighbours.some(
+              (other) => grouped.get(other) !== grouped.get(field) && row!.contains(other),
             )
           )
             row = row.parentElement;
@@ -1903,7 +1918,7 @@ export const probes: Probe[] = [
           if (!/flex|grid/.test(getComputedStyle(row).display)) continue;
           const own = partOf(row, field);
           const fieldBox = visibleBox(field, row);
-          const level = controls.filter((other) => {
+          const level = neighbours.filter((other) => {
             if (other === field || !row!.contains(other)) return false;
             const part = partOf(row!, other);
             // Parts of a form row are about as tall as a labelled control. Taller ones are regions of the page.

@@ -129,6 +129,16 @@ test("UI-162 compares a field with the select and buttons beside it when each ha
   const inset = `<div style="display:flex;align-items:end;width:200px;height:40px;border:1px solid"><div><div><input style="border:0;height:38px;width:150px"></div></div><button style="border:0;height:24px">x</button></div>`;
   expect((await run(inset)).status).not.toBe("fail");
   expect((await run(`<div style="display:flex;gap:8px;align-items:end"><div>${inset}</div><div><div><button style="height:32px">Search</button></div></div></div>`)).status).toBe("fail");
+  // The same goes for an action inside a neighbouring field, framed, padded or laid over the input.
+  const beside = (field: string, height = 56) => `<div style="display:flex;gap:8px;align-items:end"><div><div><input style="height:${height}px"></div></div><div>${field}</div></div>`;
+  const clear = '<button style="border:0;height:24px">x</button>';
+  const framed = `<div style="display:flex;align-items:end;height:56px;border:1px solid"><div><input style="border:0;height:54px;width:120px"></div>${clear}</div>`;
+  const padded = `<div style="display:flex;align-items:end;height:56px;padding:15px 8px;border:1px solid"><div><input style="border:0;height:24px;width:120px"></div>${clear.replace("24px", "20px")}</div>`;
+  const overlaid = '<div style="position:relative"><div><input style="height:56px;width:150px"></div><button style="position:absolute;left:0;bottom:0;border:0;height:24px">x</button></div>';
+  for (const field of [framed, padded, overlaid]) {
+    expect((await run(beside(field))).status).not.toBe("fail");
+  }
+  expect((await run(beside(framed, 40))).status).toBe("fail");
 });
 
 test("UI-015 compares gaps within groups separated by a divider", async () => {
