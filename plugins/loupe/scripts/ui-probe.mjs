@@ -10000,7 +10000,7 @@ var probes4 = [
               })];
               const surface = backdrop(group.parentElement);
               const before = getComputedStyle(group, "::before");
-              const drawn = !["none", "normal"].includes(before.content) && before.position === "absolute" && parseFloat(before.width) >= place.width * options.length * 0.6;
+              const drawn = !["none", "normal"].includes(before.content) && before.position === "absolute" && before.visibility === "visible" && before.display !== "none" && parseFloat(before.width) >= place.width * options.length * 0.6;
               const track = Math.max(0, ...edges(group, surface), ...drawn ? edges(group, surface, "::before") : []);
               const inside = drawn ? parse(before.backgroundColor) : null;
               const under = inside && inside.alpha > 0 ? blend(inside, backdrop(group)) : backdrop(group);
@@ -13791,21 +13791,23 @@ async function missingPageProblems(page) {
         explanation.push(node.textContent.trim());
     }
     const words = explanation.join(" ").split(/\s+/).filter(Boolean).length;
-    const home = [...document.querySelectorAll("a[href]")].some((anchor) => {
+    const isHome = (anchor) => {
       const url = URL.parse(anchor.href);
       return visible(anchor) && url?.origin === location.origin && (url.pathname === "/" || /\b(home|homepage|back to (the )?(site|start))\b/i.test(anchor.innerText));
-    });
+    };
+    const homes = [...document.querySelectorAll("a[href]")].filter(isHome);
+    const homePaths = new Set(homes.map((anchor) => URL.parse(anchor.href)?.pathname));
     const search = [...document.querySelectorAll("input[type=search], input[name=q], input[name=search], input[name=query], [role=searchbox], [role=search] input, search input")].some((field) => visible(field) && !field.closest("[inert], [aria-disabled=true]") && !field.matches(":disabled, [readonly], input[type=hidden]") && field.matches("input:is([type=search], [type=text], :not([type])), textarea, [contenteditable=true]"));
     const elsewhere = [...content.querySelectorAll("a[href]")].some((anchor) => {
       const url = URL.parse(anchor.href);
-      return visible(anchor) && !!anchor.innerText.trim() && url?.origin === location.origin && url.pathname !== "/" && url.pathname !== location.pathname && !anchor.closest("nav, header, footer, aside, [inert], [role=navigation], [role=banner], [role=contentinfo]");
+      return visible(anchor) && !!anchor.innerText.trim() && url?.origin === location.origin && !homePaths.has(url.pathname) && url.pathname !== "/" && url.pathname !== location.pathname && !anchor.closest("nav, header, footer, aside, [inert], [role=navigation], [role=banner], [role=contentinfo]");
     });
     const problems = [];
     if (!heading)
       problems.push("no visible heading on the 404 page");
     if (words < 6)
       problems.push(`only ${words} word(s) of explanation in the main content beside the heading, outside links and navigation (need >= 6, a sentence)`);
-    if (!home)
+    if (!homes.length)
       problems.push("no visible link to the home page");
     if (!search && !elsewhere)
       problems.push("no visible, enabled search field, and no other place to go in the main content");

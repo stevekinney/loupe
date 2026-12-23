@@ -1460,6 +1460,7 @@ export const probes: Probe[] = [
               const surface = backdrop(group.parentElement);
               const before = getComputedStyle(group, "::before");
               const drawn = !["none", "normal"].includes(before.content) && before.position === "absolute" &&
+                before.visibility === "visible" && before.display !== "none" &&
                 parseFloat(before.width) >= place.width * options.length * 0.6;
               const track = Math.max(0, ...edges(group, surface), ...(drawn ? edges(group, surface, "::before") : []));
               const inside = drawn ? parse(before.backgroundColor) : null;

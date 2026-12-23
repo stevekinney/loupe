@@ -19,11 +19,13 @@ export async function missingPageProblems(page: Page): Promise<string[]> {
       if (visible(parent) && node.textContent?.trim()) explanation.push(node.textContent.trim());
     }
     const words = explanation.join(" ").split(/\s+/).filter(Boolean).length;
-    const home = [...document.querySelectorAll<HTMLAnchorElement>("a[href]")].some(anchor => {
+    const isHome = (anchor: HTMLAnchorElement) => {
       const url = URL.parse(anchor.href);
       return visible(anchor) && url?.origin === location.origin &&
         (url.pathname === "/" || /\b(home|homepage|back to (the )?(site|start))\b/i.test(anchor.innerText));
-    });
+    };
+    const homes = [...document.querySelectorAll<HTMLAnchorElement>("a[href]")].filter(isHome);
+    const homePaths = new Set(homes.map((anchor) => URL.parse(anchor.href)?.pathname));
     const search = [...document.querySelectorAll(
       'input[type=search], input[name=q], input[name=search], input[name=query], [role=searchbox], [role=search] input, search input',
     )].some(field => visible(field) && !field.closest('[inert], [aria-disabled=true]') &&
@@ -33,13 +35,13 @@ export async function missingPageProblems(page: Page): Promise<string[]> {
     const elsewhere = [...content.querySelectorAll<HTMLAnchorElement>("a[href]")].some((anchor) => {
       const url = URL.parse(anchor.href);
       return visible(anchor) && !!anchor.innerText.trim() && url?.origin === location.origin &&
-        url.pathname !== "/" && url.pathname !== location.pathname &&
+        !homePaths.has(url.pathname) && url.pathname !== "/" && url.pathname !== location.pathname &&
         !anchor.closest("nav, header, footer, aside, [inert], [role=navigation], [role=banner], [role=contentinfo]");
     });
     const problems: string[] = [];
     if (!heading) problems.push("no visible heading on the 404 page");
     if (words < 6) problems.push(`only ${words} word(s) of explanation in the main content beside the heading, outside links and navigation (need >= 6, a sentence)`);
-    if (!home) problems.push("no visible link to the home page");
+    if (!homes.length) problems.push("no visible link to the home page");
     if (!search && !elsewhere) problems.push("no visible, enabled search field, and no other place to go in the main content");
     return problems;
   });

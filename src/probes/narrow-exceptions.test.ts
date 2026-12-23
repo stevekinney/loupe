@@ -46,9 +46,9 @@ test("UI-041 still wants a visible label when the button can't stand in for one"
   ]) expect(await status("UI-041", html)).toBe("fail");
 });
 
-const switcher = ({ track = "#555", thumb = "#555", name = 'aria-label="Light"', at = 3, pseudo = false, fill = "transparent" } = {}) => `
+const switcher = ({ track = "#555", thumb = "#555", name = 'aria-label="Light"', at = 3, pseudo = false, fill = "transparent", hide = "" } = {}) => `
   <style>.t{position:relative;display:inline-flex;padding:2px;border:1px solid ${pseudo ? "transparent" : track};border-radius:99px}
-  ${pseudo ? `.t::before{content:"";position:absolute;inset:-1px;border:1px solid ${track};border-radius:99px;background:${fill}}` : ""}
+  ${pseudo ? `.t::before{content:"";position:absolute;inset:-1px;border:1px solid ${track};border-radius:99px;background:${fill};${hide}}` : ""}
   .t button{width:34px;height:26px;border:0;padding:0;background:transparent;position:relative}
   .t span{position:absolute;top:2px;left:${at - 1}px;width:34px;height:26px;border-radius:99px;box-shadow:inset 0 0 0 1px ${thumb}}</style>
   <div class="t" role="radiogroup" aria-label="Theme"><span aria-hidden="true"></span>
@@ -68,6 +68,10 @@ test("UI-264 still fails an icon-only segmented control with a faint part", asyn
     switcher({ thumb: "#ddd" }),
     // The thumb is told apart from the track it lies on, not from the page behind both.
     switcher({ pseudo: true, fill: "#555", thumb: "#555" }),
+    // A track that isn't painted marks nothing.
+    switcher({ pseudo: true, hide: "visibility:hidden" }),
+    switcher({ pseudo: true, hide: "opacity:0" }),
+    switcher({ pseudo: true, hide: "display:none" }),
     switcher({ name: "" }),
     switcher({ at: 37 }),
   ]) expect(await status("UI-264", html)).toBe("fail");
@@ -96,5 +100,9 @@ test("UI-068 still reports a missing page that leads nowhere useful", async () =
   for (const link of ["/nowhere", "#top", "/", "https://example.com/help", "javascript:history.back()"])
     expect(await missing(`<a href="/">Go to Home</a><a href="${link}">Elsewhere</a>`)).toEqual([nowhere]);
   expect(await missing('<a href="/">Go to Home</a><a href="/inbox" style="visibility:hidden">Inbox</a>')).toEqual([nowhere]);
+  // One link is one place to go, whether or not home is the root, and however often it is repeated.
+  expect(await missing('<a href="/dashboard">Back home</a>')).toEqual([nowhere]);
+  expect(await missing('<a href="/dashboard">Home</a><a href="/dashboard?from=404">Dashboard</a>')).toEqual([nowhere]);
+  expect(await missing('<a href="/dashboard">Back home</a><a href="/inbox">Go to your Inbox</a>')).toEqual([]);
   expect(await missing('<a href="/inbox">Go to your Inbox</a>')).toEqual(["no visible link to the home page"]);
 });
