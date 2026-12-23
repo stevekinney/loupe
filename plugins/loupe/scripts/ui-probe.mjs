@@ -5321,6 +5321,14 @@ function observeControls(root) {
     top: main.getBoundingClientRect().top + scrollY,
     messages: [...document.querySelectorAll(messages)].filter((item) => visible(item) && !item.parentElement?.closest(messages) && !item.contains(main) && item.compareDocumentPosition(main) === Node.DOCUMENT_POSITION_FOLLOWING && inFlow(item)).reduce((sum, item) => sum + item.getBoundingClientRect().height, 0)
   };
+  const movesWithPage = (bar) => {
+    for (let node = bar;node && node !== main; node = node.parentElement) {
+      const { position } = getComputedStyle(node);
+      if (position === "fixed" || position === "absolute" && !main?.contains(node.offsetParent))
+        return false;
+    }
+    return true;
+  };
   const bars = [];
   const instances = new Map;
   const navigation = "nav, [role=navigation], [role=tablist]";
@@ -5399,7 +5407,7 @@ function observeControls(root) {
       y: y + dy,
       bottom: box.bottom + dy,
       sticky,
-      page: main?.contains(bar) && main !== bar ? pushed ?? undefined : undefined
+      page: main?.contains(bar) && main !== bar && movesWithPage(bar) ? pushed ?? undefined : undefined
     });
   }
   return { selects, bars };

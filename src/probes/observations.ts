@@ -41,6 +41,14 @@ export function observeControls(root: Element) {
       !item.contains(main) && item.compareDocumentPosition(main) === Node.DOCUMENT_POSITION_FOLLOWING && inFlow(item))
       .reduce((sum, item) => sum + item.getBoundingClientRect().height, 0),
   };
+  // A region pinned to the window, or placed against something outside the page, doesn't move with it.
+  const movesWithPage = (bar: HTMLElement) => {
+    for (let node: HTMLElement | null = bar; node && node !== main; node = node.parentElement) {
+      const { position } = getComputedStyle(node);
+      if (position === "fixed" || (position === "absolute" && !main?.contains(node.offsetParent))) return false;
+    }
+    return true;
+  };
   const bars = [];
   const instances = new Map<string, number>();
   const navigation = 'nav, [role=navigation], [role=tablist]';
@@ -112,7 +120,7 @@ export function observeControls(root: Element) {
     }
     bars.push({ key: identity + "#" + instance, name, insetX: x - box.x, insetY: y - box.y, height: box.height,
       x: x + dx, y: y + dy, bottom: box.bottom + dy, sticky,
-      page: main?.contains(bar) && main !== bar ? pushed ?? undefined : undefined });
+      page: main?.contains(bar) && main !== bar && movesWithPage(bar) ? pushed ?? undefined : undefined });
   }
   return { selects, bars };
 }

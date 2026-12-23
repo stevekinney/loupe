@@ -164,3 +164,11 @@ test("UI-290 still fails sections that move for any other reason", async () => {
     `${notice}${sections()}`,
   ]) expect(await statusAfter(sections(), after)).toBe("fail");
 });
+
+test("UI-290 gives no allowance to sections that are pinned outside the page", async () => {
+  const pinned = (position: string, above = "", top = 60) => sections(above).replace('role="tablist"', `role="tablist" style="position:${position};top:${top}px"`);
+  for (const position of ["fixed", "absolute"]) {
+    expect(await statusAfter(pinned(position), pinned(position, notice))).toBe("pass");
+    expect(await statusAfter(pinned(position), pinned(position, notice, 105))).toBe("fail");
+  }
+});
