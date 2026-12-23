@@ -1450,8 +1450,9 @@ export const probes: Probe[] = [
               const place = chosen.getBoundingClientRect();
               const icon = chosen.querySelector("svg, img")!.getBoundingClientRect();
               const middle = { x: icon.left + icon.width / 2, y: icon.top + icon.height / 2 };
-              // A thumb sits behind the chosen icon and is about one segment wide.
-              const thumbs: Element[] = [chosen, ...[...group.children].filter((item): item is HTMLElement => {
+              // A thumb sits behind the chosen icon, is about one segment wide, and isn't covered by the option's own fill.
+              const cover = parse(getComputedStyle(chosen).backgroundColor);
+              const thumbs: Element[] = [chosen, ...(cover && cover.alpha > 0 ? [] : [...group.children]).filter((item): item is HTMLElement => {
                 const r = item.getBoundingClientRect();
                 return item instanceof HTMLElement && item.matches('[aria-hidden="true"]') && !item.textContent?.trim() && shown(item) &&
                   r.left < middle.x && r.right > middle.x && r.top < middle.y && r.bottom > middle.y &&

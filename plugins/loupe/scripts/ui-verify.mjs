@@ -11312,7 +11312,8 @@ var probes4 = [
               const place = chosen.getBoundingClientRect();
               const icon = chosen.querySelector("svg, img").getBoundingClientRect();
               const middle = { x: icon.left + icon.width / 2, y: icon.top + icon.height / 2 };
-              const thumbs = [chosen, ...[...group.children].filter((item) => {
+              const cover = parse(getComputedStyle(chosen).backgroundColor);
+              const thumbs = [chosen, ...(cover && cover.alpha > 0 ? [] : [...group.children]).filter((item) => {
                 const r = item.getBoundingClientRect();
                 return item instanceof HTMLElement && item.matches('[aria-hidden="true"]') && !item.textContent?.trim() && shown(item) && r.left < middle.x && r.right > middle.x && r.top < middle.y && r.bottom > middle.y && r.width >= place.height / 2 && r.width <= place.width + 4;
               })];
