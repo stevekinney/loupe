@@ -287,11 +287,20 @@ function inProject(checkout, project) {
   const named = git(main, ["rev-parse", "--git-common-dir"])?.trim();
   return Boolean(named) && commonDirectory(main, named) === checkout.commonDir;
 }
+function entryAt(path) {
+  try {
+    return lstatSync(path, { throwIfNoEntry: false });
+  } catch (error) {
+    if (error.code === "ENOTDIR")
+      return;
+    throw error;
+  }
+}
 function workingBlobs(root, paths) {
   const state = {};
   const present = [];
   for (const path of paths) {
-    const entry = lstatSync(join2(root, path), { throwIfNoEntry: false });
+    const entry = entryAt(join2(root, path));
     if (!entry)
       state[path] = absent;
     else if (entry.isFile() && !path.includes(`
@@ -336,17 +345,7 @@ function candidates(root, commit, matches) {
 function dirtyFiles(checkout, matches) {
   return workingBlobs(checkout.root, candidates(checkout.root, checkout.head, matches));
 }
-function upstreamRef(root) {
-  const named = git(root, ["symbolic-ref", "-q", "refs/remotes/origin/HEAD"])?.trim();
-  if (named)
-    return named;
-  for (const ref of ["refs/remotes/origin/main", "refs/remotes/origin/master"])
-    if (git(root, ["rev-parse", "-q", "--verify", `${ref}^{commit}`]) !== null)
-      return ref;
-  return null;
-}
 var commitExists = (root, commit) => git(root, ["cat-file", "-e", `${commit}^{commit}`]) !== null;
-var isAncestor = (root, ancestor, commit) => git(root, ["merge-base", "--is-ancestor", ancestor, commit]) !== null;
 var madeHere = /^(?:commit|cherry-pick|revert|am)\b/;
 var movedOnly = /: fast-forward$/i;
 function committedHere(root, since) {
@@ -370,37 +369,27 @@ function committedHere(root, since) {
 }
 function changedSince(checkout, baseline, matches) {
   const { root } = checkout;
-  const paths = [...new Set([...candidates(root, baseline.head, matches), ...Object.keys(baseline.dirty).filter(matches)])];
+  const uncommitted = candidates(root, checkout.head, matches);
+  const committed = checkout.head !== baseline.head ? [...committedHere(root, baseline.at)].filter(matches) : [];
+  const paths = [...new Set([...uncommitted, ...committed])];
   if (paths.length === 0)
     return { files: {}, lastChangeMs: null };
   const current = workingBlobs(root, paths);
-  const committed = paths.filter((path) => !(path in baseline.dirty));
-  const before = baseline.head && committed.length ? treeBlobs(root, baseline.head, committed) : {};
-  let files = {};
+  const tracked = paths.filter((path) => !(path in baseline.dirty));
+  const before = baseline.head && tracked.length ? treeBlobs(root, baseline.head, tracked) : {};
+  const files = {};
   for (const path of paths) {
     const is = current[path];
     const was = baseline.dirty[path] ?? before[path] ?? absent;
     if (is !== undefined && is !== was)
       files[path] = is;
   }
-  if (baseline.head && checkout.head && checkout.head !== baseline.head && Object.keys(files).length) {
-    const ref = upstreamRef(root);
-    const arrived = ref ? git(root, ["merge-base", "HEAD", ref])?.trim() : null;
-    if (arrived && !isAncestor(root, arrived, baseline.head)) {
-      const upstream = treeBlobs(root, arrived, Object.keys(files));
-      const asUpstream = Object.keys(files).filter((path) => (upstream[path] ?? absent) === files[path]);
-      if (asUpstream.length) {
-        const own = committedHere(root, baseline.at);
-        files = Object.fromEntries(Object.entries(files).filter(([path]) => !asUpstream.includes(path) || own.has(path)));
-      }
-    }
-  }
   return { files, lastChangeMs: newestChange(root, Object.keys(files)) };
 }
 function newestChange(root, paths) {
   let newest = null;
   for (const path of paths) {
-    const time = lstatSync(join2(root, path), { throwIfNoEntry: false })?.mtimeMs;
+    const time = entryAt(join2(root, path))?.mtimeMs;
     if (time !== undefined && (newest === null || time > newest))
       newest = time;
   }
@@ -1119,7 +1108,6 @@ function subagentStop(context, session, input) {
   });
   return {};
 }
-var leftTheBranch = (baseline, checkout) => Boolean(baseline.branch && checkout.branch && baseline.branch !== checkout.branch) && Boolean(baseline.head && checkout.head && !isAncestor(checkout.root, baseline.head, checkout.head));
 function stop(context, session, input) {
   if (input.agent_id)
     return {};
@@ -1155,7 +1143,7 @@ function stop(context, session, input) {
   };
   const baseline = baselineFor(home, session, root, host);
   let changed = null;
-  if (baseline && !leftTheBranch(baseline, checkout)) {
+  if (baseline) {
     try {
       changed = changedSince(checkout, baseline, matches);
     } catch (error) {
@@ -1295,7 +1283,40 @@ function answer(context, input) {
 }
 
 // src/hold/io.ts
-import { readFileSync as readFileSync5, writeSync } from "node:fs";
+import { readSync as readSync3, writeSync } from "node:fs";
+import { isatty } from "node:tty";
+var inputLimit = 64 * 1024 * 1024;
+var inputWaitMs = 8000;
+function readStandardInput() {
+  if (isatty(0))
+    return "";
+  const pieces = [];
+  const piece = Buffer.alloc(64 * 1024);
+  const pause = new Int32Array(new SharedArrayBuffer(4));
+  const giveUp = Date.now() + inputWaitMs;
+  let size = 0;
+  for (;; ) {
+    let count;
+    try {
+      count = readSync3(0, piece, 0, piece.length, null);
+    } catch (error) {
+      const code = error.code;
+      if (code === "EOF")
+        break;
+      if (code !== "EAGAIN" || Date.now() > giveUp)
+        throw error;
+      Atomics.wait(pause, 0, 0, 5);
+      continue;
+    }
+    if (count === 0)
+      break;
+    size += count;
+    if (size > inputLimit)
+      throw new Error("Standard input is too large to read.");
+    pieces.push(Buffer.from(piece.subarray(0, count)));
+  }
+  return Buffer.concat(pieces).toString("utf8");
+}
 var processIo = () => ({
   cwd: process.cwd(),
   env: process.env,
@@ -1309,7 +1330,7 @@ var processIo = () => ({
     }
   },
   err: (text) => console.error(text),
-  input: () => process.stdin.isTTY ? "" : readFileSync5(0, "utf8")
+  input: readStandardInput
 });
 
 // src/hold/settings.ts
@@ -1484,7 +1505,7 @@ function holdMain(args, io = processIo(), started = performance.now()) {
 }
 
 // src/review/cli.ts
-import { existsSync as existsSync6, readFileSync as readFileSync6 } from "node:fs";
+import { existsSync as existsSync6, readFileSync as readFileSync5 } from "node:fs";
 import { resolve as resolve4 } from "node:path";
 import { parseArgs } from "node:util";
 
@@ -1599,7 +1620,7 @@ function reviewMain(args, io = processIo()) {
     throw new Error("--host is claude or codex.");
   let words;
   try {
-    words = values.import === "-" ? io.input() : readFileSync6(resolve4(io.cwd, values.import), "utf8");
+    words = values.import === "-" ? io.input() : readFileSync5(resolve4(io.cwd, values.import), "utf8");
   } catch (error) {
     throw new Error(`Could not read ${values.import === "-" ? "standard input" : values.import}: ${error.message}`);
   }
@@ -1633,7 +1654,7 @@ function reviewMain(args, io = processIo()) {
 // src/cli/ui-verify.ts
 import { spawnSync as spawnSync2 } from "node:child_process";
 import { createHash as createHash4 } from "node:crypto";
-import { existsSync as existsSync8, mkdirSync as mkdirSync3, readdirSync as readdirSync2, readFileSync as readFileSync8, statSync as statSync5, writeFileSync as writeFileSync3 } from "node:fs";
+import { existsSync as existsSync8, mkdirSync as mkdirSync3, readdirSync as readdirSync2, readFileSync as readFileSync7, statSync as statSync5, writeFileSync as writeFileSync3 } from "node:fs";
 import { arch, platform, release } from "node:os";
 import { join as join12, relative as relative2, resolve as resolve6 } from "node:path";
 import { parseArgs as parseArgs2 } from "node:util";
@@ -3017,7 +3038,7 @@ async function captureCell(browser, folder, page, width, theme, panels = [], dis
 
 // src/verify/canvas-boards.ts
 import { createServer } from "node:http";
-import { existsSync as existsSync7, readFileSync as readFileSync7, statSync as statSync4 } from "node:fs";
+import { existsSync as existsSync7, readFileSync as readFileSync6, statSync as statSync4 } from "node:fs";
 import { basename as basename3, extname, join as join10, resolve as resolve5, sep } from "node:path";
 var boardSuffix = /\.dc\.html$/;
 function parseBoards(entries) {
@@ -3072,7 +3093,7 @@ async function serveBoards(root, runtime) {
       return;
     }
     response.setHeader("content-type", types[extname(file)] ?? "application/octet-stream");
-    response.end(readFileSync7(file));
+    response.end(readFileSync6(file));
   });
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const address = server.address();
@@ -33516,7 +33537,7 @@ var run = (command, args) => {
   const result = spawnSync2(command, args, { encoding: "utf8" });
   return result.status === 0 ? result.stdout.trim() : null;
 };
-var readJson = (path) => JSON.parse(readFileSync8(path, "utf8"));
+var readJson = (path) => JSON.parse(readFileSync7(path, "utf8"));
 var writeJson = (path, value) => writeFileSync3(path, `${JSON.stringify(value, null, 2)}
 `);
 function checkoutAt2(directory) {
@@ -33935,7 +33956,7 @@ function check(values) {
     const path = join12(folder, expected);
     if (!statSync5(path, { throwIfNoEntry: false })?.isFile()) {
       readiness.blockers.push(`${cell.id}: capture is missing.`);
-    } else if (createHash4("sha256").update(readFileSync8(path)).digest("hex") !== cell.sha256) {
+    } else if (createHash4("sha256").update(readFileSync7(path)).digest("hex") !== cell.sha256) {
       readiness.blockers.push(`${cell.id}: capture changed after it was recorded.`);
     }
     for (const [index, slice] of (cell.slices ?? []).entries()) {
@@ -33943,13 +33964,13 @@ function check(values) {
       const file = join12(folder, slicePath);
       if (slice.capture !== slicePath || !statSync5(file, { throwIfNoEntry: false })?.isFile())
         readiness.blockers.push(`${cell.id}: slice ${index + 1} is missing.`);
-      else if (createHash4("sha256").update(readFileSync8(file)).digest("hex") !== slice.sha256)
+      else if (createHash4("sha256").update(readFileSync7(file)).digest("hex") !== slice.sha256)
         readiness.blockers.push(`${cell.id}: slice ${index + 1} changed after it was recorded.`);
     }
   }
   readiness.ready = readiness.blockers.length === 0;
   const comparisonPath = join12(folder, "comparison.md");
-  const comparisons = existsSync8(comparisonPath) ? readFileSync8(comparisonPath, "utf8").trimEnd().split(`
+  const comparisons = existsSync8(comparisonPath) ? readFileSync7(comparisonPath, "utf8").trimEnd().split(`
 `) : [];
   const report = renderReport(record, readiness, ledger, comparisons);
   writeFileSync3(join12(folder, "report.md"), report);
