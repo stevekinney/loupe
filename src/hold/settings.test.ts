@@ -39,18 +39,12 @@ describe("ui-hold --check-settings", () => {
 
   test("prints each entry of a valid file and exits 0", () => {
     const repository = fixture.repository("demo-app");
-    const rules = join(fixture.folder, "demo-rules");
-    const corpus = join(fixture.folder, "demo-corpus");
-    mkdirSync(rules);
-    mkdirSync(corpus);
     configure(fixture.home, [repository.root], {
-      rules,
-      corpus,
       interfaceFiles: { include: ["views/**/*.ts", "screens/**/*.rb"], exclude: ["views/private/**"] },
     });
     const result = checkSettings();
     expect(result.status).toBe(0);
-    for (const entry of [repository.root, rules, corpus, "views/**/*.ts", "screens/**/*.rb", "views/private/**"])
+    for (const entry of [repository.root, "views/**/*.ts", "screens/**/*.rb", "views/private/**"])
       expect(result.stdout).toContain(entry);
   });
 
@@ -78,13 +72,11 @@ describe("ui-hold --check-settings", () => {
   test.each([
     ["live is a string", { live: "demo-app" }],
     ["live holds a number", { live: [7] }],
-    ["rules is a number", { rules: 7 }],
-    ["corpus is a list", { corpus: [] }],
     ["interfaceFiles is a list", { interfaceFiles: [] }],
     ["include is a string", { interfaceFiles: { include: "**/*.svelte", exclude: [] } }],
     ["exclude holds a number", { interfaceFiles: { include: [], exclude: [7] } }],
   ])("exits 1 when %s", (_description, settings) => {
-    writeSettings('{ "rules": null, "corpus": null, "live": [] }\n');
+    writeSettings('{ "live": [] }\n');
     expect(checkSettings().status).toBe(0);
 
     writeSettings(JSON.stringify(settings));

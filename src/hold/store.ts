@@ -132,8 +132,6 @@ export type HoldRow = {
 };
 
 export type Settings = {
-  rules: string | null;
-  corpus: string | null;
   interfaceFiles: Patterns;
   /** Main checkouts where the hold sends an agent back. Everywhere else it only logs. */
   live: string[];
@@ -154,7 +152,7 @@ const isStringList = (value: unknown): value is string[] =>
 
 /** Reads `config.json`. `problems` names every entry that is not what it should be; the defaults stand in for those. */
 export function readSettings(home: string): { settings: Settings; problems: string[]; exists: boolean } {
-  const settings: Settings = { rules: null, corpus: null, interfaceFiles: defaultPatterns, live: [] };
+  const settings: Settings = { interfaceFiles: defaultPatterns, live: [] };
   const path = join(home, "config.json");
   if (!existsSync(path)) return { settings, problems: [], exists: false };
   const problems: string[] = [];
@@ -167,12 +165,6 @@ export function readSettings(home: string): { settings: Settings; problems: stri
   if (raw === null || typeof raw !== "object" || Array.isArray(raw))
     return { settings, problems: ["config.json must hold one object."], exists: true };
   const entries = raw as Record<string, unknown>;
-  for (const key of ["rules", "corpus"] as const) {
-    const value = entries[key];
-    if (value === undefined || value === null) continue;
-    if (typeof value === "string") settings[key] = value;
-    else problems.push(`${key} must be a path or null.`);
-  }
   if (entries.live !== undefined) {
     if (isStringList(entries.live)) settings.live = entries.live;
     else problems.push("live must be a list of checkout paths.");
