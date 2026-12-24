@@ -236,6 +236,14 @@ describe("whether the images are newer than the last change", () => {
     expect(newestReview().imagesFresh).toBe(false);
   });
 
+  test("is false when no image was opened and the only change is a deleted file", () => {
+    startSession("session-1");
+    repository.remove(page);
+    finish({ images: [] });
+    // A deleted file has no time to compare with, and a reviewer that looked at nothing still saw nothing.
+    expect(newestReview()).toMatchObject({ lastChangeMs: null, imagesFresh: false });
+  });
+
   test("is null when no interface file changed", () => {
     startSession("session-1");
     finish({ images: [image("home.png")] });
@@ -389,6 +397,21 @@ describe("which subagents are reviewers", () => {
     expect(newestReview()).toMatchObject({ reviewer: "ui-reviewer", host: "codex", imagesFresh: true });
   });
 
+  test("a Codex subagent whose message names the role file and opened no image writes nothing", () => {
+    startSession("session-1", "codex");
+    change();
+    // An agent asked to edit a role file is told its path, just as a reviewer is.
+    finish({ host: "codex", images: [], role: "first-look", task: "tighten_the_wording" });
+    expectNothingSaved();
+  });
+
+  test("a Codex subagent whose task only begins like a reviewer's name writes nothing", () => {
+    startSession("session-1", "codex");
+    change();
+    finish({ host: "codex", images: [], role: null, task: "loupe_first_look_fix" });
+    expectNothingSaved();
+  });
+
   test("a Codex subagent that read the role file and opened no image writes nothing", () => {
     startSession("session-1", "codex");
     change();
@@ -407,16 +430,35 @@ describe("which subagents are reviewers", () => {
     expect(newestReview()).toMatchObject({ images: [], unlisted: true, imagesFresh: null });
   });
 
-  test("a reviewer's stop with no baseline still saves the review, with no files, and writes a baseline", () => {
+  test("a reviewer's stop with no baseline saves the review against the files that differ from the commit", () => {
     change();
     finish({ images: [image("home.png")] });
-    expect(newestReview().files).toEqual({});
+    // With no record of where the session began, what is uncommitted is the best account of what was reviewed.
+    const review = newestReview();
+    expect(review.files).toEqual({ [page]: repository.git("hash-object", page) });
+    expect(review.lastChangeMs).toBeCloseTo(changedAt.getTime(), -1);
+    expect(review.imagesFresh).toBe(true);
     const baselines = rows<{ kind: string; root: string; source: string }>(
       work.home,
       join("sessions", "claude-session-1.jsonl"),
     ).filter((row) => row.kind === "baseline");
     expect(baselines).toHaveLength(1);
     expect(baselines[0]).toMatchObject({ root: repository.root, source: "review" });
+  });
+});
+
+describe("ui-verify review --import with no baseline", () => {
+  test("says when its capture is older than a change that is not committed", () => {
+    change();
+    const result = runVerify(
+      work.home,
+      repository.root,
+      ["review", "--import", file("report.md", "Findings: 1\n"), "--image", image("old.png", beforeChange), "--session", "session-9", "--host", "claude"],
+      { LOUPE_NOW: now.toISOString() },
+    );
+    expect(result.status).toBe(0);
+    expect(newestReview()).toMatchObject({ imagesFresh: false, files: { [page]: repository.git("hash-object", page) } });
+    expect(result.stdout).toContain("all made before the last change");
   });
 });
 
@@ -466,18 +508,26 @@ describe("ui-verify review --import", () => {
     );
   });
 
-  test("takes the existing images the text mentions when --image is not given", () => {
+  test("takes no image from the text: without --image the review opened none, and the line says so", () => {
     const first = image("first.png");
-    const second = image("second.png");
-    const missing = join(work.folder, "missing.png");
-    const words = `Opened ${first} and ${second} and could not open ${missing} at all.\n`;
+    // A reviewer names the files it could not open, and the ones it left out, in the same words as the rest.
+    const words = `I could not open ${first}, so I reviewed nothing.\n`;
     const result = importReview([file("report.md", words), "--reviewer", "ui-reviewer"]);
     expect(result.status).toBe(0);
     const review = newestReview();
     expect(review.reviewer).toBe("ui-reviewer");
-    expect(review.images.map((entry) => entry.path)).toEqual([first, second]);
+    expect(review.images).toEqual([]);
+    expect(review.imagesFresh).toBe(false);
     expect(review.findings).toBeNull();
-    expect(result.stdout).toContain("(relayed)");
+    expect(result.stdout).toMatch(/^Loupe r-[0-9a-f]{4,} \(relayed\): reviewed \d\d:\d\d, but the reviewer opened no image\.$/m);
+    expect(result.stderr).toContain("--image");
+  });
+
+  test("exits 2 for an --image that is not a file, and saves nothing", () => {
+    const result = importReview([file("report.md", "Findings: 0\n"), "--image", join(work.folder, "no-such-capture.png")]);
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain("no-such-capture.png");
+    expectNothingSaved();
   });
 
   test("reads - as standard input", () => {

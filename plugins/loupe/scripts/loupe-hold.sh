@@ -19,6 +19,9 @@ allow() {
 }
 
 # Keep the hook's input on its own descriptor: a shell gives a background command an empty standard input.
+# Started with no standard input at all, the copy below would end this script with an error, which a host can
+# read as a refusal. An empty input is used instead, and the hold logs that it could not be read.
+( exec 3<&0 ) 2>/dev/null || exec </dev/null
 exec 3<&0
 
 limit=${LOUPE_HOLD_LIMIT:-9}
@@ -91,13 +94,13 @@ result=$(
   ) </dev/null >/dev/null 2>&1 3<&- &
   watchdog=$!
   wait "$child"
-  status=$?
+  code=$?
   kill "$watchdog" 2>/dev/null
-  printf '\n%s' "$status"
+  printf '\n%s' "$code"
 )
-status=${result##*"$newline"}
+code=${result##*"$newline"}
 output=$(printf '%s' "${result%"$newline"*}")
 
-[ "$status" = 0 ] || allow
+[ "$code" = 0 ] || allow
 case $output in '{'*) printf '%s\n' "$output" ;; *) allow ;; esac
 exit 0

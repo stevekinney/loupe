@@ -223,6 +223,7 @@ import {
   mkdirSync as mkdirSync2,
   readFileSync as readFileSync2,
   readdirSync,
+  realpathSync as realpathSync2,
   rmSync,
   statSync as statSync2,
   writeFileSync
@@ -402,7 +403,7 @@ import { closeSync as closeSync2, existsSync as existsSync2, fstatSync as fstatS
 import { isAbsolute, join as join3 } from "node:path";
 var imageFile = /\.(?:png|jpe?g|webp|gif)$/i;
 var roleFile = /loupe[^\s"'`<>]*[\\/]agents[\\/](first-look|ui-reviewer)\.md/i;
-var roleTask = /(?:^|\/)loupe[_-]?(first[_-]?look|ui[_-]?reviewer)[^/]*$/i;
+var roleTask = /(?:^|\/)loupe[_-]?(first[_-]?look|ui[_-]?reviewer)(?:[_-]?\d+)?$/i;
 function reviewerFromAgentType(agentType) {
   if (agentType === "loupe:first-look")
     return "first-look";
@@ -467,19 +468,22 @@ function rowsOf(path, marks, limit = readLimit) {
 }
 var record = (value) => value && typeof value === "object" ? value : {};
 function claudeImages(path) {
-  const images = [];
-  for (const row of rowsOf(path, ['"Read"'])) {
+  const reads = [];
+  const failed = new Set;
+  for (const row of rowsOf(path, ['"Read"', '"is_error":true', '"is_error": true'])) {
     const content = record(row.message).content;
     if (!Array.isArray(content))
       continue;
     for (const block of content) {
-      const use = record(block);
-      const file = record(use.input).file_path;
-      if (use.type === "tool_use" && use.name === "Read" && typeof file === "string" && imageFile.test(file))
-        images.push(file);
+      const part = record(block);
+      const file = record(part.input).file_path;
+      if (part.type === "tool_use" && part.name === "Read" && typeof file === "string" && imageFile.test(file))
+        reads.push({ id: part.id, file });
+      else if (part.type === "tool_result" && part.is_error === true && typeof part.tool_use_id === "string")
+        failed.add(part.tool_use_id);
     }
   }
-  return images;
+  return reads.filter((read) => typeof read.id !== "string" || !failed.has(read.id)).map((read) => read.file);
 }
 var escapes = { n: `
 `, t: "\t", r: "\r", b: "\b", f: "\f", v: "\v", "0": "\x00" };
@@ -574,7 +578,7 @@ function rolloutReviewer(path) {
     return null;
   }
   const reviewer = asked ?? named ?? read;
-  return reviewer ? { reviewer, sure: Boolean(asked ?? named) } : null;
+  return reviewer ? { reviewer, sure: named !== null } : null;
 }
 function readTranscript(path, host) {
   if (!path)
@@ -593,7 +597,7 @@ function countFindings(words) {
   const lines = words.split(`
 `);
   for (let index = lines.length - 1;index >= 0; index -= 1) {
-    const match = lines[index].match(/^\s*(?:[-*>]\s+)?[*_`]*Findings\s*:[*_`]*\s*(\d+)\s*\.?\s*[*_`]*\.?\s*$/i);
+    const match = lines[index].match(/^\s*(?:[-*>]\s+)?[*_`]*Findings[*_`]*\s*:[*_`]*\s*(\d+)\s*\.?\s*[*_`]*\.?\s*$/i);
     if (match)
       return Number(match[1]);
   }
@@ -677,7 +681,11 @@ function prune(home, at) {
   }
 }
 function saveReview(input) {
-  const { home, host, session, cwd } = input;
+  const { home, host, session } = input;
+  let cwd = input.cwd;
+  try {
+    cwd = realpathSync2(input.cwd);
+  } catch {}
   const at = input.at.toISOString();
   let checkout = null;
   try {
@@ -706,8 +714,10 @@ function saveReview(input) {
       const changed = changedSince(checkout, baseline, input.matches);
       files = changed.files;
       lastChangeMs = changed.lastChangeMs;
-    } else
-      writeBaseline(home, host, session, checkout, "review", input.matches, input.at);
+    } else {
+      files = writeBaseline(home, host, session, checkout, "review", input.matches, input.at).dirty;
+      lastChangeMs = newestChange(checkout.root, Object.keys(files));
+    }
   }
   const opened = input.opened();
   const details = captureDetails();
@@ -725,7 +735,7 @@ function saveReview(input) {
   });
   const times = images.map((image) => image.mtimeMs).filter((time) => time !== null);
   const newest = lastChangeMs;
-  const imagesFresh = newest === null ? null : images.length === 0 ? opened.unlisted ? null : false : times.length === 0 ? null : times.some((time) => time > newest);
+  const imagesFresh = images.length === 0 ? opened.unlisted ? null : false : newest === null || times.length === 0 ? null : times.some((time) => time > newest);
   const review = {
     kind: "review",
     id,
@@ -765,7 +775,6 @@ function saveReview(input) {
 }
 
 // src/hold/state.ts
-import { lstatSync as lstatSync2 } from "node:fs";
 import { isAbsolute as isAbsolute2, join as join5, relative } from "node:path";
 var inside = (path, folder) => {
   const from = relative(folder, path);
@@ -777,7 +786,8 @@ function reviewsOf(home, root) {
   const markers = [];
   for (const row of readReviews(home)) {
     if (row.kind === "review") {
-      saved.add(row.id);
+      if (row.root !== null)
+        saved.add(row.id);
       if (row.root === root)
         reviews.push(row);
     } else if (row.kind === "finished")
@@ -792,24 +802,25 @@ function differing(review, files, root) {
     const seen = review.files[path];
     if (seen !== undefined)
       return seen !== files[path];
-    const written = lstatSync2(join5(root, path), { throwIfNoEntry: false })?.mtimeMs;
+    const written = entryAt(join5(root, path))?.mtimeMs;
     return written === undefined || written > finished;
   }).sort();
 }
-var covers = (review, files, root) => review.imagesFresh !== false && differing(review, files, root).length === 0;
+var sawNothingNew = (review) => review.images.length === 0 && !review.unlisted || review.imagesFresh === false;
+var covers = (review, files, root) => !sawNothingNew(review) && differing(review, files, root).length === 0;
 function assess(found, changed, root, baselineAt) {
   const since = found.reviews.filter((review) => review.at >= baselineAt);
   const newest = since.at(-1);
-  const stale = newest?.imagesFresh === false ? newest : null;
+  const stale = newest && sawNothingNew(newest) ? newest : null;
   for (let index = found.reviews.length - 1;index >= 0; index -= 1) {
     const review = found.reviews[index];
     if (covers(review, changed.files, root))
       return { state: "reviewed", review: review.id, changedSince: [], stale: null };
   }
-  const unsaved = found.unsaved.findLast((marker) => changed.lastChangeMs === null || Date.parse(marker.at) > changed.lastChangeMs);
+  const unsaved = found.unsaved.findLast((marker) => marker.at >= baselineAt && (changed.lastChangeMs === null || Date.parse(marker.at) > changed.lastChangeMs));
   if (unsaved)
     return { state: "reviewed-unsaved", review: unsaved.id, changedSince: [], stale: null };
-  const outgrown = since.findLast((review) => review.imagesFresh !== false);
+  const outgrown = since.findLast((review) => !sawNothingNew(review));
   if (outgrown)
     return {
       state: "changed-after-review",
@@ -826,7 +837,7 @@ var sixHours = 6 * 60 * 60 * 1000;
 var named = (files, limit) => files.length > limit ? `${files.slice(0, limit).join(", ")} and ${files.length - limit} more` : files.join(", ");
 function handoffCommand(context, session) {
   const script = context.scriptFolder ? join6(context.scriptFolder, "ui-verify.mjs") : null;
-  const command = script && existsSync4(script) ? `node "${script}" handoff` : "ui-verify handoff";
+  const command = script && existsSync4(script) ? `"${process.execPath}" "${script}" handoff` : "ui-verify handoff";
   return /^[\w.:-]+$/.test(session) ? `${command} --session ${session}` : command;
 }
 var hostNote = (host) => host === "claude" ? " (the loupe:first-look agent)" : " (a fresh read-only subagent named loupe_first_look, whose message starts with the full path of Loupe's agents/first-look.md)";
@@ -840,7 +851,7 @@ function lastMessage(context, session, files) {
 var staleNote = (review) => review.images.length === 0 ? "Loupe's last reviewer opened no image, so its review does not count. " : "Loupe's last review looked at images made before your last change, so it does not count. ";
 var retryNote = `If a review can't run, publish again and end your message with "Not reviewed by Loupe:" and the reason. A second attempt with the same files goes through.`;
 var refusalMessage = (files) => `Loupe has not reviewed these pages since they last changed: ${named(files, 8)}. Before you publish, capture each one (a canvas board at its own width, any other page at one phone width and one desktop width) and have Loupe's first look review the captures (the loupe:first-look agent). Fix what it finds in these pages, then publish again. ${retryNote}`;
-var lastRefusalMessage = (files) => `You changed these pages after Loupe's last look at them: ${named(files, 8)}. Capture them once more and have Loupe's first look review the new captures once (the loupe:first-look agent), then publish again. This is the last time Loupe refuses this publish: if you change the pages again after that review, say which and publish. ${retryNote}`;
+var lastRefusalMessage = (files) => `Loupe has still not reviewed these pages as they are now: ${named(files, 8)}. Capture each one as it is now and have Loupe's first look review those captures (the loupe:first-look agent), then publish again. This is the last time Loupe refuses this publish: if you change the pages again after that review, say which and publish. ${retryNote}`;
 function projectOf(context, checkout) {
   if (!checkout)
     return { project: null, live: false };

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   claudeReviewerTranscript,
@@ -235,29 +235,61 @@ describe("ui-verify handoff", () => {
   );
 
   test(
-    "measures changes against the session's baseline, and against HEAD when the session has none",
+    "measures changes from the reviewing session's baseline, whoever asks",
     withScratch((context) => {
       const repository = context.repository("demo-app");
       repository.write("src/app.css", "body { margin: 0; }\n", minutesFromNow(-10));
       startSession(context, repository, "session-one");
       repository.write(page, "<h1>Patch editor</h1>\n", minutesFromNow(-2));
       recordReview(context, repository, "session-one");
-      // Newer than the review but unchanged since the baseline, so only the fallback counts it.
+      // Newer than the review but unchanged since the baseline, so it is not a change.
       repository.touch("src/app.css", minutesFromNow(60));
 
       const root = repository.root;
       expect(handoff(context, root, { CLAUDE_CODE_SESSION_ID: "session-one" })).toMatch(afterTheLastChange);
       expect(handoff(context, root, { CODEX_THREAD_ID: "session-one" })).toMatch(afterTheLastChange);
       expect(handoff(context, root, {}, ["--session", "session-one"])).toMatch(afterTheLastChange);
-      expect(
-        handoff(context, root, { CODEX_THREAD_ID: "session-one", CLAUDE_CODE_SESSION_ID: "session-unknown" }),
-      ).toMatch(afterTheLastChange);
+      expect(handoff(context, root)).toMatch(afterTheLastChange);
+      expect(handoff(context, root, { CLAUDE_CODE_SESSION_ID: "session-unknown" })).toMatch(afterTheLastChange);
+    }),
+  );
 
-      expect(handoff(context, root)).toContain("Changed since: src/app.css.");
-      expect(handoff(context, root, { CLAUDE_CODE_SESSION_ID: "session-unknown" })).toContain(
-        "Changed since: src/app.css.",
+  test(
+    "another session that began after a later edit still reads that edit as a change",
+    withScratch((context) => {
+      const repository = reviewedRepository(context);
+      repository.write(page, "<h1>Patch editor, renamed</h1>\n");
+      repository.commit("Rename the patch editor");
+      // This session's own baseline is taken after the edit, so by its own measure nothing has changed.
+      startSession(context, repository, "session-two");
+      expect(handoff(context, repository.root, { CLAUDE_CODE_SESSION_ID: "session-two" })).toContain(
+        `Changed since: ${page}.`,
       );
-      expect(handoff(context, root, { CODEX_THREAD_ID: "session-unknown" })).toContain("Changed since: src/app.css.");
+    }),
+  );
+
+  test(
+    "a reviewed file put back as it was before the session reads as changed",
+    withScratch((context) => {
+      const repository = reviewedRepository(context);
+      // The page did not exist when the session began. Gone again, it is as the baseline has it, and not as reviewed.
+      repository.remove(page);
+      expect(handoff(context, repository.root, { CLAUDE_CODE_SESSION_ID: "session-one" })).toContain(
+        `Changed since: ${page}.`,
+      );
+    }),
+  );
+
+  test(
+    "with the reviewing session's baseline gone, it looks at what differs from HEAD and claims nothing more",
+    withScratch((context) => {
+      const repository = reviewedRepository(context);
+      rmSync(join(context.home, "sessions"), { recursive: true });
+      expect(handoff(context, repository.root, { CLAUDE_CODE_SESSION_ID: "session-one" })).toMatch(
+        /^Loupe r-[0-9a-f]{4,}: 1 image reviewed \d\d:\d\d\. 3 findings\.$/,
+      );
+      repository.write("src/app.css", "body { margin: 0; }\n", minutesFromNow(60));
+      expect(handoff(context, repository.root)).toContain("Changed since: src/app.css.");
     }),
   );
 

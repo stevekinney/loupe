@@ -56,8 +56,9 @@ export function reportLine(input: { review: Review | null; changedSince: string[
 }
 
 /**
- * The report line for the checkout a folder is in. Changes are measured from the baseline of the first of
- * `sessions` that has one here; with none, every interface file that differs from `HEAD` is looked at.
+ * The report line for the checkout a folder is in. Changes are measured from the baseline of the session whose
+ * reviewer it was, so the line reads the same whoever asks for it. When that baseline is gone they are measured
+ * from the first of `sessions` that has one here, or from `HEAD`, and the line then says only what it can show.
  */
 export function handoff(
   cwd: string,
@@ -72,22 +73,29 @@ export function handoff(
   if (!review) return none;
   const matches = interfaceMatcher(readSettings(home).settings.interfaceFiles);
   let files: FileState | null = null;
-  for (const session of sessions) {
+  let fromItsBaseline = false;
+  for (const session of [review.session, ...sessions]) {
     const baseline = baselineFor(home, session, checkout.root);
     if (!baseline) continue;
     try {
       files = changedSince(checkout, baseline, matches).files;
+      fromItsBaseline = session === review.session;
     } catch {
       // A baseline whose commit is gone says nothing; fall back to what differs from `HEAD`.
     }
     break;
   }
-  if (!files) {
-    const dirty = dirtyFiles(checkout, matches);
-    const reviewed = Object.keys(review.files).filter((path) => !(path in dirty));
-    files = { ...currentBlobs(checkout.root, reviewed), ...dirty };
-  }
-  return { line: reportLine({ review, changedSince: differing(review, files, checkout.root), now: now(env) }), review };
+  files ??= dirtyFiles(checkout, matches);
+  // A file the reviewer saw is compared as it is now even when it no longer counts as changed: put back as the
+  // baseline has it, it is not as it was reviewed.
+  const unlisted = Object.keys(review.files).filter((path) => !(path in files!));
+  files = { ...currentBlobs(checkout.root, unlisted), ...files };
+  // Measured any other way, a later edit can go unseen, so the line does not say there was none.
+  const shown = fromItsBaseline || review.imagesFresh !== true ? review : { ...review, imagesFresh: null };
+  return {
+    line: reportLine({ review: shown, changedSince: differing(review, files, checkout.root), now: now(env) }),
+    review,
+  };
 }
 
 /** The session ids a command run by an agent can name, most specific first. */

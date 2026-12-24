@@ -171,6 +171,7 @@ What the line says decides what you do before you hand over:
 - **`Changed since:` and file names**: you changed those files after the review. Capture the pages they render, have the first look review the new captures once, and print the line again.
 - **`all made before the last change`**: the reviewer saw captures older than your last edit. Capture again and review once more.
 - **`but the reviewer opened no image`**: the reviewer never looked. Dispatch it again with the capture files.
+- **Neither `after the last change` nor any of the above**: Loupe could not compare the captures with your edits. Don't say the review covers your changes.
 - **`No review on record.`**: nothing was saved for this checkout. If a reviewer did run, save its answer with the command below and use the line that prints, which says `(relayed)`. If no review ran, end your message with `Not reviewed by Loupe:` and the reason.
 
 ```bash
@@ -178,7 +179,7 @@ node "<Loupe plugin root>/scripts/ui-verify.mjs" review --import <file holding t
   --reviewer first-look --image <a capture it opened> --image <another>
 ```
 
-Use `--reviewer ui-reviewer` for the detailed review. Save what the reviewer wrote, whole and unedited.
+Use `--reviewer ui-reviewer` for the detailed review. Save what the reviewer wrote, whole and unedited. Pass `--image` once for each capture the reviewer opened: an image is never taken from its answer, and with none the line says it opened no image.
 
 The person can also have Loupe hold a hand-off or a publish when no reviewer has seen the interface files you changed. Its message names the files and says what to capture and review. Do that once, then end with the line.
 

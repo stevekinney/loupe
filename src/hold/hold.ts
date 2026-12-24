@@ -62,10 +62,13 @@ const sixHours = 6 * 60 * 60 * 1000;
 const named = (files: string[], limit: number) =>
   files.length > limit ? `${files.slice(0, limit).join(", ")} and ${files.length - limit} more` : files.join(", ");
 
-/** The command that prints the report line, as the agent can run it. */
+/**
+ * The command that prints the report line, as the agent can run it: the script beside this one, run by the
+ * runtime that is running this one, which the agent's own shell may not have on its path.
+ */
 function handoffCommand(context: Context, session: string): string {
   const script = context.scriptFolder ? join(context.scriptFolder, "ui-verify.mjs") : null;
-  const command = script && existsSync(script) ? `node "${script}" handoff` : "ui-verify handoff";
+  const command = script && existsSync(script) ? `"${process.execPath}" "${script}" handoff` : "ui-verify handoff";
   return /^[\w.:-]+$/.test(session) ? `${command} --session ${session}` : command;
 }
 
@@ -95,8 +98,10 @@ const retryNote = `If a review can't run, publish again and end your message wit
 const refusalMessage = (files: string[]) =>
   `Loupe has not reviewed these pages since they last changed: ${named(files, 8)}. Before you publish, capture each one (a canvas board at its own width, any other page at one phone width and one desktop width) and have Loupe's first look review the captures (the loupe:first-look agent). Fix what it finds in these pages, then publish again. ${retryNote}`;
 
+// A second refusal follows a change to the pages, whether or not a reviewer ran in between, so it claims no
+// earlier look.
 const lastRefusalMessage = (files: string[]) =>
-  `You changed these pages after Loupe's last look at them: ${named(files, 8)}. Capture them once more and have Loupe's first look review the new captures once (the loupe:first-look agent), then publish again. This is the last time Loupe refuses this publish: if you change the pages again after that review, say which and publish. ${retryNote}`;
+  `Loupe has still not reviewed these pages as they are now: ${named(files, 8)}. Capture each one as it is now and have Loupe's first look review those captures (the loupe:first-look agent), then publish again. This is the last time Loupe refuses this publish: if you change the pages again after that review, say which and publish. ${retryNote}`;
 
 /** The project a checkout belongs to, and whether the hold may send an agent back there. */
 function projectOf(context: Context, checkout: Checkout | null): { project: string | null; live: boolean } {
@@ -159,7 +164,8 @@ function subagentStop(context: Context, session: string, input: Input): Answer {
     // Every Codex subagent has the same type, so the rollout says whether this one was a reviewer.
     const found = transcript ? rolloutReviewer(transcript) : null;
     if (!found) return {};
-    // Reading the role file is not enough: an agent working on Loupe reads it too. A reviewer opens images.
+    // A message that names the role file, or a command that reads it, is not enough: an agent at work on Loupe
+    // has both. A reviewer opens images.
     if (!found.sure && opened().images.length === 0 && !opened().unlisted) return {};
     reviewer = found.reviewer;
   }

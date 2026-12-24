@@ -51,9 +51,23 @@ test("the compiled hold, run by Node.js, holds a stop and names the compiled com
   const answer = JSON.parse(result.stdout) as { decision: string; reason: string };
   expect(answer.decision).toBe("block");
   expect(answer.reason).toContain(page);
-  // The command the agent is told to run is the script beside the hold, so it works wherever Loupe is installed.
-  expect(answer.reason).toContain(`node "${join(scripts, "ui-verify.mjs")}" handoff --session session-a`);
+  // The command the agent is told to run is the script beside the hold, run by the runtime that ran the hold, so
+  // it works wherever Loupe is installed and whatever the agent's shell has on its path.
+  const runtime = spawnSync("node", ["-p", "process.execPath"], { encoding: "utf8" }).stdout.trim();
+  expect(answer.reason).toContain(`"${runtime}" "${join(scripts, "ui-verify.mjs")}" handoff --session session-a`);
   expect(rows(fixture.home, "holds.jsonl").at(-1)).toMatchObject({ outcome: "hold-first" });
+});
+
+test("the compiled hold, run by Bun, names Bun in the command for the report line", () => {
+  const repository = changedRepository();
+  const result = spawnSync(process.execPath, [join(scripts, "ui-hold.mjs"), "--host", "claude"], {
+    input: JSON.stringify(stop("claude", "session-a", repository.root)),
+    encoding: "utf8",
+    env: environment(fixture.home),
+  });
+  expect(result.status).toBe(0);
+  const answer = JSON.parse(result.stdout) as { reason: string };
+  expect(answer.reason).toContain(`"${process.execPath}" "${join(scripts, "ui-verify.mjs")}" handoff --session session-a`);
 });
 
 /**

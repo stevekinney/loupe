@@ -2,9 +2,8 @@
  * Whether a review covers what a session has changed. A review covers a file when the file is as it was when the
  * reviewer finished, so an edit after the review shows, and a review of old captures does not count at all.
  */
-import { lstatSync } from "node:fs";
 import { isAbsolute, join, relative } from "node:path";
-import type { Changed } from "./git";
+import { type Changed, entryAt } from "./git";
 import { type FileState, type Finished, type Review, readReviews } from "./store";
 
 export type Found = {
@@ -26,7 +25,8 @@ export function reviewsOf(home: string, root: string): Found {
   const markers: Finished[] = [];
   for (const row of readReviews(home)) {
     if (row.kind === "review") {
-      saved.add(row.id);
+      // A record saved while git could not say where the reviewer was names no checkout, so its marker stands.
+      if (row.root !== null) saved.add(row.id);
       if (row.root === root) reviews.push(row);
     } else if (row.kind === "finished") markers.push(row);
   }
@@ -46,15 +46,19 @@ export function differing(review: Pick<Review, "at" | "files">, files: FileState
     .filter((path) => {
       const seen = review.files[path];
       if (seen !== undefined) return seen !== files[path];
-      const written = lstatSync(join(root, path), { throwIfNoEntry: false })?.mtimeMs;
+      const written = entryAt(join(root, path))?.mtimeMs;
       return written === undefined || written > finished;
     })
     .sort();
 }
 
+/** True when a review saw nothing made after the last change: it opened no image, or only older ones. */
+const sawNothingNew = (review: Review) =>
+  (review.images.length === 0 && !review.unlisted) || review.imagesFresh === false;
+
 /** True when a review looked at captures of the files as they are now. */
 export const covers = (review: Review, files: FileState, root: string) =>
-  review.imagesFresh !== false && differing(review, files, root).length === 0;
+  !sawNothingNew(review) && differing(review, files, root).length === 0;
 
 export type Assessment = {
   state: "reviewed" | "reviewed-unsaved" | "never-reviewed" | "changed-after-review";
@@ -70,16 +74,18 @@ export type Assessment = {
 export function assess(found: Found, changed: Changed, root: string, baselineAt: string): Assessment {
   const since = found.reviews.filter((review) => review.at >= baselineAt);
   const newest = since.at(-1);
-  const stale = newest?.imagesFresh === false ? newest : null;
+  const stale = newest && sawNothingNew(newest) ? newest : null;
   for (let index = found.reviews.length - 1; index >= 0; index -= 1) {
     const review = found.reviews[index]!;
     if (covers(review, changed.files, root)) return { state: "reviewed", review: review.id, changedSince: [], stale: null };
   }
+  // A marker from before the baseline is another session's reviewer, long gone.
   const unsaved = found.unsaved.findLast(
-    (marker) => changed.lastChangeMs === null || Date.parse(marker.at) > changed.lastChangeMs,
+    (marker) =>
+      marker.at >= baselineAt && (changed.lastChangeMs === null || Date.parse(marker.at) > changed.lastChangeMs),
   );
   if (unsaved) return { state: "reviewed-unsaved", review: unsaved.id, changedSince: [], stale: null };
-  const outgrown = since.findLast((review) => review.imagesFresh !== false);
+  const outgrown = since.findLast((review) => !sawNothingNew(review));
   if (outgrown)
     return {
       state: "changed-after-review",

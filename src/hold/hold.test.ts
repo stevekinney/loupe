@@ -7,10 +7,13 @@ import {
   mkdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
 import { basename, join } from "node:path";
+import { saveReview } from "../review/record";
+import { setDeadline } from "./git";
 import {
   type Host,
   type Repository,
@@ -448,6 +451,69 @@ test(
   }),
 );
 
+describe.each(hosts)("reviews that do not count on %s", (host) => {
+  test(
+    "a reviewer's stop logged before the session began does not cover a change that only deletes a file",
+    withScratch((s) => {
+      const repository = liveRepository(s);
+      repository.write(stylesheet, "body { margin: 0; }\n");
+      repository.commitAt(at(-30), "Add styles");
+      const marker = {
+        kind: "finished",
+        id: "r-0a1b",
+        at: at(-20).toISOString(),
+        host,
+        session: "an-earlier-session",
+        agent: "agent-1",
+        reviewer: "first-look",
+        cwd: repository.root,
+        root: repository.root,
+      };
+      mkdirSync(s.home, { recursive: true });
+      appendFileSync(join(s.home, "reviews.jsonl"), `${JSON.stringify(marker)}\n`);
+      start(s, host, repository);
+      repository.remove(stylesheet);
+      blocked(finish(s, host, repository, 2));
+      expect(lastHold(s)).toMatchObject({ state: "never-reviewed", outcome: "hold-first" });
+    }),
+  );
+
+  test(
+    "a review saved while git could not be asked where it was still counts",
+    withScratch((s) => {
+      const repository = liveRepository(s);
+      start(s, host, repository);
+      repository.write(page, "<h1>Patch editor</h1>\n", at(1));
+      // The reviewer ran in a folder reached through a link, and git answered too late to say which checkout that is.
+      const link = join(s.folder, "link-to-demo-app");
+      symlinkSync(repository.root, link);
+      setDeadline(Date.now() - 1);
+      try {
+        saveReview({
+          home: s.home,
+          at: at(2),
+          host,
+          session,
+          agent: "agent-1",
+          reviewer: "first-look",
+          relayed: false,
+          cwd: link,
+          words: "Findings: 0",
+          transcript: null,
+          message: null,
+          opened: () => ({ images: [], unlisted: false }),
+          matches: () => true,
+        });
+      } finally {
+        setDeadline(Number.POSITIVE_INFINITY);
+      }
+      expect(reviewRows(s).at(-1)).toMatchObject({ root: null });
+      expect(finish(s, host, repository, 3)).toEqual({});
+      expect(lastHold(s)).toMatchObject({ state: "reviewed-unsaved", outcome: "allow" });
+    }),
+  );
+});
+
 describe("publishing", () => {
   const publishPages = (s: Scratch, repository: Repository, paths: string[], minute: number) =>
     run(
@@ -502,6 +568,19 @@ describe("publishing", () => {
 
       expect(publishPages(s, repository, [relative], 5)).toEqual({});
       expect(lastHold(s)).toMatchObject({ outcome: "allow", reason: "same-state" });
+    }),
+  );
+
+  test(
+    "a review finished after the page was written, of captures made before it, does not cover the publish",
+    withScratch((s) => {
+      const repository = liveRepository(s);
+      start(s, "claude", repository);
+      const path = writePage(s, "patch-editor.html", "<h1>Patch editor</h1>\n", 3);
+      // The reviewer ran after the page changed, but what it opened is a capture of the page as it was before.
+      review(s, "claude", repository, { imageMinute: 2, minute: 4 });
+      expect(denial(publishPages(s, repository, [path], 5))).toContain("patch-editor.html");
+      expect(lastHold(s)).toMatchObject({ event: "publish", state: "unreviewed", outcome: "refuse" });
     }),
   );
 
@@ -992,7 +1071,7 @@ describe.each(hosts)("rounds on %s", (host) => {
       const transcript =
         host === "claude"
           ? claudeReviewerTranscript(s.folder, [], words)
-          : codexReviewerRollout(s.folder, { role: "first-look", images: [], report: words });
+          : codexReviewerRollout(s.folder, { role: "first-look", task: "loupe_first_look", images: [], report: words });
       run(s, host, subagentStop(host, session, repository.root, { transcript, words }), 2);
       expect(reviewRows(s).at(-1)).toMatchObject({ images: [], imagesFresh: false });
       expect(blocked(finish(s, host, repository, 3))).toContain("opened no image, so its review does not count");
@@ -1109,6 +1188,9 @@ describe("a second refused publish", () => {
       const second = reason(attempt("<h1>Patch editor, revised</h1>\n", 3));
       expect(second).toContain("This is the last time Loupe refuses this publish");
       expect(second).toContain("patch-editor.html");
+      // No reviewer ran between the two attempts, so the message must not speak of an earlier look.
+      expect(second).toContain("Loupe has still not reviewed these pages as they are now");
+      expect(second).not.toMatch(/last look|once more|new captures/);
       expect(attempt("<h1>Patch editor, revised again</h1>\n", 5)).toEqual({});
       expect(lastHold(s)).toMatchObject({ event: "publish", outcome: "allow", reason: "holds-used" });
     }),

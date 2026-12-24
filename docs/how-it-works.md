@@ -162,7 +162,7 @@ A reviewer's findings are worth something only if the reviewer saw the screen as
 | The agent stops | Compares the files changed since the baseline with the newest review and logs the result. In a live project it refuses the stop when no review covers them |
 | A page file is about to be published | In Claude Code, checks that a review finished after the page was last written, on images newer than it. In a live project it refuses the publish when none did |
 
-Changes are measured by content. The hold asks git which interface files differ from the baseline, so an edit made by a shell command counts like one made by an editing tool, and an edit that was undone counts for nothing. A file that reads exactly as the upstream branch has it came in by a pull or a merge and is not counted, unless a commit made in this checkout during the session touched it: work the session pushed reads as upstream has it too, and only the checkout's own log of commits tells the two apart.
+Changes are measured by content. An interface file is the session's when it differs from the last commit, or a commit made in this checkout since the baseline touched it, and it does not hold what the baseline says it held. So an edit made by a shell command counts like one made by an editing tool, and an edit that was undone counts for nothing. Everything else that differs from the baseline's commit came in by a pull, a merge or a change of branch, and is not counted. Only the checkout's own log of where `HEAD` has been tells a commit made here from one that arrived: the history shows them alike, and so does the upstream branch once the work is pushed. The price is that work committed in another checkout and merged into this one is not counted. The rule was chosen that way round because a hold for someone else's files is what gets a hold switched off.
 
 A review covers the changed files when each still holds what it held as the reviewer finished, and the reviewer's images are not older than the last change. The log records each such stop's state: `reviewed`, `never-reviewed` or `changed-after-review`, and two more that are never held: `reviewed-unsaved`, when a reviewer finished and its review could not be saved, and `no-baseline`, for a session first seen at that stop.
 
@@ -170,7 +170,7 @@ The state lives in `~/.loupe`, or in the folder `LOUPE_HOME` names:
 
 - `config.json`: the live projects and the interface file patterns.
 - `sessions/`: one file for each session, with its baseline and the hold's decisions about it.
-- `reviews.jsonl` and `reviews/`: each review, and a copy of each image it opened, kept for thirty days.
+- `reviews.jsonl` and `reviews/`: each review, and a copy of each image it opened. A copy is deleted once it is thirty days old and a later review is saved; the rows are kept.
 - `holds.jsonl`: one row for each stop with changed interface files, each publish and each error.
 
 Each file is only appended to, one JSON object to a line, so two sessions writing at once cannot lose each other's rows.
@@ -180,12 +180,12 @@ Each file is only appended to, one JSON object to a line, so two sessions writin
 A hook that misbehaves can stop every session on the machine, so the hold does nothing when in doubt:
 
 - The launcher prints `{}`, which tells the host to carry on, when it finds no Loupe or no runtime, when the script fails or prints anything but a JSON object, and when no answer comes within nine seconds.
-- The script answers `{}` to an input it cannot read and to any error, and logs the error.
+- The script answers `{}` to an input it cannot read and to any error, and logs the error. It reads its input without asking Node.js about standard input: that makes the descriptor stop waiting, and a read of input the host has not written yet then fails.
 - A decision is written to the session's file before it is printed. When it cannot be written no hold is made, because a hold that left no trace could repeat without end.
 - A round of work is held at most twice: once when no review covers the changes, and once more when files changed after the review. The same state of the files is never held twice.
-- A failure of git never resets a session's baseline. The baseline is replaced only when its commit is gone or the session has moved to a branch that does not build on it.
+- A failure of git never resets a session's baseline. The baseline is replaced only when its commit is gone.
 
-Each of these has a test that fails when the rule is broken, in `src/hold/hold.test.ts` and `src/hold/launcher.test.ts`.
+Each of these has a test that fails when the rule is broken, in `src/hold/hold.test.ts`, `src/hold/launcher.test.ts` and `src/hold/compiled.test.ts`. The last runs the compiled scripts under Node.js, as a host does, with an input larger than a pipe holds that arrives after the script has started.
 
 ### How far the hold is proven
 

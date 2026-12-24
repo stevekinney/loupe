@@ -94,6 +94,39 @@ test("prints {} and returns soon after the limit when the script runs too long",
   expect(result).toEqual({ status: 0, stdout: "{}" });
 });
 
+test("prints {} when the script prints something that is not a JSON object", () => {
+  const script = fakeScript("chatty/ui-hold.mjs", 'process.stdout.write("Loupe is ready.\\n");\n');
+  expect(launch({ LOUPE_HOLD_SCRIPT: script })).toEqual({ status: 0, stdout: "{}" });
+});
+
+test("runs the script with an empty input when it is started with no standard input at all", () => {
+  const script = fakeScript(
+    "echo/ui-hold.mjs",
+    [
+      'let input = "";',
+      "for await (const chunk of process.stdin) input += chunk;",
+      "process.stdout.write(JSON.stringify({ input }));",
+      "",
+    ].join("\n"),
+  );
+  const environment: Record<string, string | undefined> = { ...process.env };
+  for (const name of Object.keys(environment)) if (name.startsWith("LOUPE_")) delete environment[name];
+  // A shell closes the launcher's standard input before starting it, as a host might.
+  const result = spawnSync("sh", ["-c", 'sh "$1" --host claude <&-', "sh", launcher], {
+    encoding: "utf8",
+    timeout: 15_000,
+    env: {
+      ...environment,
+      HOME: join(fixture.folder, "user-home"),
+      LOUPE_HOME: fixture.home,
+      LOUPE_HOLD_RUNTIME: process.execPath,
+      LOUPE_HOLD_SCRIPT: script,
+    },
+  });
+  expect(result.status).toBe(0);
+  expect(JSON.parse(result.stdout)).toEqual({ input: "" });
+});
+
 test("returns as soon as the script answers, well inside the limit", () => {
   const script = fakeScript("quick/ui-hold.mjs", printing({ quick: true }));
   const started = performance.now();

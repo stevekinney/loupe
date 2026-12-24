@@ -10,12 +10,13 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { type Checkout, changedSince, checkoutAt, dirtyFiles } from "../hold/git";
+import { type Checkout, changedSince, checkoutAt, dirtyFiles, newestChange } from "../hold/git";
 import {
   type Baseline,
   type FileState,
@@ -144,7 +145,14 @@ export type ReviewInput = {
 
 /** Saves a review: the marker, then the record, then the image copies. Returns the record. */
 export function saveReview(input: ReviewInput): Review {
-  const { home, host, session, cwd } = input;
+  const { home, host, session } = input;
+  // With links resolved, as git names a checkout's root, so the marker below can be matched to its checkout.
+  let cwd = input.cwd;
+  try {
+    cwd = realpathSync(input.cwd);
+  } catch {
+    // A folder that is gone is named as it was given.
+  }
   const at = input.at.toISOString();
   // A reviewer that finished is worth a marker even when git cannot be asked where it was.
   let checkout: Checkout | null = null;
@@ -175,7 +183,12 @@ export function saveReview(input: ReviewInput): Review {
       const changed = changedSince(checkout, baseline, input.matches);
       files = changed.files;
       lastChangeMs = changed.lastChangeMs;
-    } else writeBaseline(home, host, session, checkout, "review", input.matches, input.at);
+    } else {
+      // Nothing says where this session began. What differs from the commit right now is the best account of
+      // what the reviewer was shown, and the baseline written here sets the same files aside for later stops.
+      files = writeBaseline(home, host, session, checkout, "review", input.matches, input.at).dirty;
+      lastChangeMs = newestChange(checkout.root, Object.keys(files));
+    }
   }
 
   const opened = input.opened();
@@ -195,18 +208,16 @@ export function saveReview(input: ReviewInput): Review {
   });
   const times = images.map((image) => image.mtimeMs).filter((time): time is number => time !== null);
   const newest = lastChangeMs;
-  // With nothing changed there is nothing for a capture to be older than. A review that opened no image saw
-  // nothing new; one whose images cannot be named or read may have.
+  // A review that opened no image saw nothing, whatever changed. One whose images cannot be named or read may
+  // have seen the change, and with no changed file on disk there is nothing for a capture to be older than.
   const imagesFresh =
-    newest === null
-      ? null
-      : images.length === 0
-        ? opened.unlisted
-          ? null
-          : false
-        : times.length === 0
-          ? null
-          : times.some((time) => time > newest);
+    images.length === 0
+      ? opened.unlisted
+        ? null
+        : false
+      : newest === null || times.length === 0
+        ? null
+        : times.some((time) => time > newest);
 
   const review: Review = {
     kind: "review",

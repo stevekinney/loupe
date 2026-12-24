@@ -22,8 +22,11 @@ const imageFile = /\.(?:png|jpe?g|webp|gif)$/i;
 /** A Loupe role file named by path, as a Codex reviewer's message or its first command names it. */
 const roleFile = /loupe[^\s"'`<>]*[\\/]agents[\\/](first-look|ui-reviewer)\.md/i;
 
-/** A Codex task named for a Loupe reviewer, such as `/root/loupe_first_look`. */
-const roleTask = /(?:^|\/)loupe[_-]?(first[_-]?look|ui[_-]?reviewer)[^/]*$/i;
+/**
+ * A Codex task named for a Loupe reviewer, such as `/root/loupe_first_look`, with at most a number after it. A
+ * task that only begins like one, such as `loupe_first_look_fix`, is some other piece of work.
+ */
+const roleTask = /(?:^|\/)loupe[_-]?(first[_-]?look|ui[_-]?reviewer)(?:[_-]?\d+)?$/i;
 
 /** The reviewer a Claude Code subagent type names, or null for any other subagent. */
 export function reviewerFromAgentType(agentType: unknown): Reviewer | null {
@@ -99,20 +102,27 @@ function rowsOf(path: string, marks: string[], limit = readLimit): Record<string
 const record = (value: unknown): Record<string, unknown> =>
   value && typeof value === "object" ? (value as Record<string, unknown>) : {};
 
-/** Claude Code: each `Read` of an image file is a tool call in an assistant row. */
+/**
+ * Claude Code: each `Read` of an image file is a tool call in an assistant row, and a read that failed, as one
+ * of a file that is not there does, is answered in a user row by a result marked as an error. An image was
+ * opened when some read of it did not fail.
+ */
 function claudeImages(path: string): string[] {
-  const images: string[] = [];
-  for (const row of rowsOf(path, ['"Read"'])) {
+  const reads: { id: unknown; file: string }[] = [];
+  const failed = new Set<string>();
+  for (const row of rowsOf(path, ['"Read"', '"is_error":true', '"is_error": true'])) {
     const content = record(row.message).content;
     if (!Array.isArray(content)) continue;
     for (const block of content) {
-      const use = record(block);
-      const file = record(use.input).file_path;
-      if (use.type === "tool_use" && use.name === "Read" && typeof file === "string" && imageFile.test(file))
-        images.push(file);
+      const part = record(block);
+      const file = record(part.input).file_path;
+      if (part.type === "tool_use" && part.name === "Read" && typeof file === "string" && imageFile.test(file))
+        reads.push({ id: part.id, file });
+      else if (part.type === "tool_result" && part.is_error === true && typeof part.tool_use_id === "string")
+        failed.add(part.tool_use_id);
     }
   }
-  return images;
+  return reads.filter((read) => typeof read.id !== "string" || !failed.has(read.id)).map((read) => read.file);
 }
 
 const escapes: Record<string, string> = { n: "\n", t: "\t", r: "\r", b: "\b", f: "\f", v: "\v", "0": "\0" };
@@ -192,13 +202,16 @@ function codexImages(path: string): Opened {
 
 export type RolloutReviewer = {
   reviewer: Reviewer;
-  /** False when the only sign is a command that read the role file, which other agents run too. */
+  /**
+   * True when the task is named for the reviewer. A message that names the role file and a command that reads it
+   * are weaker signs: an agent asked to edit that file has both.
+   */
   sure: boolean;
 };
 
 /**
  * Which of Loupe's reviewers a Codex subagent was, or null. Codex gives every subagent the same type, so the
- * reviewer is known by the role file its message names, by its task's name, or by its reading that file. Only the
+ * reviewer is known by its task's name, by the role file its message names, or by its reading that file. Only the
  * start of the rollout is read, because every subagent's stop asks this.
  */
 export function rolloutReviewer(path: string): RolloutReviewer | null {
@@ -229,7 +242,7 @@ export function rolloutReviewer(path: string): RolloutReviewer | null {
     return null;
   }
   const reviewer = asked ?? named ?? read;
-  return reviewer ? { reviewer, sure: Boolean(asked ?? named) } : null;
+  return reviewer ? { reviewer, sure: named !== null } : null;
 }
 
 /**
@@ -255,7 +268,9 @@ export function readTranscript(path: string, host: Host): Opened & { reviewer: R
 export function countFindings(words: string): number | null {
   const lines = words.split("\n");
   for (let index = lines.length - 1; index >= 0; index -= 1) {
-    const match = lines[index]!.match(/^\s*(?:[-*>]\s+)?[*_`]*Findings\s*:[*_`]*\s*(\d+)\s*\.?\s*[*_`]*\.?\s*$/i);
+    const match = lines[index]!.match(
+      /^\s*(?:[-*>]\s+)?[*_`]*Findings[*_`]*\s*:[*_`]*\s*(\d+)\s*\.?\s*[*_`]*\.?\s*$/i,
+    );
     if (match) return Number(match[1]);
   }
   return null;

@@ -2,7 +2,7 @@
  * The two commands an agent runs about a review: `handoff` prints the report line, and `review --import` saves a
  * reviewer's words when no hook saw the reviewer stop.
  */
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { checkoutAt } from "../hold/git";
@@ -21,7 +21,8 @@ files have changed since. End a hand-off of interface work with that line. With 
 export const reviewUsage = `ui-verify review --import <file|-> [--reviewer first-look|ui-reviewer] [--image <path>]... [--session <id>] [--host claude|codex]
 
 Saves a reviewer's words as a review of the checkout you are in, when no hook saved them: pass the reviewer's whole
-answer as a file, or - for standard input, and each image it opened. Prints the report line.`;
+answer as a file, or - for standard input, and --image once for each image it opened. An image is never taken
+from the answer's text. Prints the report line.`;
 
 const noReviewHint = `No review of this checkout is saved. End your message with "Not reviewed by Loupe:" and the reason, or save the reviewer's answer with: ui-verify review --import <file> --image <path>`;
 
@@ -38,10 +39,7 @@ export function handoffMain(args: string[], io: Io = processIo()): number {
   return 0;
 }
 
-const imagePath = /(?:[A-Za-z]:)?[\\/][^\s"'`<>()[\]{}|*?]+\.(?:png|jpe?g|webp|gif)\b/gi;
-
-/** The image files a reviewer's answer names that exist, in the order it names them. */
-const imagesNamedIn = (words: string) => [...new Set(words.match(imagePath) ?? [])].filter((path) => existsSync(path));
+const noImageHint = `No --image was given, so this review is saved as one that opened no image. Pass --image <path> once for each image the reviewer opened.`;
 
 /** `ui-verify review --import`. Saves the review, prints the report line, exits 0. Throws for input it cannot use. */
 export function reviewMain(args: string[], io: Io = processIo()): number {
@@ -70,6 +68,10 @@ export function reviewMain(args: string[], io: Io = processIo()): number {
   } catch (error) {
     throw new Error(`Could not read ${values.import === "-" ? "standard input" : values.import}: ${(error as Error).message}`);
   }
+  // A reviewer's answer also names the files it could not open, so only the images named here count as opened.
+  const images = (values.image ?? []).map((image) => resolve(io.cwd, image));
+  for (const image of images)
+    if (!statSync(image, { throwIfNoEntry: false })?.isFile()) throw new Error(`--image ${image} is not a file.`);
   const home = loupeHome(io.env);
   const root = checkoutAt(io.cwd)?.root;
   const sessions = sessionsFrom(values.session, io.env);
@@ -92,12 +94,10 @@ export function reviewMain(args: string[], io: Io = processIo()): number {
     words,
     transcript: null,
     message: null,
-    opened: () => ({
-      images: values.image?.length ? values.image.map((image) => resolve(io.cwd, image)) : imagesNamedIn(words),
-      unlisted: false,
-    }),
+    opened: () => ({ images, unlisted: false }),
     matches: interfaceMatcher(readSettings(home).settings.interfaceFiles),
   });
   io.out(handoff(io.cwd, sessions, io.env).line);
+  if (images.length === 0) io.err(noImageHint);
   return 0;
 }

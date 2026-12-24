@@ -30,11 +30,17 @@ const transcript = (lines: unknown[]) => {
   return path;
 };
 
-const claudeRead = (file: string) => ({
+const claudeRead = (file: string, id = `toolu_${file}`) => ({
   type: "assistant",
+  message: { role: "assistant", content: [{ type: "tool_use", id, name: "Read", input: { file_path: file } }] },
+});
+
+/** What Claude Code writes when a `Read` fails, as it does for a file that is not there. */
+const claudeFailure = (id: string) => ({
+  type: "user",
   message: {
-    role: "assistant",
-    content: [{ type: "tool_use", id: `toolu_${file}`, name: "Read", input: { file_path: file } }],
+    role: "user",
+    content: [{ type: "tool_result", tool_use_id: id, is_error: true, content: "File does not exist." }],
   },
 });
 
@@ -67,7 +73,7 @@ describe("readTranscript on a Claude Code transcript", () => {
     const images = ["/demo-app/a.png", "/demo-app/b.jpg", "/demo-app/c.jpeg", "/demo-app/d.webp", "/demo-app/e.gif"];
     const path = transcript([
       claudeRead("/demo-app/src/routes/patch/+page.svelte"),
-      ...images.map(claudeRead),
+      ...images.map((file) => claudeRead(file)),
       claudeRead("/demo-app/record.json"),
     ]);
     expect(readTranscript(path, "claude").images).toEqual(images);
@@ -80,6 +86,31 @@ describe("readTranscript on a Claude Code transcript", () => {
       claudeRead("/demo-app/b.png"),
     ]);
     expect(readTranscript(path, "claude").images).toEqual(["/demo-app/a.png", "/demo-app/b.png"]);
+  });
+});
+
+describe("an image a Claude Code reviewer could not open", () => {
+  test("is left out", () => {
+    const path = transcript([
+      claudeRead("/demo-app/gone.png"),
+      claudeFailure("toolu_/demo-app/gone.png"),
+      claudeRead("/demo-app/home.png"),
+    ]);
+    expect(readTranscript(path, "claude").images).toEqual(["/demo-app/home.png"]);
+  });
+
+  test("is kept when a second read of it worked", () => {
+    const path = transcript([
+      claudeRead("/demo-app/home.png", "toolu_first"),
+      claudeFailure("toolu_first"),
+      claudeRead("/demo-app/home.png", "toolu_second"),
+    ]);
+    expect(readTranscript(path, "claude").images).toEqual(["/demo-app/home.png"]);
+  });
+
+  test("leaves a reviewer that could open nothing with no image", () => {
+    const path = transcript([claudeRead("/demo-app/gone.png"), claudeFailure("toolu_/demo-app/gone.png")]);
+    expect(readTranscript(path, "claude")).toMatchObject({ images: [], unlisted: false });
   });
 });
 
@@ -243,16 +274,26 @@ describe("rolloutReviewer", () => {
     });
   });
 
-  test.each(["visual_review", "loupe_discovery", "first_look", "loupe_first_look/helper"])(
+  test.each([
+    "visual_review",
+    "loupe_discovery",
+    "first_look",
+    "loupe_first_look/helper",
+    "loupe_first_look_fix",
+    "loupe-ui-reviewer-tests",
+    "loupe_first_look_2b",
+  ])(
     "does not take a task named %s for a reviewer",
     (task) => {
       expect(rolloutReviewer(transcript([meta(task), message("user", "Review the captures.")]))).toBeNull();
     },
   );
 
-  test("is sure of a subagent whose message names the role file", () => {
+  test("is not sure of a subagent whose message names the role file, as a request to edit that file does too", () => {
     const path = transcript([meta("helper"), message("user", `Follow the role file exactly: ${roleFile}`)]);
-    expect(rolloutReviewer(path)).toEqual({ reviewer: "first-look", sure: true });
+    expect(rolloutReviewer(path)).toEqual({ reviewer: "first-look", sure: false });
+    const edit = transcript([meta("helper"), message("user", `Tighten the wording of ${roleFile}`)]);
+    expect(rolloutReviewer(edit)).toEqual({ reviewer: "first-look", sure: false });
   });
 
   test("is not sure of a subagent that only read the role file", () => {
@@ -286,7 +327,7 @@ describe("rolloutReviewer", () => {
     const late = transcript([meta("helper"), ...filler, message("user", `Follow the role file exactly: ${roleFile}`)]);
     expect(rolloutReviewer(late)).toBeNull();
     const early = transcript([meta("helper"), message("user", `Follow the role file exactly: ${roleFile}`), ...filler]);
-    expect(rolloutReviewer(early)).toEqual({ reviewer: "first-look", sure: true });
+    expect(rolloutReviewer(early)).toEqual({ reviewer: "first-look", sure: false });
   });
 
   test("gives null for a rollout that is missing", () => {
@@ -318,6 +359,9 @@ describe("countFindings", () => {
     ["**Findings: 3.**", 3],
     ["Findings: 4\n", 4],
     ["Findings: 9\nAfter the second pass:\nFindings: 2", 2],
+    ["**Findings**: 3", 3],
+    ["__Findings__: 3", 3],
+    ["Findings: 2\n\n## Block two\n\n**Findings**: 5", 5],
   ])("reads the number from %p", (words, expected) => {
     expect(countFindings(words)).toBe(expected);
   });

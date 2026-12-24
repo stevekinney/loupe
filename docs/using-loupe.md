@@ -71,19 +71,19 @@ A script writes the line, not the agent, so it says the same thing whether the n
 
 | The line says | What it means |
 | :-- | :-- |
-| `after the last change` | Every capture the reviewer opened is newer than the last edit to an interface file the session changed |
+| `after the last change` | At least one capture the reviewer opened is newer than the last edit to an interface file the session changed, and none of those files has changed since |
 | `Changed since:` and file names | Those files were edited after the review, so nobody has reviewed them as they are |
 | `all made before the last change` | The reviewer looked at captures older than the last edit |
 | `but the reviewer opened no image` | A reviewer ran and never looked at a capture |
-| Neither `after` nor `before` | Loupe could not compare the two: no interface file had changed, or the host's record does not name the images |
+| Neither `after` nor `before` | Loupe could not compare the two: it knows of no interface file the session changed, the host's record does not name the images, or the starting record of the session that ran the review is gone |
 | `(relayed)` after the id | The agent saved the reviewer's answer itself, because no hook reported the reviewer to Loupe |
 | `No review on record.` | Nothing was saved for this checkout |
 
 `Not reviewed by Loupe:` and a reason are the agent's own words for a hand-off with no review. A message about interface work that ends with neither that nor a line from the record was not checked with Loupe.
 
-The line counts interface files by content, not by which tool wrote them. An edit made by a shell command counts like any other. Tests, stories, fixtures and generated files are left out, and so is a file that arrived from the upstream branch by a pull or a merge.
+The line counts interface files by content, not by which tool wrote them. An edit made by a shell command counts like any other. A file is the session's when it differs from the last commit, or when a commit made in this checkout during the session touched it. Tests, stories, fixtures and generated files are left out, and so is a file that came in by a pull, a merge or a change of branch.
 
-`ui-verify handoff` prints the line for the checkout you are in. Reviews are saved by the hooks described next. Without them the agent saves the reviewer's answer itself with `ui-verify review --import`, and the line says `(relayed)`.
+`ui-verify handoff` prints the line for the checkout you are in. Reviews are saved by the hooks described next. Without them the agent saves the reviewer's answer itself with `ui-verify review --import`, naming each image the reviewer opened with `--image`, and the line says `(relayed)`. Loupe then has no record of where the session began, so it compares the captures only with the files that were not yet committed: edits committed before the review get neither `after` nor `before`.
 
 ## Hold unreviewed work
 
@@ -163,13 +163,14 @@ The hold is built so that its failures cost you nothing:
 
 It also has limits worth knowing:
 
-- It sees the checkout the session was started in. Files the agent edits in another checkout by their full path are not counted.
+- It looks at the checkout the agent is in when it stops. In a checkout the session did not start in, such as a worktree made partway through, what the agent did before its first stop there is not counted. Files the agent edits in another checkout by their full path are not counted.
+- It reads only this checkout's own commits. Work committed in another checkout and brought into this one by a merge or a pull is not counted.
 - A session that was already open when you added the hooks gets its starting record at its next stop, so what it changed before that is not counted.
 - Two sessions in one checkout share its files. A review that finishes after the last change covers them for both.
-- Codex gives every subagent the same type, so Loupe knows a reviewer by its task name, `loupe_first_look` or `loupe_ui_reviewer`, or by the role file it read. A reviewer started any other way is not saved, and the agent imports its answer.
+- Codex gives every subagent the same type, so Loupe knows a reviewer by its task name, `loupe_first_look` or `loupe_ui_reviewer`. A subagent with another name is saved only when its message or a command of its own names the role file and it opened an image. A reviewer started any other way is not saved, and the agent imports its answer.
 - Codex does not say whether a subagent is still running when the session stops, so a stop during a review can be held once by mistake.
 
-Everything the hold keeps is in `~/.loupe`: the settings, one small file for each session, the reviews with a copy of each image for thirty days, and the log.
+Everything the hold keeps is in `~/.loupe`: the settings, one small file for each session, the reviews with a copy of each image they opened, and the log. An image copy is deleted once it is thirty days old and a later review is saved. The written record of each review is kept.
 
 ## When it still gets something wrong
 
