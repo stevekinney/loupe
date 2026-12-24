@@ -64,6 +64,35 @@ test("UI-305 wants a color value to come with the color", async () => {
   expect(await status("UI-305", field("Tuesday"))).toBe("not-applicable");
 });
 
+test("UI-305 sees a swatch beside a field that shares its parent with other fields", async () => {
+  const grid = (cells: string) =>
+    `<div style="display:grid;grid-template-columns:80px 200px 24px;gap:8px">${cells}</div>`;
+  const line = (value: string, last: string) =>
+    `<span>Color</span><input value="${value}">${last}`;
+  const empty = "<i></i>";
+  expect(
+    await status(
+      "UI-305",
+      grid(
+        line("#3366ff", swatch("#3366ff")) + line("#ff0000", swatch("#ff0000")),
+      ),
+    ),
+  ).toBe("pass");
+  // The swatch on the next line is that line's, even when it shows this color.
+  expect(
+    await status(
+      "UI-305",
+      grid(line("#3366ff", empty) + line("Tuesday", swatch("#3366ff"))),
+    ),
+  ).toBe("fail");
+  expect(
+    await status(
+      "UI-305",
+      grid(line("#3366ff", empty) + swatch("#3366ff") + line("Tuesday", empty)),
+    ),
+  ).toBe("fail");
+});
+
 test("UI-305 takes only a swatch near the field, in both directions", async () => {
   const alone = (left: number) =>
     `<div style="position:relative;height:40px"><input value="#3366ff" style="position:absolute;left:400px;width:200px"><i style="position:absolute;left:${left}px;width:24px;height:24px;background:#3366ff"></i></div>`;

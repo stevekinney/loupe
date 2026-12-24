@@ -81,33 +81,49 @@ export async function inspectComposedControls(
         )
           group = group.parentElement;
         const box = field.getBoundingClientRect();
-        const shown = [group, ...group.querySelectorAll("*")].some(
-          (element) => {
-            if (!visible(element)) return false;
-            const near = element.getBoundingClientRect();
-            // A page tinted with the color is not a sample of it, and neither is one far from the field.
-            if (
-              near.top > box.bottom + 120 ||
-              near.bottom < box.top - 120 ||
-              near.left > box.right + 120 ||
-              near.right < box.left - 120 ||
-              near.width * near.height > 160_000
-            )
+        const own = [group, ...group.querySelectorAll("*")];
+        // In a grid that several fields share, a field's swatch is its neighbor: on its line, with no other field between.
+        for (const side of [
+          "previousElementSibling",
+          "nextElementSibling",
+        ] as const) {
+          let beside = group === root ? null : group[side];
+          while (
+            beside &&
+            !beside.matches(textFields) &&
+            !beside.querySelector(textFields)
+          ) {
+            const line = beside.getBoundingClientRect();
+            if (line.top < box.bottom && line.bottom > box.top)
+              own.push(beside, ...beside.querySelectorAll("*"));
+            beside = beside[side];
+          }
+        }
+        const shown = own.some((element) => {
+          if (!visible(element)) return false;
+          const near = element.getBoundingClientRect();
+          // A page tinted with the color is not a sample of it, and neither is one far from the field.
+          if (
+            near.top > box.bottom + 120 ||
+            near.bottom < box.top - 120 ||
+            near.left > box.right + 120 ||
+            near.right < box.left - 120 ||
+            near.width * near.height > 160_000
+          )
+            return false;
+          if (element.matches("input[type=color]"))
+            return shows((element as HTMLInputElement).value);
+          return ["", "::before", "::after"].some((pseudo) => {
+            const style = getComputedStyle(element, pseudo || null);
+            if (pseudo && ["none", "normal"].includes(style.content))
               return false;
-            if (element.matches("input[type=color]"))
-              return shows((element as HTMLInputElement).value);
-            return ["", "::before", "::after"].some((pseudo) => {
-              const style = getComputedStyle(element, pseudo || null);
-              if (pseudo && ["none", "normal"].includes(style.content))
-                return false;
-              return (
-                shows(style.backgroundColor) ||
-                shows(style.backgroundImage) ||
-                (element.matches("svg *") && shows(style.fill))
-              );
-            });
-          },
-        );
+            return (
+              shows(style.backgroundColor) ||
+              shows(style.backgroundImage) ||
+              (element.matches("svg *") && shows(style.fill))
+            );
+          });
+        });
         if (!shown)
           findings.push({
             element: name(field),

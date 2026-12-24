@@ -11660,7 +11660,20 @@ async function inspectComposedControls(scope, kind) {
         while (group.parentElement && root.contains(group.parentElement) && [...group.parentElement.querySelectorAll(textFields)].filter(visible).length === 1)
           group = group.parentElement;
         const box = field.getBoundingClientRect();
-        const shown = [group, ...group.querySelectorAll("*")].some((element) => {
+        const own = [group, ...group.querySelectorAll("*")];
+        for (const side of [
+          "previousElementSibling",
+          "nextElementSibling"
+        ]) {
+          let beside = group === root ? null : group[side];
+          while (beside && !beside.matches(textFields) && !beside.querySelector(textFields)) {
+            const line = beside.getBoundingClientRect();
+            if (line.top < box.bottom && line.bottom > box.top)
+              own.push(beside, ...beside.querySelectorAll("*"));
+            beside = beside[side];
+          }
+        }
+        const shown = own.some((element) => {
           if (!visible(element))
             return false;
           const near = element.getBoundingClientRect();
