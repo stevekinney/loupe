@@ -1339,6 +1339,13 @@ describe("which gits are asked to redo a merge", () => {
 describe.each(hosts)("what git did by itself on %s", (host) => {
   const diverged = (s: Scratch) => diverge(liveRepository(s));
 
+  /**
+   * What a merge concluded by hand counts with this machine's git: what the session settled, and, with a git the
+   * hold does not ask to redo a merge, what git merged by itself as well.
+   */
+  const concludedByHand = (settled: string[], mergedByGit: string[]) =>
+    (redoesMerges(spawnSync("git", ["--version"], { encoding: "utf8" }).stdout) ? settled : [...settled, ...mergedByGit]).sort();
+
   /** The same, with the earlier session's branch in a linked worktree, where an agent's work usually is. */
   const divergedInWorktree = (s: Scratch) => {
     const repository = liveRepository(s);
@@ -1381,7 +1388,7 @@ describe.each(hosts)("what git did by itself on %s", (host) => {
       worktree.write(stylesheet, "body { margin: 3px; }\n", at(1));
       worktree.commit("Merge the default branch");
       blocked(finish(s, host, worktree, 2));
-      expect(changedFiles(s)).toEqual([stylesheet]);
+      expect(changedFiles(s)).toEqual(concludedByHand([stylesheet], [nav]));
     }),
   );
 
@@ -1395,8 +1402,14 @@ describe.each(hosts)("what git did by itself on %s", (host) => {
       repository.commit("Merge the default branch");
       expect(repository.git("reflog", "-1", "--format=%gs")).toStartWith("commit (merge)");
       // git merged the navigation by itself, the page came from upstream, and the stylesheet is upstream's.
-      expect(finish(s, host, repository, 2)).toEqual({});
-      expect(holdRows(s)).toEqual([]);
+      const counted = concludedByHand([], [nav]);
+      if (counted.length === 0) {
+        expect(finish(s, host, repository, 2)).toEqual({});
+        expect(holdRows(s)).toEqual([]);
+      } else {
+        blocked(finish(s, host, repository, 2));
+        expect(changedFiles(s)).toEqual(counted);
+      }
     }),
   );
 
@@ -1475,7 +1488,7 @@ describe.each(hosts)("what git did by itself on %s", (host) => {
       repository.write(stylesheet, "body { margin: 3px; }\n", at(1));
       repository.commit("Merge the default branch");
       blocked(finish(s, host, repository, 2));
-      expect(changedFiles(s)).toEqual([stylesheet]);
+      expect(changedFiles(s)).toEqual(concludedByHand([stylesheet], [nav]));
     }),
   );
 
