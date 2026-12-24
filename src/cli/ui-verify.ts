@@ -8,8 +8,14 @@ import { renderReport } from "../verify/report";
  *   reference  records that a reference (design, prototype, base capture) is about to be opened
  *   compare    lists every box that moved between a base record and a candidate record
  *   check      prints the report and exits 0 when ready, 1 when not
+ *   handoff    prints the report line for the newest saved review of the checkout
+ *   review     saves a reviewer's answer that no hook saved
+ *   hold       answers a host's hooks: logs unreviewed interface work and, in a live project, holds the stop
  */
 import { readProjectRules } from "./project-rules";
+import { holdMain } from "../hold/cli";
+import { handoffMain, reviewMain } from "../review/cli";
+import { handoff, sessionsFrom } from "../review/handoff";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -68,6 +74,10 @@ Commands:
   compare    --base <record folder> --candidate <record folder>
   check      --record <folder> [--revision <full commit SHA>] [--require-probe <page>=<ids>]
              [--probe-scope <page>=<selector>]
+  handoff    [--session <id>] (prints the report line: the newest saved review and what changed since)
+  review     --import <file|-> [--reviewer first-look|ui-reviewer] [--image <path>] (repeat per image)
+             (saves a reviewer's answer that no hook saved)
+  hold       --host claude|codex | --summary | --check-settings (the hold a host's hooks run; see hold --help)
 
 Each closed inline disclosure in scope also gets its own expanded capture and probes.
 Steps put a page into a state its URL can't reach. Each is one action:
@@ -650,11 +660,21 @@ function check(
   const report = renderReport(record, readiness, ledger, comparisons);
   writeFileSync(join(folder, "report.md"), report);
   console.log(report);
+  try {
+    // The report line goes last, so a hand-off can end with it. Working it out never changes the result.
+    console.log(handoff(process.cwd(), sessionsFrom(undefined)).line);
+  } catch {
+    // No line is better than a failed check.
+  }
   return readiness.ready ? 0 : 1;
 }
 
 async function main(): Promise<number> {
   const [command, ...rest] = process.argv.slice(2);
+  // These three take their own options, which the commands below do not know.
+  if (command === "hold") return holdMain(rest);
+  if (command === "handoff") return handoffMain(rest);
+  if (command === "review") return reviewMain(rest);
   const { values } = parseArgs({
     args: rest,
     options: {

@@ -9,6 +9,7 @@ An agent that builds an interface fails in three ways. It writes a known defect,
 - **The catalog and its rule cards** hold the known defects, each with its fix and one check.
 - **The design card** has the agent read the product and plan the screen before it writes code.
 - **The verification record and the reviewer** make the agent look at what it built, in every state, and then have someone else look.
+- **The review record and the hold** say, from outside the agent, whether a reviewer saw the screen as it is now.
 
 ```mermaid
 flowchart TD
@@ -26,7 +27,10 @@ flowchart TD
   record --> verdicts[Agent's cold verdicts]
   verdicts --> reviewer[ui-reviewer agent]
   reviewer --> repair[Fix and capture again]
+  reviewer --> saved[Review record, saved by a hook]
   repair --> report[Report to the person]
+  saved --> line[Report line]
+  line --> report
 ```
 
 ## The catalog
@@ -81,7 +85,7 @@ The skill's [capture reference](../plugins/loupe/skills/ui-verify/references/cap
 
 ## The ui-verify.mjs script
 
-The script is what makes the record trustworthy: the agent doesn't write the evidence, the script does. It has five commands.
+The script is what makes the record trustworthy: the agent doesn't write the evidence, the script does. It has eight commands.
 
 | Command | What it does |
 | :-- | :-- |
@@ -90,6 +94,9 @@ The script is what makes the record trustworthy: the agent doesn't write the evi
 | `reference` | Records that a design or base capture is about to be opened, and refuses while any capture is unjudged |
 | `compare` | Lists every box that moved, resized, appeared or disappeared against a base record |
 | `check` | Prints the report and exits 0 only when nothing blocks |
+| `handoff` | Prints the report line: the newest saved review that covers the checkout's files as they are, or the newest of all when none does, and what changed since |
+| `review` | Saves a reviewer's answer that no hook saved, and marks it as relayed |
+| `hold` | Answers the host's hooks, checks the settings file, and summarizes the log |
 
 Four things in `capture` exist because of a specific way mistakes get through:
 
@@ -142,6 +149,70 @@ The bars are recall of at least 0.90 on planted judgment defects and zero false 
 
 `ui-reviewer` on the 0.8.0 prompt misses the recall bar by one planted defect and the zero-false-alarm bar by one. The 0.9.0 prompt adds one sentence, that a problem in a page or state the change touched is never labelled pre-existing; it was not scored again. The checklist questions added after that, from a container nested in a container of the same kind to where a screen that scrolls itself comes to rest, were not scored either. Treat its findings as a second opinion, not a gate. The calibration scores cropped single components against the judgment rules. It does not measure the design questions, which apply to whole screens, or the reading of slices and stepped states. To rerun, use `LOUPE_CALIBRATION_SPLIT=held-out with-anthropic-credentials bun run calibrate:reviewer`; it calls the Anthropic API directly, not `claude -p`.
 
+## The review record and the hold
+
+A reviewer's findings are worth something only if the reviewer saw the screen as it is now. Three things go wrong: no review runs, the review runs on captures made before the last edit, or the agent edits after the review and reports the old result. The agent's own account can't settle which happened, so Loupe keeps one.
+
+`ui-hold.mjs` is run by the host's hooks, through the launcher `loupe-hold.sh`, at four moments:
+
+| Moment | What it does |
+| :-- | :-- |
+| A session starts | Writes the session's baseline: the commit the checkout is on, and the interface files that already differ from it |
+| A Loupe reviewer finishes | Saves the review: the reviewer, its words, the images it opened with a copy of each, the interface files changed since the baseline, and whether the images are newer than the last change |
+| The agent stops | Compares the files changed since the baseline with the newest review and logs the result. In a live project it refuses the stop when no review covers them |
+| A page file is about to be published | In Claude Code, checks that a review finished after the page was last written, on images newer than it. In a live project it refuses the publish when none did |
+
+Changes are measured by content. An interface file is the session's when it differs from the last commit, or a commit made in this checkout since the baseline touched it, and it does not hold what the baseline says it held. So an edit made by a shell command counts like one made by an editing tool, and an edit that was undone counts for nothing. Everything else that differs from the baseline's commit came in by a pull, a merge or a change of branch, and is not counted. Only the checkout's own log of where `HEAD` has been tells a commit made here from one that arrived: the history shows them alike, and so does the upstream branch once the work is pushed. The price is that work committed in another checkout and merged into this one is not counted. The rule was chosen that way round because a hold for someone else's files is what gets a hold switched off.
+
+What git writes by itself is treated the same way. For a merge the agent concluded by hand, only the files it wrote differently from git's own merge of the two sides are counted, not everything the other side brought in. An amend counts what it changed in the commit it replaced, which may have been someone else's. The commits a rebase replays by itself are not the session's, but the one it makes from what the agent staged where it had stopped, on a conflict or for an edit, is. While a merge, a cherry-pick, a revert or a rebase is stopped partway, a file is left out only when it is byte for byte the incoming commit's file, at a path that commit changes. A file whose bytes are still what the baseline's commit stores is left out too, whatever line endings git would now convert it to. A cherry-pick, an applied patch and a squash merge are counted as the session's work, because the agent chose to bring that work in.
+
+The rule has limits that are known and kept:
+
+- A file git was ignoring when the session began, and stopped ignoring during it, counts as new.
+- Edits inside a submodule are not seen.
+- Work committed on a branch the agent then leaves is not held, because the files in the folder no longer hold it. A stop that finds such work adds a row of its own to the log, `committed-elsewhere`, once for each set of commits.
+- The log of `HEAD` keeps whole seconds, so a commit made in the second the session began is not counted. Only its newest 2,000 entries are read. With no such log nothing committed is counted.
+- A file that already differed from the commit when the session began, and was then put back as the commit has it, is not counted.
+- A revert made with `--no-commit` leaves git's mark until it is committed. Until then a file it put back exactly as it was before the undone commit is not counted. That holds for one undone commit with one parent: a revert of several commits at once, of a merge or of the first commit counts more of what it put back. Once committed, the revert is the session's work.
+- While a merge, a cherry-pick, a revert or a rebase is stopped partway, a file both sides changed counts until the operation is committed, whether git merged it or left conflict marks in it, unless it ends up byte for byte as the incoming commit has it. So a stop in the middle of a conflict can be held once. git keeps a record of what it merged by itself, and the hold does not read it, because that record can hold the session's own edits too.
+- The commit a stopped rebase makes when it is continued counts whole: a file git merged by itself in that commit counts with what the agent wrote, when it is not as the session found it.
+- A rebase run by applying patches, `git rebase --apply`, records that commit like one it replayed by itself. What the agent settles or stages where such a rebase stopped is not counted once the rebase is continued.
+- git names one incoming commit, and can list what that commit changes only from a single starting point. So a merge of two branches at once counts the second branch's files, and a merge whose sides start from two commits, or from none, counts everything it brought in, until it is committed. A cherry-pick or a revert of a commit that is itself a merge counts everything it brought in as well.
+- A branch or tag named like one of git's own marks, such as `MERGE_HEAD`, is read as that mark, so a file written exactly as that branch has it can be left out.
+- git redoes a merge to compare with only when the merge has two sides, and a git older than 2.46.1 is not asked to: before 2.36 it does not know how, and from 2.36 to 2.46.0 it aborts when asked. Where it cannot, a merge concluded by hand counts every file that differs from all of its sides.
+- A stop can be held for a file and, in the same run, log that file as left on another branch: the hold is for what the folder holds now, and the row is for an earlier commit.
+
+A review covers the changed files when each still holds what it held as the reviewer finished, unless the reviewer opened no image, or only images made before the last change. A file the review does not list, because another session changed it, is covered when it was last written before the newest image the reviewer opened was made. An image dated after the reviewer finished stands for the moment it finished, and so does a review none of whose images has a time. Such a file that has since been deleted has no time, and is not covered. Which came first goes by the time each file was last written, and an image made at the very moment of a change is not taken to show it. A file that was deleted or renamed leaves no time. The record then cannot say that the images are newer than the last change, though it still says they are older when they are older than a change that has a time. So a file deleted after the images were made does not set the review aside.
+
+The log records each such stop's state: `reviewed`, `never-reviewed` or `changed-after-review`, and two more that are never held: `reviewed-unsaved`, when a reviewer finished and its review could not be saved, and `no-baseline`, for a session first seen at that stop.
+
+On Codex a reviewer opens images from a script, and the script's text alone does not show that it was given any. The host's answer to the script does: an answer that holds an image counts, and an answer of text alone, as when every image failed to open or the script only mentions the tool's name, does not. An answer that is missing or too long to read is taken to hold an image, because the long ones do. A `view_image` call made directly, outside a script, always counts, even when it failed, because the form of its answer is not known.
+
+The state lives in `~/.loupe`, or in the folder `LOUPE_HOME` names:
+
+- `config.json`: the live projects and the interface file patterns.
+- `sessions/`: one file for each session, with its baseline and the hold's decisions about it.
+- `reviews.jsonl` and `reviews/`: each review, and a copy of each image it opened. A copy is deleted once it is thirty days old and a later review is saved; the rows are kept.
+- `holds.jsonl`: one row for each stop with changed interface files, each stop that left committed interface work on another branch, each publish and each error.
+
+Each file is only appended to, one JSON object to a line, so two sessions writing at once cannot lose each other's rows.
+
+### What keeps the hold safe
+
+A hook that misbehaves can stop every session on the machine, so the hold does nothing when in doubt:
+
+- The launcher prints `{}`, which tells the host to carry on, when it finds no Loupe or no runtime, when the script fails or prints anything but one line in braces, and when no answer comes within nine seconds. It keeps the answer in a temporary file and not in a pipe, so a runtime that leaves the script running cannot keep the host waiting.
+- The script answers `{}` to an input it cannot read and to any error, and logs the error. It reads its input without asking Node.js about standard input: that makes the descriptor stop waiting, and a read of input the host has not written yet then fails.
+- A decision is written to the session's file before it is printed. When it cannot be written no hold is made, because a hold that left no trace could repeat without end.
+- A round of work is held at most twice: once when no review covers the changes, and once more when files changed after the review. The same state of the files is never held twice.
+- A failure of git never resets a session's baseline. The baseline is replaced only when its commit is gone.
+
+Each of these has a test that fails when the rule is broken, in `src/hold/hold.test.ts`, `src/hold/launcher.test.ts` and `src/hold/compiled.test.ts`. The last runs the compiled scripts under Node.js, as a host does, with an input larger than a pipe holds that arrives after the script has started.
+
+### How far the hold is proven
+
+The hold was written after a test of what each host's hooks can do, on Claude Code 2.1.352 and Codex CLI 0.179.0. On both, a refused stop makes the agent continue with the reason in front of it, and a hook that crashes, prints nothing or runs past its limit lets the agent stop. What has not been measured is how often a hold leads to a fix. `ui-verify hold --summary` reads that from the log: how many stops had unreviewed changes, how many were held, and how long a hold cost.
+
 ## The routing evals
 
 `plugins/loupe/evals/` holds cases for `claude plugin eval`. Each skill must load for the prompts in its scope and stay out of the others, such as a database migration or a question about Git. They spend real model usage, so they are not part of `check`.
@@ -149,12 +220,14 @@ The bars are recall of at least 0.90 on planted judgment defects and zero false 
 ## Repository layout
 
 - `.claude-plugin/marketplace.json`: the marketplace this repository publishes.
-- `plugins/loupe/`: the installable plugin. The `ui-rules` skill and the eval cases are generated; don't edit them by hand. The design card is copied from `src/templates/design-card.md`. The `ui-verify` skill and both agents are hand-written, and `scripts/` is compiled from `src/cli/`.
+- `plugins/loupe/`: the installable plugin. The `ui-rules` skill and the eval cases are generated; don't edit them by hand. The design card is copied from `src/templates/design-card.md`. The `ui-verify` skill and both agents are hand-written, and `scripts/` is compiled from `src/cli/`, apart from the launcher `loupe-hold.sh`.
 - `CATALOG.md`: every rule on one page, generated from the catalog, with the specimen pictures in `fixtures/catalog/`.
 - `src/catalog/`: the defect catalog, the single source for every rule.
 - `src/generate/`: the generator that writes the skill, fixtures, and evals from the catalog.
 - `src/probes/`: one browser probe per rendered-measurement or scripted-interaction rule, grouped by category, with the calibration test.
-- `src/cli/`: the `ui-probe` and `ui-verify` scripts, compiled to `plugins/loupe/scripts/`.
+- `src/cli/`: the `ui-probe`, `ui-verify` and `ui-hold` scripts, compiled to `plugins/loupe/scripts/`.
+- `src/review/`: the review record, the report line, and the reading of a reviewer's transcript on each host.
+- `src/hold/`: the hold: which files are interface files, what a session changed, the state on disk, and the answer to each hook.
 - `src/verify/`: the verification record, readiness rules, scripted steps, page slices, and box comparison behind `ui-verify`.
 - `src/calibrate/`: the `ui-reviewer` calibration run; its latest result is `calibration/ui-reviewer.json`.
 - `src/templates/`: the hand-written parts of the generated files.

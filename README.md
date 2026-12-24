@@ -13,7 +13,7 @@ Avoiding defects is half of it. Loupe also has the agent design before it builds
 - **Capture**: `ui-verify` screenshots every page and state, including the ones that need a click or a keypress to reach, and runs the browser checks.
 - **Judge**: the agent writes a verdict for each capture, in a fixed order, before comparing it with anything.
 - **Review**: a read-only reviewer in a fresh context judges the same captures for defects and for design, and the agent fixes what it finds.
-- **Report**: the agent tells you what the evidence shows and lists everything that was not verified.
+- **Report**: the agent tells you what the evidence shows and lists everything that was not verified. Its last line comes from Loupe's own record of the review, and says whether anything changed afterwards.
 
 ## Install
 
@@ -54,7 +54,7 @@ The pictures come from `fixtures/specimens.html`, which you can open from a chec
 
 ## The pieces
 
-Loupe is two skills, two reviewer agents and two scripts. Almost all of it runs without you asking.
+Loupe is two skills, two reviewer agents and three scripts. Almost all of it runs without you asking.
 
 | Piece | What it does | Who starts it |
 | :-- | :-- | :-- |
@@ -64,6 +64,7 @@ Loupe is two skills, two reviewer agents and two scripts. Almost all of it runs 
 | `ui-reviewer` agent | Judges the captures for defects and for design in a fresh context, read-only | The agent, from `ui-verify` |
 | `ui-verify.mjs` script | Takes the screenshots, runs the steps and checks, and keeps the record | The agent, from `ui-verify`. You can run it yourself or in CI |
 | `ui-probe.mjs` script | Measures one page against the rules, with no screenshots | The agent, when you ask for measurements only. You can run it yourself |
+| `ui-hold.mjs` script | Saves each review as its reviewer finishes and logs every hand-off of interface work. In a project you list, it sends the agent back once when no reviewer has seen its changes | Your host's hooks, and only after you add them |
 
 The one thing you might type is `/loupe:ui-verify`:
 
@@ -71,7 +72,7 @@ The one thing you might type is `/loupe:ui-verify`:
 - `/loupe:ui-verify http://localhost:3000/settings` reviews that page as it is, whether or not the agent built it.
 - `/loupe:ui-verify full` captures every width in light and dark.
 
-[Using Loupe](docs/using-loupe.md) covers what to expect, what to ask for, how to read a report, and how to adapt Loupe to a project. [How Loupe works](docs/how-it-works.md) covers each moving piece, how far the checks and the reviewer are proven, the repository layout, and development.
+[Using Loupe](docs/using-loupe.md) covers what to expect, what to ask for, how to read a report and its last line, how to turn on the hold, and how to adapt Loupe to a project. [How Loupe works](docs/how-it-works.md) covers each moving piece, how far the checks and the reviewer are proven, the repository layout, and development.
 
 ## Adapting it to a project
 
