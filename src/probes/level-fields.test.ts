@@ -48,6 +48,8 @@ test("UI-308 does not credit an unrelated slider when the page has one field", a
 test("UI-308 accepts a nearby slider with no level name, or another word for the same level", async () => {
   expect(await status(`<div>${number("Volume")}<input type="range"></div>`)).toBe("pass");
   expect(await status(`<div>${number("Mix")}<input type="range" aria-label="Dry/Wet"></div>`)).toBe("pass");
+  expect(await status(`<div>${number("Volume")}<input type="range" aria-label="Gain"></div>`)).toBe("fail");
+  expect(await status(`<div>${number("Mix")}<input type="range" aria-label="Balance"></div>`)).toBe("fail");
 });
 
 test("UI-308 pairs fields and sliders that share one grid", async () => {

@@ -47,17 +47,16 @@ export async function inspectLevelFields(
         field.getAttribute(end) ?? field.getAttribute(`aria-value${end}`);
       return value !== null && value.trim() !== "" && Number.isFinite(Number(value));
     };
-    // Different words for one level, so a Mix field may sit beside a Dry/Wet slider.
+    // Different words for one level, so a Mix field may sit beside a Dry/Wet slider. Volume and gain are
+    // two levels, and so are balance and mix.
     const levelsIn = (name: string) =>
       new Set(
         [...name.toLowerCase().matchAll(new RegExp(level, "gi"))].map(([word]) =>
-          /^(?:wet|dry|mix|balance)$/.test(word)
+          /^(?:wet|dry|mix)$/.test(word)
             ? "mix"
-            : /^(?:volume|loudness|gain)$/.test(word)
-              ? "volume"
-              : /^(?:opacity|transparency)$/.test(word)
-                ? "opacity"
-                : word,
+            : /^(?:opacity|transparency)$/.test(word)
+              ? "opacity"
+              : word,
         ),
       );
     const distance = (one: Element, other: Element) => {
