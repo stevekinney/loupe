@@ -795,6 +795,130 @@ describe.each(hosts)("upstream and the session's own commits on %s", (host) => {
   );
 });
 
+describe.each(hosts)("whose work a change is on %s", (host) => {
+  const baselines = (s: Scratch) => sessionRows(s, host).filter((row) => row.kind === "baseline");
+  const library = "src/routes/library/+page.svelte";
+
+  /** A checkout left on a branch whose work is already on the default branch as one squashed commit. */
+  const onStaleBranch = (s: Scratch) => {
+    const repository = liveRepository(s);
+    repository.git("checkout", "-q", "-b", "old-work");
+    repository.write(library, "<h1>Library</h1>\n");
+    repository.commitAt(at(-40), "Add the library page");
+    repository.git("checkout", "-q", "main");
+    repository.git("merge", "-q", "--squash", "old-work");
+    repository.commitAt(at(-30), "Add the library page (squashed)");
+    repository.git("checkout", "-q", "old-work");
+    return repository;
+  };
+
+  test(
+    "work on a new branch made from the default branch is held, though the session began on a stale branch",
+    withScratch((s) => {
+      const repository = onStaleBranch(s);
+      start(s, host, repository);
+      repository.git("checkout", "-q", "-b", "patch-editor", "main");
+      repository.write(page, "<h1>Patch editor</h1>\n", at(1));
+      blocked(finish(s, host, repository, 2));
+      expect(changedFiles(s)).toEqual([page]);
+      expect(baselines(s)).toHaveLength(1);
+    }),
+  );
+
+  test(
+    "the same work is held when it was committed before the stop",
+    withScratch((s) => {
+      const repository = onStaleBranch(s);
+      start(s, host, repository);
+      repository.git("checkout", "-q", "-b", "patch-editor", "main");
+      repository.write(page, "<h1>Patch editor</h1>\n", at(1));
+      repository.commit("Add the patch editor");
+      blocked(finish(s, host, repository, 2));
+      expect(changedFiles(s)).toEqual([page]);
+      expect(baselines(s)).toHaveLength(1);
+    }),
+  );
+
+  test(
+    "checking out someone else's branch does not make its files the session's",
+    withScratch((s) => {
+      const repository = liveRepository(s);
+      const theirs = s.worktree(repository, "their-work");
+      theirs.write(library, "<h1>Library</h1>\n");
+      const tip = theirs.commit("Their work");
+      start(s, host, repository);
+      // As a pull request is checked out to be read: a new local branch at a commit made somewhere else.
+      repository.git("checkout", "-q", "-b", "read-their-work", tip);
+      expect(existsSync(join(repository.root, library))).toBe(true);
+      expect(finish(s, host, repository, 2)).toEqual({});
+      expect(holdRows(s)).toEqual([]);
+    }),
+  );
+
+  test(
+    "a look at the default branch and back does not make a branch's earlier commits the session's",
+    withScratch((s) => {
+      const repository = liveRepository(s);
+      repository.git("checkout", "-q", "-b", "patch-editor");
+      repository.write(page, "<h1>Patch editor</h1>\n");
+      repository.commitAt(at(-30), "Work from an earlier session");
+      start(s, host, repository);
+      repository.git("checkout", "-q", "main");
+      expect(finish(s, host, repository, 1)).toEqual({});
+      repository.git("checkout", "-q", "patch-editor");
+      expect(finish(s, host, repository, 2)).toEqual({});
+      expect(holdRows(s)).toEqual([]);
+      expect(baselines(s)).toHaveLength(1);
+    }),
+  );
+
+  test(
+    "work committed in another checkout and merged into this one is not counted",
+    withScratch((s) => {
+      const repository = liveRepository(s);
+      const other = s.worktree(repository, "side-work");
+      start(s, host, repository);
+      other.write(page, "<h1>Patch editor</h1>\n");
+      const tip = other.commit("Work done in another checkout");
+      repository.git("merge", "-q", "--ff-only", tip);
+      // The hold reads this checkout's own commits. A commit that arrives by a merge looks the same whoever made
+      // it, so it is left out: a session that works in one checkout and lands the work from another is missed.
+      expect(finish(s, host, repository, 2)).toEqual({});
+      expect(holdRows(s)).toEqual([]);
+    }),
+  );
+
+  test(
+    "a file dirty at the start that is put back as the commit has it is not counted",
+    withScratch((s) => {
+      const repository = liveRepository(s);
+      repository.write(stylesheet, "body { margin: 0; }\n");
+      repository.commitAt(at(-30), "Add styles");
+      repository.write(stylesheet, "body { margin: 1px; }\n", at(-5));
+      start(s, host, repository);
+      repository.git("checkout", "-q", "--", stylesheet);
+      expect(finish(s, host, repository, 1)).toEqual({});
+      expect(holdRows(s)).toEqual([]);
+    }),
+  );
+
+  test(
+    "a changed path whose folder became a file does not stop the hold",
+    withScratch((s) => {
+      const repository = liveRepository(s);
+      const panel = "src/lib/panel/index.svelte";
+      repository.write(panel, "<p>Panel</p>\n");
+      repository.commitAt(at(-30), "Add the panel");
+      start(s, host, repository);
+      rmSync(join(repository.root, "src/lib/panel"), { recursive: true });
+      repository.write("src/lib/panel", "A file where the folder was.\n");
+      repository.write(page, "<h1>Patch editor</h1>\n", at(1));
+      blocked(finish(s, host, repository, 2));
+      expect(changedFiles(s)).toEqual([panel, page].sort());
+    }),
+  );
+});
+
 describe.each(hosts)("rounds on %s", (host) => {
   test(
     "a stop with nothing changed ends the round a hold opened, so later work is held afresh",
@@ -905,21 +1029,18 @@ describe.each(hosts)("the baseline on %s", (host) => {
   );
 
   test(
-    "a move to a branch that does not build on the baseline starts again",
+    "a move to a branch that does not build on the baseline keeps it, and work done there is the session's",
     withScratch((s) => {
       const repository = liveRepository(s);
       repository.git("branch", "older");
       repository.write("notes.md", "Notes\n");
-      repository.commit("Move main on");
+      repository.commitAt(at(-30), "Move main on");
       start(s, host, repository);
       repository.git("checkout", "-q", "older");
       repository.write(page, "<h1>Patch editor</h1>\n", at(1));
-      expect(finish(s, host, repository, 2)).toEqual({});
-      expect(lastHold(s)).toMatchObject({ state: "no-baseline", outcome: "allow" });
-      expect(baselines(s).map((row) => row.source)).toEqual(["startup", "stop"]);
-      // The page was there when the new baseline was taken, so from here it is not this session's change.
-      expect(finish(s, host, repository, 3)).toEqual({});
-      expect(holdRows(s)).toHaveLength(1);
+      blocked(finish(s, host, repository, 2));
+      expect(changedFiles(s)).toEqual([page]);
+      expect(baselines(s)).toHaveLength(1);
     }),
   );
 

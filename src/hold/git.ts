@@ -109,6 +109,19 @@ export function inProject(checkout: Checkout, project: string): boolean {
 }
 
 /**
+ * What is at a path, without following a link, or undefined when nothing is. A path under something that is not
+ * a folder, such as `a/b` once `a` has become a file, names nothing either.
+ */
+export function entryAt(path: string) {
+  try {
+    return lstatSync(path, { throwIfNoEntry: false });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOTDIR") return undefined;
+    throw error;
+  }
+}
+
+/**
  * The blob id of each path as it is in the working tree, or `-` for one that does not exist. A symbolic link or a
  * folder is left out: git stores a link as its target's name, so its content can never be compared.
  */
@@ -116,7 +129,7 @@ function workingBlobs(root: string, paths: string[]): FileState {
   const state: FileState = {};
   const present: string[] = [];
   for (const path of paths) {
-    const entry = lstatSync(join(root, path), { throwIfNoEntry: false });
+    const entry = entryAt(join(root, path));
     if (!entry) state[path] = absent;
     else if (entry.isFile() && !path.includes("\n")) present.push(path);
   }
@@ -163,27 +176,14 @@ export function dirtyFiles(checkout: Checkout, matches: (path: string) => boolea
   return workingBlobs(checkout.root, candidates(checkout.root, checkout.head, matches));
 }
 
-/** The upstream default branch as a ref, or null when the checkout has no remote. */
-function upstreamRef(root: string): string | null {
-  const named = git(root, ["symbolic-ref", "-q", "refs/remotes/origin/HEAD"])?.trim();
-  if (named) return named;
-  for (const ref of ["refs/remotes/origin/main", "refs/remotes/origin/master"])
-    if (git(root, ["rev-parse", "-q", "--verify", `${ref}^{commit}`]) !== null) return ref;
-  return null;
-}
-
 /** True when a commit is still in the repository. */
 export const commitExists = (root: string, commit: string) => git(root, ["cat-file", "-e", `${commit}^{commit}`]) !== null;
 
-/** True when `ancestor` is `commit` or one of its ancestors. */
-export const isAncestor = (root: string, ancestor: string, commit: string) =>
-  git(root, ["merge-base", "--is-ancestor", ancestor, commit]) !== null;
-
 /**
- * A reflog subject for a commit made in this checkout: a commit, an amend, a hand-resolved merge, a cherry-pick, a
- * revert or an applied patch. A rebase's entries are left out, because each commit it replays was first made by
- * one of these and touches the same paths. A pull, a fast-forward, a reset and a checkout only move to commits
- * that were made somewhere else.
+ * A reflog subject for a commit made in this checkout: a commit, an amend, a merge concluded by hand, a
+ * cherry-pick, a revert or an applied patch. A rebase's entries are left out, because each commit it replays was
+ * first made by one of these and touches the same paths. A pull, a merge that needed no hand, a fast-forward, a
+ * reset and a checkout only move to commits that were made somewhere else.
  */
 const madeHere = /^(?:commit|cherry-pick|revert|am)\b/;
 
@@ -191,9 +191,10 @@ const madeHere = /^(?:commit|cherry-pick|revert|am)\b/;
 const movedOnly = /: fast-forward$/i;
 
 /**
- * The paths touched by the commits made in this checkout since a moment. Only the reflog tells such a commit from
- * one that was pulled in: once it is pushed, or squashed upstream and pulled back, the history shows the two
- * alike. With no reflog nothing is listed.
+ * The paths touched by the commits made in this checkout since a moment. Only the checkout's own log of where
+ * `HEAD` has been tells such a commit from one that came in by a pull, a merge or a change of branch: the
+ * history shows them alike, and once a commit is pushed, or squashed upstream and pulled back, so does the
+ * upstream branch. With no such log nothing is listed.
  */
 function committedHere(root: string, since: string): Set<string> {
   // A reflog entry's time is in whole seconds.
@@ -207,7 +208,7 @@ function committedHere(root: string, since: string): Set<string> {
     if (commit && time >= from && madeHere.test(subject) && !movedOnly.test(subject)) commits.add(commit);
   }
   if (commits.size === 0) return new Set();
-  // For a merge this lists only what was changed by hand, not everything the merge brought in.
+  // For a merge concluded by hand this lists the files that differ from both sides, not all the merge brought in.
   const touched = must(
     root,
     ["diff-tree", "--cc", "-r", "--root", "--no-renames", "--name-only", "--no-commit-id", "-z", "--stdin"],
@@ -224,8 +225,11 @@ export type Changed = {
 };
 
 /**
- * The interface files a session has changed in a checkout: those whose content differs from what its baseline
- * says they were. Throws when git fails, so that a failure is never read as "nothing changed".
+ * The interface files a session has changed in a checkout. A file is the session's when it differs from `HEAD`
+ * right now, or a commit made in this checkout since the baseline touched it, and its content is not what the
+ * baseline says it was. Everything else that differs from the baseline's commit came in by a pull, a merge or a
+ * change of branch, and is someone else's work. Throws when git fails, so that a failure is never read as
+ * "nothing changed".
  */
 export function changedSince(
   checkout: Checkout,
@@ -233,33 +237,19 @@ export function changedSince(
   matches: (path: string) => boolean,
 ): Changed {
   const { root } = checkout;
-  const paths = [...new Set([...candidates(root, baseline.head, matches), ...Object.keys(baseline.dirty).filter(matches)])];
+  const uncommitted = candidates(root, checkout.head, matches);
+  // While `HEAD` is where the baseline found it, a file that does not differ from it is as the baseline saw it.
+  const committed = checkout.head !== baseline.head ? [...committedHere(root, baseline.at)].filter(matches) : [];
+  const paths = [...new Set([...uncommitted, ...committed])];
   if (paths.length === 0) return { files: {}, lastChangeMs: null };
   const current = workingBlobs(root, paths);
-  const committed = paths.filter((path) => !(path in baseline.dirty));
-  const before = baseline.head && committed.length ? treeBlobs(root, baseline.head, committed) : {};
-  let files: FileState = {};
+  const tracked = paths.filter((path) => !(path in baseline.dirty));
+  const before = baseline.head && tracked.length ? treeBlobs(root, baseline.head, tracked) : {};
+  const files: FileState = {};
   for (const path of paths) {
     const is = current[path];
     const was = baseline.dirty[path] ?? before[path] ?? absent;
     if (is !== undefined && is !== was) files[path] = is;
-  }
-  if (baseline.head && checkout.head && checkout.head !== baseline.head && Object.keys(files).length) {
-    // The newest upstream commit this checkout holds. The tip of the upstream branch is no use here: another
-    // worktree's fetch moves it, and the session's own work reaches it when its pull request is merged.
-    const ref = upstreamRef(root);
-    const arrived = ref ? git(root, ["merge-base", "HEAD", ref])?.trim() : null;
-    // When that commit was already there at the baseline, nothing has come in from upstream since.
-    if (arrived && !isAncestor(root, arrived, baseline.head)) {
-      const upstream = treeBlobs(root, arrived, Object.keys(files));
-      const asUpstream = Object.keys(files).filter((path) => (upstream[path] ?? absent) === files[path]);
-      if (asUpstream.length) {
-        // A file that reads as upstream has it came in by a merge, a pull or a rebase, and is not this session's,
-        // unless a commit made here since the baseline changed it: pushed work reads as upstream has it too.
-        const own = committedHere(root, baseline.at);
-        files = Object.fromEntries(Object.entries(files).filter(([path]) => !asUpstream.includes(path) || own.has(path)));
-      }
-    }
   }
   return { files, lastChangeMs: newestChange(root, Object.keys(files)) };
 }
@@ -268,7 +258,7 @@ export function changedSince(
 export function newestChange(root: string, paths: string[]): number | null {
   let newest: number | null = null;
   for (const path of paths) {
-    const time = lstatSync(join(root, path), { throwIfNoEntry: false })?.mtimeMs;
+    const time = entryAt(join(root, path))?.mtimeMs;
     if (time !== undefined && (newest === null || time > newest)) newest = time;
   }
   return newest;

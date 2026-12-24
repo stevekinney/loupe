@@ -17,14 +17,12 @@ import {
   checkoutAt,
   commitExists,
   inProject,
-  isAncestor,
   projectFolder,
   stateKey,
 } from "./git";
 import { interfaceMatcher } from "./patterns";
 import { assess, reviewsOf } from "./state";
 import {
-  type Baseline,
   type Decision,
   type HoldRow,
   type Host,
@@ -184,11 +182,6 @@ function subagentStop(context: Context, session: string, input: Input): Answer {
   return {};
 }
 
-/** True when the session moved to a branch that does not build on the commit its baseline was taken at. */
-const leftTheBranch = (baseline: Baseline, checkout: Checkout) =>
-  Boolean(baseline.branch && checkout.branch && baseline.branch !== checkout.branch) &&
-  Boolean(baseline.head && checkout.head && !isAncestor(checkout.root, baseline.head, checkout.head));
-
 function stop(context: Context, session: string, input: Input): Answer {
   // A subagent's stop is not a hand-off.
   if (input.agent_id) return {};
@@ -234,12 +227,11 @@ function stop(context: Context, session: string, input: Input): Answer {
 
   const baseline = baselineFor(home, session, root, host);
   let changed: Changed | null = null;
-  // A baseline taken on another line of history measures nothing.
-  if (baseline && !leftTheBranch(baseline, checkout)) {
+  if (baseline) {
     try {
       changed = changedSince(checkout, baseline, matches);
     } catch (error) {
-      // Nor does one whose commit has since been pruned. Any other failure is a failure.
+      // A baseline whose commit has since been pruned measures nothing. Any other failure is a failure.
       if (baseline.head === null || commitExists(root, baseline.head)) throw error;
     }
   }

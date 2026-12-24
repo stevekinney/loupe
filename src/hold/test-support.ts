@@ -40,6 +40,8 @@ export type Repository = {
   git(...args: string[]): string;
   /** Stages everything and commits. Returns the commit id. */
   commit(message?: string): string;
+  /** Commits as if at a moment, which is also the time the checkout's own log gives the commit. */
+  commitAt(at: Date, message?: string): string;
 };
 
 export type Scratch = {
@@ -54,11 +56,12 @@ export type Scratch = {
   cleanup(): void;
 };
 
-const git = (root: string, args: string[]) => {
+const git = (root: string, args: string[], more: Record<string, string> = {}) => {
   const result = spawnSync("git", ["-C", root, ...args], {
     encoding: "utf8",
     env: {
       ...process.env,
+      ...more,
       GIT_AUTHOR_NAME: "Loupe test",
       GIT_AUTHOR_EMAIL: "loupe-test@example.invalid",
       GIT_COMMITTER_NAME: "Loupe test",
@@ -91,6 +94,12 @@ const repositoryAt = (root: string): Repository => {
     commit(message = "Change") {
       git(root, ["add", "-A"]);
       git(root, ["commit", "-q", "--allow-empty", "-m", message]);
+      return git(root, ["rev-parse", "HEAD"]);
+    },
+    commitAt(at, message = "Change") {
+      const date = at.toISOString();
+      git(root, ["add", "-A"]);
+      git(root, ["commit", "-q", "--allow-empty", "-m", message], { GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date });
       return git(root, ["rev-parse", "HEAD"]);
     },
   };
