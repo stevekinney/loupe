@@ -181,12 +181,11 @@ export const isAncestor = (root: string, ancestor: string, commit: string) =>
 
 /**
  * A reflog subject for a commit made in this checkout: a commit, an amend, a hand-resolved merge, a cherry-pick, a
- * revert, an applied patch, or a commit replayed by a rebase, whichever command ran the rebase (a pull that
- * rebases logs `pull (pick)`). A fast-forward, a reset, a checkout and the start and finish of a rebase only move
- * to commits that were made somewhere else.
+ * revert or an applied patch. A rebase's entries are left out, because each commit it replays was first made by
+ * one of these and touches the same paths. A pull, a fast-forward, a reset and a checkout only move to commits
+ * that were made somewhere else.
  */
-const madeHere =
-  /^(?:commit|cherry-pick|revert|am)\b|^(?:pull|rebase)\b.*?\((?:pick|continue|squash|fixup|reword|edit)\): /;
+const madeHere = /^(?:commit|cherry-pick|revert|am)\b/;
 
 /** A cherry-pick that could fast-forward made no commit: it moved to one that was already there. */
 const movedOnly = /: fast-forward$/i;

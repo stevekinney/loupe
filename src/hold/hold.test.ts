@@ -690,42 +690,37 @@ describe.each(hosts)("upstream and the session's own commits on %s", (host) => {
     }),
   );
 
-  // Each way of replaying a commit names itself differently in the checkout's log: `rebase (pick)`,
-  // `pull --rebase origin main (pick)`, and plain `pull (pick)` when the rebase comes from configuration.
-  test.each([
-    ["a fetch and a rebase", [["fetch", "-q", "origin"], ["rebase", "-q", "origin/main"]]],
-    ["a pull told to rebase", [["pull", "-q", "--rebase", "origin", "main"]]],
-    ["a pull set to rebase", [["-c", "pull.rebase=true", "pull", "-q"]]],
-  ])(
-    "after %s, the session's replayed commit counts and what it was replayed onto does not",
-    (_, commands) =>
-      withScratch((s) => {
-        const repository = s.repository("demo-app");
-        const remote = join(s.folder, "remote.git");
-        repository.git("clone", "-q", "--bare", repository.root, remote);
-        repository.git("remote", "add", "origin", remote);
-        repository.git("fetch", "-q", "origin");
-        repository.git("branch", "-q", "--set-upstream-to=origin/main", "main");
-        // Someone else pushes while the session works.
-        const other = join(s.folder, "other-clone");
-        repository.git("clone", "-q", remote, other);
-        mkdirSync(join(other, "src/routes/library"), { recursive: true });
-        writeFileSync(join(other, arrived), "<h1>Library</h1>\n");
-        repository.git("-C", other, "add", "-A");
-        repository.git("-C", other, "commit", "-q", "-m", "Upstream work");
-        repository.git("-C", other, "push", "-q", "origin", "HEAD:main");
+  test(
+    "after a real pull that rebases and a push, the session's commit counts and what it was replayed onto does not",
+    withScratch((s) => {
+      const repository = s.repository("demo-app");
+      const remote = join(s.folder, "remote.git");
+      repository.git("clone", "-q", "--bare", repository.root, remote);
+      repository.git("remote", "add", "origin", remote);
+      repository.git("fetch", "-q", "origin");
+      repository.git("branch", "-q", "--set-upstream-to=origin/main", "main");
+      // Someone else pushes while the session works.
+      const other = join(s.folder, "other-clone");
+      repository.git("clone", "-q", remote, other);
+      mkdirSync(join(other, "src/routes/library"), { recursive: true });
+      writeFileSync(join(other, arrived), "<h1>Library</h1>\n");
+      repository.git("-C", other, "add", "-A");
+      repository.git("-C", other, "commit", "-q", "-m", "Upstream work");
+      repository.git("-C", other, "push", "-q", "origin", "HEAD:main");
 
-        start(s, host, repository);
-        repository.write(page, "<h1>Patch editor</h1>\n", at(1));
-        repository.commit("Add the patch editor");
-        for (const command of commands) repository.git(...command);
-        repository.git("push", "-q", "origin", "HEAD:main");
-        expect(existsSync(join(repository.root, arrived))).toBe(true);
-        expect(repository.git("rev-parse", "HEAD")).toBe(repository.git("rev-parse", "refs/remotes/origin/main"));
-        finish(s, host, repository, 2);
-        expect(lastHold(s).state).toBe("never-reviewed");
-        expect(changedFiles(s)).toEqual([page]);
-      })(),
+      start(s, host, repository);
+      repository.write(page, "<h1>Patch editor</h1>\n", at(1));
+      repository.commit("Add the patch editor");
+      // The commit the session is on afterwards is a replay, logged as `pull (pick)`. Its paths are known from
+      // the commit the session first made.
+      repository.git("-c", "pull.rebase=true", "pull", "-q");
+      repository.git("push", "-q", "origin", "HEAD:main");
+      expect(existsSync(join(repository.root, arrived))).toBe(true);
+      expect(repository.git("rev-parse", "HEAD")).toBe(repository.git("rev-parse", "refs/remotes/origin/main"));
+      finish(s, host, repository, 2);
+      expect(lastHold(s).state).toBe("never-reviewed");
+      expect(changedFiles(s)).toEqual([page]);
+    }),
   );
 
   test(
