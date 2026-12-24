@@ -11705,10 +11705,11 @@ async function inspectComposedControls(scope, kind) {
         measured += 1;
         const { field, box } = partner;
         const gap = Math.max(end.left - box.right, box.left - end.right);
+        const holdsOnlyThese = (element) => element.querySelectorAll("input:not([type=hidden]),select,textarea").length === 2;
         let frame = field.parentElement;
-        while (frame && !frame.contains(menu))
-          frame = frame.parentElement;
-        const joined = !!frame && drawn(frame) && !drawn(menu) && frame.querySelectorAll("input:not([type=hidden]),select,textarea").length === 2;
+        while (frame && (!frame.contains(menu) || holdsOnlyThese(frame) && !drawn(frame)))
+          frame = frame === root ? null : frame.parentElement;
+        const joined = !!frame && holdsOnlyThese(frame) && !drawn(menu) && !drawn(field);
         if (!joined && gap > 1)
           findings.push({
             element: name(menu),

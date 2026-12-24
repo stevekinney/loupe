@@ -109,6 +109,20 @@ test("UI-306 wants a number and its unit in one frame", async () => {
   ).toBe("not-applicable");
 });
 
+test("UI-306 finds the frame outside a layout wrapper, but not a card round two boxes", async () => {
+  const inside = (number: string) =>
+    `<div style="display:flex;gap:8px"><input value="4" style="width:80px;${number}"><select style="border:0"><option>px</option><option>rem</option></select></div>`;
+  expect(
+    await status("UI-306", `<div class="frame">${inside("border:0")}</div>`),
+  ).toBe("pass");
+  expect(
+    await status(
+      "UI-306",
+      `<div class="frame">${inside("border:1px solid #888")}</div>`,
+    ),
+  ).toBe("fail");
+});
+
 const row = (actions: string) => `<li><b>Layer</b><div>${actions}</div></li>`;
 const words =
   "<button disabled>Move up</button><button>Move down</button><button>Remove</button>";

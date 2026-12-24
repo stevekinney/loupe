@@ -166,15 +166,19 @@ export async function inspectComposedControls(
         measured += 1;
         const { field, box } = partner;
         const gap = Math.max(end.left - box.right, box.left - end.right);
-        // One drawn frame round both, holding nothing else to fill in, makes them one control.
-        let frame: Element | null = field.parentElement;
-        while (frame && !frame.contains(menu)) frame = frame.parentElement;
-        const joined =
-          !!frame &&
-          drawn(frame) &&
-          !drawn(menu) &&
-          frame.querySelectorAll("input:not([type=hidden]),select,textarea")
+        // One drawn frame round both, holding nothing else to fill in, makes them one control. It may be outside a
+        // wrapper that only lays them out. A number with a box of its own is not joined by a card round it.
+        const holdsOnlyThese = (element: Element) =>
+          element.querySelectorAll("input:not([type=hidden]),select,textarea")
             .length === 2;
+        let frame: Element | null = field.parentElement;
+        while (
+          frame &&
+          (!frame.contains(menu) || (holdsOnlyThese(frame) && !drawn(frame)))
+        )
+          frame = frame === root ? null : frame.parentElement;
+        const joined =
+          !!frame && holdsOnlyThese(frame) && !drawn(menu) && !drawn(field);
         if (!joined && gap > 1)
           findings.push({
             element: name(menu),
