@@ -64,6 +64,15 @@ test("UI-305 wants a color value to come with the color", async () => {
   expect(await status("UI-305", field("Tuesday"))).toBe("not-applicable");
 });
 
+test("UI-305 takes only a swatch near the field, in both directions", async () => {
+  const alone = (left: number) =>
+    `<div style="position:relative;height:40px"><input value="#3366ff" style="position:absolute;left:400px;width:200px"><i style="position:absolute;left:${left}px;width:24px;height:24px;background:#3366ff"></i></div>`;
+  expect(await status("UI-305", alone(1100))).toBe("fail");
+  expect(await status("UI-305", alone(0))).toBe("fail");
+  expect(await status("UI-305", alone(650))).toBe("pass");
+  expect(await status("UI-305", alone(330))).toBe("pass");
+});
+
 const units = "<select><option>px</option><option>rem</option></select>";
 
 test("UI-306 wants a number and its unit in one frame", async () => {
@@ -109,6 +118,31 @@ const icons = ["Move layer up", "Move layer down", "Remove layer"]
       `<button aria-label="${label}"><svg width="16" height="16"></svg></button>`,
   )
   .join("");
+
+test("UI-307 reads a row's actions through a wrapper round each one", async () => {
+  const wrapped = (tag: string, tooltip = "") =>
+    ["Move up", "Move down", "Remove"]
+      .map(
+        (label) =>
+          `<${tag}><span><button>${label}</button>${tooltip}</span></${tag}>`,
+      )
+      .join("");
+  const hidden = '<span role="tooltip" style="display:none">Moves it</span>';
+  for (const actions of [wrapped("span"), wrapped("span", hidden)])
+    expect(
+      await status("UI-307", `<ol>${row(actions)}${row(actions)}</ol>`),
+    ).toBe("fail");
+  const cells = `<tr><td>Layer</td>${wrapped("td")}</tr>`;
+  expect(await status("UI-307", `<table>${cells}${cells}</table>`)).toBe(
+    "fail",
+  );
+  // One action to a row stays one action, however the rows are nested: other rows are not its neighbors.
+  for (const title of ["<b>Layer</b>", '<input value="Layer">']) {
+    const single = `<li>${title}<span><button>Move up</button></span></li>`;
+    const list = `<ol>${single}${single}</ol>`;
+    expect(await status("UI-307", list + list)).toBe("pass");
+  }
+});
 
 test("UI-307 wants row actions that repeat to be icons", async () => {
   expect(await status("UI-307", `<ol>${row(words)}${row(words)}</ol>`)).toBe(

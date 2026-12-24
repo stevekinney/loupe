@@ -89,6 +89,8 @@ export async function inspectComposedControls(
             if (
               near.top > box.bottom + 120 ||
               near.bottom < box.top - 120 ||
+              near.left > box.right + 120 ||
+              near.right < box.left - 120 ||
               near.width * near.height > 160_000
             )
               return false;
@@ -191,11 +193,30 @@ export async function inspectComposedControls(
     const actions = all<HTMLElement>("button,a[href],[role=button]").filter(
       (action) => verb.test(action.innerText.trim()),
     );
-    // A set of actions is one row's: siblings that sit side by side.
+    // A wrapper that shows its action and nothing else, such as one that carries a tooltip or a table cell.
+    const wraps = (wrapper: Element, action: Element) =>
+      ![...wrapper.childNodes].some(
+        (node) => node.nodeType === Node.TEXT_NODE && node.textContent!.trim(),
+      ) &&
+      ![...wrapper.querySelectorAll("*")].some(
+        (element) =>
+          !element.contains(action) &&
+          !action.contains(element) &&
+          visible(element) &&
+          (element.textContent!.trim() ||
+            element.matches("button,a,input,select,textarea,svg,img")),
+      );
+    // A set of actions is one row's: neighbors in the same place, each perhaps in a wrapper of its own.
     const sets = new Map<Element, HTMLElement[]>();
     for (const action of actions) {
-      const parent = action.parentElement!;
-      sets.set(parent, [...(sets.get(parent) ?? []), action]);
+      let place = action.parentElement!;
+      while (
+        place !== root &&
+        root.contains(place.parentElement) &&
+        wraps(place, action)
+      )
+        place = place.parentElement!;
+      sets.set(place, [...(sets.get(place) ?? []), action]);
     }
     const rows = [...sets.values()].filter((set) =>
       set.some((action) => /^move /i.test(action.innerText.trim())),

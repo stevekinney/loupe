@@ -4,13 +4,21 @@ var __using = (stack, value, async) => {
   if (value != null) {
     if (typeof value !== "object" && typeof value !== "function")
       throw TypeError('Object expected to be assigned to "using" declaration');
-    var dispose;
+    var dispose, inner;
     if (async)
       dispose = value[__asyncDispose];
-    if (dispose === undefined)
-      dispose = value[__dispose];
+    if (dispose == null)
+      dispose = inner = value[__dispose];
     if (typeof dispose !== "function")
       throw TypeError("Object not disposable");
+    if (async && inner)
+      dispose = function() {
+        try {
+          inner.call(this);
+        } catch (e) {
+          return Promise.reject(e);
+        }
+      };
     stack.push([async, dispose, value]);
   } else if (async) {
     stack.push([async]);
@@ -11656,7 +11664,7 @@ async function inspectComposedControls(scope, kind) {
           if (!visible(element))
             return false;
           const near = element.getBoundingClientRect();
-          if (near.top > box.bottom + 120 || near.bottom < box.top - 120 || near.width * near.height > 160000)
+          if (near.top > box.bottom + 120 || near.bottom < box.top - 120 || near.left > box.right + 120 || near.right < box.left - 120 || near.width * near.height > 160000)
             return false;
           if (element.matches("input[type=color]"))
             return shows(element.value);
@@ -11716,10 +11724,13 @@ async function inspectComposedControls(scope, kind) {
     }
     const verb = /^(?:move (?:up|down|left|right)|remove|delete|duplicate)$/i;
     const actions = all("button,a[href],[role=button]").filter((action) => verb.test(action.innerText.trim()));
+    const wraps = (wrapper, action) => ![...wrapper.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim()) && ![...wrapper.querySelectorAll("*")].some((element) => !element.contains(action) && !action.contains(element) && visible(element) && (element.textContent.trim() || element.matches("button,a,input,select,textarea,svg,img")));
     const sets = new Map;
     for (const action of actions) {
-      const parent = action.parentElement;
-      sets.set(parent, [...sets.get(parent) ?? [], action]);
+      let place = action.parentElement;
+      while (place !== root && root.contains(place.parentElement) && wraps(place, action))
+        place = place.parentElement;
+      sets.set(place, [...sets.get(place) ?? [], action]);
     }
     const rows = [...sets.values()].filter((set) => set.some((action) => /^move /i.test(action.innerText.trim())));
     const signature = (set) => set.map((action) => action.innerText.trim().toLowerCase()).join(", ");
@@ -13483,7 +13494,7 @@ var probes7 = [
       reason: "The specimen is static markup with no data request to route: the check replaces the numbers a page fetches with 1234567.891, 0.4567 and 1e21 and reloads, which a stage with hard-coded text cannot exercise."
     },
     async run({ page, scope, mode }) {
-      const values = [1234567.891, 0.4567, 1000000000000000000000];
+      const values = [1234567.891, 0.4567, 1e21];
       let next = 0;
       const rewrite = (value) => {
         if (typeof value === "number")
@@ -14581,7 +14592,7 @@ var probes8 = [
                     if (element.matches(rule.selectorText) && rule.style.height)
                       declared = rule.style.height;
                   } catch {}
-                } else if (rule instanceof CSSMediaRule ? matchMedia(rule.conditionText).matches : ("cssRules" in rule)) {
+                } else if (rule instanceof CSSMediaRule ? matchMedia(rule.conditionText).matches : "cssRules" in rule) {
                   visit(rule.cssRules);
                 }
               }
@@ -15414,7 +15425,7 @@ var probes8 = [
                     fixedByRule.add(match);
                   else
                     fixedByRule.delete(match);
-              } else if (rule instanceof CSSMediaRule ? matchMedia(rule.conditionText).matches : ("cssRules" in rule)) {
+              } else if (rule instanceof CSSMediaRule ? matchMedia(rule.conditionText).matches : "cssRules" in rule) {
                 visit(rule.cssRules);
               }
             }
