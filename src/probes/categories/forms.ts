@@ -1,3 +1,4 @@
+import { inspectComposedControls } from "../composed-controls";
 import { observeControls } from "../observations";
 import type { Finding, Probe, ProbeResult } from "../types";
 
@@ -14,6 +15,15 @@ const settleFrames = (page: import("playwright").Page) =>
   );
 
 export const probes: Probe[] = [
+  {
+    id: "UI-306",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const outcome = await inspectComposedControls(scope, "unit");
+      return outcome.measured ? done(outcome.findings) : { status: "not-applicable", reason: "No number sits beside a menu of units." };
+    },
+  },
   {
     id: "UI-041",
     tier: "dom",

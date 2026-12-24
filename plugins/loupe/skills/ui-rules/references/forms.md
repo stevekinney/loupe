@@ -89,3 +89,10 @@ Inputs that make people guess, retype, or fail. Each rule names the defect, the 
 - **Fix**: Reserve space for one indicator. Inset it from the edge, keep the field clickable across its width and check the longest value with the actual theme and host styles.
 - **Check** (Human judgment): Inspect a closed select at native scale, idle and focused. Compare the space around the arrow with the text inset in a narrow and a wide capture. Check the host that draws it, since browser indicators can differ.
 - **Reviewer asks**: Is there one visible, vertically centered arrow with clear space between it, the value and the field’s end edge?
+
+### UI-306 A number and its unit in two boxes
+
+- **Why it fails**: Side by side, two full-size controls read as two settings, and the unit takes more room than the number people came to change.
+- **Fix**: Draw one field and put the unit menu inside it at the end, only as wide as its longest unit.
+- **Check** (Rendered measurement): Find each menu whose options are all units and the number field on the same line. Measure the gap between them, look for one frame drawn round both, and compare their widths.
+- **Passes when**: The two touch or share one frame, and the unit is no wider than the number. A pair with a gap between two frames fails.

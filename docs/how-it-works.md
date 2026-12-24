@@ -21,7 +21,7 @@ flowchart TD
   rules --> build[Agent designs and builds]
   build --> verify[ui-verify skill]
   verify --> script[ui-verify.mjs: capture, steps, slices]
-  probes[Probes: 235 browser checks] --> script
+  probes[Probes: 244 browser checks] --> script
   script --> record[Record: screenshots, results, gaps]
   record --> verdicts[Agent's cold verdicts]
   verdicts --> reviewer[ui-reviewer agent]
@@ -38,7 +38,7 @@ A check has one of five tiers, which says how it runs:
 | Tier | How it runs | Rules |
 | :-- | :-- | --: |
 | Source pattern | A search over the changed files | 15 |
-| Rendered measurement | Values read from the page in a real browser, such as `scrollWidth` or computed styles | 118 |
+| Rendered measurement | Values read from the page in a real browser, such as `scrollWidth` or computed styles | 127 |
 | Accessibility engine | A named axe-core rule | 11 |
 | Scripted interaction | Keyboard, pointer, network or clock driven through Playwright, then asserted | 117 |
 | Human judgment | A yes-or-no question a reviewer answers from the rendered screen | 34 |
@@ -102,7 +102,7 @@ Four things in `capture` exist because of a specific way mistakes get through:
 
 ## The probes
 
-A probe is one rule's check as code, for the 235 rules whose tier is rendered measurement or scripted interaction. `src/probes/categories/` holds them by area. `ui-verify.mjs capture` runs the selected probes on every cell (every rendered-measurement probe when it is given no category or rules), and `ui-probe.mjs` runs them on one page without a record. Both use the Playwright installed in your project.
+A probe is one rule's check as code, for the 244 rules whose tier is rendered measurement or scripted interaction. `src/probes/categories/` holds them by area. `ui-verify.mjs capture` runs the selected probes on every cell (every rendered-measurement probe when it is given no category or rules), and `ui-probe.mjs` runs them on one page without a record. Both use the Playwright installed in your project.
 
 A probe reports fail, pass, not applicable, or not verified. Not verified is never folded into a pass.
 

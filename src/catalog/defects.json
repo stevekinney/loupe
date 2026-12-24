@@ -4429,5 +4429,47 @@
       "question": null,
       "alternatives": []
     }
+  },
+  {
+    "id": "UI-305",
+    "category": "rich",
+    "title": "A color field that shows no color",
+    "why": "Nobody can read “oklch(0.62 0.19 259)” as a blue, and a picker kept somewhere else looks like a second setting.",
+    "fix": "Put a swatch of the value inside the field and open the picker from it. Keep the text as it was typed.",
+    "detection": {
+      "tier": "dom",
+      "check": "For each visible text field whose value is a hex or functional CSS color, look at the elements that belong to that field alone, within 120px of it, for one that paints the same color. A closed picker shows nothing.",
+      "threshold": "Every field that holds a color has that color painted beside it.",
+      "question": null,
+      "alternatives": []
+    }
+  },
+  {
+    "id": "UI-306",
+    "category": "forms",
+    "title": "A number and its unit in two boxes",
+    "why": "Side by side, two full-size controls read as two settings, and the unit takes more room than the number people came to change.",
+    "fix": "Draw one field and put the unit menu inside it at the end, only as wide as its longest unit.",
+    "detection": {
+      "tier": "dom",
+      "check": "Find each menu whose options are all units and the number field on the same line. Measure the gap between them, look for one frame drawn round both, and compare their widths.",
+      "threshold": "The two touch or share one frame, and the unit is no wider than the number. A pair with a gap between two frames fails.",
+      "question": null,
+      "alternatives": []
+    }
+  },
+  {
+    "id": "UI-307",
+    "category": "controls",
+    "title": "Move up, Move down and Remove spelled out on every row",
+    "why": "The same words on each row take a line of their own and crowd out what tells the rows apart.",
+    "fix": "Use arrow and trash icon buttons at the end of the row’s title line. Name the row in each accessible name, and give each a tooltip.",
+    "detection": {
+      "tier": "dom",
+      "check": "Collect the word-only buttons that sit side by side and include a Move action. Group the sets that say the same words.",
+      "threshold": "No set of two or more word-only actions that includes Move repeats on two or more rows.",
+      "question": null,
+      "alternatives": []
+    }
   }
 ]
