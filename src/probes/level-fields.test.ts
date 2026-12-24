@@ -50,6 +50,24 @@ test("UI-308 accepts a nearby slider with no level name, or another word for the
   expect(await status(`<div>${number("Mix")}<input type="range" aria-label="Dry/Wet"></div>`)).toBe("pass");
 });
 
+test("UI-308 pairs fields and sliders that share one grid", async () => {
+  const grid = (cells: string) => `<div style="display:grid;grid-template-columns:80px 80px 200px;gap:8px">${cells}</div>`;
+  const row = (name: string, slider: string) =>
+    `<label for="${name}">${name}</label><input id="${name}" type="number" min="0" max="100" value="40">${slider}`;
+  const range = (name: string) => `<input type="range"${name && ` aria-label="${name}"`}>`;
+  expect(await status(grid(row("Volume", range("Volume")) + row("Opacity", range("Opacity"))))).toBe("pass");
+  expect(await status(grid(row("Volume", range("")) + row("Opacity", range(""))))).toBe("pass");
+  expect(await status(grid(row("Volume", range("")) + row("Opacity", "<span></span>")))).toBe("fail");
+  // Two channels with the same level: one slider can't serve both.
+  expect(await status(`<div>${number("Volume")}${range("Volume")}</div><div style="margin-top:20px">${number("Volume")}</div>`)).toBe("fail");
+});
+
+test("UI-308 does not credit a slider nobody can move", async () => {
+  expect(await status(`${number("Volume")}<input type="range" aria-label="Volume" disabled>`)).toBe("fail");
+  expect(await status(`${number("Volume")}<fieldset disabled><input type="range" aria-label="Volume"></fieldset>`)).toBe("fail");
+  expect(await status(`${number("Volume")}<div role="slider" aria-label="Volume" aria-disabled="true">●</div>`)).toBe("fail");
+});
+
 test("UI-308 leaves counts, measurements and read-only values alone", async () => {
   expect(await status(number("Guests"))).toBe("not-applicable");
   expect(await status(number("Volume in liters", 'min="0"'))).toBe("not-applicable");

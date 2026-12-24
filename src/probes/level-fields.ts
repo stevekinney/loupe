@@ -59,27 +59,44 @@ export async function inspectLevelFields(
                 : word,
         ),
       );
-    const near = (field: Element, slider: Element) => {
-      const a = field.getBoundingClientRect();
-      const b = slider.getBoundingClientRect();
-      return (
-        Math.max(a.left - b.right, b.left - a.right) <= 120 &&
-        Math.max(a.top - b.bottom, b.top - a.bottom) <= 120
+    const distance = (one: Element, other: Element) => {
+      const a = one.getBoundingClientRect();
+      const b = other.getBoundingClientRect();
+      return Math.hypot(
+        Math.max(0, a.left - b.right, b.left - a.right),
+        Math.max(0, a.top - b.bottom, b.top - a.bottom),
       );
     };
-    // A slider that names a level belongs to the field for that level. One that names none has to be close by.
-    const sets = (slider: Element, field: Element, name: string) => {
+    const fields = [...root.querySelectorAll(fieldSelector)].filter(visible);
+    // Each slider belongs to the closest field. One that names a level belongs only to a field for that level, and one
+    // that names none has to be within 120px. Wrappers don't matter, so pairs may share one grid.
+    const paired = new Set<Element>();
+    for (const slider of root.querySelectorAll(sliderSelector)) {
+      if (
+        !rendered(slider) ||
+        slider.matches(":disabled") ||
+        slider.closest("[aria-disabled=true],[inert]")
+      )
+        continue;
       const sliderLevels = levelsIn(nameOf(slider));
-      return sliderLevels.size > 0
-        ? [...levelsIn(name)].some((word) => sliderLevels.has(word))
-        : near(field, slider);
-    };
+      const candidates = fields
+        .filter(
+          (field) =>
+            sliderLevels.size === 0 ||
+            [...levelsIn(nameOf(field))].some((word) => sliderLevels.has(word)),
+        )
+        .map((field) => ({ field, gap: distance(field, slider) }))
+        .filter(({ gap }) => sliderLevels.size > 0 || gap <= 120);
+      const closest = Math.min(...candidates.map(({ gap }) => gap));
+      // Equal gaps leave the owner unknown, so both fields get the benefit of the doubt.
+      for (const { field, gap } of candidates)
+        if (gap <= closest + 1) paired.add(field);
+    }
     const findings: { message: string; element: string }[] = [];
     let measured = 0;
-    for (const field of root.querySelectorAll(fieldSelector)) {
+    for (const field of fields) {
       const name = nameOf(field);
       if (
-        !visible(field) ||
         !level.test(name) ||
         !bound(field, "min") ||
         !bound(field, "max") ||
@@ -87,20 +104,7 @@ export async function inspectLevelFields(
       )
         continue;
       measured += 1;
-      // Everything that belongs to this field alone: climb until another number or text field comes into view.
-      let group: Element = field;
-      while (
-        group !== root &&
-        group.parentElement &&
-        [...group.parentElement.querySelectorAll(fieldSelector)].filter(visible)
-          .length === 1
-      )
-        group = group.parentElement;
-      if (
-        ![...group.querySelectorAll(sliderSelector)].some(
-          (slider) => rendered(slider) && sets(slider, field, name),
-        )
-      )
+      if (!paired.has(field))
         findings.push({
           element: `${field.localName} “${name}”`,
           message: "this level can only be typed, with no slider or knob beside it",

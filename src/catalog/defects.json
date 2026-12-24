@@ -4480,8 +4480,8 @@
     "fix": "Put a slider or knob beside the number field and keep the two in step. Keep the field for an exact value (UI-239).",
     "detection": {
       "tier": "dom",
-      "check": "For each visible, editable number field with a minimum, a maximum and a name for a level (volume, opacity, brightness, mix, gain), look in the part of the page that belongs to that field alone for a slider named for the same level, or one within 120px that names no level.",
-      "threshold": "Every such field has its own range input or slider role.",
+      "check": "For each visible, editable number field with a minimum, a maximum and a name for a level (volume, opacity, brightness, mix, gain), look for a slider that works and is closer to it than to any other such field: one named for the same level, or one within 120px that names no level.",
+      "threshold": "Every such field has its own working range input or slider role.",
       "question": null,
       "alternatives": []
     }
