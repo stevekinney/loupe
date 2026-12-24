@@ -1,0 +1,58 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { type Browser, chromium } from "playwright";
+import { allProbes } from "./all";
+
+let browser: Browser;
+beforeAll(async () => {
+  browser = await chromium.launch({ headless: true });
+});
+afterAll(async () => {
+  await browser.close();
+});
+
+async function status(html: string, id = "UI-308") {
+  await using page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  await page.setContent(`<!doctype html><style>body{margin:20px;font:16px/20px sans-serif}</style>${html}`);
+  const probe = allProbes.find((candidate) => candidate.id === id)!;
+  return (await probe.run({ page, scope: page.locator("body"), mode: "fixture" })).status;
+}
+const number = (label: string, attributes = 'min="0" max="100"') =>
+  `<label>${label} <input type="number" value="40" ${attributes}></label>`;
+
+test("UI-308 fails a bounded level that can only be typed", async () => {
+  expect(await status(number("Volume"))).toBe("fail");
+  expect(await status(number("Shadow opacity (%)"))).toBe("fail");
+  expect(await status('<span id="mix">Mix</span><div role="spinbutton" tabindex="0" aria-labelledby="mix" aria-valuemin="0" aria-valuemax="127">64</div>')).toBe("fail");
+});
+
+test("UI-308 passes a level with a slider beside its field", async () => {
+  const slider = '<input type="range" aria-label="Volume slider" min="0" max="100">';
+  expect(await status(`<div>${number("Volume")}${slider}</div>`)).toBe("pass");
+  expect(await status(`<div>${number("Volume")}<div role="slider" tabindex="0" aria-label="Volume knob" aria-valuenow="40">●</div></div>`)).toBe("pass");
+  // A custom slider that hides its native input still has one.
+  expect(await status(`<div>${number("Volume")}${slider.replace("<input", '<input style="opacity:0"')}</div>`)).toBe("pass");
+});
+
+test("UI-308 does not credit a slider that belongs to another field", async () => {
+  const paired = `<div>${number("Volume")}<input type="range" aria-label="Volume slider"></div>`;
+  expect(await status(`${paired}<div>${number("Opacity")}</div>`)).toBe("fail");
+});
+
+test("UI-308 does not credit an unrelated slider when the page has one field", async () => {
+  const volume = `<section>${number("Volume")}</section>`;
+  expect(await status(`${volume}<section><label>Brightness <input type="range"></label></section>`)).toBe("fail");
+  expect(await status(`${volume}<section style="margin-top:400px"><input type="range" aria-label="Zoom"></section>`)).toBe("fail");
+  expect(await status(`${volume}<section style="margin-left:900px"><input type="range" aria-label="Zoom"></section>`)).toBe("fail");
+});
+
+test("UI-308 accepts a nearby slider with no level name, or another word for the same level", async () => {
+  expect(await status(`<div>${number("Volume")}<input type="range"></div>`)).toBe("pass");
+  expect(await status(`<div>${number("Mix")}<input type="range" aria-label="Dry/Wet"></div>`)).toBe("pass");
+});
+
+test("UI-308 leaves counts, measurements and read-only values alone", async () => {
+  expect(await status(number("Guests"))).toBe("not-applicable");
+  expect(await status(number("Volume in liters", 'min="0"'))).toBe("not-applicable");
+  expect(await status(number("Mixer channels"))).toBe("not-applicable");
+  expect(await status(number("Volume", 'min="0" max="100" readonly'))).toBe("not-applicable");
+});

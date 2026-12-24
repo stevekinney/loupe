@@ -1,4 +1,5 @@
 import { inspectComposedControls } from "../composed-controls";
+import { inspectLevelFields } from "../level-fields";
 import { reorderSnapshot } from "../reorder";
 import type { Locator, Page, Request } from "playwright";
 import { trackNumberFields } from "../observations";
@@ -128,6 +129,17 @@ export const probes: Probe[] = [
     async run({ scope }) {
       const outcome = await inspectComposedControls(scope, "color");
       return outcome.measured ? result(outcome.findings) : { status: "not-applicable", reason: "No text field in scope holds a color." };
+    },
+  },
+  {
+    id: "UI-308",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const outcome = await inspectLevelFields(scope);
+      return outcome.measured
+        ? result(outcome.findings)
+        : notApplicable("No bounded number field in scope is named for a level.");
     },
   },
   {

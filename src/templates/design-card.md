@@ -39,7 +39,7 @@ Each state in the brief is something you will build and later capture. A state y
 
 - Things that belong together sit closer than things that don't. The gap inside a group is smaller than the gap between groups.
 - Every gap comes from the project's spacing scale. If there isn't one, use 4, 8, 12, 16, 24, 32 and 48 px and nothing between.
-- Separate with space and alignment before borders and boxes. Don't put a card inside a card, and don't box content that a heading and a gap would separate.
+- Separate with space and alignment, not with divider lines, borders or boxes. Don't put a card inside a card, and don't box content that a heading and a gap would separate.
 - Align to a few shared edges. Text and forms are left-aligned in left-to-right languages; centering is for a short message alone on a screen.
 
 ### Layout
