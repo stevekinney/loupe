@@ -26514,10 +26514,11 @@ async function inspectLevelFields(scope) {
       const b = other.getBoundingClientRect();
       return Math.hypot(Math.max(0, a.left - b.right, b.left - a.right), Math.max(0, a.top - b.bottom, b.top - a.bottom));
     };
-    const fields = [...root.querySelectorAll(fieldSelector)].filter(visible);
+    const unusable = (element) => element.matches(":disabled") || element.closest("[aria-disabled=true],[inert]") !== null;
+    const fields = [...root.querySelectorAll(fieldSelector)].filter((field) => visible(field) && level.test(nameOf(field)) && bound(field, "min") && bound(field, "max") && !field.matches("[readonly],[aria-readonly=true]") && !unusable(field));
     const paired = new Set;
     for (const slider of root.querySelectorAll(sliderSelector)) {
-      if (!rendered(slider) || slider.matches(":disabled") || slider.closest("[aria-disabled=true],[inert]"))
+      if (!rendered(slider) || unusable(slider))
         continue;
       const sliderLevels = levelsIn(nameOf(slider));
       const candidates = fields.filter((field) => sliderLevels.size === 0 || [...levelsIn(nameOf(field))].some((word) => sliderLevels.has(word))).map((field) => ({ field, gap: distance(field, slider) })).filter(({ gap }) => sliderLevels.size > 0 || gap <= 120);
@@ -26527,19 +26528,13 @@ async function inspectLevelFields(scope) {
           paired.add(field);
     }
     const findings = [];
-    let measured = 0;
-    for (const field of fields) {
-      const name = nameOf(field);
-      if (!level.test(name) || !bound(field, "min") || !bound(field, "max") || field.matches(":disabled,[readonly],[aria-readonly=true]"))
-        continue;
-      measured += 1;
+    for (const field of fields)
       if (!paired.has(field))
         findings.push({
-          element: `${field.localName} “${name}”`,
+          element: `${field.localName} “${nameOf(field)}”`,
           message: "this level can only be typed, with no slider or knob beside it"
         });
-    }
-    return { measured, findings };
+    return { measured: fields.length, findings };
   });
 }
 
