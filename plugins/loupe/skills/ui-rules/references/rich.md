@@ -80,3 +80,10 @@ Uploads, pickers, and specialty fields that make simple input slow or impossible
 - **Fix**: Put a swatch of the value inside the field and open the picker from it. Keep the text as it was typed.
 - **Check** (Rendered measurement): For each visible text field whose value is a hex or functional CSS color, look at the elements that belong to that field alone, within 120px of it, for one that paints the same color. A closed picker shows nothing.
 - **Passes when**: Every field that holds a color has that color painted beside it.
+
+### UI-308 A level you can only type
+
+- **Why it fails**: A volume or an opacity is set by feel, and a bare number field makes people type a guess, look, and type again.
+- **Fix**: Put a slider or knob beside the number field and keep the two in step. Keep the field for an exact value (UI-239).
+- **Check** (Rendered measurement): For each visible, editable number field with a minimum, a maximum and a name for a level (volume, opacity, brightness, mix, gain), look for a slider that works and is closer to it than to any other such field: one named for the same level, or one within 120px that names no level.
+- **Passes when**: Every such field has its own working range input or slider role.

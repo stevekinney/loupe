@@ -113,3 +113,10 @@ Words in the interface that confuse, blame, or say nothing. Each rule names the 
 - **Fix**: Leave the readout out until it has a value, or say what is missing and how to get it.
 - **Check** (Rendered measurement): Read visible text for a label and colon followed by nothing but a dash. Skip tables, definition lists, form fields and controls, where a dash can keep a column aligned.
 - **Passes when**: No labelled readout shows only a dash.
+
+### UI-309 Labels shortened to abbreviations
+
+- **Why it fails**: “Exp”, “Lvl” and “Cfg” save a few pixels and leave people guessing.
+- **Fix**: Write the whole word and make room for it. Drop a word that adds nothing.
+- **Check** (Human judgment): Read every shortened word in labels, buttons, tabs, headings and menus. Leave out units, names and familiar forms such as ID, URL and max.
+- **Reviewer asks**: Is every label in whole words, apart from units, names and familiar short forms?

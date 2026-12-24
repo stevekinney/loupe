@@ -4210,7 +4210,7 @@ var defects_default = [
     category: "alignment",
     title: "A card inside a card",
     why: "The inner panel draws its own border, corner and shadow a few pixels inside the outer card's, so the screen shows two frames around one piece of content. The doubled edge reads as a second, separate surface, and the inset gutter wastes width.",
-    fix: "Let the inner part belong to the outer card: drop its border and shadow, separate it from what sits above with a single divider, or run it to the card's outer edge so the two frames become one. Keep a nested frame only for a control, such as a form field or a button.",
+    fix: "Let the inner part belong to the outer card: drop its border and shadow and separate it from what sits above with space, or run it to the card's outer edge so the two frames become one. Keep a nested frame only for a control, such as a form field or a button.",
     detection: {
       tier: "dom",
       check: "For every visible element with a framed box (a visible border on at least three sides, or a visible outer box-shadow other than a one-sided line), find its nearest framed ancestor. Measure the gap from the ancestor's padding box to the element's border box on each side. Skip form controls and a field's own wrapper, buttons, table cells and anything inside them, a dialog or listbox itself (but not what sits inside it), boxes positioned absolute or fixed, and the ring around a focused element.",
@@ -4282,7 +4282,7 @@ var defects_default = [
     category: "alignment",
     title: "A bordered box around every row of a list",
     why: "Every item of one list draws its own border or shadow, so a plain list of rows reads as a stack of separate cards and adds a frame for each item.",
-    fix: "Frame the list once and separate the rows with a divider line, or drop the frames and keep the spacing. Keep a frame on each item only when the item is a card with its own content, or a choice that shows it is selected.",
+    fix: "Drop the frames and separate the rows with space. If the list needs an edge, frame it once around all the rows. Keep a frame on each item only when the item is a card with its own content, or a choice that shows it is selected.",
     detection: {
       tier: "dom",
       check: "For each parent, take its visible children that share one tag and one class, sit in one column on one left edge, and are 96px tall or less. Skip a child that holds a checkbox or radio, or an image larger than 48px, and any table or grid with more than one column. Count the children that draw a border on three or more sides or an outer shadow.",
@@ -4596,6 +4596,48 @@ var defects_default = [
       check: "Collect the word-only buttons that sit side by side and include a Move action. Group the sets that say the same words.",
       threshold: "No set of two or more word-only actions that includes Move repeats on two or more rows.",
       question: null,
+      alternatives: []
+    }
+  },
+  {
+    id: "UI-308",
+    category: "rich",
+    title: "A level you can only type",
+    why: "A volume or an opacity is set by feel, and a bare number field makes people type a guess, look, and type again.",
+    fix: "Put a slider or knob beside the number field and keep the two in step. Keep the field for an exact value (UI-239).",
+    detection: {
+      tier: "dom",
+      check: "For each visible, editable number field with a minimum, a maximum and a name for a level (volume, opacity, brightness, mix, gain), look for a slider that works and is closer to it than to any other such field: one named for the same level, or one within 120px that names no level.",
+      threshold: "Every such field has its own working range input or slider role.",
+      question: null,
+      alternatives: []
+    }
+  },
+  {
+    id: "UI-309",
+    category: "copy",
+    title: "Labels shortened to abbreviations",
+    why: "“Exp”, “Lvl” and “Cfg” save a few pixels and leave people guessing.",
+    fix: "Write the whole word and make room for it. Drop a word that adds nothing.",
+    detection: {
+      tier: "judgment",
+      check: "Read every shortened word in labels, buttons, tabs, headings and menus. Leave out units, names and familiar forms such as ID, URL and max.",
+      threshold: null,
+      question: "Is every label in whole words, apart from units, names and familiar short forms?",
+      alternatives: []
+    }
+  },
+  {
+    id: "UI-310",
+    category: "controls",
+    title: "A worded button where an icon would do",
+    why: "In a tight toolbar or row, words such as Copy, Undo and Save crowd out the content, though people know the icons on sight.",
+    fix: "Use the familiar icon, with its full name as the accessible name and tooltip. Keep the word on the main action, and wherever the icon alone would leave people guessing (UI-054).",
+    detection: {
+      tier: "judgment",
+      check: "List the word-only buttons in toolbars, card headers and rows. Leave out the main action, dialog and form buttons, and any action with no widely known icon.",
+      threshold: null,
+      question: "In tight spaces, does every secondary action with a widely known icon (copy, undo, save, restart, favorite, settings, delete) use that icon?",
       alternatives: []
     }
   }
@@ -26447,6 +26489,55 @@ var probes20 = [
   }
 ];
 
+// src/probes/level-fields.ts
+async function inspectLevelFields(scope) {
+  return await scope.evaluate((root) => {
+    const level = /\b(?:volume|opacity|transparency|brightness|contrast|saturation|loudness|gain|balance|intensity|blur|feedback|resonance|sensitivity|wet|dry|mix)\b/i;
+    const fieldSelector = "input:not([type]),input[type=text],input[type=number],[role=spinbutton]";
+    const sliderSelector = "input[type=range],[role=slider]";
+    const visible = (element) => {
+      const box = element.getBoundingClientRect();
+      return box.width > 1 && box.height > 1 && element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+    };
+    const rendered = (element) => element.checkVisibility({ visibilityProperty: true });
+    const nameOf = (field) => {
+      const labelledBy = (field.getAttribute("aria-labelledby") ?? "").split(/\s+/).map((id) => id ? document.getElementById(id)?.textContent : "").join(" ").trim();
+      return (labelledBy || field.getAttribute("aria-label") || [...field.labels ?? []].map((label) => label.textContent ?? "").join(" ")).replace(/\s+/g, " ").trim();
+    };
+    const bound = (field, end) => {
+      const value = field.getAttribute(end) ?? field.getAttribute(`aria-value${end}`);
+      return value !== null && value.trim() !== "" && Number.isFinite(Number(value));
+    };
+    const levelsIn = (name) => new Set([...name.toLowerCase().matchAll(new RegExp(level, "gi"))].map(([word]) => /^(?:wet|dry|mix)$/.test(word) ? "mix" : /^(?:opacity|transparency)$/.test(word) ? "opacity" : word));
+    const distance = (one, other) => {
+      const a = one.getBoundingClientRect();
+      const b = other.getBoundingClientRect();
+      return Math.hypot(Math.max(0, a.left - b.right, b.left - a.right), Math.max(0, a.top - b.bottom, b.top - a.bottom));
+    };
+    const unusable = (element) => element.matches(":disabled") || element.closest("[aria-disabled=true],[inert]") !== null;
+    const fields = [...root.querySelectorAll(fieldSelector)].filter((field) => visible(field) && level.test(nameOf(field)) && bound(field, "min") && bound(field, "max") && !field.matches("[readonly],[aria-readonly=true]") && !unusable(field));
+    const paired = new Set;
+    for (const slider of root.querySelectorAll(sliderSelector)) {
+      if (!rendered(slider) || unusable(slider))
+        continue;
+      const sliderLevels = levelsIn(nameOf(slider));
+      const candidates = fields.filter((field) => sliderLevels.size === 0 || [...levelsIn(nameOf(field))].some((word) => sliderLevels.has(word))).map((field) => ({ field, gap: distance(field, slider) })).filter(({ gap }) => sliderLevels.size > 0 || gap <= 120);
+      const closest = Math.min(...candidates.map(({ gap }) => gap));
+      for (const { field, gap } of candidates)
+        if (gap <= closest + 1)
+          paired.add(field);
+    }
+    const findings = [];
+    for (const field of fields)
+      if (!paired.has(field))
+        findings.push({
+          element: `${field.localName} “${nameOf(field)}”`,
+          message: "this level can only be typed, with no slider or knob beside it"
+        });
+    return { measured: fields.length, findings };
+  });
+}
+
 // src/probes/reorder.ts
 function reorderSnapshot([control]) {
   if (!(control instanceof HTMLElement))
@@ -26589,6 +26680,15 @@ var probes21 = [
     async run({ scope }) {
       const outcome = await inspectComposedControls(scope, "color");
       return outcome.measured ? result3(outcome.findings) : { status: "not-applicable", reason: "No text field in scope holds a color." };
+    }
+  },
+  {
+    id: "UI-308",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const outcome = await inspectLevelFields(scope);
+      return outcome.measured ? result3(outcome.findings) : notApplicable2("No bounded number field in scope is named for a level.");
     }
   },
   {

@@ -2126,5 +2126,26 @@
     "category": "controls",
     "tier": "dom",
     "card": "references/controls.md"
+  },
+  {
+    "id": "UI-308",
+    "title": "A level you can only type",
+    "category": "rich",
+    "tier": "dom",
+    "card": "references/rich.md"
+  },
+  {
+    "id": "UI-309",
+    "title": "Labels shortened to abbreviations",
+    "category": "copy",
+    "tier": "judgment",
+    "card": "references/copy.md"
+  },
+  {
+    "id": "UI-310",
+    "title": "A worded button where an icon would do",
+    "category": "controls",
+    "tier": "judgment",
+    "card": "references/controls.md"
   }
 ]

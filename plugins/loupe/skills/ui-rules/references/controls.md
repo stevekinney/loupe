@@ -87,3 +87,10 @@ Actions that are hard to find, hit, or trust. Each rule names the defect, the fi
 - **Fix**: Use arrow and trash icon buttons at the end of the row’s title line. Name the row in each accessible name, and give each a tooltip.
 - **Check** (Rendered measurement): Collect the word-only buttons that sit side by side and include a Move action. Group the sets that say the same words.
 - **Passes when**: No set of two or more word-only actions that includes Move repeats on two or more rows.
+
+### UI-310 A worded button where an icon would do
+
+- **Why it fails**: In a tight toolbar or row, words such as Copy, Undo and Save crowd out the content, though people know the icons on sight.
+- **Fix**: Use the familiar icon, with its full name as the accessible name and tooltip. Keep the word on the main action, and wherever the icon alone would leave people guessing (UI-054).
+- **Check** (Human judgment): List the word-only buttons in toolbars, card headers and rows. Leave out the main action, dialog and form buttons, and any action with no widely known icon.
+- **Reviewer asks**: In tight spaces, does every secondary action with a widely known icon (copy, undo, save, restart, favorite, settings, delete) use that icon?

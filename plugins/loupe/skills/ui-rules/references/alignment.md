@@ -90,7 +90,7 @@ Edges, gaps, and rhythm that drift because nothing shared a system. Each rule na
 ### UI-277 A card inside a card
 
 - **Why it fails**: The inner panel draws its own border, corner and shadow a few pixels inside the outer card's, so the screen shows two frames around one piece of content. The doubled edge reads as a second, separate surface, and the inset gutter wastes width.
-- **Fix**: Let the inner part belong to the outer card: drop its border and shadow, separate it from what sits above with a single divider, or run it to the card's outer edge so the two frames become one. Keep a nested frame only for a control, such as a form field or a button.
+- **Fix**: Let the inner part belong to the outer card: drop its border and shadow and separate it from what sits above with space, or run it to the card's outer edge so the two frames become one. Keep a nested frame only for a control, such as a form field or a button.
 - **Check** (Rendered measurement): For every visible element with a framed box (a visible border on at least three sides, or a visible outer box-shadow other than a one-sided line), find its nearest framed ancestor. Measure the gap from the ancestor's padding box to the element's border box on each side. Skip form controls and a field's own wrapper, buttons, table cells and anything inside them, a dialog or listbox itself (but not what sits inside it), boxes positioned absolute or fixed, and the ring around a focused element.
 - **Passes when**: Zero framed elements that sit 0 to 24px inside their nearest framed ancestor's padding box on both inline sides and on at least one block side.
 - **Also**: Static pre-filter: find components that set both a border (or shadow) and a radius, and check where each is placed inside another such component
@@ -105,7 +105,7 @@ Edges, gaps, and rhythm that drift because nothing shared a system. Each rule na
 ### UI-283 A bordered box around every row of a list
 
 - **Why it fails**: Every item of one list draws its own border or shadow, so a plain list of rows reads as a stack of separate cards and adds a frame for each item.
-- **Fix**: Frame the list once and separate the rows with a divider line, or drop the frames and keep the spacing. Keep a frame on each item only when the item is a card with its own content, or a choice that shows it is selected.
+- **Fix**: Drop the frames and separate the rows with space. If the list needs an edge, frame it once around all the rows. Keep a frame on each item only when the item is a card with its own content, or a choice that shows it is selected.
 - **Check** (Rendered measurement): For each parent, take its visible children that share one tag and one class, sit in one column on one left edge, and are 96px tall or less. Skip a child that holds a checkbox or radio, or an image larger than 48px, and any table or grid with more than one column. Count the children that draw a border on three or more sides or an outer shadow.
 - **Passes when**: No list of 3 or more such rows has every row drawing its own frame.
 
