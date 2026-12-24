@@ -876,14 +876,18 @@ describe.each(hosts)("the baseline on %s", (host) => {
     withScratch((s) => {
       const repository = liveRepository(s);
       start(s, host, repository);
+      const tree = repository.git("rev-parse", "HEAD^{tree}");
       repository.write(page, "<h1>Patch editor</h1>\n", at(1));
-      const index = join(repository.root, ".git", "index");
-      const good = readFileSync(index);
-      writeFileSync(index, "not an index");
+      repository.commit("Add the patch editor");
+      // The baseline's commit is still there but cannot be read through, and the checkout itself is sound: a new
+      // baseline could be taken, and would hide the page.
+      const object = join(repository.root, ".git", "objects", tree.slice(0, 2), tree.slice(2));
+      const good = readFileSync(object);
+      rmSync(object, { force: true });
       try {
         expect(finish(s, host, repository, 2)).toEqual({});
       } finally {
-        writeFileSync(index, good);
+        writeFileSync(object, good);
       }
       expect(lastHold(s)).toMatchObject({ event: "error", outcome: "allow" });
       expect(baselines(s)).toHaveLength(1);
