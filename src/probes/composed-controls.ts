@@ -153,8 +153,15 @@ export async function inspectComposedControls(
           ).length >= 4 || style.boxShadow !== "none"
         );
       };
+      const number = /^[-+−]?(?:\d[\d.,\s]*|[.,]\d+)$/;
+      // Sizes such as S, M and L read as units too, so the field has to be one for a number.
       const fields = all<HTMLInputElement>(
         "input:not([type]),input[type=text],input[type=number]",
+      ).filter(
+        (field) =>
+          field.type === "number" ||
+          ["numeric", "decimal"].includes(field.inputMode) ||
+          number.test((field.value || field.placeholder).trim()),
       );
       for (const menu of all<HTMLSelectElement>("select")) {
         const options = [...menu.options].map((option) => option.text.trim());

@@ -138,6 +138,22 @@ test("UI-306 wants a number and its unit in one frame", async () => {
   ).toBe("not-applicable");
 });
 
+test("UI-306 pairs a unit menu only with a field that holds a number", async () => {
+  const beside = (input: string, options: string[]) =>
+    `<div style="display:flex;gap:8px">${input}<select>${options.map((option) => `<option>${option}</option>`).join("")}</select></div>`;
+  const sizes = ["S", "M", "L"];
+  for (const input of ['<input value="T-shirt">', "<input>"])
+    expect(await status("UI-306", beside(input, sizes))).toBe("not-applicable");
+  for (const input of [
+    '<input type="number">',
+    '<input inputmode="decimal">',
+    '<input value="-1.5">',
+    '<input value=".5">',
+    '<input placeholder="16">',
+  ])
+    expect(await status("UI-306", beside(input, ["px", "rem"]))).toBe("fail");
+});
+
 test("UI-306 finds the frame outside a layout wrapper, but not a card round two boxes", async () => {
   const inside = (number: string) =>
     `<div style="display:flex;gap:8px"><input value="4" style="width:80px;${number}"><select style="border:0"><option>px</option><option>rem</option></select></div>`;

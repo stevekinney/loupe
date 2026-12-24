@@ -10384,7 +10384,8 @@ async function inspectComposedControls(scope, kind) {
         const style = getComputedStyle(element);
         return ["Top", "Right", "Bottom", "Left"].filter((side) => parseFloat(style.getPropertyValue(`border-${side.toLowerCase()}-width`)) > 0 && !["none", "hidden"].includes(style.getPropertyValue(`border-${side.toLowerCase()}-style`)) && !/(?:, 0\)|\/ 0\)|^transparent$)/.test(style.getPropertyValue(`border-${side.toLowerCase()}-color`))).length >= 4 || style.boxShadow !== "none";
       };
-      const fields = all("input:not([type]),input[type=text],input[type=number]");
+      const number = /^[-+−]?(?:\d[\d.,\s]*|[.,]\d+)$/;
+      const fields = all("input:not([type]),input[type=text],input[type=number]").filter((field) => field.type === "number" || ["numeric", "decimal"].includes(field.inputMode) || number.test((field.value || field.placeholder).trim()));
       for (const menu of all("select")) {
         const options = [...menu.options].map((option) => option.text.trim());
         if (!options.length || !options.every((option) => unit.test(option)))
