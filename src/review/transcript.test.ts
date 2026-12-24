@@ -4,12 +4,13 @@ import { join } from "node:path";
 import {
   claudeReviewerTranscript,
   codexReviewerRollout,
-  scratch,
   tinyPng,
+  useScratch,
   type Scratch,
 } from "../hold/test-support";
 import { countFindings, readTranscript, reviewerFromAgentType, rolloutReviewer } from "./transcript";
 
+const scratch = useScratch();
 let work: Scratch;
 let count = 0;
 

@@ -2,6 +2,7 @@
  * Shared fixtures for the tests of the review record, the report line and the hold. Each test gets its own state
  * folder and its own throwaway git repositories, so nothing here reads or writes a real `~/.loupe`.
  */
+import { afterAll } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
   cpSync,
@@ -125,7 +126,10 @@ const repositoryAt = (root: string): Repository => {
 
 let template: string | null = null;
 
-/** A repository with one commit, made once. Each test's repository is a copy of it, which starts no process. */
+/**
+ * A repository with one commit, made once for a test file. Each test's repository is a copy of it, which starts no
+ * process.
+ */
 const templateRepository = () => {
   if (template) return template;
   const root = realpathSync(mkdtempSync(join(tmpdir(), "loupe-hold-template-")));
@@ -135,12 +139,27 @@ const templateRepository = () => {
   // Made long before any test's session begins, as a project's first commit is.
   const longAgo = "2025-01-01T00:00:00Z";
   git(root, ["commit", "-q", "-m", "Start"], { GIT_AUTHOR_DATE: longAgo, GIT_COMMITTER_DATE: longAgo });
-  process.on("exit", () => rmSync(root, { recursive: true, force: true }));
   template = root;
   return root;
 };
 
-export function scratch(): Scratch {
+/** Removes the template repository. The next repository a test asks for makes a new one. */
+const removeTemplateRepository = () => {
+  if (template) rmSync(template, { recursive: true, force: true });
+  template = null;
+};
+
+/**
+ * The maker of scratch folders for one test file. Call it once at the top of the file, where the test runner still
+ * accepts a hook: it removes the template repository when that file's tests end. The test runner never runs a
+ * handler for the process's exit, so nothing later could.
+ */
+export function useScratch(): () => Scratch {
+  afterAll(removeTemplateRepository);
+  return scratch;
+}
+
+function scratch(): Scratch {
   // The real path, because git reports a checkout's root with symbolic links resolved.
   const base = realpathSync(mkdtempSync(join(tmpdir(), "loupe-hold-")));
   const home = join(base, "home");

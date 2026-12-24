@@ -9,11 +9,11 @@ import {
   runHold,
   runVerify,
   type Scratch,
-  scratch,
   sessionStart,
   spawnVerify,
   subagentStop,
   tinyPng,
+  useScratch,
 } from "../hold/test-support";
 import { reportLine } from "./handoff";
 
@@ -159,6 +159,8 @@ describe("reportLine", () => {
 });
 
 const minutesFromNow = (minutes: number) => new Date(Date.now() + minutes * 60_000);
+
+const scratch = useScratch();
 
 const withScratch = (body: (context: Scratch) => void) => () => {
   const context = scratch();
