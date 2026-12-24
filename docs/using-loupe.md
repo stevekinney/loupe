@@ -8,7 +8,7 @@ Once Loupe is installed, you ask for interface work the way you always have. The
 
 - **When you ask it to build or change a screen**, it loads the `ui-rules` skill. For a new screen or a layout change, it first reads your project's tokens, components and the two nearest existing screens, and writes a short brief: the job, the one primary action, the content at its extremes, every state, and the widths. Then it reads the rule cards for the areas it is touching.
 - **Before it tells you the work is done**, it loads the `ui-verify` skill. It screenshots every page and state, runs the browser checks, writes a verdict for each screenshot, and sends them to a reviewer that hasn't seen the work. It fixes what turns up and captures again.
-- **When it reports**, it tells you what it captured, what it fixed, what is left, and what it could not verify.
+- **When it reports**, it tells you what it captured, what it fixed, what is left, and what it could not verify. It ends with [the report line](#the-report-line).
 
 You don't invoke `ui-rules`. It is hidden from the slash menu because it is guidance the agent follows, not a command.
 
@@ -58,6 +58,129 @@ The agent's message to you is built from `report.md` and the reviewer's findings
 - **Not verified**: what nobody looked at. This list is never empty. Widths and themes that weren't captured are here, and so are states nobody opened.
 
 The reviewer is a second opinion and not a gate. On its calibration set it finds about 17 of 20 planted defects, and it sometimes reports something that isn't wrong. [How Loupe works](how-it-works.md#how-far-the-reviewer-is-calibrated) has the numbers.
+
+## The report line
+
+Loupe keeps a record of each review: which reviewer ran, the images it opened, when it finished, and what the project's interface files held at that moment. An agent that followed `ui-verify` ends its message with one line from that record:
+
+```text
+Loupe r-41c7: settings at 375 and 1280 px, reviewed 14:02, after the last change. 6 findings.
+```
+
+A script writes the line, not the agent, so it says the same thing whether the news is good or bad.
+
+| The line says | What it means |
+| :-- | :-- |
+| `after the last change` | At least one capture the reviewer opened was made after the last edit to an interface file the session changed, and none of those files has changed since |
+| `Changed since:` and file names | Those files were edited after the review, so nobody has reviewed them as they are |
+| `all made before the last change` | The reviewer looked at captures older than the last edit |
+| `but the reviewer opened no image` | A reviewer ran and never looked at a capture |
+| Neither `after` nor `before` | Loupe could not put the captures and the edits in order. It knows of no interface file the session changed; a changed file was deleted or renamed, which leaves no time to compare; the host's record does not name the images, or none of them can be found; nothing recorded where the session began; or the starting record of the session that ran the review is gone |
+| `(relayed)` after the id | The agent saved the reviewer's answer itself, because no hook reported the reviewer to Loupe |
+| `No review on record.` | Nothing was saved for this checkout |
+
+`Not reviewed by Loupe:` and a reason are the agent's own words for a hand-off with no review. A message about interface work that ends with neither that nor a line from the record was not checked with Loupe.
+
+The line counts interface files by content, not by which tool wrote them. An edit made by a shell command counts like any other. A file is the session's when it differs from the last commit, or when a commit made in this checkout during the session touched it. Tests, stories, fixtures and generated files are left out, and so is a file that came in by a pull, a merge or a change of branch.
+
+Which came first, a capture or an edit, goes by the time each file was last written. Two things follow. Putting a file back with a tool that writes it again, as `git stash` and then `git stash pop` do, makes it newer than the captures, and the line then says `all made before the last change` until there is a new capture. And a copy that keeps the original's time, as `cp -p` makes, looks as old as the original.
+
+`ui-verify handoff` prints the line for the checkout you are in. It reports the newest review that covers the files as they are now, and the newest of all when none does, so a later reviewer that opened no image or was shown an old capture does not replace one that saw the work. It looks back through the reviews of the session that asks and of the last three sessions that had a reviewer in the checkout. The hold is not bound that way: it lets a stop through on any review that covers the files.
+
+Reviews are saved by the hooks described next. Without them the agent saves the reviewer's answer itself with `ui-verify review --import`, naming each image the reviewer opened with `--image`, and the line says `(relayed)`. Loupe then has no record of where the session began until that first review is saved, so it cannot tell which committed edits are the session's. That first line never says `after the last change`. It still says `all made before the last change` when every capture is older than a file that is not yet committed. Later reviews in the same session are measured from the first.
+
+## Hold unreviewed work
+
+The record also shows which hand-offs had no review at all. Loupe's hold acts on that. It is one command that your host's hooks run:
+
+- **Everywhere**, it saves a review when a Loupe reviewer finishes, and logs each time an agent stops with changed interface files, reviewed or not. It says nothing and changes nothing.
+- **In a project you list as live**, it also refuses the stop, once, when no reviewer has seen the changed files. The agent is told which files, and to capture the pages and have the first look review them. If it changes files after that review it is held once more, told that this is the last time, and then let through whatever it does.
+- **Publishing a page file** from a live project with Claude's artifact tools is refused on the same terms when the page changed after the newest review. A page sent as text has no file to compare with a review, so it is only counted.
+
+Nothing runs until you add it. First, install the launcher. It finds the newest installed Loupe and runs its hold, so the hook entries stay the same when Loupe updates:
+
+```bash
+mkdir -p ~/.local/bin && cp "<Loupe plugin root>/scripts/loupe-hold.sh" ~/.local/bin/loupe-hold && chmod +x ~/.local/bin/loupe-hold
+```
+
+Next, add the hook entries. For Claude Code they go under `hooks` in `~/.claude/settings.json`, beside any you already have. Write your own home folder in place of `/Users/you`:
+
+```json
+{
+  "hooks": {
+    "SessionStart": [
+      { "hooks": [{ "type": "command", "command": "/Users/you/.local/bin/loupe-hold --host claude", "timeout": 10 }] }
+    ],
+    "Stop": [
+      { "hooks": [{ "type": "command", "command": "/Users/you/.local/bin/loupe-hold --host claude", "timeout": 10 }] }
+    ],
+    "SubagentStop": [
+      {
+        "matcher": "^loupe:(first-look|ui-reviewer)$",
+        "hooks": [{ "type": "command", "command": "/Users/you/.local/bin/loupe-hold --host claude", "timeout": 10 }]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "^mcp__claude-artifacts__(publish_files|publish_version|edit_version)$",
+        "hooks": [{ "type": "command", "command": "/Users/you/.local/bin/loupe-hold --host claude", "timeout": 10 }]
+      }
+    ]
+  }
+}
+```
+
+For Codex they go in `~/.codex/hooks.json`, and Codex asks you to review new hooks before it runs them:
+
+```json
+{
+  "hooks": {
+    "SessionStart": [
+      { "hooks": [{ "type": "command", "command": "/Users/you/.local/bin/loupe-hold --host codex", "timeout": 10 }] }
+    ],
+    "Stop": [
+      { "hooks": [{ "type": "command", "command": "/Users/you/.local/bin/loupe-hold --host codex", "timeout": 10 }] }
+    ],
+    "SubagentStop": [
+      { "hooks": [{ "type": "command", "command": "/Users/you/.local/bin/loupe-hold --host codex", "timeout": 10 }] }
+    ]
+  }
+}
+```
+
+Then, to have the hold send agents back in a project, list its main checkout in `~/.loupe/config.json`. A linked worktree counts as its project:
+
+```json
+{
+  "live": ["/Users/you/Developer/demo-app"]
+}
+```
+
+The same file can replace the patterns that say which files are interface files, under `interfaceFiles` with an `include` and an `exclude` list. `ui-verify hold --check-settings` prints every entry and exits 1 when one is unusable. `ui-verify hold --summary` prints what the log holds: how many stops had changed interface files, how many were reviewed, how many were held or would have been, how many left committed interface work on another branch, and how long the hold took.
+
+The hold is built so that its failures cost you nothing:
+
+- **It fails open**: if it crashes, finds no Loupe, takes longer than nine seconds, or answers with anything but one line in braces, the launcher prints `{}` and the agent stops as usual.
+- **It holds a hand-off at most twice**, and never twice for the same state of the files.
+- **It never holds a subagent**, a session it has no starting record for, or a stop while a Loupe reviewer is still running.
+- **It is off** as soon as you remove its entries, and silent as soon as you take a project out of `live`.
+
+It also has limits worth knowing:
+
+- It looks at the checkout the agent is in when it stops. In a checkout the session did not start in, such as a worktree made partway through, what the agent did before its first stop there is not counted. Files the agent edits in another checkout by their full path are not counted.
+- It looks at the files as they are in the folder. Work the agent committed on a branch and then left by changing branch is not held. The log counts each such stop, so you can see how often it happens.
+- It reads only this checkout's own commits. Work committed in another checkout and brought into this one by a merge or a pull is not counted.
+- What git wrote by itself is not the agent's work. Files that a merge, a pull or a rebase brought in are not counted. A cherry-pick, an applied patch and a squash merge are counted as the agent's work, because the agent chose to bring that work in.
+- While a merge, a cherry-pick, a revert or a rebase is stopped partway, a file is left out only when it is exactly as the incoming commit has it. So a file that both sides changed counts until the operation is committed, and a stop in the middle of a conflict can be held once. Until it is committed, a merge of several branches at once counts what every branch but the first brought in, and a merge whose sides start from two commits, or from none, counts all it brought in.
+- What the agent settles or stages where a rebase stopped counts once the rebase is continued, with the rest of the commit made then. A rebase run with `--apply` is the exception: it does not record which commit was made that way, so that work is not counted.
+- A file git was ignoring when the session began, and stopped ignoring during it, counts as new. Edits inside a submodule are not counted.
+- A session that was already open when you added the hooks gets its starting record at its next stop, so what it changed before that is not counted.
+- Two sessions in one checkout share its files. A review by either covers a file for both when the newest capture the reviewer opened was made after the file was last written.
+- Codex gives every subagent the same type, so Loupe knows a reviewer by its task name, `loupe_first_look` or `loupe_ui_reviewer`. A subagent with another name is saved only when its message or a command of its own names the role file and it opened an image. A reviewer started any other way is not saved, and the agent imports its answer.
+- A Codex reviewer opens images from a script. The script counts when the host's record shows it was given at least one image, and it then counts for every image it names, including one that failed to open beside the others. A `view_image` call made directly, outside a script, always counts.
+- Codex does not say whether a subagent is still running when the session stops, so a stop during a review can be held once by mistake.
+
+Everything the hold keeps is in `~/.loupe`: the settings, one small file for each session, the reviews with a copy of each image they opened, and the log. An image copy is deleted once it is thirty days old and a later review is saved. The written record of each review is kept.
 
 ## When it still gets something wrong
 

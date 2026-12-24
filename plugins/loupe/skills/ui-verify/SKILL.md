@@ -122,7 +122,7 @@ Two reviews run, and the first one is the one that says whether the page is any 
 **Detailed review.** Then:
 
 - **Claude Code**: dispatch the read-only `ui-reviewer` agent.
-- **Codex**: run each review as its own fresh read-only role, the first look following `<Loupe plugin root>/agents/first-look.md` and the detailed one following `<Loupe plugin root>/agents/ui-reviewer.md`. The detailed one uses only read-only inspection, judges each capture before opening comparisons, and returns `Not reviewed` for anything the evidence cannot establish.
+- **Codex**: run each review as its own fresh read-only role, the first look following `<Loupe plugin root>/agents/first-look.md` and the detailed one following `<Loupe plugin root>/agents/ui-reviewer.md`. Name the first one's task `loupe_first_look` and the second's `loupe_ui_reviewer`, and start each one's message with the full path of its file, which it reads before anything else. That name and that file are how Loupe tells a reviewer from any other subagent. The detailed one uses only read-only inspection, judges each capture before opening comparisons, and returns `Not reviewed` for anything the evidence cannot establish.
 - **With Peanut Gallery**: when it owns the design review, hand it this record and use its required independent reviewer in place of this one.
 
 Give the detailed reviewer the record folder, which cells are neighbours and not part of the change, the design or design rows if there are any, and the changed source paths. Don't tell it what you changed or what you think is wrong: that would teach it to see what you see. Require the nine-section report the agent file specifies.
@@ -151,9 +151,37 @@ Report to the person from that output:
 - the reviewer's disposition and each finding you fixed or left, or that no review ran and why;
 - everything under the reviewer's Show the person heading, each with its capture, unanswered;
 - the capture files for the main states, so the person can look without running anything;
-- the Not verified list, in full. It is never empty in practice, so never write that everything was verified.
+- the Not verified list, in full. It is never empty in practice, so never write that everything was verified;
+- the report line, described next, as the last line of your message.
 
 Don't call work "pixel-perfect", "fully accessible", "matching the design", or "verified" unless the record holds the check that shows it. Say what the evidence shows and stop there.
+
+## End with the report line
+
+Loupe saves each review when its reviewer finishes: which reviewer it was, the images it opened, and the state of the project's interface files at that moment. `check` prints one line from that record after its report, and this prints the line alone:
+
+```bash
+node "<Loupe plugin root>/scripts/ui-verify.mjs" handoff
+```
+
+It reads like `Loupe r-41c7: settings at 375 and 1280 px, reviewed 14:02, after the last change. 6 findings.` Make it the last line of your message to the person, exactly as printed. It is how they know whether a reviewer saw the screen as it is now, so never reword it and never write one yourself.
+
+What the line says decides what you do before you hand over:
+
+- **`Changed since:` and file names**: you changed those files after the review. Capture the pages they render, have the first look review the new captures once, and print the line again.
+- **`all made before the last change`**: the reviewer saw captures older than your last edit. Capture again and review once more.
+- **`but the reviewer opened no image`**: the reviewer never looked. Dispatch it again with the capture files.
+- **Neither `after the last change` nor any of the above**: Loupe could not compare the captures with your edits. Don't say the review covers your changes.
+- **`No review on record.`**: nothing was saved for this checkout. If a reviewer did run, save its answer with the command below and use the line that prints, which says `(relayed)`. If no review ran, end your message with `Not reviewed by Loupe:` and the reason.
+
+```bash
+node "<Loupe plugin root>/scripts/ui-verify.mjs" review --import <file holding the reviewer's whole answer> \
+  --reviewer first-look --image <a capture it opened> --image <another>
+```
+
+Use `--reviewer ui-reviewer` for the detailed review. Save what the reviewer wrote, whole and unedited. Pass `--image` once for each capture the reviewer opened: an image is never taken from its answer, and with none the line says it opened no image.
+
+The person can also have Loupe hold a hand-off or a publish when no reviewer has seen the interface files you changed. Its message names the files and says what to capture and review. Do that once, then end with the line.
 
 ## When a person says it looks wrong
 
