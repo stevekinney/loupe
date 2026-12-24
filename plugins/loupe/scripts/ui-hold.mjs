@@ -6,7 +6,7 @@ var plugin_default = {
   name: "loupe",
   displayName: "Loupe",
   icon: "./assets/icon.png",
-  version: "0.22.1",
+  version: "0.25.0",
   description: "Plan interfaces before building them, check rendered screens against a catalog of known defects, and review screenshots of each state. Every rule includes a fix and a way to verify it.",
   author: {
     name: "Lost Gradient",
@@ -156,22 +156,23 @@ function upstreamRef(root) {
 }
 var commitExists = (root, commit) => git(root, ["cat-file", "-e", `${commit}^{commit}`]) !== null;
 var isAncestor = (root, ancestor, commit) => git(root, ["merge-base", "--is-ancestor", ancestor, commit]) !== null;
-var madeHere = /^(?:commit|cherry-pick|revert)\b|^(?:pull\b.*)?rebase\b.*\((?:pick|continue|squash|fixup|reword|edit)\)/;
+var madeHere = /^(?:commit|cherry-pick|revert|am)\b/;
+var movedOnly = /: fast-forward$/i;
 function committedHere(root, since) {
-  const made = new Set;
-  for (const line of git(root, ["reflog", "show", "--format=%H%x09%gs", "-n", "2000", "HEAD"])?.split(`
+  const from = Math.floor(Date.parse(since) / 1000);
+  const commits = new Set;
+  const log = git(root, ["reflog", "show", "--date=unix", "--format=%H%x09%gd%x09%gs", "-n", "2000", "HEAD"]);
+  for (const line of log?.split(`
 `) ?? []) {
-    const tab = line.indexOf("\t");
-    if (tab > 0 && madeHere.test(line.slice(tab + 1)))
-      made.add(line.slice(0, tab));
+    const [commit, selector, ...rest] = line.split("\t");
+    const subject = rest.join("\t");
+    const time = Number(selector?.match(/@\{(\d+)\}$/)?.[1]);
+    if (commit && time >= from && madeHere.test(subject) && !movedOnly.test(subject))
+      commits.add(commit);
   }
-  if (made.size === 0)
+  if (commits.size === 0)
     return new Set;
-  const commits = must(root, ["rev-list", `${since}..HEAD`]).split(`
-`).filter((commit) => made.has(commit));
-  if (commits.length === 0)
-    return new Set;
-  const touched = must(root, ["diff-tree", "--cc", "-r", "--root", "--no-renames", "--name-only", "--no-commit-id", "-z", "--stdin"], `${commits.join(`
+  const touched = must(root, ["diff-tree", "--cc", "-r", "--root", "--no-renames", "--name-only", "--no-commit-id", "-z", "--stdin"], `${[...commits].join(`
 `)}
 `);
   return new Set(list(touched));
@@ -198,7 +199,7 @@ function changedSince(checkout, baseline, matches) {
       const upstream = treeBlobs(root, arrived, Object.keys(files));
       const asUpstream = Object.keys(files).filter((path) => (upstream[path] ?? absent) === files[path]);
       if (asUpstream.length) {
-        const own = committedHere(root, baseline.head);
+        const own = committedHere(root, baseline.at);
         files = Object.fromEntries(Object.entries(files).filter(([path]) => !asUpstream.includes(path) || own.has(path)));
       }
     }
@@ -316,7 +317,7 @@ var now = (env = process.env) => {
 };
 var isStringList = (value) => Array.isArray(value) && value.every((entry) => typeof entry === "string");
 function readSettings(home) {
-  const settings = { rules: null, corpus: null, interfaceFiles: defaultPatterns, live: [] };
+  const settings = { interfaceFiles: defaultPatterns, live: [] };
   const path = join2(home, "config.json");
   if (!existsSync(path))
     return { settings, problems: [], exists: false };
@@ -330,15 +331,6 @@ function readSettings(home) {
   if (raw === null || typeof raw !== "object" || Array.isArray(raw))
     return { settings, problems: ["config.json must hold one object."], exists: true };
   const entries = raw;
-  for (const key of ["rules", "corpus"]) {
-    const value = entries[key];
-    if (value === undefined || value === null)
-      continue;
-    if (typeof value === "string")
-      settings[key] = value;
-    else
-      problems.push(`${key} must be a path or null.`);
-  }
   if (entries.live !== undefined) {
     if (isStringList(entries.live))
       settings.live = entries.live;
@@ -1129,7 +1121,6 @@ var processIo = () => ({
 });
 
 // src/hold/settings.ts
-import { existsSync as existsSync5 } from "node:fs";
 import { join as join7 } from "node:path";
 function checkSettings(home) {
   const path = join7(home, "config.json");
@@ -1138,10 +1129,6 @@ function checkSettings(home) {
   let valid = problems.length === 0;
   for (const problem of problems)
     lines.push(`problem: ${problem}`);
-  for (const key of ["rules", "corpus"]) {
-    const value = settings[key];
-    lines.push(`${key}: ${value === null ? "not set" : `${value}${existsSync5(value) ? "" : " (does not exist yet)"}`}`);
-  }
   for (const pattern of settings.interfaceFiles.include)
     lines.push(`include: ${pattern}`);
   for (const pattern of settings.interfaceFiles.exclude)

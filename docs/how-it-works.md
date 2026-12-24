@@ -9,6 +9,7 @@ An agent that builds an interface fails in three ways. It writes a known defect,
 - **The catalog and its rule cards** hold the known defects, each with its fix and one check.
 - **The design card** has the agent read the product and plan the screen before it writes code.
 - **The verification record and the reviewer** make the agent look at what it built, in every state, and then have someone else look.
+- **The review record and the hold** say, from outside the agent, whether a reviewer saw the screen as it is now.
 
 ```mermaid
 flowchart TD
@@ -26,7 +27,10 @@ flowchart TD
   record --> verdicts[Agent's cold verdicts]
   verdicts --> reviewer[ui-reviewer agent]
   reviewer --> repair[Fix and capture again]
+  reviewer --> saved[Review record, saved by a hook]
   repair --> report[Report to the person]
+  saved --> line[Report line]
+  line --> report
 ```
 
 ## The catalog
@@ -81,7 +85,7 @@ The skill's [capture reference](../plugins/loupe/skills/ui-verify/references/cap
 
 ## The ui-verify.mjs script
 
-The script is what makes the record trustworthy: the agent doesn't write the evidence, the script does. It has five commands.
+The script is what makes the record trustworthy: the agent doesn't write the evidence, the script does. It has eight commands.
 
 | Command | What it does |
 | :-- | :-- |
@@ -90,6 +94,9 @@ The script is what makes the record trustworthy: the agent doesn't write the evi
 | `reference` | Records that a design or base capture is about to be opened, and refuses while any capture is unjudged |
 | `compare` | Lists every box that moved, resized, appeared or disappeared against a base record |
 | `check` | Prints the report and exits 0 only when nothing blocks |
+| `handoff` | Prints the report line: the newest saved review of the checkout and what changed since |
+| `review` | Saves a reviewer's answer that no hook saved, and marks it as relayed |
+| `hold` | Answers the host's hooks, checks the settings file, and summarizes the log |
 
 Four things in `capture` exist because of a specific way mistakes get through:
 
@@ -142,6 +149,48 @@ The bars are recall of at least 0.90 on planted judgment defects and zero false 
 
 `ui-reviewer` on the 0.8.0 prompt misses the recall bar by one planted defect and the zero-false-alarm bar by one. The 0.9.0 prompt adds one sentence, that a problem in a page or state the change touched is never labelled pre-existing; it was not scored again. The checklist questions added after that, from a container nested in a container of the same kind to where a screen that scrolls itself comes to rest, were not scored either. Treat its findings as a second opinion, not a gate. The calibration scores cropped single components against the judgment rules. It does not measure the design questions, which apply to whole screens, or the reading of slices and stepped states. To rerun, use `LOUPE_CALIBRATION_SPLIT=held-out with-anthropic-credentials bun run calibrate:reviewer`; it calls the Anthropic API directly, not `claude -p`.
 
+## The review record and the hold
+
+A reviewer's findings are worth something only if the reviewer saw the screen as it is now. Three things go wrong: no review runs, the review runs on captures made before the last edit, or the agent edits after the review and reports the old result. The agent's own account can't settle which happened, so Loupe keeps one.
+
+`ui-hold.mjs` is run by the host's hooks, through the launcher `loupe-hold.sh`, at four moments:
+
+| Moment | What it does |
+| :-- | :-- |
+| A session starts | Writes the session's baseline: the commit the checkout is on, and the interface files that already differ from it |
+| A Loupe reviewer finishes | Saves the review: the reviewer, its words, the images it opened with a copy of each, the interface files changed since the baseline, and whether the images are newer than the last change |
+| The agent stops | Compares the files changed since the baseline with the newest review and logs the result. In a live project it refuses the stop when no review covers them |
+| A page file is about to be published | In Claude Code, checks that a review finished after the page was last written, on images newer than it. In a live project it refuses the publish when none did |
+
+Changes are measured by content. The hold asks git which interface files differ from the baseline, so an edit made by a shell command counts like one made by an editing tool, and an edit that was undone counts for nothing. A file that reads exactly as the upstream branch has it came in by a pull or a merge and is not counted, unless a commit made in this checkout during the session touched it: work the session pushed reads as upstream has it too, and only the checkout's own log of commits tells the two apart.
+
+A review covers the changed files when each still holds what it held as the reviewer finished, and the reviewer's images are not older than the last change. The log records each such stop's state: `reviewed`, `never-reviewed` or `changed-after-review`, and two more that are never held: `reviewed-unsaved`, when a reviewer finished and its review could not be saved, and `no-baseline`, for a session first seen at that stop.
+
+The state lives in `~/.loupe`, or in the folder `LOUPE_HOME` names:
+
+- `config.json`: the live projects and the interface file patterns.
+- `sessions/`: one file for each session, with its baseline and the hold's decisions about it.
+- `reviews.jsonl` and `reviews/`: each review, and a copy of each image it opened, kept for thirty days.
+- `holds.jsonl`: one row for each stop with changed interface files, each publish and each error.
+
+Each file is only appended to, one JSON object to a line, so two sessions writing at once cannot lose each other's rows.
+
+### What keeps the hold safe
+
+A hook that misbehaves can stop every session on the machine, so the hold does nothing when in doubt:
+
+- The launcher prints `{}`, which tells the host to carry on, when it finds no Loupe or no runtime, when the script fails or prints anything but a JSON object, and when no answer comes within nine seconds.
+- The script answers `{}` to an input it cannot read and to any error, and logs the error.
+- A decision is written to the session's file before it is printed. When it cannot be written no hold is made, because a hold that left no trace could repeat without end.
+- A round of work is held at most twice: once when no review covers the changes, and once more when files changed after the review. The same state of the files is never held twice.
+- A failure of git never resets a session's baseline. The baseline is replaced only when its commit is gone or the session has moved to a branch that does not build on it.
+
+Each of these has a test that fails when the rule is broken, in `src/hold/hold.test.ts` and `src/hold/launcher.test.ts`.
+
+### How far the hold is proven
+
+The hold was written after a test of what each host's hooks can do, on Claude Code 2.1.352 and Codex CLI 0.179.0. On both, a refused stop makes the agent continue with the reason in front of it, and a hook that crashes, prints nothing or runs past its limit lets the agent stop. What has not been measured is how often a hold leads to a fix. `ui-verify hold --summary` reads that from the log: how many stops had unreviewed changes, how many were held, and how long a hold cost.
+
 ## The routing evals
 
 `plugins/loupe/evals/` holds cases for `claude plugin eval`. Each skill must load for the prompts in its scope and stay out of the others, such as a database migration or a question about Git. They spend real model usage, so they are not part of `check`.
@@ -149,12 +198,14 @@ The bars are recall of at least 0.90 on planted judgment defects and zero false 
 ## Repository layout
 
 - `.claude-plugin/marketplace.json`: the marketplace this repository publishes.
-- `plugins/loupe/`: the installable plugin. The `ui-rules` skill and the eval cases are generated; don't edit them by hand. The design card is copied from `src/templates/design-card.md`. The `ui-verify` skill and both agents are hand-written, and `scripts/` is compiled from `src/cli/`.
+- `plugins/loupe/`: the installable plugin. The `ui-rules` skill and the eval cases are generated; don't edit them by hand. The design card is copied from `src/templates/design-card.md`. The `ui-verify` skill and both agents are hand-written, and `scripts/` is compiled from `src/cli/`, apart from the launcher `loupe-hold.sh`.
 - `CATALOG.md`: every rule on one page, generated from the catalog, with the specimen pictures in `fixtures/catalog/`.
 - `src/catalog/`: the defect catalog, the single source for every rule.
 - `src/generate/`: the generator that writes the skill, fixtures, and evals from the catalog.
 - `src/probes/`: one browser probe per rendered-measurement or scripted-interaction rule, grouped by category, with the calibration test.
-- `src/cli/`: the `ui-probe` and `ui-verify` scripts, compiled to `plugins/loupe/scripts/`.
+- `src/cli/`: the `ui-probe`, `ui-verify` and `ui-hold` scripts, compiled to `plugins/loupe/scripts/`.
+- `src/review/`: the review record, the report line, and the reading of a reviewer's transcript on each host.
+- `src/hold/`: the hold: which files are interface files, what a session changed, the state on disk, and the answer to each hook.
 - `src/verify/`: the verification record, readiness rules, scripted steps, page slices, and box comparison behind `ui-verify`.
 - `src/calibrate/`: the `ui-reviewer` calibration run; its latest result is `calibration/ui-reviewer.json`.
 - `src/templates/`: the hand-written parts of the generated files.

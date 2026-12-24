@@ -197,7 +197,7 @@ var plugin_default = {
   name: "loupe",
   displayName: "Loupe",
   icon: "./assets/icon.png",
-  version: "0.22.1",
+  version: "0.25.0",
   description: "Plan interfaces before building them, check rendered screens against a catalog of known defects, and review screenshots of each state. Every rule includes a fix and a way to verify it.",
   author: {
     name: "Lost Gradient",
@@ -347,22 +347,23 @@ function upstreamRef(root) {
 }
 var commitExists = (root, commit) => git(root, ["cat-file", "-e", `${commit}^{commit}`]) !== null;
 var isAncestor = (root, ancestor, commit) => git(root, ["merge-base", "--is-ancestor", ancestor, commit]) !== null;
-var madeHere = /^(?:commit|cherry-pick|revert)\b|^(?:pull\b.*)?rebase\b.*\((?:pick|continue|squash|fixup|reword|edit)\)/;
+var madeHere = /^(?:commit|cherry-pick|revert|am)\b/;
+var movedOnly = /: fast-forward$/i;
 function committedHere(root, since) {
-  const made = new Set;
-  for (const line of git(root, ["reflog", "show", "--format=%H%x09%gs", "-n", "2000", "HEAD"])?.split(`
+  const from = Math.floor(Date.parse(since) / 1000);
+  const commits = new Set;
+  const log = git(root, ["reflog", "show", "--date=unix", "--format=%H%x09%gd%x09%gs", "-n", "2000", "HEAD"]);
+  for (const line of log?.split(`
 `) ?? []) {
-    const tab = line.indexOf("\t");
-    if (tab > 0 && madeHere.test(line.slice(tab + 1)))
-      made.add(line.slice(0, tab));
+    const [commit, selector, ...rest] = line.split("\t");
+    const subject = rest.join("\t");
+    const time = Number(selector?.match(/@\{(\d+)\}$/)?.[1]);
+    if (commit && time >= from && madeHere.test(subject) && !movedOnly.test(subject))
+      commits.add(commit);
   }
-  if (made.size === 0)
+  if (commits.size === 0)
     return new Set;
-  const commits = must(root, ["rev-list", `${since}..HEAD`]).split(`
-`).filter((commit) => made.has(commit));
-  if (commits.length === 0)
-    return new Set;
-  const touched = must(root, ["diff-tree", "--cc", "-r", "--root", "--no-renames", "--name-only", "--no-commit-id", "-z", "--stdin"], `${commits.join(`
+  const touched = must(root, ["diff-tree", "--cc", "-r", "--root", "--no-renames", "--name-only", "--no-commit-id", "-z", "--stdin"], `${[...commits].join(`
 `)}
 `);
   return new Set(list(touched));
@@ -389,7 +390,7 @@ function changedSince(checkout, baseline, matches) {
       const upstream = treeBlobs(root, arrived, Object.keys(files));
       const asUpstream = Object.keys(files).filter((path) => (upstream[path] ?? absent) === files[path]);
       if (asUpstream.length) {
-        const own = committedHere(root, baseline.head);
+        const own = committedHere(root, baseline.at);
         files = Object.fromEntries(Object.entries(files).filter(([path]) => !asUpstream.includes(path) || own.has(path)));
       }
     }
@@ -508,7 +509,7 @@ var now = (env = process.env) => {
 };
 var isStringList = (value) => Array.isArray(value) && value.every((entry) => typeof entry === "string");
 function readSettings(home) {
-  const settings = { rules: null, corpus: null, interfaceFiles: defaultPatterns, live: [] };
+  const settings = { interfaceFiles: defaultPatterns, live: [] };
   const path = join3(home, "config.json");
   if (!existsSync2(path))
     return { settings, problems: [], exists: false };
@@ -522,15 +523,6 @@ function readSettings(home) {
   if (raw === null || typeof raw !== "object" || Array.isArray(raw))
     return { settings, problems: ["config.json must hold one object."], exists: true };
   const entries = raw;
-  for (const key of ["rules", "corpus"]) {
-    const value = entries[key];
-    if (value === undefined || value === null)
-      continue;
-    if (typeof value === "string")
-      settings[key] = value;
-    else
-      problems.push(`${key} must be a path or null.`);
-  }
   if (entries.live !== undefined) {
     if (isStringList(entries.live))
       settings.live = entries.live;
@@ -1321,7 +1313,6 @@ var processIo = () => ({
 });
 
 // src/hold/settings.ts
-import { existsSync as existsSync6 } from "node:fs";
 import { join as join8 } from "node:path";
 function checkSettings(home) {
   const path = join8(home, "config.json");
@@ -1330,10 +1321,6 @@ function checkSettings(home) {
   let valid = problems.length === 0;
   for (const problem of problems)
     lines.push(`problem: ${problem}`);
-  for (const key of ["rules", "corpus"]) {
-    const value = settings[key];
-    lines.push(`${key}: ${value === null ? "not set" : `${value}${existsSync6(value) ? "" : " (does not exist yet)"}`}`);
-  }
   for (const pattern of settings.interfaceFiles.include)
     lines.push(`include: ${pattern}`);
   for (const pattern of settings.interfaceFiles.exclude)
@@ -1497,7 +1484,7 @@ function holdMain(args, io = processIo(), started = performance.now()) {
 }
 
 // src/review/cli.ts
-import { existsSync as existsSync7, readFileSync as readFileSync6 } from "node:fs";
+import { existsSync as existsSync6, readFileSync as readFileSync6 } from "node:fs";
 import { resolve as resolve4 } from "node:path";
 import { parseArgs } from "node:util";
 
@@ -1588,7 +1575,7 @@ function handoffMain(args, io = processIo()) {
   return 0;
 }
 var imagePath = /(?:[A-Za-z]:)?[\\/][^\s"'`<>()[\]{}|*?]+\.(?:png|jpe?g|webp|gif)\b/gi;
-var imagesNamedIn = (words) => [...new Set(words.match(imagePath) ?? [])].filter((path) => existsSync7(path));
+var imagesNamedIn = (words) => [...new Set(words.match(imagePath) ?? [])].filter((path) => existsSync6(path));
 function reviewMain(args, io = processIo()) {
   const { values } = parseArgs({
     args,
@@ -1646,7 +1633,7 @@ function reviewMain(args, io = processIo()) {
 // src/cli/ui-verify.ts
 import { spawnSync as spawnSync2 } from "node:child_process";
 import { createHash as createHash4 } from "node:crypto";
-import { existsSync as existsSync9, mkdirSync as mkdirSync3, readdirSync as readdirSync2, readFileSync as readFileSync8, statSync as statSync5, writeFileSync as writeFileSync3 } from "node:fs";
+import { existsSync as existsSync8, mkdirSync as mkdirSync3, readdirSync as readdirSync2, readFileSync as readFileSync8, statSync as statSync5, writeFileSync as writeFileSync3 } from "node:fs";
 import { arch, platform, release } from "node:os";
 import { join as join12, relative as relative2, resolve as resolve6 } from "node:path";
 import { parseArgs as parseArgs2 } from "node:util";
@@ -3030,7 +3017,7 @@ async function captureCell(browser, folder, page, width, theme, panels = [], dis
 
 // src/verify/canvas-boards.ts
 import { createServer } from "node:http";
-import { existsSync as existsSync8, readFileSync as readFileSync7, statSync as statSync4 } from "node:fs";
+import { existsSync as existsSync7, readFileSync as readFileSync7, statSync as statSync4 } from "node:fs";
 import { basename as basename3, extname, join as join10, resolve as resolve5, sep } from "node:path";
 var boardSuffix = /\.dc\.html$/;
 function parseBoards(entries) {
@@ -3064,7 +3051,7 @@ async function serveBoards(root, runtime) {
   if (!statSync4(folder, { throwIfNoEntry: false })?.isDirectory())
     throw new Error(`--board-root ${root} is not a folder.`);
   const runtimeFile = runtime ? resolve5(runtime) : join10(folder, "support.js");
-  if (!existsSync8(runtimeFile))
+  if (!existsSync7(runtimeFile))
     throw new Error(`No canvas runtime at ${runtimeFile}. The canvas host serves support.js and it is not in the design's files: pass --runtime <path to a copy of support.js>.`);
   const server = createServer((request, response) => {
     let path;
@@ -33698,7 +33685,7 @@ async function capture(values) {
     for (const page of pages)
       if (page.url.startsWith("board:")) {
         const file = page.url.slice("board:".length);
-        if (!existsSync9(resolve6(boardRoot, file))) {
+        if (!existsSync8(resolve6(boardRoot, file))) {
           await boardServer.close();
           throw new Error(`Board ${file} is not in ${boardRoot}.`);
         }
@@ -33836,12 +33823,12 @@ Read every slice of a cell before its verdict. The full-page image shows the lay
 }
 function loadRecord(folder) {
   const recordPath = join12(folder, "record.json");
-  if (!existsSync9(recordPath))
+  if (!existsSync8(recordPath))
     throw new Error(`No record.json in ${folder}. Run capture first.`);
   const ledgerPath = join12(folder, "ledger.json");
   return {
     record: readJson(recordPath),
-    ledger: existsSync9(ledgerPath) ? readJson(ledgerPath) : emptyLedger()
+    ledger: existsSync8(ledgerPath) ? readJson(ledgerPath) : emptyLedger()
   };
 }
 function verdict14(values) {
@@ -33962,7 +33949,7 @@ function check(values) {
   }
   readiness.ready = readiness.blockers.length === 0;
   const comparisonPath = join12(folder, "comparison.md");
-  const comparisons = existsSync9(comparisonPath) ? readFileSync8(comparisonPath, "utf8").trimEnd().split(`
+  const comparisons = existsSync8(comparisonPath) ? readFileSync8(comparisonPath, "utf8").trimEnd().split(`
 `) : [];
   const report = renderReport(record, readiness, ledger, comparisons);
   writeFileSync3(join12(folder, "report.md"), report);

@@ -108,4 +108,6 @@ Return exactly these sections, in this order, as Markdown:
 8. **Not reviewed**: everything you were not given or could not see (states, widths, themes, interactions, source). Name each state the pages plainly have but no capture shows, such as a menu, dialog or validation error that was never opened, so the builder can capture it.
 9. **Disposition**: one word from the list above and one sentence why.
 
+After the last section, end your answer with one line that counts the rows of your Findings table, such as `Findings: 6`, or `Findings: 0` when the table is empty. Loupe reads that number, so write nothing after it.
+
 Severity-floor list and fix ordering adapted from Jakub Krehel's better-interface skill (MIT).

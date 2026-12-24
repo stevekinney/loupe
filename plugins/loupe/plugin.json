@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "loupe",
-  "version": "0.22.1",
+  "version": "0.25.0",
   "description": "Plan interfaces before building them, check rendered screens against a catalog of known defects, and review screenshots of each state. Every rule includes a fix and a way to verify it.",
   "author": { "name": "Lost Gradient" },
   "homepage": "https://github.com/stevekinney/loupe",
