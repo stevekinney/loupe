@@ -173,7 +173,7 @@ function dirtyFiles(checkout, matches) {
   return workingBlobs(checkout.root, candidates(checkout.root, checkout.head, matches));
 }
 var commitExists = (root, commit) => git(root, ["cat-file", "-e", `${commit}^{commit}`]) !== null;
-var madeHere = /^(?:commit|cherry-pick|revert|am)\b/;
+var madeHere = /^(?:commit|cherry-pick|revert|am)\b|^rebase \(continue\)/;
 var movedOnly = /^cherry-pick: fast-forward$/;
 var amended = /^commit \(amend\)/;
 function commitsMadeHere(root, since) {
@@ -206,7 +206,7 @@ function touchedBy(root, made) {
     if (entry.amend && entry.previous)
       replacing.push(`${entry.commit} ${entry.previous}`);
     else if (entry.parents.length > 1)
-      merges.push(entry.commit);
+      merges.push(entry);
     else
       plain.push(entry.commit);
   }
@@ -218,9 +218,10 @@ function touchedBy(root, made) {
     for (const path of list(listed))
       touched.add(path);
   }
-  for (const merge of merges) {
-    const unlikeEitherSide = list(must(root, ["diff-tree", "--cc", ...names, merge]));
-    const unlikeGitsMerge = git(root, ["diff-tree", "--remerge-diff", ...names, merge]);
+  for (const { commit, parents } of merges) {
+    const unlikeEitherSide = list(must(root, ["diff-tree", "--cc", ...names, commit]));
+    const redone = parents.length === 2;
+    const unlikeGitsMerge = redone ? git(root, ["diff-tree", "--remerge-diff", ...names, commit]) : null;
     const byHand = unlikeGitsMerge === null ? null : new Set(list(unlikeGitsMerge));
     for (const path of unlikeEitherSide)
       if (!byHand || byHand.has(path))
@@ -251,7 +252,7 @@ function comingIn(root) {
       return;
     if (incoming === "REBASE_HEAD" && !rebasing(root))
       return;
-    const changed = git(root, ["diff-tree", ...names, ...changes]);
+    const changed = git(root, ["diff-tree", ...names, ...changes, "--"]);
     if (changed !== null)
       coming.push({ commit: incoming, changes: new Set(list(changed)) });
   });

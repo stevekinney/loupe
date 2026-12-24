@@ -210,11 +210,13 @@ export const commitExists = (root: string, commit: string) => git(root, ["cat-fi
 
 /**
  * A reflog subject for a commit made in this checkout: a commit, an amend, a merge concluded by hand, a
- * cherry-pick, a revert or an applied patch. A rebase's entries are left out, because each commit it replays was
- * first made by one of these and touches the same paths. A pull, a merge that needed no hand, a fast-forward, a
- * reset and a checkout only move to commits that were made somewhere else.
+ * cherry-pick, a revert, an applied patch, or the commit a rebase makes from what was staged where it had
+ * stopped, on a conflict or for an edit. A rebase's other entries are left out, because each commit it replays by
+ * itself was first made by one of these and touches the same paths. A rebase run by applying patches words the
+ * commit it makes from what was staged like one it replayed, so that commit is not told apart. A pull, a merge
+ * that needed no hand, a fast-forward, a reset and a checkout only move to commits that were made somewhere else.
  */
-const madeHere = /^(?:commit|cherry-pick|revert|am)\b/;
+const madeHere = /^(?:commit|cherry-pick|revert|am)\b|^rebase \(continue\)/;
 
 /**
  * A cherry-pick that could fast-forward made no commit: it moved to one that was already there. Only this exact
@@ -272,17 +274,17 @@ const names = ["-r", "--no-renames", "--name-only", "--no-commit-id", "-z"];
  * A commit changed what differs from its parent. An amend changed what differs from the commit it replaced, which
  * may have been someone else's. A merge concluded by hand changed only what git could not merge by itself and
  * what was then written differently from both sides: the files that differ from every parent, less those that
- * are exactly what git's own merge of the parents gives. A git too old to redo the merge cannot tell those apart,
- * so with one every file that differs from every parent counts.
+ * are exactly what git's own merge of the parents gives. git redoes a merge of two commits only, and a git too
+ * old redoes none, so where it cannot every file that differs from every parent counts.
  */
 function touchedBy(root: string, made: Made[]): Set<string> {
   const touched = new Set<string>();
   const plain: string[] = [];
   const replacing: string[] = [];
-  const merges: string[] = [];
+  const merges: Made[] = [];
   for (const entry of made) {
     if (entry.amend && entry.previous) replacing.push(`${entry.commit} ${entry.previous}`);
-    else if (entry.parents.length > 1) merges.push(entry.commit);
+    else if (entry.parents.length > 1) merges.push(entry);
     else plain.push(entry.commit);
   }
   // A commit named with another after it is compared with that one, and for as long as git runs it goes on
@@ -293,9 +295,11 @@ function touchedBy(root: string, made: Made[]): Set<string> {
     const listed = must(root, ["diff-tree", "--root", ...names, "--stdin"], `${compared.join("\n")}\n`);
     for (const path of list(listed)) touched.add(path);
   }
-  for (const merge of merges) {
-    const unlikeEitherSide = list(must(root, ["diff-tree", "--cc", ...names, merge]));
-    const unlikeGitsMerge = git(root, ["diff-tree", "--remerge-diff", ...names, merge]);
+  for (const { commit, parents } of merges) {
+    const unlikeEitherSide = list(must(root, ["diff-tree", "--cc", ...names, commit]));
+    // Asked to redo a merge of more than two commits, git answers without failing and names no file.
+    const redone = parents.length === 2;
+    const unlikeGitsMerge = redone ? git(root, ["diff-tree", "--remerge-diff", ...names, commit]) : null;
     const byHand = unlikeGitsMerge === null ? null : new Set(list(unlikeGitsMerge));
     for (const path of unlikeEitherSide) if (!byHand || byHand.has(path)) touched.add(path);
   }
@@ -343,7 +347,8 @@ function comingIn(root: string): { commit: string; changes: Set<string> }[] {
     if (kinds[index] !== "commit") return;
     if (incoming === "REBASE_HEAD" && !rebasing(root)) return;
     // Where the two sides of a merge start from two commits, or from none, git cannot say what one side changed.
-    const changed = git(root, ["diff-tree", ...names, ...changes]);
+    // The two dashes keep a file in the folder that is named like a mark from being taken for the mark.
+    const changed = git(root, ["diff-tree", ...names, ...changes, "--"]);
     if (changed !== null) coming.push({ commit: incoming, changes: new Set(list(changed)) });
   });
   return coming;

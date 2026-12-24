@@ -132,7 +132,9 @@ const templateRepository = () => {
   git(root, ["init", "-q", "-b", "main"]);
   writeFileSync(join(root, "README.md"), "# Demo\n");
   git(root, ["add", "-A"]);
-  git(root, ["commit", "-q", "-m", "Start"]);
+  // Made long before any test's session begins, as a project's first commit is.
+  const longAgo = "2025-01-01T00:00:00Z";
+  git(root, ["commit", "-q", "-m", "Start"], { GIT_AUTHOR_DATE: longAgo, GIT_COMMITTER_DATE: longAgo });
   process.on("exit", () => rmSync(root, { recursive: true, force: true }));
   template = root;
   return root;

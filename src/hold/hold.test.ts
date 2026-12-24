@@ -1378,7 +1378,34 @@ describe.each(hosts)("what git did by itself on %s", (host) => {
   );
 
   test(
-    "with a git too old to redo a merge, a merge concluded by hand counts every file both sides changed",
+    "a merge of two branches at once, concluded by hand, counts what the session wrote in it",
+    withScratch((s) => {
+      const repository = liveRepository(s);
+      repository.write(stylesheet, "body { margin: 0; }\n");
+      repository.write(nav, lines("a", "g"));
+      repository.write(page, "<h1>Patch editor</h1>\n");
+      repository.commitAt(at(-50), "Add three files");
+      const first = s.worktree(repository, "first-work");
+      first.write(stylesheet, "body { margin: 1px; }\n");
+      first.commitAt(at(-40), "The first branch's work");
+      const second = s.worktree(repository, "second-work");
+      second.write(nav, lines("A", "g"));
+      second.commitAt(at(-30), "The second branch's work");
+      repository.write("notes.txt", "ours\n");
+      repository.commitAt(at(-20), "Notes");
+      start(s, host, repository);
+      repository.git("merge", "-q", "--no-commit", "first-work", "second-work");
+      repository.write(page, "<h1>Patch editor, reworked</h1>\n", at(1));
+      repository.commit("Merge two branches");
+      // A commit with three parents: git does not redo such a merge, so there is nothing to compare its files with.
+      expect(repository.git("rev-list", "--parents", "-n", "1", "HEAD").split(" ")).toHaveLength(4);
+      blocked(finish(s, host, repository, 2));
+      expect(changedFiles(s)).toEqual([page]);
+    }),
+  );
+
+  test(
+    "with a git too old to redo a merge, a merge concluded by hand counts every file that differs from both sides",
     withScratch((s) => {
       const repository = diverged(s);
       start(s, host, repository);
@@ -1574,6 +1601,59 @@ describe.each(hosts)("what git did by itself on %s", (host) => {
       expect(readFileSync(join(repository.root, nav), "utf8")).toBe(lines("A", "G"));
       expect(finish(s, host, repository, 2)).toEqual({});
       expect(holdRows(s)).toEqual([]);
+    }),
+  );
+
+  test(
+    "a conflict the session settles by hand in a rebase is its own once the rebase is continued",
+    withScratch((s) => {
+      const repository = diverge(liveRepository(s));
+      start(s, host, repository);
+      expect(repository.attempt("rebase", "main")).toBe(1);
+      repository.write(stylesheet, "body { margin: 3px; }\n", at(1));
+      repository.git("add", "--", stylesheet);
+      repository.git("rebase", "--continue");
+      // git's log of `HEAD` says which commit of a rebase was made from what was staged where it had stopped.
+      expect(repository.git("reflog", "--format=%gs")).toContain("rebase (continue): Work from an earlier session");
+      blocked(finish(s, host, repository, 2));
+      // That commit counts whole: the navigation, which git merged by itself in it, is not as the session found it.
+      expect(changedFiles(s)).toEqual([stylesheet, nav].sort());
+    }),
+  );
+
+  test(
+    "so is one it settles in a pull that rebases",
+    withScratch((s) => {
+      const repository = diverge(liveRepository(s));
+      start(s, host, repository);
+      expect(repository.attempt("pull", "--rebase", ".", "main")).toBe(1);
+      repository.write(stylesheet, "body { margin: 3px; }\n", at(1));
+      repository.git("add", "--", stylesheet);
+      repository.git("rebase", "--continue");
+      expect(repository.git("reflog", "--format=%gs")).toContain("rebase (continue): Work from an earlier session");
+      blocked(finish(s, host, repository, 2));
+      expect(changedFiles(s)).toEqual([stylesheet, nav].sort());
+    }),
+  );
+
+  test(
+    "what the session stages where a rebase stopped for an edit is its own once the rebase is continued",
+    withScratch((s) => {
+      const repository = liveRepository(s);
+      repository.write(stylesheet, "body { margin: 0; }\n");
+      repository.commitAt(at(-50), "Add styles");
+      repository.write(nav, lines("a", "g"));
+      repository.commitAt(at(-40), "Add the navigation");
+      start(s, host, repository);
+      repository.git("-c", "sequence.editor=sed -i.bak 1s/^pick/edit/", "rebase", "-q", "-i", "HEAD~1");
+      repository.write(stylesheet, "body { margin: 3px; }\n", at(1));
+      repository.write(bank, "<h1>Bank</h1>\n", at(1));
+      repository.git("add", "-A");
+      repository.git("rebase", "--continue");
+      expect(repository.git("reflog", "--format=%gs")).toContain("rebase (continue): Add the navigation");
+      blocked(finish(s, host, repository, 2));
+      // The navigation is in that commit as well, as it was before the session, and does not count.
+      expect(changedFiles(s)).toEqual([bank, stylesheet].sort());
     }),
   );
 
@@ -1874,6 +1954,45 @@ describe("what an unfinished operation brings in", () => {
       repository.write(stylesheet, "body { margin: 0; }\n", at(2));
       blocked(finish(s, host, repository, 3));
       expect(changedFiles(s)).toEqual([stylesheet]);
+    }),
+  );
+
+  test(
+    "in a rebase, a file the replayed commit does not change is not left out for being as that commit has it",
+    withScratch((s) => {
+      const repository = liveRepository(s);
+      repository.write(nav, lines("a", "g"));
+      repository.write(stylesheet, "body { margin: 0; }\n");
+      repository.commitAt(at(-50), "Add the navigation");
+      repository.git("checkout", "-q", "-b", "feature");
+      repository.write(nav, lines("a", "G"));
+      repository.commitAt(at(-40), "Change the navigation");
+      repository.write(stylesheet, "body { margin: 1px; }\n");
+      repository.commitAt(at(-35), "Change the styles");
+      repository.git("checkout", "-q", "main");
+      repository.write(nav, lines("a", "X"));
+      repository.write(stylesheet, "body { margin: 2px; }\n");
+      repository.commitAt(at(-30), "Upstream work");
+      repository.git("checkout", "-q", "feature");
+      start(s, host, repository);
+      expect(repository.attempt("rebase", "main")).toBe(1);
+      // Stopped on the first of the branch's commits, which changes the navigation alone. The session writes the
+      // stylesheet as it was before either side changed it, which is how that commit has it too.
+      expect(repository.git("diff-tree", "--no-commit-id", "--name-only", "-r", "REBASE_HEAD")).toBe(nav);
+      repository.write(stylesheet, "body { margin: 0; }\n", at(1));
+      expect(repository.git("hash-object", stylesheet)).toBe(repository.git("rev-parse", `REBASE_HEAD:${stylesheet}`));
+      blocked(finish(s, host, repository, 2));
+      expect(changedFiles(s)).toEqual([stylesheet, nav].sort());
+    }),
+  );
+
+  test(
+    "a file in the folder that is named like git's mark does not make what a merge brought in the session's",
+    withScratch((s) => {
+      const repository = heldBack(s);
+      repository.write("MERGE_HEAD", "A note of the session's own.\n");
+      expect(finish(s, host, repository, 2)).toEqual({});
+      expect(holdRows(s)).toEqual([]);
     }),
   );
 
@@ -2578,6 +2697,41 @@ describe.each(hosts)("limits that are known and kept on %s", (host) => {
       blocked(finish(s, host, repository, 2));
       expect(changedFiles(s)).toEqual([stylesheet, nav].sort());
     })(),
+  );
+
+  test(
+    "a conflict settled by hand in a rebase run by applying patches is not counted once it is continued",
+    withScratch((s) => {
+      const repository = diverge(liveRepository(s));
+      start(s, host, repository);
+      expect(repository.attempt("rebase", "--apply", "main")).toBe(1);
+      repository.write(stylesheet, "body { margin: 3px; }\n", at(1));
+      repository.git("add", "--", stylesheet);
+      repository.git("rebase", "--continue");
+      // Run this way, git words the commit it made from the session's hand like one it replayed by itself.
+      const subjects = repository.git("reflog", "--format=%gs");
+      expect(subjects).toContain("rebase (pick): Work from an earlier session");
+      expect(subjects).not.toContain("rebase (continue)");
+      expect(finish(s, host, repository, 2)).toEqual({});
+      expect(holdRows(s)).toEqual([]);
+    }),
+  );
+
+  test(
+    "a file deleted after the reviewer's images were made does not set the review aside",
+    withScratch((s) => {
+      const repository = liveRepository(s);
+      repository.write(page, "<h1>Patch editor</h1>\n");
+      repository.write(stylesheet, "body { margin: 0; }\n");
+      repository.commitAt(at(-50), "Add a page and styles");
+      start(s, host, repository);
+      repository.write(page, "<h1>Patch editor, reworked</h1>\n", at(1));
+      // A deletion leaves no time, so nothing says that it came after the image of minute 2.
+      repository.remove(stylesheet);
+      review(s, host, repository, { imageMinute: 2, minute: 4 });
+      expect(finish(s, host, repository, 5)).toEqual({});
+      expect(lastHold(s)).toMatchObject({ state: "reviewed", files: [stylesheet, page] });
+    }),
   );
 
   test(
