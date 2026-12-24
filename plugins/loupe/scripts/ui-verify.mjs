@@ -29170,7 +29170,7 @@ async function inspectLevelFields(scope) {
       const value = field.getAttribute(end) ?? field.getAttribute(`aria-value${end}`);
       return value !== null && value.trim() !== "" && Number.isFinite(Number(value));
     };
-    const levelsIn = (name) => new Set([...name.toLowerCase().matchAll(new RegExp(level, "gi"))].map(([word]) => /^(?:wet|dry|mix|balance)$/.test(word) ? "mix" : /^(?:volume|loudness|gain)$/.test(word) ? "volume" : /^(?:opacity|transparency)$/.test(word) ? "opacity" : word));
+    const levelsIn = (name) => new Set([...name.toLowerCase().matchAll(new RegExp(level, "gi"))].map(([word]) => /^(?:wet|dry|mix)$/.test(word) ? "mix" : /^(?:opacity|transparency)$/.test(word) ? "opacity" : word));
     const distance = (one, other) => {
       const a = one.getBoundingClientRect();
       const b = other.getBoundingClientRect();
