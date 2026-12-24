@@ -138,13 +138,12 @@ function workingBlobs(root, paths, asStored = true) {
 var listWholeTreeAbove = 400;
 function treeBlobs(root, tree, paths, orNothing = false) {
   const state = {};
-  const take = (listed, wanted) => {
+  const take = (listed) => {
     for (const entry of list(listed)) {
       const tab = entry.indexOf("\t");
       const [, type, id] = entry.slice(0, tab).split(" ");
-      const path = entry.slice(tab + 1);
-      if (type === "blob" && id && (!wanted || wanted.has(path)))
-        state[path] = id;
+      if (type === "blob" && id)
+        state[entry.slice(tab + 1)] = id;
     }
   };
   if (paths.length > listWholeTreeAbove) {
@@ -156,7 +155,7 @@ function treeBlobs(root, tree, paths, orNothing = false) {
         throw error;
     }
     if (whole !== null) {
-      take(whole, new Set(paths));
+      take(whole);
       return state;
     }
   }
@@ -179,7 +178,7 @@ function dirtyFiles(checkout, matches) {
 }
 var commitExists = (root, commit) => git(root, ["cat-file", "-e", `${commit}^{commit}`]) !== null;
 var madeHere = /^(?:commit|cherry-pick|revert|am)\b/;
-var movedOnly = /^(?:cherry-pick|revert): fast-forward$/;
+var movedOnly = /^cherry-pick: fast-forward$/;
 var amended = /^commit \(amend\)/;
 function commitsMadeHere(root, since) {
   const from = Math.ceil(Date.parse(since) / 1000);

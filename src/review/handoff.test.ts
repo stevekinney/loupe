@@ -358,6 +358,24 @@ describe("ui-verify handoff", () => {
   );
 
   test(
+    "looks back through the last three sessions that had a reviewer here, and further only for a session it is given",
+    withScratch((context) => {
+      const repository = reviewedRepository(context);
+      for (const later of ["session-two", "session-three"]) {
+        startSession(context, repository, later);
+        laterReview(context, repository, later, []);
+      }
+      // The review that covers the files is the third session back.
+      expect(handoff(context, repository.root)).toMatch(afterTheLastChange);
+      startSession(context, repository, "session-four");
+      laterReview(context, repository, "session-four", []);
+      // Now it is the fourth, which is looked at only for an asker that names it.
+      expect(handoff(context, repository.root)).toMatch(/, but the reviewer opened no image\.$/);
+      expect(handoff(context, repository.root, { CLAUDE_CODE_SESSION_ID: "session-one" })).toMatch(afterTheLastChange);
+    }),
+  );
+
+  test(
     "an earlier review that covers the files claims nothing about the last change once its own starting record is gone",
     withScratch((context) => {
       const repository = reviewedRepository(context);

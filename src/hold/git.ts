@@ -158,19 +158,19 @@ function workingBlobs(root: string, paths: string[], asStored = true): FileState
 const listWholeTreeAbove = 400;
 
 /**
- * The blob id of each path in a tree, named by a commit or by one of git's own marks. A path the tree does not
- * hold is left out. Throws when git cannot read the tree, or with `orNothing` gives null.
+ * The blob id of each path in a tree, named by a commit or by one of git's own marks, and perhaps of other files
+ * of the tree as well. A path the tree does not hold is left out. Throws when git cannot read the tree, or with
+ * `orNothing` gives null.
  */
 function treeBlobs(root: string, tree: string, paths: string[]): FileState;
 function treeBlobs(root: string, tree: string, paths: string[], orNothing: true): FileState | null;
 function treeBlobs(root: string, tree: string, paths: string[], orNothing = false): FileState | null {
   const state: FileState = {};
-  const take = (listed: string, wanted?: Set<string>) => {
+  const take = (listed: string) => {
     for (const entry of list(listed)) {
       const tab = entry.indexOf("\t");
       const [, type, id] = entry.slice(0, tab).split(" ");
-      const path = entry.slice(tab + 1);
-      if (type === "blob" && id && (!wanted || wanted.has(path))) state[path] = id;
+      if (type === "blob" && id) state[entry.slice(tab + 1)] = id;
     }
   };
   if (paths.length > listWholeTreeAbove) {
@@ -183,7 +183,8 @@ function treeBlobs(root: string, tree: string, paths: string[], orNothing = fals
       if (Date.now() >= deadline) throw error;
     }
     if (whole !== null) {
-      take(whole, new Set(paths));
+      // Every file of the tree, which is more than was asked for and costs nothing to hold.
+      take(whole);
       return state;
     }
   }
@@ -225,7 +226,7 @@ const madeHere = /^(?:commit|cherry-pick|revert|am)\b/;
  * A cherry-pick that could fast-forward made no commit: it moved to one that was already there. Only this exact
  * subject says so; a commit whose own message ends the same way is a commit.
  */
-const movedOnly = /^(?:cherry-pick|revert): fast-forward$/;
+const movedOnly = /^cherry-pick: fast-forward$/;
 
 const amended = /^commit \(amend\)/;
 

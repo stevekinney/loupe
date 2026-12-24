@@ -1818,16 +1818,18 @@ describe.each(hosts)("the commits a checkout made on %s", (host) => {
       repository.git("checkout", "-q", "-b", "work/patch-editor");
       repository.write(page, "<h1>Patch editor</h1>\n", at(1));
       repository.commit("Add the patch editor");
+      repository.write(stylesheet, "body { margin: 0; }\n", at(1));
+      repository.commit("Style the patch editor");
       repository.git("checkout", "-q", "main");
       expect(finish(s, host, repository, 2)).toEqual({});
       expect(holdRows(s)).toHaveLength(1);
-      // Its own kind of row, so that the count of stops stays a count of stops.
+      // Its own kind of row, so that the count of stops stays a count of stops. Both commits are in it.
       expect(lastHold(s)).toMatchObject({
         event: "elsewhere",
         state: "committed-elsewhere",
         outcome: "allow",
-        files: [page],
-        fileCount: 1,
+        files: [stylesheet, page],
+        fileCount: 2,
         live: true,
       });
       // The same work, still on that branch, is not counted again.
@@ -1836,7 +1838,7 @@ describe.each(hosts)("the commits a checkout made on %s", (host) => {
       // Back on the branch it is the session's work like any other.
       repository.git("checkout", "-q", "work/patch-editor");
       blocked(finish(s, host, repository, 4));
-      expect(changedFiles(s)).toEqual([page]);
+      expect(changedFiles(s)).toEqual([stylesheet, page]);
     }),
   );
 
@@ -1847,6 +1849,21 @@ describe.each(hosts)("the commits a checkout made on %s", (host) => {
       start(s, host, repository);
       repository.write(page, "<h1>Patch editor</h1>\n", at(1));
       repository.commit("Add the patch editor");
+      repository.git("reset", "-q", "--hard", "HEAD~1");
+      expect(finish(s, host, repository, 2)).toEqual({});
+      expect(holdRows(s)).toEqual([]);
+    }),
+  );
+
+  test(
+    "work that was pushed and then thrown away is not counted as left on a branch, though a copy of the remote's branch holds it",
+    withScratch((s) => {
+      const repository = liveRepository(s);
+      start(s, host, repository);
+      repository.write(page, "<h1>Patch editor</h1>\n", at(1));
+      const pushed = repository.commit("Add the patch editor");
+      // What a push leaves behind: the checkout's own note of where the remote's branch is.
+      repository.git("update-ref", "refs/remotes/origin/main", pushed);
       repository.git("reset", "-q", "--hard", "HEAD~1");
       expect(finish(s, host, repository, 2)).toEqual({});
       expect(holdRows(s)).toEqual([]);
