@@ -67,17 +67,23 @@ export async function inspectLevelFields(
         Math.max(0, a.top - b.bottom, b.top - a.bottom),
       );
     };
-    const fields = [...root.querySelectorAll(fieldSelector)].filter(visible);
-    // Each slider belongs to the closest field. One that names a level belongs only to a field for that level, and one
+    const unusable = (element: Element) =>
+      element.matches(":disabled") ||
+      element.closest("[aria-disabled=true],[inert]") !== null;
+    const fields = [...root.querySelectorAll(fieldSelector)].filter(
+      (field) =>
+        visible(field) &&
+        level.test(nameOf(field)) &&
+        bound(field, "min") &&
+        bound(field, "max") &&
+        !field.matches("[readonly],[aria-readonly=true]") &&
+        !unusable(field),
+    );
+    // Each slider belongs to the closest level field. One that names a level belongs only to a field for that level, and one
     // that names none has to be within 120px. Wrappers don't matter, so pairs may share one grid.
     const paired = new Set<Element>();
     for (const slider of root.querySelectorAll(sliderSelector)) {
-      if (
-        !rendered(slider) ||
-        slider.matches(":disabled") ||
-        slider.closest("[aria-disabled=true],[inert]")
-      )
-        continue;
+      if (!rendered(slider) || unusable(slider)) continue;
       const sliderLevels = levelsIn(nameOf(slider));
       const candidates = fields
         .filter(
@@ -93,23 +99,12 @@ export async function inspectLevelFields(
         if (gap <= closest + 1) paired.add(field);
     }
     const findings: { message: string; element: string }[] = [];
-    let measured = 0;
-    for (const field of fields) {
-      const name = nameOf(field);
-      if (
-        !level.test(name) ||
-        !bound(field, "min") ||
-        !bound(field, "max") ||
-        field.matches(":disabled,[readonly],[aria-readonly=true]")
-      )
-        continue;
-      measured += 1;
+    for (const field of fields)
       if (!paired.has(field))
         findings.push({
-          element: `${field.localName} “${name}”`,
+          element: `${field.localName} “${nameOf(field)}”`,
           message: "this level can only be typed, with no slider or knob beside it",
         });
-    }
-    return { measured, findings };
+    return { measured: fields.length, findings };
   });
 }

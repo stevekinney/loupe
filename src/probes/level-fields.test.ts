@@ -68,6 +68,20 @@ test("UI-308 does not credit a slider nobody can move", async () => {
   expect(await status(`${number("Volume")}<div role="slider" aria-label="Volume" aria-disabled="true">●</div>`)).toBe("fail");
 });
 
+test("UI-308 ignores fields that are not levels when it pairs a slider", async () => {
+  const slider = '<input type="range" style="margin-left:40px">';
+  expect(await status(`<div style="display:flex">${number("Volume")}${slider}<input aria-label="Preset name"></div>`)).toBe("pass");
+});
+
+test("UI-308 leaves a field nobody can edit alone", async () => {
+  const custom = (attributes: string) =>
+    `<div role="spinbutton" aria-label="Volume" aria-valuemin="0" aria-valuemax="100" ${attributes}>40</div>`;
+  expect(await status(custom('tabindex="0"'))).toBe("fail");
+  expect(await status(custom('aria-disabled="true"'))).toBe("not-applicable");
+  expect(await status(`<div role="group" aria-disabled="true">${custom("")}</div>`)).toBe("not-applicable");
+  expect(await status(`<div inert>${number("Volume")}</div>`)).toBe("not-applicable");
+});
+
 test("UI-308 leaves counts, measurements and read-only values alone", async () => {
   expect(await status(number("Guests"))).toBe("not-applicable");
   expect(await status(number("Volume in liters", 'min="0"'))).toBe("not-applicable");
