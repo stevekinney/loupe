@@ -2484,7 +2484,8 @@ describe.each(hosts)("the commits a checkout made on %s", (host) => {
       })(),
   );
 
-  test(
+  // Root reads a file whatever its permissions say, so there is no way to make one that cannot be read.
+  test.skipIf(process.getuid?.() === 0)(
     "a changed file that cannot be read does not hide the others",
     withScratch((s) => {
       const repository = liveRepository(s);
