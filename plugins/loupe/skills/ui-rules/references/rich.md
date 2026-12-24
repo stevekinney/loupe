@@ -73,3 +73,10 @@ Uploads, pickers, and specialty fields that make simple input slow or impossible
 - **Fix**: Let people type the time, and offer common choices in sensible steps.
 - **Check** (Rendered measurement): For every select element whose option labels look like clock times, count its option elements; also read the step attribute of input[type=time] fields.
 - **Passes when**: Each time select has <= 96 options (a 24-hour day in 15-minute steps) or is replaced by a typeable input or combobox; input[type=time] has step >= 900 seconds or accepts typing.
+
+### UI-305 A color field that shows no color
+
+- **Why it fails**: Nobody can read “oklch(0.62 0.19 259)” as a blue, and a picker kept somewhere else looks like a second setting.
+- **Fix**: Put a swatch of the value inside the field and open the picker from it. Keep the text as it was typed.
+- **Check** (Rendered measurement): For each visible text field whose value is a hex or functional CSS color, look at the elements that belong to that field alone, within 120px of it, for one that paints the same color. A closed picker shows nothing.
+- **Passes when**: Every field that holds a color has that color painted beside it.

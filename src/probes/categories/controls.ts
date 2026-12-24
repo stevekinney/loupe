@@ -1,4 +1,5 @@
 import type { Page } from "playwright";
+import { inspectComposedControls } from "../composed-controls";
 import { type OpenCheckWindow, withOpenCheck } from "../open-layers";
 import type { Finding, Probe, ProbeResult } from "../types";
 
@@ -106,6 +107,15 @@ const faintest = (
 };
 
 export const probes: Probe[] = [
+  {
+    id: "UI-307",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const outcome = await inspectComposedControls(scope, "reorder");
+      return outcome.measured ? done(outcome.findings) : { status: "not-applicable", reason: "No repeated rows in scope can be moved." };
+    },
+  },
   {
     id: "UI-051",
     tier: "dom",

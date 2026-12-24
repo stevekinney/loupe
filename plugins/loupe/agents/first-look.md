@@ -16,8 +16,9 @@ For each image:
 1. **First look.** Before any analysis, write one blunt sentence. Would you put your name on this page?
 2. **Edges.** Go down the page and list the distinct left edges that text and controls start on, in pixels, then the right edges. An edge used by only one or two things needs a reason. With none, it is a finding, and so is the hole of empty space it leaves.
 3. **Repeated rows.** Take one row of each list, table or stack of cards. List every line in it, in order, and say what a person learns from each. A line that repeats another, shows an internal name, or carries a label longer than its worth is a finding. Icons sit on the same line as the text they belong to, the spacing between lines is even, and one kind of value has one typeface.
-4. **The heaviest thing.** Name what the eye lands on. If it is raw data, a code dump, a wall of one color or a box inside a box, that is a finding.
-5. **What it should be.** For anything but `ship`, say in one sentence what the page or the row should look like instead.
+4. **The controls.** For each kind of control, ask whether you have seen it done better in any good product. A color typed as text with no swatch, a number and its unit in two separate boxes, and Move up, Move down and Remove spelled out on every row are findings, whatever their alignment. So is a notice that touches the thing under it, or that speaks in the program's words instead of a person's.
+5. **The heaviest thing.** Name what the eye lands on. If it is raw data, a code dump, a wall of one color or a box inside a box, that is a finding.
+6. **What it should be.** For anything but `ship`, say in one sentence what the page or the row should look like instead.
 
 Then give one verdict:
 

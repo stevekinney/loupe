@@ -1,6 +1,6 @@
 # The Loupe catalog
 
-Every defect Loupe looks for: 301 rules in 25 areas. Each rule names the defect, why it fails the person using the screen, and the fix, with a picture of the defect on the left and the fixed version on the right. This page is generated from `src/catalog/defects.json`; don't edit it by hand.
+Every defect Loupe looks for: 304 rules in 25 areas. Each rule names the defect, why it fails the person using the screen, and the fix, with a picture of the defect on the left and the fixed version on the right. This page is generated from `src/catalog/defects.json`; don't edit it by hand.
 
 The pictures are screenshots of `fixtures/specimens.html`, which holds every rule as a planted defect beside its fixed control. Open it from a checkout to try the ones that respond to hover, focus or typing. A still can't show a defect that only appears on interaction, at another width, or over time, so some pairs look alike.
 
@@ -9,7 +9,7 @@ The pictures are screenshots of `fixtures/specimens.html`, which holds every rul
 | Check | Rules |
 | :-- | --: |
 | Source pattern | 15 |
-| Rendered measurement | 124 |
+| Rendered measurement | 127 |
 | Accessibility engine | 11 |
 | Scripted interaction | 117 |
 | Human judgment | 34 |
@@ -24,8 +24,8 @@ A source pattern is a search over the changed files. A rendered measurement read
 | [Alignment and spacing](#alignment-and-spacing) | 17 | Edges, gaps, and rhythm that drift because nothing shared a system. |
 | [Typography](#typography) | 13 | Text that is harder to read than it needs to be. |
 | [Color and contrast](#color-and-contrast) | 12 | Color that hides information or carries it alone. |
-| [Forms](#forms) | 12 | Inputs that make people guess, retype, or fail. |
-| [Buttons and controls](#buttons-and-controls) | 11 | Actions that are hard to find, hit, or trust. |
+| [Forms](#forms) | 13 | Inputs that make people guess, retype, or fail. |
+| [Buttons and controls](#buttons-and-controls) | 12 | Actions that are hard to find, hit, or trust. |
 | [Feedback and states](#feedback-and-states) | 12 | Empty, loading, saving, and error moments left unhandled. |
 | [Navigation and layout](#navigation-and-layout) | 17 | Wayfinding and page chrome that get in the way. |
 | [Tables and data](#tables-and-data) | 15 | Numbers, dates, and charts that mislead or slow reading. |
@@ -42,7 +42,7 @@ A source pattern is a search over the changed files. A rendered measurement read
 | [Data integrity](#data-integrity) | 10 | Numbers that are formatted, sorted, or masked into something untrue. |
 | [Zoom and display settings](#zoom-and-display-settings) | 12 | Layouts that break when people zoom, enlarge text, or turn on high contrast. |
 | [Layers and scrolling](#layers-and-scrolling) | 11 | Stacking, sticking, and scrolling that behave differently from what anyone intended. |
-| [Rich inputs](#rich-inputs) | 10 | Uploads, pickers, and specialty fields that make simple input slow or impossible. |
+| [Rich inputs](#rich-inputs) | 11 | Uploads, pickers, and specialty fields that make simple input slow or impossible. |
 | [Search and lists](#search-and-lists) | 10 | Finding, filtering, and acting on many items at once. |
 | [Prompts and notifications](#prompts-and-notifications) | 10 | Interruptions that ask at the wrong time, nag, or never go away. |
 
@@ -480,6 +480,12 @@ An arrow against the border looks clipped. An arrow over the last letters hides 
 
 ![A select arrow crowds the edge or the selected value: the defect on the left, the fix on the right](fixtures/catalog/UI-289.png)
 
+### UI-306 A number and its unit in two boxes
+
+Side by side, two full-size controls read as two settings, and the unit takes more room than the number people came to change. The fix: Draw one field and put the unit menu inside it at the end, only as wide as its longest unit. Checked by: rendered measurement.
+
+![A number and its unit in two boxes: the defect on the left, the fix on the right](fixtures/catalog/UI-306.png)
+
 ## Buttons and controls
 
 Actions that are hard to find, hit, or trust. The checks and pass conditions are in the [Buttons and controls card](plugins/loupe/skills/ui-rules/references/controls.md).
@@ -549,6 +555,12 @@ Identical icons side by side make the irreversible action as easy to hit as the 
 The card's buttons sit on a different left edge and a different right edge in each row, so the eye has no line to follow and has to hunt for the next action. The fix: Put a container's actions in one group on one alignment line: a single row at the end of the container, or a stack that shares one left edge. Keep icon-only controls such as a menu button out of the count. Checked by: rendered measurement.
 
 ![Actions scattered across one container: the defect on the left, the fix on the right](fixtures/catalog/UI-280.png)
+
+### UI-307 Move up, Move down and Remove spelled out on every row
+
+The same words on each row take a line of their own and crowd out what tells the rows apart. The fix: Use arrow and trash icon buttons at the end of the row’s title line. Name the row in each accessible name, and give each a tooltip. Checked by: rendered measurement.
+
+![Move up, Move down and Remove spelled out on every row: the defect on the left, the fix on the right](fixtures/catalog/UI-307.png)
 
 ## Feedback and states
 
@@ -1823,6 +1835,12 @@ Paste the code 482913 into the first box below. Only the 4 lands, because each b
 The time dropdown lists all 1,440 minutes of the day, so picking 2:30 PM means scrolling through 870 options. The fix: Let people type the time, and offer common choices in sensible steps. Checked by: rendered measurement.
 
 ![A time picker with every minute in it: the defect on the left, the fix on the right](fixtures/catalog/UI-243.png)
+
+### UI-305 A color field that shows no color
+
+Nobody can read “oklch(0.62 0.19 259)” as a blue, and a picker kept somewhere else looks like a second setting. The fix: Put a swatch of the value inside the field and open the picker from it. Keep the text as it was typed. Checked by: rendered measurement.
+
+![A color field that shows no color: the defect on the left, the fix on the right](fixtures/catalog/UI-305.png)
 
 ## Search and lists
 

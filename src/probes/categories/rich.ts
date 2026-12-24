@@ -1,3 +1,4 @@
+import { inspectComposedControls } from "../composed-controls";
 import { reorderSnapshot } from "../reorder";
 import type { Locator, Page, Request } from "playwright";
 import { trackNumberFields } from "../observations";
@@ -120,6 +121,15 @@ const describeElement = (element: Locator) =>
   });
 
 export const probes: Probe[] = [
+  {
+    id: "UI-305",
+    tier: "dom",
+    calibration: { representable: true },
+    async run({ scope }) {
+      const outcome = await inspectComposedControls(scope, "color");
+      return outcome.measured ? result(outcome.findings) : { status: "not-applicable", reason: "No text field in scope holds a color." };
+    },
+  },
   {
     id: "UI-234",
     tier: "behavior",

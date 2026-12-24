@@ -6,7 +6,7 @@ description: Use while designing, writing, or editing user-interface code, style
 
 # Interface rules
 
-This skill holds 301 rules for interface work, one per known defect, grouped into reference cards by area. Each rule says why the defect fails, what the fix does, and how to check for it, with a pass condition you can measure or a question a reviewer can answer.
+This skill holds 304 rules for interface work, one per known defect, grouped into reference cards by area. Each rule says why the defect fails, what the fix does, and how to check for it, with a pass condition you can measure or a question a reviewer can answer.
 
 ## Precedence
 
@@ -57,8 +57,8 @@ These cards say what must be true of the result. They don't teach how to build a
 | [Alignment and spacing](references/alignment.md) | 17 | Edges, gaps, and rhythm that drift because nothing shared a system. |
 | [Typography](references/type.md) | 13 | Text that is harder to read than it needs to be. |
 | [Color and contrast](references/color.md) | 12 | Color that hides information or carries it alone. |
-| [Forms](references/forms.md) | 12 | Inputs that make people guess, retype, or fail. |
-| [Buttons and controls](references/controls.md) | 11 | Actions that are hard to find, hit, or trust. |
+| [Forms](references/forms.md) | 13 | Inputs that make people guess, retype, or fail. |
+| [Buttons and controls](references/controls.md) | 12 | Actions that are hard to find, hit, or trust. |
 | [Feedback and states](references/feedback.md) | 12 | Empty, loading, saving, and error moments left unhandled. |
 | [Navigation and layout](references/navigation.md) | 17 | Wayfinding and page chrome that get in the way. |
 | [Tables and data](references/data.md) | 15 | Numbers, dates, and charts that mislead or slow reading. |
@@ -75,7 +75,7 @@ These cards say what must be true of the result. They don't teach how to build a
 | [Data integrity](references/values.md) | 10 | Numbers that are formatted, sorted, or masked into something untrue. |
 | [Zoom and display settings](references/display.md) | 12 | Layouts that break when people zoom, enlarge text, or turn on high contrast. |
 | [Layers and scrolling](references/layers.md) | 11 | Stacking, sticking, and scrolling that behave differently from what anyone intended. |
-| [Rich inputs](references/rich.md) | 10 | Uploads, pickers, and specialty fields that make simple input slow or impossible. |
+| [Rich inputs](references/rich.md) | 11 | Uploads, pickers, and specialty fields that make simple input slow or impossible. |
 | [Search and lists](references/search.md) | 10 | Finding, filtering, and acting on many items at once. |
 | [Prompts and notifications](references/prompts.md) | 10 | Interruptions that ask at the wrong time, nag, or never go away. |
 
