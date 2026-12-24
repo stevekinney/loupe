@@ -197,7 +197,7 @@ var plugin_default = {
   name: "loupe",
   displayName: "Loupe",
   icon: "./assets/icon.png",
-  version: "0.26.0",
+  version: "0.26.1",
   description: "Plan interfaces before building them, check rendered screens against a catalog of known defects, and review screenshots of each state. Every rule includes a fix and a way to verify it.",
   author: {
     name: "Lost Gradient",
@@ -1912,9 +1912,9 @@ function reviewMain(args, io = processIo()) {
 // src/cli/ui-verify.ts
 import { spawnSync as spawnSync2 } from "node:child_process";
 import { createHash as createHash4 } from "node:crypto";
-import { existsSync as existsSync7, mkdirSync as mkdirSync3, readdirSync as readdirSync2, readFileSync as readFileSync7, statSync as statSync6, writeFileSync as writeFileSync3 } from "node:fs";
+import { existsSync as existsSync7, mkdirSync as mkdirSync3, readdirSync as readdirSync3, readFileSync as readFileSync8, statSync as statSync6, writeFileSync as writeFileSync3 } from "node:fs";
 import { arch, platform, release } from "node:os";
-import { join as join12, relative as relative2, resolve as resolve6 } from "node:path";
+import { join as join13, relative as relative2, resolve as resolve6 } from "node:path";
 import { parseArgs as parseArgs2 } from "node:util";
 
 // src/probes/not-found.ts
@@ -3362,9 +3362,35 @@ async function serveBoards(root, runtime) {
   };
 }
 
+// src/verify/linux-listener.ts
+import { readFileSync as readFileSync7, readdirSync as readdirSync2, readlinkSync } from "node:fs";
+import { join as join11 } from "node:path";
+var attempt = (read, otherwise) => {
+  try {
+    return read();
+  } catch {
+    return otherwise;
+  }
+};
+function linuxListener(port, processes = "/proc") {
+  const suffix = `:${port.toString(16).toUpperCase().padStart(4, "0")}`;
+  const sockets = new Set(["net/tcp", "net/tcp6"].flatMap((table) => attempt(() => readFileSync7(join11(processes, table), "utf8"), "").split(`
+`)).map((line) => line.trim().split(/\s+/)).filter((columns) => columns[1]?.endsWith(suffix) && columns[3] === "0A").map((columns) => `socket:[${columns[9]}]`));
+  if (!sockets.size)
+    return { reason: `no listener found on port ${port}` };
+  const pid = attempt(() => readdirSync2(processes), []).filter((name) => /^\d+$/.test(name)).map(Number).sort((a, b) => a - b).find((id) => {
+    const files = join11(processes, String(id), "fd");
+    return attempt(() => readdirSync2(files), []).some((file) => sockets.has(attempt(() => readlinkSync(join11(files, file)), "")));
+  });
+  if (pid === undefined)
+    return { reason: `the process listening on port ${port} is not readable by this user` };
+  const directory = attempt(() => readlinkSync(join11(processes, String(pid), "cwd")), "");
+  return directory ? { pid, directory } : { reason: `could not read the working folder of process ${pid}` };
+}
+
 // src/cli/run-probes.ts
 import { createRequire } from "node:module";
-import { join as join11 } from "node:path";
+import { join as join12 } from "node:path";
 
 // src/catalog/categories.json
 var categories_default = [
@@ -33904,7 +33930,7 @@ async function reachState(page, url, options, discover) {
 }
 var titleOf = (id) => defects.find((defect) => defect.id === id)?.title ?? "";
 function resolveFrom(directory) {
-  const requireFrom = createRequire(join11(directory, "package.json"));
+  const requireFrom = createRequire(join12(directory, "package.json"));
   const beside = (entry) => () => createRequire(requireFrom.resolve(entry))("playwright");
   const attempts = [
     () => requireFrom("playwright"),
@@ -34116,7 +34142,7 @@ var run = (command, args) => {
   const result = spawnSync2(command, args, { encoding: "utf8" });
   return result.status === 0 ? result.stdout.trim() : null;
 };
-var readJson = (path) => JSON.parse(readFileSync7(path, "utf8"));
+var readJson = (path) => JSON.parse(readFileSync8(path, "utf8"));
 var writeJson = (path, value) => writeFileSync3(path, `${JSON.stringify(value, null, 2)}
 `);
 function checkoutAt2(directory) {
@@ -34128,14 +34154,7 @@ var within = (checkout, directory) => {
   const inside = relative2(checkout, directory);
   return inside === "" || !inside.startsWith("..") && !inside.startsWith("/");
 };
-function findListener(origin, checkout) {
-  const url = new URL(origin);
-  if (!["localhost", "127.0.0.1", "[::1]", "0.0.0.0"].includes(url.hostname))
-    return {
-      checked: false,
-      reason: "the page is not served from this machine"
-    };
-  const port = url.port || (url.protocol === "https:" ? "443" : "80");
+function lsofListener(port) {
   const pid = run("lsof", [
     "-nP",
     `-iTCP:${port}`,
@@ -34144,21 +34163,27 @@ function findListener(origin, checkout) {
   ])?.split(`
 `)[0];
   if (!pid)
-    return {
-      checked: false,
-      reason: `no listener found on port ${port} with lsof`
-    };
+    return { reason: `no listener found on port ${port} with lsof` };
   const directory = run("lsof", ["-a", "-p", pid, "-d", "cwd", "-Fn"])?.split(`
-`).find((line) => line.startsWith("n"))?.slice(1) ?? null;
-  if (!directory)
+`).find((line) => line.startsWith("n"))?.slice(1);
+  return directory ? { pid: Number(pid), directory } : { reason: `could not read the working folder of process ${pid}` };
+}
+function findListener(origin, checkout) {
+  const url = new URL(origin);
+  if (!["localhost", "127.0.0.1", "[::1]", "0.0.0.0"].includes(url.hostname))
     return {
       checked: false,
-      reason: `could not read the working folder of process ${pid}`
+      reason: "the page is not served from this machine"
     };
+  const port = Number(url.port || (url.protocol === "https:" ? "443" : "80"));
+  const listener = platform() === "linux" ? linuxListener(port) : lsofListener(port);
+  if ("reason" in listener)
+    return { checked: false, reason: listener.reason };
+  const { pid, directory } = listener;
   const served = checkoutAt2(directory);
   return {
     checked: true,
-    pid: Number(pid),
+    pid,
     directory,
     inCheckout: within(checkout, directory),
     checkout: served?.root ?? null,
@@ -34267,14 +34292,14 @@ async function capture(values) {
     weakenedChecks = findWeakenedChecks(diff);
   }
   const createdAt = new Date().toISOString();
-  const folder = resolve6(values.out ?? join12(".loupe", "verify", createdAt.replaceAll(":", "-")));
+  const folder = resolve6(values.out ?? join13(".loupe", "verify", createdAt.replaceAll(":", "-")));
   mkdirSync3(folder, { recursive: true });
-  if (readdirSync2(folder).length !== 0) {
+  if (readdirSync3(folder).length !== 0) {
     console.error("Choose a new or empty output folder. Each capture needs its own record and verdicts.");
     return 2;
   }
-  mkdirSync3(join12(folder, "captures"));
-  mkdirSync3(join12(folder, "boxes"));
+  mkdirSync3(join13(folder, "captures"));
+  mkdirSync3(join13(folder, "boxes"));
   const origins = [
     ...new Set(pages.filter((page) => page.url.startsWith("http") && !boardWidths.has(page.name)).map((page) => new URL(page.url).origin))
   ];
@@ -34399,8 +34424,8 @@ async function capture(values) {
         steppedPages: [...steps.keys()]
       })
     };
-    writeJson(join12(folder, "record.json"), record);
-    writeJson(join12(folder, "ledger.json"), emptyLedger());
+    writeJson(join13(folder, "record.json"), record);
+    writeJson(join13(folder, "ledger.json"), emptyLedger());
   } finally {
     await closeBrowser?.();
     await boardServer?.close();
@@ -34409,9 +34434,9 @@ async function capture(values) {
   console.log(`
 Cells to judge cold, one verdict each, before opening any reference:`);
   for (const cell of cells) {
-    console.log(`  ${cell.id}  ${join12(folder, cell.capture)}`);
+    console.log(`  ${cell.id}  ${join13(folder, cell.capture)}`);
     for (const slice of cell.slices ?? [])
-      console.log(`    slice at ${slice.top} px  ${join12(folder, slice.capture)}`);
+      console.log(`    slice at ${slice.top} px  ${join13(folder, slice.capture)}`);
     for (const step of cell.steps ?? [])
       if (!step.ok)
         console.log(`    step failed: ${step.action}: ${step.error}`);
@@ -34422,10 +34447,10 @@ Read every slice of a cell before its verdict. The full-page image shows the lay
   return 0;
 }
 function loadRecord(folder) {
-  const recordPath = join12(folder, "record.json");
+  const recordPath = join13(folder, "record.json");
   if (!existsSync7(recordPath))
     throw new Error(`No record.json in ${folder}. Run capture first.`);
-  const ledgerPath = join12(folder, "ledger.json");
+  const ledgerPath = join13(folder, "ledger.json");
   return {
     record: readJson(recordPath),
     ledger: existsSync7(ledgerPath) ? readJson(ledgerPath) : emptyLedger()
@@ -34447,7 +34472,7 @@ function verdict14(values) {
     return 2;
   }
   ledger.verdicts[cell] = { result, note, at: new Date().toISOString() };
-  writeJson(join12(folder, "ledger.json"), ledger);
+  writeJson(join13(folder, "ledger.json"), ledger);
   const left = record.cells.filter((candidate) => !ledger.verdicts[candidate.id]).length;
   console.log(`${cell}: ${result}. ${left} cell${left === 1 ? "" : "s"} left to judge.`);
   return 0;
@@ -34466,7 +34491,7 @@ function reference(values) {
     return 1;
   }
   ledger.references.push({ path, at: new Date().toISOString() });
-  writeJson(join12(folder, "ledger.json"), ledger);
+  writeJson(join13(folder, "ledger.json"), ledger);
   console.log(`Recorded. Open ${path} now.`);
   return 0;
 }
@@ -34486,7 +34511,7 @@ function compare(values) {
       lines.push(`- ${cell.id}: identical to the base.`);
       continue;
     }
-    const read = (folder) => readJson(join12(folder, "boxes", `${cell.id}.json`)).boxes;
+    const read = (folder) => readJson(join13(folder, "boxes", `${cell.id}.json`)).boxes;
     const changes = diffBoxes(read(baseFolder), read(candidateFolder));
     lines.push(`- ${cell.id}: pixels differ; ${changes.length} box${changes.length === 1 ? "" : "es"} changed.`);
     for (const change of changes.slice(0, 40))
@@ -34494,7 +34519,7 @@ function compare(values) {
     if (changes.length > 40)
       lines.push(`  - and ${changes.length - 40} more (see the box maps).`);
   }
-  writeFileSync3(join12(candidateFolder, "comparison.md"), `${lines.join(`
+  writeFileSync3(join13(candidateFolder, "comparison.md"), `${lines.join(`
 `)}
 `);
   console.log(lines.join(`
@@ -34527,32 +34552,32 @@ function check(values) {
     readiness.blockers.push("Capture again from a clean checkout at a stable revision for an exact-revision report.");
   }
   for (const cell of record.cells) {
-    const expected = join12("captures", `${cell.id}.png`);
+    const expected = join13("captures", `${cell.id}.png`);
     if (!/^[\w.@-]+$/.test(cell.id) || cell.capture !== expected) {
       readiness.blockers.push(`${cell.id}: invalid capture path.`);
       continue;
     }
-    const path = join12(folder, expected);
+    const path = join13(folder, expected);
     if (!statSync6(path, { throwIfNoEntry: false })?.isFile()) {
       readiness.blockers.push(`${cell.id}: capture is missing.`);
-    } else if (createHash4("sha256").update(readFileSync7(path)).digest("hex") !== cell.sha256) {
+    } else if (createHash4("sha256").update(readFileSync8(path)).digest("hex") !== cell.sha256) {
       readiness.blockers.push(`${cell.id}: capture changed after it was recorded.`);
     }
     for (const [index, slice] of (cell.slices ?? []).entries()) {
-      const slicePath = join12("captures", `${cell.id}.slice-${String(index + 1).padStart(2, "0")}.png`);
-      const file = join12(folder, slicePath);
+      const slicePath = join13("captures", `${cell.id}.slice-${String(index + 1).padStart(2, "0")}.png`);
+      const file = join13(folder, slicePath);
       if (slice.capture !== slicePath || !statSync6(file, { throwIfNoEntry: false })?.isFile())
         readiness.blockers.push(`${cell.id}: slice ${index + 1} is missing.`);
-      else if (createHash4("sha256").update(readFileSync7(file)).digest("hex") !== slice.sha256)
+      else if (createHash4("sha256").update(readFileSync8(file)).digest("hex") !== slice.sha256)
         readiness.blockers.push(`${cell.id}: slice ${index + 1} changed after it was recorded.`);
     }
   }
   readiness.ready = readiness.blockers.length === 0;
-  const comparisonPath = join12(folder, "comparison.md");
-  const comparisons = existsSync7(comparisonPath) ? readFileSync7(comparisonPath, "utf8").trimEnd().split(`
+  const comparisonPath = join13(folder, "comparison.md");
+  const comparisons = existsSync7(comparisonPath) ? readFileSync8(comparisonPath, "utf8").trimEnd().split(`
 `) : [];
   const report = renderReport(record, readiness, ledger, comparisons);
-  writeFileSync3(join12(folder, "report.md"), report);
+  writeFileSync3(join13(folder, "report.md"), report);
   console.log(report);
   try {
     console.log(handoff(process.cwd(), sessionsFrom(undefined)).line);

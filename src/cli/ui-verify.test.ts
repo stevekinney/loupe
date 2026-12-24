@@ -571,7 +571,7 @@ test("capture names an unknown category and lists the valid keys", async () => {
   expect(capture.error).not.toContain("No probes match");
 });
 
-// Capture run from a folder that is not the checkout serving the page. The server's folder is what lsof reports, so
+// Capture run from a folder that is not the checkout serving the page. The server's folder is what the system reports, so
 // these tests serve from a real temporary git repository.
 describe("the commit of a served page", () => {
   const git = (directory: string, ...args: string[]) =>
