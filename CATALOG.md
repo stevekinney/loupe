@@ -1,6 +1,6 @@
 # The Loupe catalog
 
-Every defect Loupe looks for: 304 rules in 25 areas. Each rule names the defect, why it fails the person using the screen, and the fix, with a picture of the defect on the left and the fixed version on the right. This page is generated from `src/catalog/defects.json`; don't edit it by hand.
+Every defect Loupe looks for: 307 rules in 25 areas. Each rule names the defect, why it fails the person using the screen, and the fix, with a picture of the defect on the left and the fixed version on the right. This page is generated from `src/catalog/defects.json`; don't edit it by hand.
 
 The pictures are screenshots of `fixtures/specimens.html`, which holds every rule as a planted defect beside its fixed control. Open it from a checkout to try the ones that respond to hover, focus or typing. A still can't show a defect that only appears on interaction, at another width, or over time, so some pairs look alike.
 
@@ -9,10 +9,10 @@ The pictures are screenshots of `fixtures/specimens.html`, which holds every rul
 | Check | Rules |
 | :-- | --: |
 | Source pattern | 15 |
-| Rendered measurement | 127 |
+| Rendered measurement | 128 |
 | Accessibility engine | 11 |
 | Scripted interaction | 117 |
-| Human judgment | 34 |
+| Human judgment | 36 |
 
 A source pattern is a search over the changed files. A rendered measurement reads values from the page in a real browser. An accessibility engine check is a named axe-core rule. A scripted interaction drives the page with keyboard, pointer, network or clock, then asserts. A human judgment is a yes-or-no question a reviewer answers from the rendered screen.
 
@@ -25,7 +25,7 @@ A source pattern is a search over the changed files. A rendered measurement read
 | [Typography](#typography) | 13 | Text that is harder to read than it needs to be. |
 | [Color and contrast](#color-and-contrast) | 12 | Color that hides information or carries it alone. |
 | [Forms](#forms) | 13 | Inputs that make people guess, retype, or fail. |
-| [Buttons and controls](#buttons-and-controls) | 12 | Actions that are hard to find, hit, or trust. |
+| [Buttons and controls](#buttons-and-controls) | 13 | Actions that are hard to find, hit, or trust. |
 | [Feedback and states](#feedback-and-states) | 12 | Empty, loading, saving, and error moments left unhandled. |
 | [Navigation and layout](#navigation-and-layout) | 17 | Wayfinding and page chrome that get in the way. |
 | [Tables and data](#tables-and-data) | 15 | Numbers, dates, and charts that mislead or slow reading. |
@@ -35,14 +35,14 @@ A source pattern is a search over the changed files. A rendered measurement read
 | [Touch and mobile](#touch-and-mobile) | 11 | Desktop assumptions that fall apart on a phone. |
 | [Internationalization](#internationalization) | 11 | Text, names, and numbers that only work in one language or country. |
 | [Images and media](#images-and-media) | 10 | Pictures, video, and icons that crop, blur, blare, or clash. |
-| [Microcopy](#microcopy) | 16 | Words in the interface that confuse, blame, or say nothing. |
+| [Microcopy](#microcopy) | 17 | Words in the interface that confuse, blame, or say nothing. |
 | [Keyboard and focus](#keyboard-and-focus) | 12 | Focus that gets clipped, hidden, lost, or sent somewhere the person can't see. |
 | [Form mechanics](#form-mechanics) | 12 | Form wiring that looks right and behaves wrong: the wrong button submits, the wrong field turns red. |
 | [State and timing](#state-and-timing) | 10 | Interfaces that tell the wrong story once requests are slow, fail, or arrive out of order. |
 | [Data integrity](#data-integrity) | 10 | Numbers that are formatted, sorted, or masked into something untrue. |
 | [Zoom and display settings](#zoom-and-display-settings) | 12 | Layouts that break when people zoom, enlarge text, or turn on high contrast. |
 | [Layers and scrolling](#layers-and-scrolling) | 11 | Stacking, sticking, and scrolling that behave differently from what anyone intended. |
-| [Rich inputs](#rich-inputs) | 11 | Uploads, pickers, and specialty fields that make simple input slow or impossible. |
+| [Rich inputs](#rich-inputs) | 12 | Uploads, pickers, and specialty fields that make simple input slow or impossible. |
 | [Search and lists](#search-and-lists) | 10 | Finding, filtering, and acting on many items at once. |
 | [Prompts and notifications](#prompts-and-notifications) | 10 | Interruptions that ask at the wrong time, nag, or never go away. |
 
@@ -218,7 +218,7 @@ The icon is a flex item that's allowed to shrink, so a long account ID crushes i
 
 ### UI-277 A card inside a card
 
-The inner panel draws its own border, corner and shadow a few pixels inside the outer card's, so the screen shows two frames around one piece of content. The doubled edge reads as a second, separate surface, and the inset gutter wastes width. The fix: Let the inner part belong to the outer card: drop its border and shadow, separate it from what sits above with a single divider, or run it to the card's outer edge so the two frames become one. Keep a nested frame only for a control, such as a form field or a button. Checked by: rendered measurement.
+The inner panel draws its own border, corner and shadow a few pixels inside the outer card's, so the screen shows two frames around one piece of content. The doubled edge reads as a second, separate surface, and the inset gutter wastes width. The fix: Let the inner part belong to the outer card: drop its border and shadow and separate it from what sits above with space, or run it to the card's outer edge so the two frames become one. Keep a nested frame only for a control, such as a form field or a button. Checked by: rendered measurement.
 
 ![A card inside a card: the defect on the left, the fix on the right](fixtures/catalog/UI-277.png)
 
@@ -230,7 +230,7 @@ The rows took an inset and the heading above them did not, or the other way roun
 
 ### UI-283 A bordered box around every row of a list
 
-Every item of one list draws its own border or shadow, so a plain list of rows reads as a stack of separate cards and adds a frame for each item. The fix: Frame the list once and separate the rows with a divider line, or drop the frames and keep the spacing. Keep a frame on each item only when the item is a card with its own content, or a choice that shows it is selected. Checked by: rendered measurement.
+Every item of one list draws its own border or shadow, so a plain list of rows reads as a stack of separate cards and adds a frame for each item. The fix: Drop the frames and separate the rows with space. If the list needs an edge, frame it once around all the rows. Keep a frame on each item only when the item is a card with its own content, or a choice that shows it is selected. Checked by: rendered measurement.
 
 ![A bordered box around every row of a list: the defect on the left, the fix on the right](fixtures/catalog/UI-283.png)
 
@@ -561,6 +561,12 @@ The card's buttons sit on a different left edge and a different right edge in ea
 The same words on each row take a line of their own and crowd out what tells the rows apart. The fix: Use arrow and trash icon buttons at the end of the row’s title line. Name the row in each accessible name, and give each a tooltip. Checked by: rendered measurement.
 
 ![Move up, Move down and Remove spelled out on every row: the defect on the left, the fix on the right](fixtures/catalog/UI-307.png)
+
+### UI-310 A worded button where an icon would do
+
+In a tight toolbar or row, words such as Copy, Undo and Save crowd out the content, though people know the icons on sight. The fix: Use the familiar icon, with its full name as the accessible name and tooltip. Keep the word on the main action, and wherever the icon alone would leave people guessing (UI-054). Checked by: human judgment.
+
+![A worded button where an icon would do: the defect on the left, the fix on the right](fixtures/catalog/UI-310.png)
 
 ## Feedback and states
 
@@ -1346,6 +1352,12 @@ A text button such as “Export help” competes with Export. A question mark al
 
 ![A readout that shows only a dash: the defect on the left, the fix on the right](fixtures/catalog/UI-304.png)
 
+### UI-309 Labels shortened to abbreviations
+
+“Exp”, “Lvl” and “Cfg” save a few pixels and leave people guessing. The fix: Write the whole word and make room for it. Drop a word that adds nothing. Checked by: human judgment.
+
+![Labels shortened to abbreviations: the defect on the left, the fix on the right](fixtures/catalog/UI-309.png)
+
 ## Keyboard and focus
 
 Focus that gets clipped, hidden, lost, or sent somewhere the person can't see. The checks and pass conditions are in the [Keyboard and focus card](plugins/loupe/skills/ui-rules/references/focus.md).
@@ -1841,6 +1853,12 @@ The time dropdown lists all 1,440 minutes of the day, so picking 2:30 PM means s
 Nobody can read “oklch(0.62 0.19 259)” as a blue, and a picker kept somewhere else looks like a second setting. The fix: Put a swatch of the value inside the field and open the picker from it. Keep the text as it was typed. Checked by: rendered measurement.
 
 ![A color field that shows no color: the defect on the left, the fix on the right](fixtures/catalog/UI-305.png)
+
+### UI-308 A level you can only type
+
+A volume or an opacity is set by feel, and a bare number field makes people type a guess, look, and type again. The fix: Put a slider or knob beside the number field and keep the two in step. Keep the field for an exact value (UI-239). Checked by: rendered measurement.
+
+![A level you can only type: the defect on the left, the fix on the right](fixtures/catalog/UI-308.png)
 
 ## Search and lists
 
