@@ -27457,7 +27457,7 @@ async function inspectLevelFields(scope) {
       const box = element.getBoundingClientRect();
       return box.width > 1 && box.height > 1 && element.checkVisibility({ visibilityProperty: true });
     };
-    const rendered = (element) => element.checkVisibility();
+    const rendered = (element) => element.checkVisibility({ visibilityProperty: true });
     const nameOf = (field) => {
       const labelledBy = (field.getAttribute("aria-labelledby") ?? "").split(/\s+/).map((id) => id ? document.getElementById(id)?.textContent : "").join(" ").trim();
       return (labelledBy || field.getAttribute("aria-label") || [...field.labels ?? []].map((label) => label.textContent ?? "").join(" ")).replace(/\s+/g, " ").trim();
