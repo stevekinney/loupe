@@ -83,6 +83,7 @@ test("UI-308 leaves a field nobody can edit alone", async () => {
   expect(await status(custom('aria-disabled="true"'))).toBe("not-applicable");
   expect(await status(`<div role="group" aria-disabled="true">${custom("")}</div>`)).toBe("not-applicable");
   expect(await status(`<div inert>${number("Volume")}</div>`)).toBe("not-applicable");
+  expect(await status(`<div style="opacity:0">${number("Volume")}</div>`)).toBe("not-applicable");
 });
 
 test("UI-308 leaves counts, measurements and read-only values alone", async () => {

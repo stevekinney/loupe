@@ -20,7 +20,7 @@ export async function inspectLevelFields(
       return (
         box.width > 1 &&
         box.height > 1 &&
-        element.checkVisibility({ visibilityProperty: true })
+        element.checkVisibility({ visibilityProperty: true, opacityProperty: true })
       );
     };
     // A styled slider often hides its native input with opacity or a tiny size, and it still works.
