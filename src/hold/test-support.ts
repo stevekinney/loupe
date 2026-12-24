@@ -44,6 +44,8 @@ export type Repository = {
   commit(message?: string): string;
   /** Commits as if at a moment, which is also the time the checkout's own log gives the commit. */
   commitAt(at: Date, message?: string): string;
+  /** Replaces the last commit as if at a moment, with what is staged and the same message. Returns the commit id. */
+  amendAt(at: Date): string;
 };
 
 export type Scratch = {
@@ -110,6 +112,11 @@ const repositoryAt = (root: string): Repository => {
       const date = at.toISOString();
       git(root, ["add", "-A"]);
       git(root, ["commit", "-q", "--allow-empty", "-m", message], { GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date });
+      return git(root, ["rev-parse", "HEAD"]);
+    },
+    amendAt(at) {
+      // An amend keeps the time the commit was written at, and takes the time it was committed at from here.
+      git(root, ["commit", "-q", "--amend", "--no-edit", "--allow-empty"], { GIT_COMMITTER_DATE: at.toISOString() });
       return git(root, ["rev-parse", "HEAD"]);
     },
   };

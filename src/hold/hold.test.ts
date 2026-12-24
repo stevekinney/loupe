@@ -86,21 +86,28 @@ const finish = (s: Scratch, host: Host, repository: Repository, minute: number, 
 
 let images = 0;
 
-/** Has a Loupe reviewer of session `id` finish at `minute`, having opened one image made at `imageMinute`. */
+/**
+ * Has a Loupe reviewer of session `id` finish at `minute`, having opened one image made at `imageMinute`, or one
+ * for each minute of a list. A minute of null is an image that is gone by the time the review is saved.
+ */
 const review = (
   s: Scratch,
   host: Host,
   repository: Repository,
-  times: { imageMinute: number; minute: number; id?: string },
+  times: { imageMinute: number | (number | null)[]; minute: number; id?: string },
 ) => {
-  const image = join(s.folder, `capture-${++images}.png`);
-  writeFileSync(image, tinyPng);
-  utimesSync(image, at(times.imageMinute), at(times.imageMinute));
+  const opened = [times.imageMinute].flat().map((minute) => {
+    const image = join(s.folder, `capture-${++images}.png`);
+    if (minute === null) return image;
+    writeFileSync(image, tinyPng);
+    utimesSync(image, at(minute), at(minute));
+    return image;
+  });
   const words = "The Patch editor looks right.\n\nFindings: 0";
   const transcript =
     host === "claude"
-      ? claudeReviewerTranscript(s.folder, [image], words)
-      : codexReviewerRollout(s.folder, { role: "first-look", images: [image], report: words });
+      ? claudeReviewerTranscript(s.folder, opened, words)
+      : codexReviewerRollout(s.folder, { role: "first-look", images: opened, report: words });
   const before = reviewRows(s).length;
   run(s, host, subagentStop(host, times.id ?? session, repository.root, { transcript, words }), times.minute);
   expect(reviewRows(s)).toHaveLength(before + 1);
@@ -192,6 +199,122 @@ describe.each(hosts)("reviews on %s", (host) => {
       const message = blocked(finish(s, host, repository, 4));
       expect(message).toContain("images made before your last change, so it does not count");
       expect(lastHold(s)).toMatchObject({ state: "never-reviewed", outcome: "hold-first" });
+    }),
+  );
+
+  test(
+    "a review whose newest image is of the very moment of the last change does not count either",
+    withScratch((s) => {
+      const repository = liveRepository(s);
+      start(s, host, repository);
+      repository.write(page, "<h1>Patch editor</h1>\n", at(2));
+      review(s, host, repository, { imageMinute: 2, minute: 3 });
+      expect(reviewRows(s).at(-1)?.imagesFresh).toBe(false);
+    }),
+  );
+
+  test(
+    "an image dated after its reviewer finished shows no more than the reviewer saw",
+    withScratch((s) => {
+      const repository = liveRepository(s);
+      start(s, host, repository);
+      repository.write(page, "<h1>Patch editor</h1>\n", at(1));
+      // A capture written again after the review carries a later time than the review itself.
+      review(s, host, repository, { imageMinute: 9, minute: 3 });
+      repository.write(stylesheet, "body { margin: 0; }\n", at(5));
+      const message = blocked(finish(s, host, repository, 6));
+      expect(message).toStartWith(`You changed interface files after Loupe's last review: ${stylesheet}.`);
+    }),
+  );
+
+  // A review by another session of the same checkout lists none of this session's files, so each of them counts
+  // as seen or not by its time alone.
+  const reviewedByAnother = (
+    s: Scratch,
+    written: number,
+    times: { imageMinute: number | (number | null)[]; minute: number },
+  ) => {
+    const repository = liveRepository(s);
+    start(s, host, repository);
+    repository.write(page, "<h1>Patch editor</h1>\n", at(written));
+    repository.commit("Add the patch editor");
+    start(s, host, repository, written + 1, "session-b");
+    review(s, host, repository, { ...times, id: "session-b" });
+    expect(reviewRows(s).at(-1)).toMatchObject({ session: "session-b", files: {}, imagesFresh: null });
+    return repository;
+  };
+
+  test(
+    "with no image whose time is known, a review stands for the moment its reviewer finished",
+    withScratch((s) => {
+      const repository = reviewedByAnother(s, 2, { imageMinute: [null], minute: 5 });
+      expect(reviewRows(s).at(-1)?.images).toMatchObject([{ mtimeMs: null }]);
+      expect(finish(s, host, repository, 6)).toEqual({});
+      expect(lastHold(s)).toMatchObject({ state: "reviewed", outcome: "allow" });
+    }),
+  );
+
+  test(
+    "a review goes by the newest image its reviewer opened, not the oldest",
+    withScratch((s) => {
+      const repository = reviewedByAnother(s, 3, { imageMinute: [1, 5], minute: 6 });
+      expect(finish(s, host, repository, 7)).toEqual({});
+      expect(lastHold(s)).toMatchObject({ state: "reviewed", outcome: "allow" });
+    }),
+  );
+
+  test(
+    "a file written at the very moment of the newest image is not known to be in it",
+    withScratch((s) => {
+      const repository = reviewedByAnother(s, 3, { imageMinute: 3, minute: 5 });
+      blocked(finish(s, host, repository, 6));
+      expect(lastHold(s)).toMatchObject({ state: "never-reviewed", outcome: "hold-first" });
+    }),
+  );
+
+  test(
+    "a file written a moment before the newest image counts as seen",
+    withScratch((s) => {
+      const repository = reviewedByAnother(s, 3, { imageMinute: 4, minute: 5 });
+      expect(finish(s, host, repository, 6)).toEqual({});
+      expect(lastHold(s)).toMatchObject({ state: "reviewed", outcome: "allow" });
+    }),
+  );
+
+  test(
+    "another session's review that lists one of two changed files is a review the work has outgrown",
+    withScratch((s) => {
+      const repository = liveRepository(s);
+      start(s, host, repository);
+      start(s, host, repository, 0, "session-b");
+      repository.write(page, "<h1>Patch editor</h1>\n", at(1));
+      review(s, host, repository, { imageMinute: 2, minute: 3, id: "session-b" });
+      expect(Object.keys(reviewRows(s).at(-1)?.files as object)).toEqual([page]);
+      repository.write(page, "<h1>Patch editor, revised</h1>\n", at(4));
+      repository.write(stylesheet, "body { margin: 0; }\n", at(4));
+      expect(blocked(finish(s, host, repository, 5))).toStartWith("You changed interface files after Loupe's last review");
+      expect(lastHold(s)).toMatchObject({
+        state: "changed-after-review",
+        outcome: "hold-last",
+        review: reviewRows(s).at(-1)?.id,
+      });
+    }),
+  );
+
+  test(
+    "of two reviews the work has outgrown, the newer is the one it is measured from",
+    withScratch((s) => {
+      const repository = liveRepository(s);
+      start(s, host, repository);
+      repository.write(page, "<h1>Patch editor</h1>\n", at(1));
+      review(s, host, repository, { imageMinute: 2, minute: 3 });
+      repository.write(stylesheet, "body { margin: 0; }\n", at(4));
+      review(s, host, repository, { imageMinute: 5, minute: 6 });
+      repository.write(page, "<h1>Patch editor, revised</h1>\n", at(7));
+      const message = blocked(finish(s, host, repository, 8));
+      // The stylesheet was new to the first review, and the second one saw it.
+      expect(message).toStartWith(`You changed interface files after Loupe's last review: ${page}.`);
+      expect(lastHold(s)).toMatchObject({ state: "changed-after-review", review: reviewRows(s).at(-1)?.id });
     }),
   );
 
@@ -434,6 +557,59 @@ describe.each(hosts)("holding on %s", (host) => {
   );
 });
 
+describe.each(hosts)("what a hold says on %s", (host) => {
+  const parts = Array.from({ length: 9 }, (_, index) => `src/lib/parts/part-${index}.svelte`);
+
+  test(
+    "it names eight of nine changed files and counts the ninth, the first time and the last",
+    withScratch((s) => {
+      const repository = liveRepository(s);
+      start(s, host, repository);
+      for (const part of parts) repository.write(part, "<p>Part</p>\n", at(1));
+      const first = blocked(finish(s, host, repository, 2));
+      expect(first).toContain(`${parts.slice(0, 8).join(", ")} and 1 more.`);
+      expect(first).not.toContain(parts[8]!);
+
+      review(s, host, repository, { imageMinute: 3, minute: 4 });
+      for (const part of parts) repository.write(part, "<p>Part, reworded</p>\n", at(5));
+      const last = blocked(finish(s, host, repository, 6));
+      expect(last).toContain("You changed interface files after Loupe's last review");
+      expect(last).toContain(`${parts.slice(0, 8).join(", ")} and 1 more.`);
+      expect(last).not.toContain(parts[8]!);
+    }),
+  );
+
+  test(
+    "a session id that a shell would not read as one word is left out of the command it gives",
+    withScratch((s) => {
+      const repository = liveRepository(s);
+      const odd = "session-a; touch owned";
+      start(s, host, repository, 0, odd);
+      repository.write(page, "<h1>Patch editor</h1>\n", at(1));
+      const message = blocked(finish(s, host, repository, 2, odd));
+      expect(message).not.toContain("touch owned");
+      expect(message).not.toContain("--session");
+      expect(message).toContain("Loupe's report line: run the hand-off command the ui-verify skill gives.");
+    }),
+  );
+
+  test(
+    "a hold in one checkout does not use up the hold of another checkout of the same session",
+    withScratch((s) => {
+      const repository = s.repository("demo-app");
+      const other = s.repository("demo-site");
+      configure(s.home, [repository.root, other.root]);
+      start(s, host, repository);
+      start(s, host, other);
+      repository.write(page, "<h1>Patch editor</h1>\n", at(1));
+      blocked(finish(s, host, repository, 2));
+      other.write(stylesheet, "body { margin: 0; }\n", at(3));
+      blocked(finish(s, host, other, 4));
+      expect(lastHold(s)).toMatchObject({ root: other.root, outcome: "hold-first", files: [stylesheet] });
+    }),
+  );
+});
+
 test(
   "a stop while a Loupe reviewer is still running in the background is let through and does not use up the hold",
   withScratch((s) => {
@@ -613,6 +789,24 @@ describe("publishing", () => {
     });
     return String((output.hookSpecificOutput as Record<string, unknown>).permissionDecisionReason);
   };
+
+  test(
+    "a publish between two stops does not give the stop its hold back",
+    withScratch((s) => {
+      const repository = liveRepository(s);
+      start(s, "claude", repository);
+      repository.write(page, "<h1>Patch editor</h1>\n", at(1));
+      blocked(finish(s, "claude", repository, 2));
+      const board = writePage(s, "board.html", "<h1>Board</h1>\n", 3);
+      denial(publishPages(s, repository, [board], 4));
+      // The same page again goes through, and that ends the round of the publish, not of the stop.
+      expect(publishPages(s, repository, [board], 5)).toEqual({});
+      expect(sessionRows(s, "claude").at(-1)).toMatchObject({ event: "publish", reason: "same-state", roundEnd: true });
+      repository.write(page, "<h1>Patch editor, revised</h1>\n", at(6));
+      expect(finish(s, "claude", repository, 7)).toEqual({});
+      expect(lastHold(s)).toMatchObject({ event: "stop", outcome: "allow", reason: "holds-used" });
+    }),
+  );
 
   test(
     "a publish of a page older than the last review is allowed",
@@ -1074,6 +1268,7 @@ describe.each(hosts)("whose work a change is on %s", (host) => {
 
 const nav = "src/routes/nav/+page.svelte";
 const library = "src/routes/library/+page.svelte";
+const bank = "src/routes/bank/+page.svelte";
 const lines = (first: string, last: string) => `${[first, "b", "c", "d", "e", "f", last].join("\n")}\n`;
 
 /**
@@ -1098,6 +1293,26 @@ const diverge = (repository: Repository) => {
   return repository;
 };
 
+/**
+ * Leaves a checkout on its default branch, with a branch from an earlier session beside it. Replaying that branch
+ * onto the default one merges the navigation, stops on the stylesheet, and brings in the bank page whole.
+ */
+const withBranchToReplay = (repository: Repository) => {
+  repository.write(nav, lines("a", "g"));
+  repository.write(stylesheet, "body { margin: 0; }\n");
+  repository.commitAt(at(-50), "Add the navigation");
+  repository.git("checkout", "-q", "-b", "feature");
+  repository.write(nav, lines("a", "G"));
+  repository.write(stylesheet, "body { margin: 1px; }\n");
+  repository.write(bank, "<h1>Bank</h1>\n");
+  repository.commitAt(at(-40), "Work from an earlier session");
+  repository.git("checkout", "-q", "main");
+  repository.write(nav, lines("A", "g"));
+  repository.write(stylesheet, "body { margin: 2px; }\n");
+  repository.commitAt(at(-30), "Upstream work");
+  return repository;
+};
+
 describe.each(hosts)("what git did by itself on %s", (host) => {
   const diverged = (s: Scratch) => diverge(liveRepository(s));
 
@@ -1119,18 +1334,18 @@ describe.each(hosts)("what git did by itself on %s", (host) => {
   };
 
   test(
-    "in a linked worktree, a merge stopped on a conflict counts nothing it brought in, and an edit made then is counted",
+    "in a linked worktree, a page that a merge stopped on a conflict brought in whole is not the session's",
     withScratch((s) => {
       const worktree = divergedInWorktree(s);
       start(s, host, worktree);
       expect(worktree.attempt("merge", "main")).toBe(1);
-      // A linked worktree keeps the marks of its unfinished merge in a folder of its own.
-      expect(existsSync(join(worktree.root, ".git", "MERGE_HEAD"))).toBe(false);
-      expect(finish(s, host, worktree, 2)).toEqual({});
-      expect(holdRows(s)).toEqual([]);
-      worktree.write(stylesheet, "body { margin: 3px; }\n", at(3));
-      blocked(finish(s, host, worktree, 4));
-      expect(changedFiles(s)).toEqual([stylesheet]);
+      // A linked worktree keeps the mark of its unfinished merge in a folder of its own, not in the shared one.
+      expect(existsSync(join(worktree.git("rev-parse", "--absolute-git-dir"), "MERGE_HEAD"))).toBe(true);
+      const shared = worktree.git("rev-parse", "--path-format=absolute", "--git-common-dir");
+      expect(existsSync(join(shared, "MERGE_HEAD"))).toBe(false);
+      expect(existsSync(join(worktree.root, library))).toBe(true);
+      blocked(finish(s, host, worktree, 2));
+      expect(changedFiles(s)).toEqual([stylesheet, nav].sort());
     }),
   );
 
@@ -1163,6 +1378,34 @@ describe.each(hosts)("what git did by itself on %s", (host) => {
   );
 
   test(
+    "with a git too old to redo a merge, a merge concluded by hand counts every file both sides changed",
+    withScratch((s) => {
+      const repository = diverged(s);
+      start(s, host, repository);
+      expect(repository.attempt("merge", "main")).toBe(1);
+      repository.write(stylesheet, "body { margin: 3px; }\n", at(1));
+      repository.commit("Merge the default branch");
+      // A git that does not know how to redo a merge, as one from before 2.36 does not.
+      const old = join(s.folder, "old-git");
+      mkdirSync(old);
+      writeFileSync(
+        join(old, "git"),
+        `#!/bin/sh\nfor word in "$@"; do\n  if [ "$word" = "--remerge-diff" ]; then echo "fatal: unrecognized argument: --remerge-diff" >&2; exit 128; fi\ndone\nexec '${Bun.which("git")}' "$@"\n`,
+        { mode: 0o755 },
+      );
+      const result = spawnHold(s.home, host, stop(host, session, repository.root), {
+        LOUPE_NOW: at(2).toISOString(),
+        PATH: `${old}:${process.env.PATH}`,
+      });
+      expect(result.stderr).toBe("");
+      expect(result.output).toMatchObject({ decision: "block" });
+      // It cannot tell the navigation, which git merged by itself, from the stylesheet, which the session settled.
+      expect(holdRows(s).map((row) => row.event)).toEqual(["stop"]);
+      expect(changedFiles(s)).toEqual([stylesheet, nav].sort());
+    }),
+  );
+
+  test(
     "a merge concluded by hand counts the file the session resolved and not one git merged by itself",
     withScratch((s) => {
       const repository = diverged(s);
@@ -1176,39 +1419,15 @@ describe.each(hosts)("what git did by itself on %s", (host) => {
   );
 
   test(
-    "a merge stopped on a conflict counts nothing that it brought in, wrote or marked",
+    "a conflict settled by taking the other side's file whole leaves that file out, before the merge is committed too",
     withScratch((s) => {
       const repository = diverged(s);
       start(s, host, repository);
       expect(repository.attempt("merge", "main")).toBe(1);
-      expect(readFileSync(join(repository.root, stylesheet), "utf8")).toContain("<<<<<<<");
-      expect(finish(s, host, repository, 2)).toEqual({});
-      expect(holdRows(s)).toEqual([]);
-    }),
-  );
-
-  test(
-    "a merge by a way other than git's own default leaves no record of what git merged, so that counts as well",
-    withScratch((s) => {
-      const repository = diverged(s);
-      start(s, host, repository);
-      expect(repository.attempt("merge", "-s", "resolve", "main")).toBe(1);
-      expect(readFileSync(join(repository.root, nav), "utf8")).toBe(lines("A", "G"));
+      repository.git("checkout", "--theirs", "--", stylesheet);
       blocked(finish(s, host, repository, 2));
-      // The page that came in whole is still not the session's.
-      expect(changedFiles(s)).toEqual([stylesheet, nav].sort());
-    }),
-  );
-
-  test(
-    "an edit the session makes while a merge is unfinished is counted",
-    withScratch((s) => {
-      const repository = diverged(s);
-      start(s, host, repository);
-      expect(repository.attempt("merge", "main")).toBe(1);
-      repository.write(stylesheet, "body { margin: 3px; }\n", at(1));
-      blocked(finish(s, host, repository, 2));
-      expect(changedFiles(s)).toEqual([stylesheet]);
+      // The navigation, which both sides changed and git merged, counts until the merge is committed.
+      expect(changedFiles(s)).toEqual([nav]);
     }),
   );
 
@@ -1235,7 +1454,7 @@ describe.each(hosts)("what git did by itself on %s", (host) => {
   );
 
   test(
-    "a merge held back from committing counts nothing that came in",
+    "a merge held back from committing counts nothing that came in, and counts a page of it the session then edits",
     withScratch((s) => {
       const repository = liveRepository(s);
       const upstream = s.worktree(repository, "upstream-work");
@@ -1248,6 +1467,9 @@ describe.each(hosts)("what git did by itself on %s", (host) => {
       expect(existsSync(join(repository.root, library))).toBe(true);
       expect(finish(s, host, repository, 2)).toEqual({});
       expect(holdRows(s)).toEqual([]);
+      repository.write(library, "<h1>Library, reworked</h1>\n", at(3));
+      blocked(finish(s, host, repository, 4));
+      expect(changedFiles(s)).toEqual([library]);
     }),
   );
 
@@ -1270,30 +1492,9 @@ describe.each(hosts)("what git did by itself on %s", (host) => {
       })(),
   );
 
-  test(
-    "a cherry-pick stopped on a conflict counts nothing that git wrote",
-    withScratch((s) => {
-      const repository = liveRepository(s);
-      repository.write(stylesheet, "body { margin: 0; }\n");
-      repository.commitAt(at(-50), "Add styles");
-      repository.git("checkout", "-q", "-b", "theirs");
-      repository.write(stylesheet, "body { margin: 1px; }\n");
-      repository.write(library, "<h1>Library</h1>\n");
-      const tip = repository.commitAt(at(-40), "Their work");
-      repository.git("checkout", "-q", "main");
-      repository.write(stylesheet, "body { margin: 2px; }\n");
-      repository.commitAt(at(-30), "Our work");
-      start(s, host, repository);
-      expect(repository.attempt("cherry-pick", tip)).toBe(1);
-      expect(existsSync(join(repository.root, library))).toBe(true);
-      expect(finish(s, host, repository, 2)).toEqual({});
-      expect(holdRows(s)).toEqual([]);
-    }),
-  );
-
-  test(
-    "a revert stopped on a conflict counts nothing that git wrote, and counts a file the session then writes by hand",
-    withScratch((s) => {
+  describe("a revert stopped on a conflict", () => {
+    /** A change that set the stylesheet and added the library page, with later work on the stylesheet. */
+    const stopped = (s: Scratch) => {
       const repository = liveRepository(s);
       repository.write(stylesheet, "body { margin: 0; }\n");
       repository.commitAt(at(-50), "Add styles");
@@ -1307,15 +1508,33 @@ describe.each(hosts)("what git did by itself on %s", (host) => {
       // git took away the page the change had added, and left its marks in the stylesheet.
       expect(existsSync(join(repository.root, library))).toBe(false);
       expect(readFileSync(join(repository.root, stylesheet), "utf8")).toContain("<<<<<<<");
-      expect(finish(s, host, repository, 2)).toEqual({});
-      expect(holdRows(s)).toEqual([]);
-      // The session settles it by keeping what the undone change wrote. The commit being undone holds exactly
-      // that, and it is not what git brings in.
-      repository.write(stylesheet, "body { margin: 1px; }\n", at(3));
-      blocked(finish(s, host, repository, 4));
-      expect(changedFiles(s)).toEqual([stylesheet]);
-    }),
-  );
+      return repository;
+    };
+
+    test(
+      "settled by taking the earlier commit's file whole, it leaves nothing of the session's",
+      withScratch((s) => {
+        const repository = stopped(s);
+        // A revert brings in the commit before the one it undoes.
+        repository.git("checkout", "--theirs", "--", stylesheet);
+        expect(readFileSync(join(repository.root, stylesheet), "utf8")).toBe("body { margin: 0; }\n");
+        expect(finish(s, host, repository, 2)).toEqual({});
+        expect(holdRows(s)).toEqual([]);
+      }),
+    );
+
+    test(
+      "settled by writing the file as the undone commit had it, it counts that file",
+      withScratch((s) => {
+        const repository = stopped(s);
+        // The commit being undone holds exactly this, and it is not what git brings in.
+        repository.write(stylesheet, "body { margin: 1px; }\n", at(1));
+        expect(repository.git("rev-parse", `REVERT_HEAD:${stylesheet}`)).toBe(repository.git("hash-object", stylesheet));
+        blocked(finish(s, host, repository, 2));
+        expect(changedFiles(s)).toEqual([stylesheet]);
+      }),
+    );
+  });
 
   test(
     "a revert held back from committing counts once it is committed, and not before",
@@ -1334,19 +1553,6 @@ describe.each(hosts)("what git did by itself on %s", (host) => {
       repository.commit("Undo the change");
       blocked(finish(s, host, repository, 4));
       expect(changedFiles(s)).toEqual([page]);
-    }),
-  );
-
-  test(
-    "a rebase stopped on a conflict counts nothing that git wrote",
-    withScratch((s) => {
-      const repository = diverged(s);
-      start(s, host, repository);
-      expect(repository.attempt("rebase", "main")).toBe(1);
-      // The navigation is staged as git merged it, and the stylesheet holds its conflict markers.
-      expect(readFileSync(join(repository.root, nav), "utf8")).toBe(lines("A", "G"));
-      expect(finish(s, host, repository, 2)).toEqual({});
-      expect(holdRows(s)).toEqual([]);
     }),
   );
 
@@ -1499,57 +1705,347 @@ describe.each(hosts)("what git did by itself on %s", (host) => {
 describe.skipIf(!gitKeepsReferenceTables())("what git did by itself where it keeps its references in a table", () => {
   const host: Host = "claude";
 
-  const diverged = (s: Scratch) => {
+  const tabled = (s: Scratch) => {
     const repository = s.emptyRepository("demo-app", "reftable");
     configure(s.home, [repository.root]);
     repository.write("README.md", "# Demo\n");
     repository.commitAt(at(-60), "Start");
-    return diverge(repository);
+    return repository;
   };
 
   test(
-    "a merge stopped on a conflict counts nothing that git wrote, and an edit made then is counted",
+    "a page that a merge stopped on a conflict brought in whole is not the session's",
     withScratch((s) => {
-      const repository = diverged(s);
+      const repository = diverge(tabled(s));
       start(s, host, repository);
       expect(repository.attempt("merge", "main")).toBe(1);
-      expect(readFileSync(join(repository.root, nav), "utf8")).toBe(lines("A", "G"));
-      // The record of what git merged by itself is not a file here.
-      expect(existsSync(join(repository.root, ".git", "AUTO_MERGE"))).toBe(false);
-      expect(finish(s, host, repository, 2)).toEqual({});
-      expect(holdRows(s)).toEqual([]);
-      repository.write(stylesheet, "body { margin: 3px; }\n", at(3));
-      blocked(finish(s, host, repository, 4));
+      expect(existsSync(join(repository.root, library))).toBe(true);
+      blocked(finish(s, host, repository, 2));
+      expect(changedFiles(s)).toEqual([stylesheet, nav].sort());
+    }),
+  );
+
+  test(
+    "nor is one a cherry-pick stopped on a conflict brought in, though its mark is not a file",
+    withScratch((s) => {
+      const repository = diverge(tabled(s));
+      start(s, host, repository);
+      expect(repository.attempt("cherry-pick", "main")).toBe(1);
+      expect(repository.git("rev-parse", "CHERRY_PICK_HEAD")).toBe(repository.git("rev-parse", "main"));
+      expect(existsSync(join(repository.root, ".git", "CHERRY_PICK_HEAD"))).toBe(false);
+      expect(existsSync(join(repository.root, library))).toBe(true);
+      blocked(finish(s, host, repository, 2));
+      expect(changedFiles(s)).toEqual([stylesheet, nav].sort());
+    }),
+  );
+
+  test(
+    "nor is one a rebase stopped on a conflict brought in, though its mark is not a file",
+    withScratch((s) => {
+      const repository = withBranchToReplay(tabled(s));
+      start(s, host, repository);
+      repository.git("checkout", "-q", "feature");
+      expect(repository.attempt("rebase", "main")).toBe(1);
+      expect(repository.git("rev-parse", "REBASE_HEAD")).toBe(repository.git("rev-parse", "feature"));
+      expect(existsSync(join(repository.root, ".git", "REBASE_HEAD"))).toBe(false);
+      expect(existsSync(join(repository.root, bank))).toBe(true);
+      blocked(finish(s, host, repository, 2));
+      expect(changedFiles(s)).toEqual([stylesheet, nav].sort());
+    }),
+  );
+});
+
+// While git is bringing a commit in and has not finished, a file is that commit's only when it is exactly the
+// commit's own file, at a path the commit changes. Everything else counts as the session's: a file wrongly counted
+// costs one hold that the log shows, and a file wrongly left out is never seen again. One host is enough: the rule
+// is git's.
+describe("what an unfinished operation brings in", () => {
+  const host: Host = "claude";
+
+  /**
+   * A checkout with a stylesheet and a page, whose default branch has gained a commit of its own. Another
+   * checkout's branch changes the stylesheet and adds the library page.
+   */
+  const withUpstreamWork = (s: Scratch) => {
+    const repository = liveRepository(s);
+    repository.write(stylesheet, "body { margin: 0; }\n");
+    repository.write(page, "<h1>Patch editor</h1>\n");
+    repository.commitAt(at(-50), "Add styles and a page");
+    const upstream = s.worktree(repository, "upstream-work");
+    upstream.write(stylesheet, "body { margin: 1px; }\n");
+    upstream.write(library, "<h1>Library</h1>\n");
+    upstream.commitAt(at(-40), "Upstream work");
+    repository.write("notes.txt", "ours\n");
+    repository.commitAt(at(-30), "Notes");
+    return repository;
+  };
+
+  const heldBack = (s: Scratch) => {
+    const repository = withUpstreamWork(s);
+    start(s, host, repository);
+    repository.git("merge", "-q", "--no-commit", "--no-ff", "upstream-work");
+    expect(finish(s, host, repository, 1)).toEqual({});
+    return repository;
+  };
+
+  test(
+    "work the session stashes and takes back while a merge is held back is still its own",
+    withScratch((s) => {
+      const repository = heldBack(s);
+      repository.write(page, "<h1>Patch editor, reworked</h1>\n");
+      // Taking a stash back is a merge as well, and git's record of its last merge then holds the session's edit.
+      repository.git("stash", "push", "-q", "--", page);
+      repository.git("stash", "pop", "-q");
+      expect(repository.git("rev-parse", `AUTO_MERGE:${page}`)).toBe(repository.git("hash-object", page));
+      blocked(finish(s, host, repository, 2));
+      expect(changedFiles(s)).toEqual([page]);
+    }),
+  );
+
+  test(
+    "so is such work in a file the incoming commit changes too",
+    withScratch((s) => {
+      const repository = heldBack(s);
+      repository.write(stylesheet, "body { margin: 3px; }\n");
+      repository.git("stash", "push", "-q", "--", stylesheet);
+      repository.git("stash", "pop", "-q");
+      expect(repository.git("ls-files", "-u")).toBe("");
+      blocked(finish(s, host, repository, 2));
       expect(changedFiles(s)).toEqual([stylesheet]);
     }),
   );
 
   test(
-    "a cherry-pick stopped on a conflict counts nothing that git wrote, and an edit made then is counted",
+    "a conflict between two of the session's own edits, left by taking a stash back, is not the merge's",
     withScratch((s) => {
-      const repository = diverged(s);
-      start(s, host, repository);
-      expect(repository.attempt("cherry-pick", "main")).toBe(1);
-      expect(readFileSync(join(repository.root, nav), "utf8")).toBe(lines("A", "G"));
-      // Nor is the mark of the cherry-pick.
-      expect(existsSync(join(repository.root, ".git", "CHERRY_PICK_HEAD"))).toBe(false);
-      expect(finish(s, host, repository, 2)).toEqual({});
-      expect(holdRows(s)).toEqual([]);
-      repository.write(nav, lines("A", "session"), at(3));
-      blocked(finish(s, host, repository, 4));
-      expect(changedFiles(s)).toEqual([nav]);
+      const repository = heldBack(s);
+      repository.write(stylesheet, "body { margin: 3px; }\n");
+      repository.git("stash", "push", "-q", "--", stylesheet);
+      repository.write(stylesheet, "body { margin: 4px; }\n");
+      repository.git("add", "--", stylesheet);
+      expect(repository.attempt("stash", "pop")).toBe(1);
+      // The index has entries git could not merge, as it has after a merge that stopped. These are the stash's.
+      expect(repository.git("ls-files", "-u")).toContain(stylesheet);
+      expect(readFileSync(join(repository.root, stylesheet), "utf8")).toContain("<<<<<<<");
+      blocked(finish(s, host, repository, 2));
+      expect(changedFiles(s)).toEqual([stylesheet]);
     }),
   );
 
   test(
-    "a rebase stopped on a conflict counts nothing that git wrote",
+    "a file the incoming commit does not change is the session's, though the session writes what that commit holds",
     withScratch((s) => {
-      const repository = diverged(s);
+      const repository = liveRepository(s);
+      repository.write(stylesheet, "body { margin: 0; }\n");
+      repository.commitAt(at(-50), "Add styles");
+      const upstream = s.worktree(repository, "upstream-work");
+      upstream.write(library, "<h1>Library</h1>\n");
+      upstream.commitAt(at(-40), "Upstream work");
+      repository.write(stylesheet, "body { margin: 2px; }\n");
+      repository.commitAt(at(-30), "Our styles");
+      start(s, host, repository);
+      repository.git("merge", "-q", "--no-commit", "--no-ff", "upstream-work");
+      // The incoming commit still has the stylesheet as it was before this checkout changed it.
+      repository.write(stylesheet, "body { margin: 0; }\n", at(1));
+      blocked(finish(s, host, repository, 2));
+      expect(changedFiles(s)).toEqual([stylesheet]);
+    }),
+  );
+
+  test(
+    "the same goes for a cherry-pick: only the files the picked commit changes can be its own",
+    withScratch((s) => {
+      const repository = liveRepository(s);
+      repository.write(stylesheet, "body { margin: 0; }\n");
+      repository.write("notes.txt", "one\n");
+      repository.commitAt(at(-50), "Add styles");
+      repository.git("checkout", "-q", "-b", "theirs");
+      repository.write(library, "<h1>Library</h1>\n");
+      repository.write("notes.txt", "theirs\n");
+      const tip = repository.commitAt(at(-40), "Their work");
+      repository.git("checkout", "-q", "main");
+      repository.write(stylesheet, "body { margin: 2px; }\n");
+      repository.write("notes.txt", "ours\n");
+      repository.commitAt(at(-30), "Our work");
+      start(s, host, repository);
+      expect(repository.attempt("cherry-pick", tip)).toBe(1);
+      expect(existsSync(join(repository.root, library))).toBe(true);
+      expect(finish(s, host, repository, 1)).toEqual({});
+      repository.write(stylesheet, "body { margin: 0; }\n", at(2));
+      blocked(finish(s, host, repository, 3));
+      expect(changedFiles(s)).toEqual([stylesheet]);
+    }),
+  );
+
+  test(
+    "work taken back from a stash while a rebase waits to be edited is still the session's",
+    withScratch((s) => {
+      const repository = withUpstreamWork(s);
+      start(s, host, repository);
+      repository.git("-c", "sequence.editor=sed -i.bak 1s/^pick/edit/", "rebase", "-q", "-i", "HEAD~1");
+      expect(existsSync(join(repository.root, ".git", "rebase-merge"))).toBe(true);
+      repository.write(page, "<h1>Patch editor, reworked</h1>\n");
+      repository.git("stash", "push", "-q", "--", page);
+      repository.git("stash", "pop", "-q");
+      blocked(finish(s, host, repository, 2));
+      expect(changedFiles(s)).toEqual([page]);
+    }),
+  );
+
+  test(
+    "after a cherry-pick's conflict is put aside, what a second pick brings in without committing is the session's",
+    withScratch((s) => {
+      const repository = liveRepository(s);
+      repository.write(stylesheet, "body { margin: 0; }\n");
+      repository.write(page, "<h1>Patch editor</h1>\n");
+      repository.commitAt(at(-50), "Add styles and a page");
+      repository.git("checkout", "-q", "-b", "theirs");
+      repository.write(stylesheet, "body { margin: 1px; }\n");
+      const first = repository.commitAt(at(-45), "Their styles");
+      repository.write(library, "<h1>Library</h1>\n");
+      const second = repository.commitAt(at(-40), "Their library");
+      repository.git("checkout", "-q", "main");
+      repository.write(stylesheet, "body { margin: 2px; }\n");
+      repository.commitAt(at(-30), "Our styles");
+      start(s, host, repository);
+      expect(repository.attempt("cherry-pick", first)).toBe(1);
+      // The conflict is put aside by taking this checkout's own file back. git still counts the pick as unfinished.
+      repository.git("checkout", "HEAD", "--", stylesheet);
+      repository.git("rev-parse", "-q", "--verify", "CHERRY_PICK_HEAD");
+      repository.write(page, "<h1>Patch editor, reworked</h1>\n", at(1));
+      repository.git("add", "--", page);
+      repository.git("cherry-pick", "-n", second);
+      blocked(finish(s, host, repository, 2));
+      expect(changedFiles(s)).toEqual([library, page]);
+    }),
+  );
+
+  test(
+    "a rebase that was quit leaves its mark behind, and work done after it is the session's",
+    withScratch((s) => {
+      const repository = diverge(liveRepository(s));
       start(s, host, repository);
       expect(repository.attempt("rebase", "main")).toBe(1);
-      expect(readFileSync(join(repository.root, nav), "utf8")).toBe(lines("A", "G"));
-      expect(finish(s, host, repository, 2)).toEqual({});
-      expect(holdRows(s)).toEqual([]);
+      repository.git("rebase", "--quit");
+      repository.git("reset", "-q", "--hard");
+      repository.git("rev-parse", "-q", "--verify", "REBASE_HEAD");
+      repository.write(stylesheet, "body { margin: 3px; }\n");
+      repository.git("stash", "push", "-q");
+      repository.git("stash", "pop", "-q");
+      blocked(finish(s, host, repository, 2));
+      expect(changedFiles(s)).toEqual([stylesheet]);
+    }),
+  );
+
+  test(
+    "nor does that mark make a file the session writes as the old commit had it git's own",
+    withScratch((s) => {
+      const repository = diverge(liveRepository(s));
+      repository.git("checkout", "-q", "main");
+      start(s, host, repository);
+      repository.git("checkout", "-q", "feature");
+      expect(repository.attempt("rebase", "main")).toBe(1);
+      repository.git("rebase", "--quit");
+      repository.git("reset", "-q", "--hard");
+      // Where the rebase left off: on the default branch's commit, with the mark still naming the branch's.
+      expect(repository.git("rev-parse", "HEAD")).toBe(repository.git("rev-parse", "main"));
+      repository.write(stylesheet, "body { margin: 1px; }\n", at(1));
+      expect(repository.git("rev-parse", "REBASE_HEAD:src/app.css")).toBe(repository.git("hash-object", stylesheet));
+      blocked(finish(s, host, repository, 2));
+      expect(changedFiles(s)).toEqual([stylesheet]);
+    }),
+  );
+
+  test(
+    "of two branches merged at once git names only the first, so the second one's page counts",
+    withScratch((s) => {
+      const repository = liveRepository(s);
+      repository.write(page, "<h1>Patch editor</h1>\n");
+      repository.commitAt(at(-50), "Add a page");
+      const other = s.worktree(repository, "other-work");
+      other.write(library, "<h1>Library</h1>\n");
+      other.commitAt(at(-40), "The library");
+      const third = s.worktree(repository, "third-work");
+      third.write(bank, "<h1>Bank</h1>\n");
+      third.commitAt(at(-40), "The bank");
+      repository.write("notes.txt", "ours\n");
+      repository.commitAt(at(-30), "Notes");
+      start(s, host, repository);
+      repository.write(page, "<h1>Patch editor, reworked</h1>\n");
+      repository.git("merge", "-q", "--no-commit", "other-work", "third-work");
+      expect(repository.git("rev-parse", "MERGE_HEAD")).toBe(repository.git("rev-parse", "other-work"));
+      blocked(finish(s, host, repository, 2));
+      expect(changedFiles(s)).toEqual([bank, page]);
+    }),
+  );
+
+  test(
+    "where two branches have each merged the other, git cannot say what the incoming one changed, so all of it counts",
+    withScratch((s) => {
+      const repository = liveRepository(s);
+      repository.write(stylesheet, "body { margin: 0; }\n");
+      repository.commitAt(at(-60), "Add styles");
+      repository.git("checkout", "-q", "-b", "side");
+      repository.write("side.txt", "side\n");
+      repository.commitAt(at(-55), "Side work");
+      repository.git("checkout", "-q", "main");
+      repository.write("main.txt", "main\n");
+      repository.commitAt(at(-55), "Main work");
+      // Each takes the other in, which leaves them with two commits they both start from.
+      const mainBefore = repository.git("rev-parse", "main");
+      repository.git("merge", "-q", "--no-edit", "side");
+      repository.git("checkout", "-q", "side");
+      repository.git("merge", "-q", "--no-edit", mainBefore);
+      repository.write(stylesheet, "body { margin: 1px; }\n");
+      repository.write(library, "<h1>Library</h1>\n");
+      repository.commitAt(at(-40), "Side styles");
+      repository.git("checkout", "-q", "main");
+      repository.write(stylesheet, "body { margin: 2px; }\n");
+      repository.commitAt(at(-30), "Main styles");
+      expect(repository.git("merge-base", "--all", "main", "side").split("\n")).toHaveLength(2);
+      start(s, host, repository);
+      expect(repository.attempt("merge", "side")).toBe(1);
+      blocked(finish(s, host, repository, 2));
+      expect(changedFiles(s)).toEqual([stylesheet, library]);
+    }),
+  );
+
+  test(
+    "an edit the session had staged before a revert that then stops on a conflict is still its own, though git's record of its merge holds it",
+    withScratch((s) => {
+      const repository = liveRepository(s);
+      repository.write(nav, lines("a", "g"));
+      repository.write(stylesheet, "body { margin: 0; }\n");
+      repository.commitAt(at(-50), "Add the navigation");
+      repository.write(nav, lines("a", "G"));
+      repository.write(stylesheet, "body { margin: 1px; }\n");
+      const change = repository.commitAt(at(-40), "A change to undo");
+      repository.write(stylesheet, "body { margin: 2px; }\n");
+      repository.commitAt(at(-30), "Later work");
+      start(s, host, repository);
+      repository.write(nav, lines("A", "G"));
+      repository.git("add", "--", nav);
+      // The revert starts from what is staged, so git's record of its merge holds the session's edit as well.
+      expect(repository.attempt("revert", "--no-commit", change)).toBe(1);
+      expect(readFileSync(join(repository.root, nav), "utf8")).toBe(lines("A", "g"));
+      expect(repository.git("rev-parse", `AUTO_MERGE:${nav}`)).toBe(repository.git("hash-object", nav));
+      blocked(finish(s, host, repository, 2));
+      expect(changedFiles(s)).toEqual([stylesheet, nav].sort());
+    }),
+  );
+
+  test(
+    "the session's own branch, merged while the checkout is still on the commit it started from, is its work",
+    withScratch((s) => {
+      const repository = liveRepository(s);
+      start(s, host, repository);
+      repository.git("checkout", "-q", "-b", "patch-editor");
+      repository.write(page, "<h1>Patch editor</h1>\n", at(1));
+      repository.commit("Add the patch editor");
+      repository.git("checkout", "-q", "main");
+      repository.git("merge", "-q", "--no-commit", "--no-ff", "patch-editor");
+      blocked(finish(s, host, repository, 2));
+      expect(changedFiles(s)).toEqual([page]);
     }),
   );
 });
@@ -1566,14 +2062,68 @@ describe.each(hosts)("the commits a checkout made on %s", (host) => {
   };
 
   test(
-    "a commit whose message ends like a fast-forward still counts",
+    "a commit whose message ends as the log's note of a fast-forward does still counts",
     withScratch((s) => {
       const repository = liveRepository(s);
       start(s, host, repository);
       repository.write(page, "<h1>Patch editor</h1>\n", at(1));
-      repository.commit("Player controls: Fast-Forward");
+      repository.commit("Explain cherry-pick: fast-forward");
+      expect(repository.git("reflog", "-1", "--format=%gs")).toBe("commit: Explain cherry-pick: fast-forward");
       blocked(finish(s, host, repository, 2));
       expect(changedFiles(s)).toEqual([page]);
+    }),
+  );
+
+  test(
+    "a cherry-pick of a commit whose message begins with fast-forward is a commit made here",
+    withScratch((s) => {
+      const repository = liveRepository(s);
+      const theirs = s.worktree(repository, "their-work");
+      theirs.write(library, "<h1>Library</h1>\n");
+      const tip = theirs.commitAt(at(-30), "fast-forward the player");
+      repository.write("notes.txt", "ours\n");
+      repository.commitAt(at(-20), "Notes");
+      start(s, host, repository);
+      repository.git("cherry-pick", tip);
+      expect(repository.git("reflog", "-1", "--format=%gs")).toBe("cherry-pick: fast-forward the player");
+      blocked(finish(s, host, repository, 2));
+      expect(changedFiles(s)).toEqual([library]);
+    }),
+  );
+
+  test(
+    "a commit amended within the second, with nothing changed, still counts",
+    withScratch((s) => {
+      const repository = liveRepository(s);
+      start(s, host, repository);
+      repository.write(page, "<h1>Patch editor</h1>\n", at(1));
+      const made = repository.commitAt(at(1), "Add the patch editor");
+      // The same files, message and times make the same commit, so the checkout's log names it twice: once as
+      // a commit, and once as an amend that differs in nothing from the commit it replaced.
+      expect(repository.amendAt(at(1))).toBe(made);
+      expect(repository.git("reflog", "-2", "--format=%H %gs").split("\n")).toEqual([
+        `${made} commit (amend): Add the patch editor`,
+        `${made} commit: Add the patch editor`,
+      ]);
+      blocked(finish(s, host, repository, 2));
+      expect(changedFiles(s)).toEqual([page]);
+    }),
+  );
+
+  test(
+    "a file that was unsaved when the session began, committed on another branch and so gone from this one, is not held",
+    withScratch((s) => {
+      const repository = liveRepository(s);
+      repository.write(page, "<h1>Patch editor</h1>\n", at(-5));
+      start(s, host, repository);
+      repository.git("checkout", "-q", "-b", "work/patch-editor");
+      repository.commit("Add the patch editor");
+      repository.git("checkout", "-q", "main");
+      expect(existsSync(join(repository.root, page))).toBe(false);
+      // The checkout is on the commit it started from, and no file in it differs from that commit.
+      expect(finish(s, host, repository, 2)).toEqual({});
+      expect(holdRows(s).map((row) => row.event)).toEqual(["elsewhere"]);
+      expect(lastHold(s)).toMatchObject({ state: "committed-elsewhere", files: [page] });
     }),
   );
 
@@ -1832,13 +2382,81 @@ describe.each(hosts)("the commits a checkout made on %s", (host) => {
         fileCount: 2,
         live: true,
       });
-      // The same work, still on that branch, is not counted again.
+      // The same work, still on that branch, is not counted again. Nor is the row a stop: it opens no round.
       expect(finish(s, host, repository, 3)).toEqual({});
       expect(holdRows(s)).toHaveLength(1);
+      expect(sessionRows(s, host).filter((row) => row.kind === "decision")).toHaveLength(1);
       // Back on the branch it is the session's work like any other.
       repository.git("checkout", "-q", "work/patch-editor");
       blocked(finish(s, host, repository, 4));
       expect(changedFiles(s)).toEqual([stylesheet, page]);
+    }),
+  );
+
+  test(
+    "one commit left on a branch is counted, with its interface files only",
+    withScratch((s) => {
+      const repository = liveRepository(s);
+      start(s, host, repository);
+      repository.git("checkout", "-q", "-b", "work/patch-editor");
+      repository.write(page, "<h1>Patch editor</h1>\n", at(1));
+      repository.write("notes.txt", "A note\n", at(1));
+      repository.commit("Add the patch editor");
+      repository.git("checkout", "-q", "main");
+      expect(finish(s, host, repository, 2)).toEqual({});
+      expect(holdRows(s)).toHaveLength(1);
+      expect(lastHold(s)).toMatchObject({ event: "elsewhere", files: [page], fileCount: 1 });
+    }),
+  );
+
+  test(
+    "a commit left on a branch that touches no interface file is not counted",
+    withScratch((s) => {
+      const repository = liveRepository(s);
+      start(s, host, repository);
+      repository.git("checkout", "-q", "-b", "work/notes");
+      repository.write("notes.txt", "A note\n", at(1));
+      repository.commit("Add a note");
+      repository.git("checkout", "-q", "main");
+      expect(finish(s, host, repository, 2)).toEqual({});
+      expect(holdRows(s)).toEqual([]);
+      expect(sessionRows(s, host).filter((row) => row.kind === "decision")).toEqual([]);
+    }),
+  );
+
+  test(
+    "more work left on the branch is counted once more, and then not again",
+    withScratch((s) => {
+      const repository = liveRepository(s);
+      start(s, host, repository);
+      repository.git("checkout", "-q", "-b", "work/patch-editor");
+      repository.write(page, "<h1>Patch editor</h1>\n", at(1));
+      repository.commit("Add the patch editor");
+      repository.git("checkout", "-q", "main");
+      expect(finish(s, host, repository, 2)).toEqual({});
+      repository.git("checkout", "-q", "work/patch-editor");
+      repository.write(stylesheet, "body { margin: 0; }\n", at(3));
+      repository.commit("Style the patch editor");
+      repository.git("checkout", "-q", "main");
+      expect(finish(s, host, repository, 4)).toEqual({});
+      expect(holdRows(s).map((row) => row.fileCount)).toEqual([1, 2]);
+      expect(finish(s, host, repository, 5)).toEqual({});
+      expect(holdRows(s)).toHaveLength(2);
+    }),
+  );
+
+  test(
+    "of twenty-one files left on a branch the log names twenty and counts them all",
+    withScratch((s) => {
+      const repository = liveRepository(s);
+      const parts = Array.from({ length: 21 }, (_, index) => `src/lib/parts/part-${String(index).padStart(2, "0")}.svelte`);
+      start(s, host, repository);
+      repository.git("checkout", "-q", "-b", "work/parts");
+      for (const part of parts) repository.write(part, "<p>Part</p>\n", at(1));
+      repository.commit("Add the parts");
+      repository.git("checkout", "-q", "main");
+      expect(finish(s, host, repository, 2)).toEqual({});
+      expect(lastHold(s)).toMatchObject({ event: "elsewhere", files: parts.slice(0, 20), fileCount: 21 });
     }),
   );
 
@@ -1886,6 +2504,82 @@ describe.each(hosts)("the commits a checkout made on %s", (host) => {
 });
 
 describe.each(hosts)("limits that are known and kept on %s", (host) => {
+  // Until a merge, a cherry-pick, a revert or a rebase is committed, a file both sides changed counts as the
+  // session's, whether git merged it or left its conflict marks in it. A stop in the middle of a conflict can so
+  // be held once. What came in whole does not count.
+  test.each([
+    ["git's usual way", []],
+    ["another way", ["-s", "resolve"]],
+  ])("a merge stopped on a conflict, made %s, counts the files both sides changed", (_, how) =>
+    withScratch((s) => {
+      const repository = diverge(liveRepository(s));
+      start(s, host, repository);
+      expect(repository.attempt("merge", ...how, "main")).toBe(1);
+      expect(readFileSync(join(repository.root, nav), "utf8")).toBe(lines("A", "G"));
+      expect(readFileSync(join(repository.root, stylesheet), "utf8")).toContain("<<<<<<<");
+      expect(existsSync(join(repository.root, library))).toBe(true);
+      blocked(finish(s, host, repository, 2));
+      expect(changedFiles(s)).toEqual([stylesheet, nav].sort());
+    })(),
+  );
+
+  test(
+    "a cherry-pick stopped on a conflict counts the file both sides changed",
+    withScratch((s) => {
+      const repository = liveRepository(s);
+      repository.write(stylesheet, "body { margin: 0; }\n");
+      repository.commitAt(at(-50), "Add styles");
+      repository.git("checkout", "-q", "-b", "theirs");
+      repository.write(stylesheet, "body { margin: 1px; }\n");
+      repository.write(library, "<h1>Library</h1>\n");
+      const tip = repository.commitAt(at(-40), "Their work");
+      repository.git("checkout", "-q", "main");
+      repository.write(stylesheet, "body { margin: 2px; }\n");
+      repository.commitAt(at(-30), "Our work");
+      start(s, host, repository);
+      expect(repository.attempt("cherry-pick", tip)).toBe(1);
+      expect(existsSync(join(repository.root, library))).toBe(true);
+      blocked(finish(s, host, repository, 2));
+      expect(changedFiles(s)).toEqual([stylesheet]);
+    }),
+  );
+
+  test(
+    "a revert stopped on a conflict counts the file both sides changed",
+    withScratch((s) => {
+      const repository = liveRepository(s);
+      repository.write(stylesheet, "body { margin: 0; }\n");
+      repository.commitAt(at(-50), "Add styles");
+      repository.write(stylesheet, "body { margin: 1px; }\n");
+      repository.write(library, "<h1>Library</h1>\n");
+      const change = repository.commitAt(at(-40), "A change to undo");
+      repository.write(stylesheet, "body { margin: 2px; }\n");
+      repository.commitAt(at(-30), "Later work");
+      start(s, host, repository);
+      expect(repository.attempt("revert", "--no-edit", change)).toBe(1);
+      expect(existsSync(join(repository.root, library))).toBe(false);
+      blocked(finish(s, host, repository, 2));
+      expect(changedFiles(s)).toEqual([stylesheet]);
+    }),
+  );
+
+  test.each([
+    ["its usual way", []],
+    ["by applying patches", ["--apply"]],
+  ])("a rebase stopped on a conflict, run %s, counts the files both sides changed", (_, how) =>
+    withScratch((s) => {
+      const repository = withBranchToReplay(liveRepository(s));
+      start(s, host, repository);
+      repository.git("checkout", "-q", "feature");
+      expect(repository.attempt("rebase", ...how, "main")).toBe(1);
+      expect(readFileSync(join(repository.root, nav), "utf8")).toBe(lines("A", "G"));
+      // The page the replayed commit adds came in whole, and is not the session's.
+      expect(existsSync(join(repository.root, bank))).toBe(true);
+      blocked(finish(s, host, repository, 2));
+      expect(changedFiles(s)).toEqual([stylesheet, nav].sort());
+    })(),
+  );
+
   test(
     "a squash of someone else's branch counts as the session's before it is committed too",
     withScratch((s) => {

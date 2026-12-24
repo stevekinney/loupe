@@ -159,12 +159,9 @@ const listWholeTreeAbove = 400;
 
 /**
  * The blob id of each path in a tree, named by a commit or by one of git's own marks, and perhaps of other files
- * of the tree as well. A path the tree does not hold is left out. Throws when git cannot read the tree, or with
- * `orNothing` gives null.
+ * of the tree as well. A path the tree does not hold is left out. Throws when git cannot read the tree.
  */
-function treeBlobs(root: string, tree: string, paths: string[]): FileState;
-function treeBlobs(root: string, tree: string, paths: string[], orNothing: true): FileState | null;
-function treeBlobs(root: string, tree: string, paths: string[], orNothing = false): FileState | null {
+function treeBlobs(root: string, tree: string, paths: string[]): FileState {
   const state: FileState = {};
   const take = (listed: string) => {
     for (const entry of list(listed)) {
@@ -189,10 +186,7 @@ function treeBlobs(root: string, tree: string, paths: string[], orNothing = fals
     }
   }
   for (let start = 0; start < paths.length; start += 200) {
-    const args = ["ls-tree", "-r", "-z", "--full-tree", tree, "--", ...paths.slice(start, start + 200)];
-    const listed = orNothing ? git(root, args) : must(root, args);
-    if (listed === null) return null;
-    take(listed);
+    take(must(root, ["ls-tree", "-r", "-z", "--full-tree", tree, "--", ...paths.slice(start, start + 200)]));
   }
   return state;
 }
@@ -252,12 +246,13 @@ function commitsMadeHere(root: string, since: string): Made[] {
   const log = git(root, ["reflog", "show", "--date=unix", "--format=%H%x09%P%x09%gd%x09%gs", "-n", "2000", "HEAD"]);
   const entries = (log?.split("\n") ?? []).map((line) => line.split("\t"));
   const made: Made[] = [];
-  const seen = new Set<string>();
+  // Each entry is taken on its own. An amend that changes nothing within the second gives the same commit again,
+  // and what that entry says of it, that it differs in nothing from the commit it replaced, is not all there is
+  // to say of the commit.
   entries.forEach(([commit, parents, selector, ...rest], index) => {
     const subject = rest.join("\t");
     const time = Number(selector?.match(/@\{(\d+)\}$/)?.[1]);
-    if (!commit || !(time >= from) || !madeHere.test(subject) || movedOnly.test(subject) || seen.has(commit)) return;
-    seen.add(commit);
+    if (!commit || !(time >= from) || !madeHere.test(subject) || movedOnly.test(subject)) return;
     made.push({
       commit,
       parents: parents ? parents.split(" ") : [],
@@ -277,52 +272,81 @@ const names = ["-r", "--no-renames", "--name-only", "--no-commit-id", "-z"];
  * A commit changed what differs from its parent. An amend changed what differs from the commit it replaced, which
  * may have been someone else's. A merge concluded by hand changed only what git could not merge by itself and
  * what was then written differently from both sides: the files that differ from every parent, less those that
- * are exactly what git's own merge of the parents gives. A git too old to redo the merge says nothing of it.
+ * are exactly what git's own merge of the parents gives. A git too old to redo the merge cannot tell those apart,
+ * so with one every file that differs from every parent counts.
  */
 function touchedBy(root: string, made: Made[]): Set<string> {
   const touched = new Set<string>();
   const plain: string[] = [];
+  const replacing: string[] = [];
   const merges: string[] = [];
   for (const entry of made) {
-    if (entry.amend && entry.previous) plain.push(`${entry.commit} ${entry.previous}`);
+    if (entry.amend && entry.previous) replacing.push(`${entry.commit} ${entry.previous}`);
     else if (entry.parents.length > 1) merges.push(entry.commit);
     else plain.push(entry.commit);
   }
-  if (plain.length > 0) {
-    const listed = must(root, ["diff-tree", "--root", ...names, "--stdin"], `${plain.join("\n")}\n`);
+  // A commit named with another after it is compared with that one, and for as long as git runs it goes on
+  // comparing the commit with that one. So the commits that stand alone are named first: an amend that changed
+  // nothing within the second is the same commit as the one it replaced.
+  const compared = [...plain, ...replacing];
+  if (compared.length > 0) {
+    const listed = must(root, ["diff-tree", "--root", ...names, "--stdin"], `${compared.join("\n")}\n`);
     for (const path of list(listed)) touched.add(path);
   }
   for (const merge of merges) {
-    const unlikeEitherSide = git(root, ["diff-tree", "--cc", ...names, merge]);
+    const unlikeEitherSide = list(must(root, ["diff-tree", "--cc", ...names, merge]));
     const unlikeGitsMerge = git(root, ["diff-tree", "--remerge-diff", ...names, merge]);
-    if (unlikeEitherSide === null || unlikeGitsMerge === null) continue;
-    const byHand = new Set(list(unlikeGitsMerge));
-    for (const path of list(unlikeEitherSide)) if (byHand.has(path)) touched.add(path);
+    const byHand = unlikeGitsMerge === null ? null : new Set(list(unlikeGitsMerge));
+    for (const path of unlikeEitherSide) if (!byHand || byHand.has(path)) touched.add(path);
   }
   return touched;
 }
 
-/** The marks git keeps for a checkout while it is bringing in another commit and has not finished. */
-const unfinishedMarks = ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "REBASE_HEAD"];
+/**
+ * The commits git names while it is bringing one in and has not finished: for each, the commit whose files come
+ * in, and the arguments that list the files it changes. A revert brings in the commit before the one it undoes. A
+ * merge changes what its branch has changed since the commit both sides start from.
+ */
+const unfinished = [
+  { incoming: "MERGE_HEAD", changes: ["--merge-base", "HEAD", "MERGE_HEAD"] },
+  { incoming: "CHERRY_PICK_HEAD", changes: ["--root", "CHERRY_PICK_HEAD"] },
+  { incoming: "REVERT_HEAD^", changes: ["--root", "REVERT_HEAD"] },
+  { incoming: "REBASE_HEAD", changes: ["--root", "REBASE_HEAD"] },
+];
+
+/** True while a rebase is under way. Its own folder says so: the mark alone outlives a rebase that was quit. */
+function rebasing(root: string): boolean {
+  const folders = git(root, ["rev-parse", "--git-path", "rebase-merge", "--git-path", "rebase-apply"]);
+  return (folders?.split("\n").filter(Boolean) ?? []).some((folder) => entryAt(resolve(root, folder)) !== undefined);
+}
 
 /**
- * The trees git itself has written into the working folder for a merge, a cherry-pick, a revert or a rebase that
- * is not finished: the result of its own merge, conflict marks and all, and the commit being brought in. Empty
- * when no such operation is under way. git is asked for each mark, because a mark is a file only where git keeps
- * a file for every reference, and each linked worktree has marks of its own.
+ * The commits a merge, a cherry-pick, a revert or a rebase that is not finished is bringing in, each with the
+ * files it changes. Empty when no such operation is under way.
+ *
+ * A file is git's own work only when it is exactly the incoming commit's file, at a path that commit changes. A
+ * file both sides changed is not, whether git merged it or left its conflict marks in it: git's record of its own
+ * merge would say which those are, but the record can hold the session's work too, because a revert held back
+ * from committing starts from what is staged and taking a stash back writes the record afresh. Such a file counts
+ * until the operation is committed. A file wrongly counted costs one hold that the log shows; a file wrongly left
+ * out is never seen again.
+ *
+ * git is asked for each mark, because a mark is a file only where git keeps a file for every reference, and each
+ * linked worktree has marks of its own.
  */
-function gitsOwnTrees(root: string): string[] {
-  const names = [...unfinishedMarks, "AUTO_MERGE"];
+function comingIn(root: string): { commit: string; changes: Set<string> }[] {
+  const asked = unfinished.map((operation) => operation.incoming);
   // One line for each name: the kind of thing it names, or the name and "missing".
-  const kinds = git(root, ["cat-file", "--batch-check=%(objecttype)"], `${names.join("\n")}\n`)?.split("\n") ?? [];
-  const marks = unfinishedMarks.filter((_, index) => kinds[index] === "commit");
-  if (marks.length === 0) return [];
-  // A revert brings in the undoing of a commit, which no tree holds.
-  const trees = marks.filter((name) => name !== "REVERT_HEAD");
-  // git's own way of merging writes its result afresh for every operation it leaves unfinished, so with a mark
-  // beside it this is that operation's. Another way of merging writes none, and can leave an older one standing.
-  if (kinds[unfinishedMarks.length] === "tree") trees.unshift("AUTO_MERGE");
-  return trees;
+  const kinds = git(root, ["cat-file", "--batch-check=%(objecttype)"], `${asked.join("\n")}\n`)?.split("\n") ?? [];
+  const coming: { commit: string; changes: Set<string> }[] = [];
+  unfinished.forEach(({ incoming, changes }, index) => {
+    if (kinds[index] !== "commit") return;
+    if (incoming === "REBASE_HEAD" && !rebasing(root)) return;
+    // Where the two sides of a merge start from two commits, or from none, git cannot say what one side changed.
+    const changed = git(root, ["diff-tree", ...names, ...changes]);
+    if (changed !== null) coming.push({ commit: incoming, changes: new Set(list(changed)) });
+  });
+  return coming;
 }
 
 export type Changed = {
@@ -338,9 +362,9 @@ export type Changed = {
  * The interface files a session has changed in a checkout. A file is the session's when it differs from `HEAD`
  * right now, or a commit made in this checkout since the baseline touched it, and its content is not what the
  * baseline says it was. Everything else that differs from the baseline's commit came in by a pull, a merge or a
- * change of branch, and is someone else's work. So is what git itself wrote for a merge that is not finished,
- * and a file whose bytes are still what the baseline's commit stores. Throws when git fails, so that a failure is
- * never read as "nothing changed".
+ * change of branch, and is someone else's work. So is a file that is exactly the file of a commit git is still
+ * bringing in, and a file whose bytes are still what the baseline's commit stores. Throws when git fails, so that
+ * a failure is never read as "nothing changed".
  */
 export function changedSince(
   checkout: Checkout,
@@ -350,11 +374,11 @@ export function changedSince(
   const { root } = checkout;
   const made = commitsMadeHere(root, baseline.at);
   const uncommitted = candidates(root, checkout.head, matches);
-  const gitsOwn = uncommitted.length > 0 ? gitsOwnTrees(root) : [];
-  // While `HEAD` is where the baseline found it, a file that does not differ from it is as the baseline saw it.
-  // The commits then matter only to tell the session's own work from what an unfinished merge brought in.
-  const committed =
-    made.length > 0 && (checkout.head !== baseline.head || gitsOwn.length > 0) ? touchedBy(root, made) : new Set<string>();
+  let touched: Set<string> | null = null;
+  const touchedHere = () => (touched ??= touchedBy(root, made));
+  // While `HEAD` is where the baseline found it, only a file that differs from it now can be the session's: what
+  // this checkout has committed on other branches since is not in this folder.
+  const committed = checkout.head !== baseline.head ? touchedHere() : new Set<string>();
   const paths = [...new Set([...uncommitted, ...[...committed].filter(matches)])];
   if (paths.length === 0) return { files: {}, lastChangeMs: null, made };
   const current = workingBlobs(root, paths);
@@ -367,13 +391,14 @@ export function changedSince(
     if (is !== undefined && is !== was(path)) files[path] = is;
   }
 
-  // An uncommitted file that is exactly what git wrote for an unfinished merge is the merge's, unless a commit
-  // of this checkout's own touched it, as when the session merges a branch it has worked on.
-  const open = uncommitted.filter((path) => path in files && !committed.has(path));
-  for (const tree of open.length > 0 ? gitsOwn : []) {
-    const wrote = treeBlobs(root, tree, open, true);
-    if (!wrote) continue;
-    for (const path of open) if (path in files && (wrote[path] ?? absent) === files[path]) delete files[path];
+  // An uncommitted file that is exactly the file of a commit git is bringing in, and has not finished with, is
+  // that commit's, unless a commit of this checkout's own touched it, as when the session merges a branch it has
+  // worked on.
+  const open = uncommitted.filter((path) => path in files);
+  for (const { commit, changes } of open.length > 0 ? comingIn(root) : []) {
+    const compared = open.filter((path) => path in files && changes.has(path) && !touchedHere().has(path));
+    const theirs = treeBlobs(root, commit, compared);
+    for (const path of compared) if ((theirs[path] ?? absent) === files[path]) delete files[path];
   }
 
   // A file stored with the line endings git would now convert hashes differently though not a byte has changed.
@@ -408,7 +433,7 @@ export function leftElsewhere(
   const kept = left.filter((_, index) => named[index] && named[index] !== "undefined");
   if (kept.length === 0) return null;
   const files = [...touchedBy(root, kept)].filter(matches).sort();
-  return files.length > 0 ? { commits: kept.map((entry) => entry.commit), files } : null;
+  return files.length > 0 ? { commits: [...new Set(kept.map((entry) => entry.commit))], files } : null;
 }
 
 /** The newest modification time among paths that exist, or null when none does. */

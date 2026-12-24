@@ -136,7 +136,7 @@ function workingBlobs(root, paths, asStored = true) {
   return state;
 }
 var listWholeTreeAbove = 400;
-function treeBlobs(root, tree, paths, orNothing = false) {
+function treeBlobs(root, tree, paths) {
   const state = {};
   const take = (listed) => {
     for (const entry of list(listed)) {
@@ -160,11 +160,7 @@ function treeBlobs(root, tree, paths, orNothing = false) {
     }
   }
   for (let start = 0;start < paths.length; start += 200) {
-    const args = ["ls-tree", "-r", "-z", "--full-tree", tree, "--", ...paths.slice(start, start + 200)];
-    const listed = orNothing ? git(root, args) : must(root, args);
-    if (listed === null)
-      return null;
-    take(listed);
+    take(must(root, ["ls-tree", "-r", "-z", "--full-tree", tree, "--", ...paths.slice(start, start + 200)]));
   }
   return state;
 }
@@ -186,13 +182,11 @@ function commitsMadeHere(root, since) {
   const entries = (log?.split(`
 `) ?? []).map((line) => line.split("\t"));
   const made = [];
-  const seen = new Set;
   entries.forEach(([commit, parents, selector, ...rest], index) => {
     const subject = rest.join("\t");
     const time = Number(selector?.match(/@\{(\d+)\}$/)?.[1]);
-    if (!commit || !(time >= from) || !madeHere.test(subject) || movedOnly.test(subject) || seen.has(commit))
+    if (!commit || !(time >= from) || !madeHere.test(subject) || movedOnly.test(subject))
       return;
-    seen.add(commit);
     made.push({
       commit,
       parents: parents ? parents.split(" ") : [],
@@ -206,55 +200,70 @@ var names = ["-r", "--no-renames", "--name-only", "--no-commit-id", "-z"];
 function touchedBy(root, made) {
   const touched = new Set;
   const plain = [];
+  const replacing = [];
   const merges = [];
   for (const entry of made) {
     if (entry.amend && entry.previous)
-      plain.push(`${entry.commit} ${entry.previous}`);
+      replacing.push(`${entry.commit} ${entry.previous}`);
     else if (entry.parents.length > 1)
       merges.push(entry.commit);
     else
       plain.push(entry.commit);
   }
-  if (plain.length > 0) {
-    const listed = must(root, ["diff-tree", "--root", ...names, "--stdin"], `${plain.join(`
+  const compared = [...plain, ...replacing];
+  if (compared.length > 0) {
+    const listed = must(root, ["diff-tree", "--root", ...names, "--stdin"], `${compared.join(`
 `)}
 `);
     for (const path of list(listed))
       touched.add(path);
   }
   for (const merge of merges) {
-    const unlikeEitherSide = git(root, ["diff-tree", "--cc", ...names, merge]);
+    const unlikeEitherSide = list(must(root, ["diff-tree", "--cc", ...names, merge]));
     const unlikeGitsMerge = git(root, ["diff-tree", "--remerge-diff", ...names, merge]);
-    if (unlikeEitherSide === null || unlikeGitsMerge === null)
-      continue;
-    const byHand = new Set(list(unlikeGitsMerge));
-    for (const path of list(unlikeEitherSide))
-      if (byHand.has(path))
+    const byHand = unlikeGitsMerge === null ? null : new Set(list(unlikeGitsMerge));
+    for (const path of unlikeEitherSide)
+      if (!byHand || byHand.has(path))
         touched.add(path);
   }
   return touched;
 }
-var unfinishedMarks = ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "REBASE_HEAD"];
-function gitsOwnTrees(root) {
-  const names = [...unfinishedMarks, "AUTO_MERGE"];
-  const kinds = git(root, ["cat-file", "--batch-check=%(objecttype)"], `${names.join(`
+var unfinished = [
+  { incoming: "MERGE_HEAD", changes: ["--merge-base", "HEAD", "MERGE_HEAD"] },
+  { incoming: "CHERRY_PICK_HEAD", changes: ["--root", "CHERRY_PICK_HEAD"] },
+  { incoming: "REVERT_HEAD^", changes: ["--root", "REVERT_HEAD"] },
+  { incoming: "REBASE_HEAD", changes: ["--root", "REBASE_HEAD"] }
+];
+function rebasing(root) {
+  const folders = git(root, ["rev-parse", "--git-path", "rebase-merge", "--git-path", "rebase-apply"]);
+  return (folders?.split(`
+`).filter(Boolean) ?? []).some((folder) => entryAt(resolve(root, folder)) !== undefined);
+}
+function comingIn(root) {
+  const asked = unfinished.map((operation) => operation.incoming);
+  const kinds = git(root, ["cat-file", "--batch-check=%(objecttype)"], `${asked.join(`
 `)}
 `)?.split(`
 `) ?? [];
-  const marks = unfinishedMarks.filter((_, index) => kinds[index] === "commit");
-  if (marks.length === 0)
-    return [];
-  const trees = marks.filter((name) => name !== "REVERT_HEAD");
-  if (kinds[unfinishedMarks.length] === "tree")
-    trees.unshift("AUTO_MERGE");
-  return trees;
+  const coming = [];
+  unfinished.forEach(({ incoming, changes }, index) => {
+    if (kinds[index] !== "commit")
+      return;
+    if (incoming === "REBASE_HEAD" && !rebasing(root))
+      return;
+    const changed = git(root, ["diff-tree", ...names, ...changes]);
+    if (changed !== null)
+      coming.push({ commit: incoming, changes: new Set(list(changed)) });
+  });
+  return coming;
 }
 function changedSince(checkout, baseline, matches) {
   const { root } = checkout;
   const made = commitsMadeHere(root, baseline.at);
   const uncommitted = candidates(root, checkout.head, matches);
-  const gitsOwn = uncommitted.length > 0 ? gitsOwnTrees(root) : [];
-  const committed = made.length > 0 && (checkout.head !== baseline.head || gitsOwn.length > 0) ? touchedBy(root, made) : new Set;
+  let touched = null;
+  const touchedHere = () => touched ??= touchedBy(root, made);
+  const committed = checkout.head !== baseline.head ? touchedHere() : new Set;
   const paths = [...new Set([...uncommitted, ...[...committed].filter(matches)])];
   if (paths.length === 0)
     return { files: {}, lastChangeMs: null, made };
@@ -268,13 +277,12 @@ function changedSince(checkout, baseline, matches) {
     if (is !== undefined && is !== was(path))
       files[path] = is;
   }
-  const open = uncommitted.filter((path) => path in files && !committed.has(path));
-  for (const tree of open.length > 0 ? gitsOwn : []) {
-    const wrote = treeBlobs(root, tree, open, true);
-    if (!wrote)
-      continue;
-    for (const path of open)
-      if (path in files && (wrote[path] ?? absent) === files[path])
+  const open = uncommitted.filter((path) => path in files);
+  for (const { commit, changes } of open.length > 0 ? comingIn(root) : []) {
+    const compared = open.filter((path) => path in files && changes.has(path) && !touchedHere().has(path));
+    const theirs = treeBlobs(root, commit, compared);
+    for (const path of compared)
+      if ((theirs[path] ?? absent) === files[path])
         delete files[path];
   }
   const differing = Object.keys(files).filter((path) => files[path] !== absent);
@@ -307,7 +315,7 @@ function leftElsewhere(checkout, made, matches) {
   if (kept.length === 0)
     return null;
   const files = [...touchedBy(root, kept)].filter(matches).sort();
-  return files.length > 0 ? { commits: kept.map((entry) => entry.commit), files } : null;
+  return files.length > 0 ? { commits: [...new Set(kept.map((entry) => entry.commit))], files } : null;
 }
 function newestChange(root, paths) {
   let newest = null;
@@ -960,7 +968,7 @@ function differing(review, files, root) {
     if (seen !== undefined)
       return seen !== files[path];
     const written = entryAt(join5(root, path))?.mtimeMs;
-    return written === undefined || written > shown;
+    return written === undefined || written >= shown;
   }).sort();
 }
 var sawNothingNew = (review) => review.images.length === 0 && !review.unlisted || review.imagesFresh === false;

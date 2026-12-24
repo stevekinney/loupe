@@ -1,5 +1,17 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { basename, dirname, join } from "node:path";
 import {
   claudeReviewerTranscript,
@@ -229,6 +241,45 @@ describe("whether the images are newer than the last change", () => {
     change();
     finish({ images: [image("old.png", beforeChange)] });
     expect(newestReview().imagesFresh).toBe(false);
+  });
+
+  test("is false when the newest image was made at the very moment of it", () => {
+    startSession("session-1");
+    change();
+    finish({ images: [image("at-once.png", changedAt)] });
+    expect(newestReview().imagesFresh).toBe(false);
+  });
+
+  test("is false when a changed file was written again, unchanged, after the capture, as git stash and pop do", () => {
+    startSession("session-1");
+    change();
+    const captured = image("new.png", afterChange);
+    repository.write(page, "<h1>Patch editor</h1>\n<p>Ready</p>\n", minutes(-5));
+    finish({ images: [captured] });
+    expect(newestReview()).toMatchObject({ lastChangeMs: minutes(-5).getTime(), imagesFresh: false });
+  });
+
+  test("is null when a changed file was renamed, which leaves no time at its old name", () => {
+    startSession("session-1");
+    const moved = "src/routes/patch-editor/+page.svelte";
+    mkdirSync(dirname(join(repository.root, moved)), { recursive: true });
+    renameSync(join(repository.root, page), join(repository.root, moved));
+    finish({ images: [image("new.png", afterChange)] });
+    const review = newestReview();
+    expect(Object.keys(review.files).sort()).toEqual([moved, page].sort());
+    // The file kept the time it had before the session, so the rename itself is not dated.
+    expect(review).toMatchObject({ lastChangeMs: minutes(-60).getTime(), imagesFresh: null });
+  });
+
+  test("is true for a file copied into place after the capture with its older time kept, which is a known limit", () => {
+    startSession("session-1");
+    const captured = image("new.png", afterChange);
+    const kept = file("kept/+page.svelte", "<h1>Patch editor</h1>\n<p>Copied</p>\n", beforeChange);
+    // As `cp -p` does: the copy is made after the capture and carries a time from before it.
+    copyFileSync(kept, join(repository.root, page));
+    utimesSync(join(repository.root, page), beforeChange, beforeChange);
+    finish({ images: [captured] });
+    expect(newestReview()).toMatchObject({ lastChangeMs: beforeChange.getTime(), imagesFresh: true });
   });
 
   test("is false when no image was opened", () => {

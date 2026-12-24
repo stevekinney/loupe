@@ -159,6 +159,27 @@ describe("ui-hold --summary", () => {
   );
 });
 
+describe("ui-hold --summary and the time a run takes", () => {
+  test("is given from the rows that say how long theirs took, and a row that does not is skipped", () => {
+    const row = (ms?: number) =>
+      `${JSON.stringify({
+        at: "2026-03-02T10:00:00.000Z",
+        host: "claude",
+        session: "session-a",
+        event: "stop",
+        state: "reviewed",
+        outcome: "allow",
+        ...(ms === undefined ? {} : { ms }),
+      })}\n`;
+    mkdirSync(fixture.home, { recursive: true });
+    // The second row is as a version that did not time its runs would have written it.
+    writeFileSync(join(fixture.home, "holds.jsonl"), [row(200), row(), row(40), row(60)].join(""));
+    const result = runHoldCommand(fixture.home, ["--summary"]);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("Milliseconds per run: median 60, 95th percentile 200\n");
+  });
+});
+
 describe("ui-hold --summary and work left on another branch", () => {
   test("counts it on a line of its own, apart from the stops and their times", () => {
     const live = fixture.repository("demo-app");

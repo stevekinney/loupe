@@ -89,6 +89,24 @@ describe("readTranscript on a Claude Code transcript", () => {
   });
 });
 
+describe("a line too long to be a tool call", () => {
+  const limit = 4 * 1024 * 1024;
+  /** A read of an image, written as a line of exactly `bytes` bytes. */
+  const readOfLength = (file: string, bytes: number) => {
+    const row = (padding: string) => JSON.stringify({ ...claudeRead(file), padding });
+    return row("A".repeat(bytes - row("").length));
+  };
+
+  // In either order, one of the two lines lies across two of the pieces the file is read in.
+  test.each(["first", "last"] as const)("is passed over, and one of exactly the limit is read, with the long one %s", (place) => {
+    const long = readOfLength("/demo-app/long.png", limit + 1);
+    const whole = readOfLength("/demo-app/a.png", limit);
+    expect(Buffer.byteLength(whole)).toBe(limit);
+    const path = transcript(place === "first" ? [long, whole] : [whole, long]);
+    expect(readTranscript(path, "claude").images).toEqual(["/demo-app/a.png"]);
+  });
+});
+
 describe("an image a Claude Code reviewer could not open", () => {
   test("is left out", () => {
     const path = transcript([
@@ -352,6 +370,47 @@ describe("what a Codex script was shown", () => {
 
   test("keeps a plain view_image call, whose answer has no known form", () => {
     expect(readTranscript(transcript([asked(), viewImage("/demo-app/a.png")]), "codex").images).toEqual(["/demo-app/a.png"]);
+  });
+
+  test("says images were opened, but not which, for a plain view_image call on a file that is not an image", () => {
+    expect(readTranscript(transcript([asked(), viewImage("/demo-app/notes.txt")]), "codex")).toMatchObject({
+      images: [],
+      unlisted: true,
+    });
+  });
+
+  test("takes only a row of the host's own for an answer", () => {
+    // Another kind of row can carry the same call, and it says nothing of the image.
+    const [call, shown] = answered(view("/demo-app/a.png"), [completed, picture]);
+    const echo = {
+      type: "event_msg",
+      payload: { type: "custom_tool_call_output", call_id: `call_${count}`, output: [completed] },
+    };
+    expect(readTranscript(transcript([asked(), call, echo, shown]), "codex").images).toEqual(["/demo-app/a.png"]);
+  });
+
+  test("counts a script that itself speaks of the host's answer rows", () => {
+    const source = `// The picture comes back in a custom_tool_call_output row.\n${view("/demo-app/a.png")}`;
+    expect(opened(answered(source, [completed, picture])).images).toEqual(["/demo-app/a.png"]);
+  });
+
+  test("skips a row that was cut short, though it names view_image", () => {
+    const cutShort = '{"type":"response_item","payload":{"type":"function_call","name":"view_image","argum';
+    expect(readTranscript(transcript([asked(), viewImage("/demo-app/a.png"), cutShort]), "codex").images).toEqual([
+      "/demo-app/a.png",
+    ]);
+  });
+
+  test("takes nothing from a script that does not name view_image, whatever else its row says", () => {
+    const call = item({
+      type: "custom_tool_call",
+      status: "completed",
+      call_id: `call_${++count}`,
+      name: "exec",
+      input: 'text("/demo-app/a.png");',
+      note: "view_image",
+    });
+    expect(readTranscript(transcript([asked(), call]), "codex")).toMatchObject({ images: [], unlisted: false });
   });
 });
 

@@ -39,9 +39,10 @@ export function reviewsOf(home: string, root: string): Found {
 
 /**
  * The changed files that are not as a review saw them. A file the review lists is compared by content. One it
- * does not list, because another session changed it, counts as seen when it has not been written since the
- * newest image the reviewer opened was made: a review shows no more than its captures do. With no image whose
- * time is known, the moment the reviewer finished stands in.
+ * does not list, because another session changed it, counts as seen when it was last written before the newest
+ * image the reviewer opened was made: a review shows no more than its captures do, and a capture made at the
+ * very moment of a write is not known to show it. With no image whose time is known, the moment the reviewer
+ * finished stands in.
  */
 export function differing(review: Pick<Review, "at" | "files" | "images">, files: FileState, root: string): string[] {
   const finished = Date.parse(review.at);
@@ -52,7 +53,7 @@ export function differing(review: Pick<Review, "at" | "files" | "images">, files
       const seen = review.files[path];
       if (seen !== undefined) return seen !== files[path];
       const written = entryAt(join(root, path))?.mtimeMs;
-      return written === undefined || written > shown;
+      return written === undefined || written >= shown;
     })
     .sort();
 }

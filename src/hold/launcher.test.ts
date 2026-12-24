@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { repositoryRoot } from "../generate/generate";
 import { type Scratch, scratch } from "./test-support";
@@ -36,22 +36,34 @@ function install(root: string, version: string, { withScript = true } = {}) {
   );
 }
 
-/** Runs the launcher with `HOME` in the scratch folder, so it can never find a real installation. */
-function spawnLauncher(variables: Record<string, string>, input = "{}", args = ["--host", "claude"]) {
+/** The launcher's environment, with `HOME` in the scratch folder, so it can never find a real installation. */
+function environmentWith(variables: Record<string, string>) {
   const environment: Record<string, string | undefined> = { ...process.env };
   for (const name of Object.keys(environment)) if (name.startsWith("LOUPE_")) delete environment[name];
+  return {
+    ...environment,
+    HOME: join(fixture.folder, "user-home"),
+    LOUPE_HOME: fixture.home,
+    LOUPE_HOLD_RUNTIME: process.execPath,
+    ...variables,
+  };
+}
+
+function spawnLauncher(variables: Record<string, string>, input = "{}", args = ["--host", "claude"]) {
   return spawnSync("sh", [launcher, ...args], {
     input,
     encoding: "utf8",
     timeout: 15_000,
-    env: {
-      ...environment,
-      HOME: join(fixture.folder, "user-home"),
-      LOUPE_HOME: fixture.home,
-      LOUPE_HOLD_RUNTIME: process.execPath,
-      ...variables,
-    },
+    env: environmentWith(variables),
   });
+}
+
+const pause = (milliseconds: number) => new Promise((done) => setTimeout(done, milliseconds));
+
+/** Waits, for at most `limit` milliseconds, until `met` is true, and says whether it came to be. */
+async function eventually(met: () => boolean, limit: number) {
+  for (let waited = 0; !met() && waited < limit; waited += 20) await pause(20);
+  return met();
 }
 
 function launch(variables: Record<string, string>, input = "{}", args = ["--host", "claude"]) {
@@ -103,8 +115,19 @@ test("prints {} when the script prints something that is not a JSON object", () 
   expect(launch({ LOUPE_HOLD_SCRIPT: script })).toEqual({ status: 0, stdout: "{}" });
 });
 
+test("prints {} when the script prints text that only ends like an object", () => {
+  const script = fakeScript("chatty/ui-hold.mjs", `process.stdout.write("Loupe is ready: ");\n${printing({ decision: "block" })}`);
+  expect(launch({ LOUPE_HOLD_SCRIPT: script })).toEqual({ status: 0, stdout: "{}" });
+});
+
 test("prints {} when the script prints more than one line", () => {
   const script = fakeScript("two-lines/ui-hold.mjs", `${printing({ decision: "block" })}process.stdout.write("\\nand more\\n");\n`);
+  expect(launch({ LOUPE_HOLD_SCRIPT: script })).toEqual({ status: 0, stdout: "{}" });
+});
+
+test("prints {} when the script prints two lines, though each is an object", () => {
+  const twice = `${printing({ decision: "block" })}process.stdout.write("\\n");\n${printing({ decision: "block" })}`;
+  const script = fakeScript("two-objects/ui-hold.mjs", twice);
   expect(launch({ LOUPE_HOLD_SCRIPT: script })).toEqual({ status: 0, stdout: "{}" });
 });
 
@@ -135,6 +158,67 @@ test("says nothing on standard error when it stops a script at the limit", () =>
   });
 });
 
+test("stops a script that ignores being asked to stop", () => {
+  const script = fakeScript("deaf/ui-hold.mjs", 'process.on("SIGTERM", () => {});\nsetTimeout(() => {}, 30000);\n');
+  const started = performance.now();
+  const result = launch({ LOUPE_HOLD_SCRIPT: script, LOUPE_HOLD_LIMIT: "1" });
+  expect(performance.now() - started).toBeLessThan(4000);
+  expect(result).toEqual({ status: 0, stdout: "{}" });
+});
+
+test("stops its own timer when the script answers in time", async () => {
+  // A stand-in for sleep says which process the timer is, and the script answers once the timer is running.
+  const nap = join(fixture.folder, "nap");
+  const sleep = fakeScript("tools/sleep", '#!/bin/sh\necho "$$" > "$NAP_FILE"\nexec /bin/sleep "$@"\n');
+  chmodSync(sleep, 0o755);
+  const script = fakeScript(
+    "patient/ui-hold.mjs",
+    [
+      'import { existsSync } from "node:fs";',
+      "while (!existsSync(process.env.NAP_FILE)) await new Promise((done) => setTimeout(done, 10));",
+      printing({ quick: true }),
+    ].join("\n"),
+  );
+  const result = launch({ LOUPE_HOLD_SCRIPT: script, NAP_FILE: nap, PATH: `${dirname(sleep)}:${process.env.PATH}` });
+  expect(result).toEqual({ status: 0, stdout: JSON.stringify({ quick: true }) });
+  const timer = Number(readFileSync(nap, "utf8"));
+  expect(timer).toBeGreaterThan(1);
+  const running = () => {
+    try {
+      process.kill(timer, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  // Left alone, the timer would run for the nine seconds of the default limit.
+  expect(await eventually(() => !running(), 3000)).toBe(true);
+});
+
+test("ends without an error when it is told to stop, and leaves no file behind", async () => {
+  const temporary = join(fixture.folder, "temporary");
+  mkdirSync(temporary);
+  const begun = join(fixture.folder, "begun");
+  const script = fakeScript(
+    "waiting/ui-hold.mjs",
+    `import { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(begun)}, "");\nsetTimeout(() => {}, 30000);\n`,
+  );
+  // The limit ends the script two seconds on, when the launcher itself is gone.
+  const launched = spawn("sh", [launcher, "--host", "claude"], {
+    env: environmentWith({ LOUPE_HOLD_SCRIPT: script, LOUPE_HOLD_LIMIT: "2", TMPDIR: temporary }),
+    stdio: ["pipe", "ignore", "ignore"],
+  });
+  const ended = new Promise<{ code: number | null; signal: string | null }>((done) =>
+    launched.on("exit", (code, signal) => done({ code, signal })),
+  );
+  launched.stdin.end("{}");
+  expect(await eventually(() => existsSync(begun), 5000)).toBe(true);
+  launched.kill("SIGTERM");
+  // A host can read an error from its hook as a refusal.
+  expect(await ended).toEqual({ code: 0, signal: null });
+  expect(readdirSync(temporary)).toEqual([]);
+});
+
 test("leaves nothing behind in the folder it keeps the answer in", () => {
   const temporary = join(fixture.folder, "temporary");
   mkdirSync(temporary);
@@ -148,8 +232,13 @@ test("prints {} when it has nowhere to keep the answer", () => {
   const failing = fakeScript("no-room/mktemp", "#!/bin/sh\nexit 1\n");
   chmodSync(failing, 0o755);
   const script = fakeScript("quick/ui-hold.mjs", printing({ quick: true }));
-  const result = launch({ LOUPE_HOLD_SCRIPT: script, PATH: `${dirname(failing)}:${process.env.PATH}` });
-  expect(result).toEqual({ status: 0, stdout: "{}" });
+  const result = spawnLauncher({ LOUPE_HOLD_SCRIPT: script, PATH: `${dirname(failing)}:${process.env.PATH}` });
+  // It does not go on to run the script with no file to write to, which a shell would complain of.
+  expect({ status: result.status, stdout: result.stdout.trim(), stderr: result.stderr }).toEqual({
+    status: 0,
+    stdout: "{}",
+    stderr: "",
+  });
 });
 
 test("runs the script with an empty input when it is started with no standard input at all", () => {

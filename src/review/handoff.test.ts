@@ -203,6 +203,14 @@ const laterReview = (context: Scratch, repository: Repository, session: string, 
   expect(rows(context.home, "reviews.jsonl").length).toBeGreaterThan(before);
 };
 
+/** A capture made a minute ago, after the work it shows. */
+const freshCapture = (context: Scratch, name: string) => {
+  const capture = join(context.folder, name);
+  writeFileSync(capture, tinyPng);
+  utimesSync(capture, minutesFromNow(-1), minutesFromNow(-1));
+  return capture;
+};
+
 /** A capture made an hour ago, before the work it is said to show. */
 const oldCapture = (context: Scratch) => {
   const capture = join(context.folder, "old-capture.png");
@@ -316,6 +324,21 @@ describe("ui-verify handoff", () => {
       const repository = reviewedRepository(context);
       laterReview(context, repository, "session-one", []);
       expect(handoff(context, repository.root, { CLAUDE_CODE_SESSION_ID: "session-one" })).toMatch(afterTheLastChange);
+      // The session whose reviewer was here last is looked back through for an asker that names no session.
+      expect(handoff(context, repository.root)).toMatch(afterTheLastChange);
+    }),
+  );
+
+  test(
+    "reports the newest of two reviews that cover the files",
+    withScratch((context) => {
+      const repository = reviewedRepository(context);
+      laterReview(context, repository, "session-one", [freshCapture(context, "second-look.png")]);
+      laterReview(context, repository, "session-one", []);
+      // The first review counted three findings and the second none.
+      expect(handoff(context, repository.root, { CLAUDE_CODE_SESSION_ID: "session-one" })).toMatch(
+        /^Loupe r-[0-9a-f]{4,}: 1 image reviewed \d\d:\d\d, after the last change\. 0 findings\.$/,
+      );
     }),
   );
 
@@ -385,6 +408,21 @@ describe("ui-verify handoff", () => {
       // Measured from the asking session's record, a change the reviewing session made and committed could go unseen.
       expect(handoff(context, repository.root, { CLAUDE_CODE_SESSION_ID: "session-two" })).toMatch(
         /^Loupe r-[0-9a-f]{4,}: 1 image reviewed \d\d:\d\d\. 3 findings\.$/,
+      );
+    }),
+  );
+
+  test(
+    "with the reviewing session's starting record gone, a change the asking session committed is still named",
+    withScratch((context) => {
+      const repository = reviewedRepository(context);
+      startSession(context, repository, "session-two");
+      rmSync(join(context.home, "sessions", "claude-session-one.jsonl"));
+      repository.write("src/app.css", "body { margin: 0; }\n", minutesFromNow(60));
+      // Committed, it no longer differs from HEAD, and only the asking session's record shows it as a change.
+      repository.commitAt(minutesFromNow(1), "Add the patch editor and its styles");
+      expect(handoff(context, repository.root, { CLAUDE_CODE_SESSION_ID: "session-two" })).toContain(
+        "Changed since: src/app.css.",
       );
     }),
   );
