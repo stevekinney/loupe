@@ -2888,6 +2888,35 @@ describe.each(hosts)("rounds on %s", (host) => {
   );
 
   test(
+    "a git stopped by a signal has given no answer: the stop is let through, and the error says what it was asked",
+    withScratch((s) => {
+      const repository = liveRepository(s);
+      start(s, host, repository);
+      repository.write(page, "<h1>Patch editor</h1>\n", at(1));
+      // Taken for a git that failed, this one would say the folder is no checkout, and nothing would be logged.
+      const killed = join(s.folder, "killed-git");
+      mkdirSync(killed);
+      writeFileSync(
+        join(killed, "git"),
+        `#!/bin/sh\nfor word in "$@"; do\n  if [ "$word" = "rev-parse" ]; then kill -s KILL $$; fi\ndone\nexec '${Bun.which("git")}' "$@"\n`,
+        { mode: 0o755 },
+      );
+      const result = spawnHold(s.home, host, stop(host, session, repository.root), {
+        LOUPE_NOW: at(2).toISOString(),
+        PATH: `${killed}:${process.env.PATH}`,
+      });
+      expect(result.output).toEqual({});
+      expect(lastHold(s)).toMatchObject({
+        event: "error",
+        outcome: "allow",
+        error: expect.stringContaining("git rev-parse was stopped by SIGKILL"),
+      });
+      // Nothing was decided, so the same stop is held once git answers again.
+      blocked(finish(s, host, repository, 3));
+    }),
+  );
+
+  test(
     "run from a folder that does not hold ui-verify, the message names the session and no command that is not there",
     withScratch((s) => {
       const repository = liveRepository(s);
