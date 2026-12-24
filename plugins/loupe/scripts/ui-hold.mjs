@@ -6,7 +6,7 @@ var plugin_default = {
   name: "loupe",
   displayName: "Loupe",
   icon: "./assets/icon.png",
-  version: "0.26.0",
+  version: "0.26.1",
   description: "Plan interfaces before building them, check rendered screens against a catalog of known defects, and review screenshots of each state. Every rule includes a fix and a way to verify it.",
   author: {
     name: "Lost Gradient",

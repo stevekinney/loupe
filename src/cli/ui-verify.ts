@@ -44,6 +44,7 @@ import {
   fullWidths,
   quickWidths,
 } from "../verify/record";
+import { linuxListener } from "../verify/linux-listener";
 import { parseSteps } from "../verify/steps";
 import {
   categoryKeys,
@@ -117,7 +118,25 @@ const within = (checkout: string, directory: string) => {
   return inside === "" || (!inside.startsWith("..") && !inside.startsWith("/"));
 };
 
-/** Which process listens on a local port, and which folder it runs from. */
+/** Which process listens on a local port, and which folder it runs from, as `lsof` tells it. */
+function lsofListener(port: number): ReturnType<typeof linuxListener> {
+  const pid = run("lsof", [
+    "-nP",
+    `-iTCP:${port}`,
+    "-sTCP:LISTEN",
+    "-t",
+  ])?.split("\n")[0];
+  if (!pid) return { reason: `no listener found on port ${port} with lsof` };
+  const directory = run("lsof", ["-a", "-p", pid, "-d", "cwd", "-Fn"])
+    ?.split("\n")
+    .find((line) => line.startsWith("n"))
+    ?.slice(1);
+  return directory
+    ? { pid: Number(pid), directory }
+    : { reason: `could not read the working folder of process ${pid}` };
+}
+
+/** The process that serves a local page, the folder it runs from, and the git checkout that folder is in. */
 function findListener(origin: string, checkout: string): Listener {
   const url = new URL(origin);
   if (!["localhost", "127.0.0.1", "[::1]", "0.0.0.0"].includes(url.hostname))
@@ -125,32 +144,14 @@ function findListener(origin: string, checkout: string): Listener {
       checked: false,
       reason: "the page is not served from this machine",
     };
-  const port = url.port || (url.protocol === "https:" ? "443" : "80");
-  const pid = run("lsof", [
-    "-nP",
-    `-iTCP:${port}`,
-    "-sTCP:LISTEN",
-    "-t",
-  ])?.split("\n")[0];
-  if (!pid)
-    return {
-      checked: false,
-      reason: `no listener found on port ${port} with lsof`,
-    };
-  const directory =
-    run("lsof", ["-a", "-p", pid, "-d", "cwd", "-Fn"])
-      ?.split("\n")
-      .find((line) => line.startsWith("n"))
-      ?.slice(1) ?? null;
-  if (!directory)
-    return {
-      checked: false,
-      reason: `could not read the working folder of process ${pid}`,
-    };
+  const port = Number(url.port || (url.protocol === "https:" ? "443" : "80"));
+  const listener = platform() === "linux" ? linuxListener(port) : lsofListener(port);
+  if ("reason" in listener) return { checked: false, reason: listener.reason };
+  const { pid, directory } = listener;
   const served = checkoutAt(directory);
   return {
     checked: true,
-    pid: Number(pid),
+    pid,
     directory,
     inCheckout: within(checkout, directory),
     checkout: served?.root ?? null,
