@@ -64,6 +64,7 @@ test("UI-308 pairs fields and sliders that share one grid", async () => {
 
 test("UI-308 does not credit a slider nobody can move", async () => {
   expect(await status(`${number("Volume")}<input type="range" aria-label="Volume" disabled>`)).toBe("fail");
+  expect(await status(`${number("Volume")}<input type="range" aria-label="Volume" style="visibility:hidden">`)).toBe("fail");
   expect(await status(`${number("Volume")}<fieldset disabled><input type="range" aria-label="Volume"></fieldset>`)).toBe("fail");
   expect(await status(`${number("Volume")}<div role="slider" aria-label="Volume" aria-disabled="true">●</div>`)).toBe("fail");
 });

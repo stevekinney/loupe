@@ -23,8 +23,9 @@ export async function inspectLevelFields(
         element.checkVisibility({ visibilityProperty: true })
       );
     };
-    // A styled slider often hides its native input with opacity, so only its presence matters.
-    const rendered = (element: Element) => element.checkVisibility();
+    // A styled slider often hides its native input with opacity or a tiny size, and it still works.
+    const rendered = (element: Element) =>
+      element.checkVisibility({ visibilityProperty: true });
     const nameOf = (field: Element) => {
       const labelledBy = (field.getAttribute("aria-labelledby") ?? "")
         .split(/\s+/)
