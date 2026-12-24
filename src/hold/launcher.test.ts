@@ -1,0 +1,146 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { repositoryRoot } from "../generate/generate";
+import { type Scratch, scratch } from "./test-support";
+
+const launcher = join(repositoryRoot, "plugins", "loupe", "scripts", "loupe-hold.sh");
+
+let fixture: Scratch;
+
+beforeEach(() => {
+  fixture = scratch();
+});
+
+afterEach(() => {
+  fixture.cleanup();
+});
+
+/** Writes a module, resolving a relative path in the scratch work folder, and returns its path. */
+function fakeScript(path: string, source: string): string {
+  const file = resolve(fixture.folder, path);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, source);
+  return file;
+}
+
+const printing = (value: unknown) => `process.stdout.write(${JSON.stringify(JSON.stringify(value))});\n`;
+
+/** An installed plugin version, whose hold script (when it has one) says which version ran. */
+function install(root: string, version: string, { withScript = true } = {}) {
+  const plugin = join(root, "demo-market", "loupe", version);
+  fakeScript(
+    join(plugin, "scripts", withScript ? "ui-hold.mjs" : "ui-verify.mjs"),
+    printing({ version }),
+  );
+}
+
+/** Runs the launcher with `HOME` in the scratch folder, so it can never find a real installation. */
+function launch(variables: Record<string, string>, input = "{}", args = ["--host", "claude"]) {
+  const environment: Record<string, string | undefined> = { ...process.env };
+  for (const name of Object.keys(environment)) if (name.startsWith("LOUPE_")) delete environment[name];
+  const result = spawnSync("sh", [launcher, ...args], {
+    input,
+    encoding: "utf8",
+    timeout: 15_000,
+    env: {
+      ...environment,
+      HOME: join(fixture.folder, "user-home"),
+      LOUPE_HOME: fixture.home,
+      LOUPE_HOLD_RUNTIME: process.execPath,
+      ...variables,
+    },
+  });
+  return { status: result.status, stdout: result.stdout.trim() };
+}
+
+test("passes standard input and the arguments to the script and prints its output", () => {
+  const script = fakeScript(
+    "echo/ui-hold.mjs",
+    [
+      'let input = "";',
+      "for await (const chunk of process.stdin) input += chunk;",
+      "process.stdout.write(JSON.stringify({ input, args: process.argv.slice(2) }));",
+      "",
+    ].join("\n"),
+  );
+  const input = JSON.stringify({ hook_event_name: "Stop", last_assistant_message: "It's done: $HOME \\ `x`\nBye." });
+  const result = launch({ LOUPE_HOLD_SCRIPT: script }, input, ["--host", "codex"]);
+  expect(result.status).toBe(0);
+  expect(JSON.parse(result.stdout)).toEqual({ input, args: ["--host", "codex"] });
+});
+
+test("prints {} when the script crashes", () => {
+  const script = fakeScript("crash/ui-hold.mjs", 'throw new Error("boom");\n');
+  expect(launch({ LOUPE_HOLD_SCRIPT: script })).toEqual({ status: 0, stdout: "{}" });
+});
+
+test("prints only {} when the script writes something and then fails", () => {
+  const script = fakeScript("partial/ui-hold.mjs", `${printing({ decision: "block" })}throw new Error("boom");\n`);
+  expect(launch({ LOUPE_HOLD_SCRIPT: script })).toEqual({ status: 0, stdout: "{}" });
+});
+
+test("prints {} when the script prints nothing", () => {
+  const script = fakeScript("silent/ui-hold.mjs", "// Prints nothing.\n");
+  expect(launch({ LOUPE_HOLD_SCRIPT: script })).toEqual({ status: 0, stdout: "{}" });
+});
+
+test("prints {} and returns soon after the limit when the script runs too long", () => {
+  const script = fakeScript("slow/ui-hold.mjs", `setTimeout(() => { ${printing({ late: true })} }, 30000);\n`);
+  const started = performance.now();
+  const result = launch({ LOUPE_HOLD_SCRIPT: script, LOUPE_HOLD_LIMIT: "1" });
+  expect(performance.now() - started).toBeLessThan(4000);
+  expect(result).toEqual({ status: 0, stdout: "{}" });
+});
+
+test("returns as soon as the script answers, well inside the limit", () => {
+  const script = fakeScript("quick/ui-hold.mjs", printing({ quick: true }));
+  const started = performance.now();
+  // The default limit is nine seconds. A launcher that waited for its own timer would take that long.
+  const result = launch({ LOUPE_HOLD_SCRIPT: script });
+  expect(performance.now() - started).toBeLessThan(4000);
+  expect(result).toEqual({ status: 0, stdout: JSON.stringify({ quick: true }) });
+});
+
+test("prints {} when no installed Loupe is found", () => {
+  const root = join(fixture.folder, "empty-cache");
+  mkdirSync(root, { recursive: true });
+  expect(launch({ LOUPE_HOLD_ROOTS: root })).toEqual({ status: 0, stdout: "{}" });
+});
+
+test("prints {} when the runtime does not exist", () => {
+  const script = fakeScript("fine/ui-hold.mjs", printing({ ran: true }));
+  const result = launch({
+    LOUPE_HOLD_SCRIPT: script,
+    LOUPE_HOLD_RUNTIME: join(fixture.folder, "no-such-runtime"),
+  });
+  expect(result).toEqual({ status: 0, stdout: "{}" });
+});
+
+test("runs the newest installed version that has the hold script, comparing version parts as numbers", () => {
+  const root = join(fixture.folder, "cache");
+  install(root, "0.9.9");
+  install(root, "0.20.2");
+  install(root, "0.20.10");
+  install(root, "0.21.0", { withScript: false });
+  const result = launch({ LOUPE_HOLD_ROOTS: root });
+  expect(result).toEqual({ status: 0, stdout: JSON.stringify({ version: "0.20.10" }) });
+});
+
+test("picks the newest version across every folder listed in LOUPE_HOLD_ROOTS", () => {
+  const first = join(fixture.folder, "first-cache");
+  const second = join(fixture.folder, "second-cache");
+  install(first, "0.20.2");
+  install(second, "1.0.0");
+  const result = launch({ LOUPE_HOLD_ROOTS: `${first}:${second}` });
+  expect(result).toEqual({ status: 0, stdout: JSON.stringify({ version: "1.0.0" }) });
+});
+
+test("searches both hosts' plugin caches under HOME when no folders are named", () => {
+  const userHome = join(fixture.folder, "user-home");
+  install(join(userHome, ".claude", "plugins", "cache"), "0.20.2");
+  install(join(userHome, ".codex", "plugins", "cache"), "0.20.10");
+  const result = launch({});
+  expect(result).toEqual({ status: 0, stdout: JSON.stringify({ version: "0.20.10" }) });
+});

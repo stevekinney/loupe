@@ -1,0 +1,262 @@
+/**
+ * What a reviewer's own transcript says it did: which images it opened, and on Codex whether it was one of
+ * Loupe's reviewers at all. The two hosts write different files, and neither format is documented, so every
+ * reader here skips what it does not recognise instead of failing.
+ */
+import { closeSync, existsSync, fstatSync, openSync, readSync } from "node:fs";
+import { isAbsolute, join } from "node:path";
+import type { Host, Reviewer } from "../hold/store";
+
+export type { Reviewer } from "../hold/store";
+
+/** What a reviewer opened, as far as its transcript says. */
+export type Opened = {
+  /** The image files, in the order opened and without repeats. */
+  images: string[];
+  /** It opened images, but the transcript does not say which files they were. */
+  unlisted: boolean;
+};
+
+const imageFile = /\.(?:png|jpe?g|webp|gif)$/i;
+
+/** A Loupe role file named by path, as a Codex reviewer's message or its first command names it. */
+const roleFile = /loupe[^\s"'`<>]*[\\/]agents[\\/](first-look|ui-reviewer)\.md/i;
+
+/** A Codex task named for a Loupe reviewer, such as `/root/loupe_first_look`. */
+const roleTask = /(?:^|\/)loupe[_-]?(first[_-]?look|ui[_-]?reviewer)[^/]*$/i;
+
+/** The reviewer a Claude Code subagent type names, or null for any other subagent. */
+export function reviewerFromAgentType(agentType: unknown): Reviewer | null {
+  if (agentType === "loupe:first-look") return "first-look";
+  if (agentType === "loupe:ui-reviewer") return "ui-reviewer";
+  return null;
+}
+
+const reviewerNamedIn = (text: string): Reviewer | null =>
+  (text.match(roleFile)?.[1]?.toLowerCase() as Reviewer | undefined) ?? null;
+
+/** Only this much of a transcript is read, and it is read a piece at a time. */
+const readLimit = 1024 * 1024 * 1024;
+const pieceBytes = 8 * 1024 * 1024;
+/** A line longer than this holds image data and is skipped: a tool call or a spawn message is never this long. */
+const lineLimit = 4 * 1024 * 1024;
+/** A subagent is told who it is, or reads its role file, before it does anything else. */
+const headBytes = 8 * 1024 * 1024;
+
+/**
+ * The rows of a transcript that hold one of `marks`. A transcript can run to hundreds of megabytes of image
+ * data, so it is read in pieces, each line is searched as bytes, and only a line that could matter is decoded
+ * and parsed.
+ */
+function rowsOf(path: string, marks: string[], limit = readLimit): Record<string, unknown>[] {
+  const rows: Record<string, unknown>[] = [];
+  const keep = (line: Buffer) => {
+    if (line.length > lineLimit || !marks.some((mark) => line.includes(mark))) return;
+    try {
+      const row: unknown = JSON.parse(line.toString("utf8"));
+      if (row && typeof row === "object") rows.push(row as Record<string, unknown>);
+    } catch {
+      // The host may still be writing the last line.
+    }
+  };
+  const file = openSync(path, "r");
+  try {
+    const size = Math.min(fstatSync(file).size, limit);
+    const piece = Buffer.allocUnsafe(Math.min(pieceBytes, Math.max(size, 1)));
+    let carried: Buffer[] = [];
+    let carriedBytes = 0;
+    let oversized = false;
+    for (let position = 0; position < size; ) {
+      const count = readSync(file, piece, 0, Math.min(piece.length, size - position), position);
+      if (count === 0) break;
+      position += count;
+      const read = piece.subarray(0, count);
+      let start = 0;
+      for (let newline = read.indexOf(10, start); newline !== -1; newline = read.indexOf(10, start)) {
+        const tail = read.subarray(start, newline);
+        if (!oversized) keep(carried.length ? Buffer.concat([...carried, tail]) : tail);
+        carried = [];
+        carriedBytes = 0;
+        oversized = false;
+        start = newline + 1;
+      }
+      if (start < count && !oversized) {
+        // The rest of this piece begins a line that ends in a later one.
+        carriedBytes += count - start;
+        if (carriedBytes > lineLimit) {
+          oversized = true;
+          carried = [];
+        } else carried.push(Buffer.from(read.subarray(start)));
+      }
+    }
+    if (carried.length && !oversized) keep(Buffer.concat(carried));
+  } finally {
+    closeSync(file);
+  }
+  return rows;
+}
+
+const record = (value: unknown): Record<string, unknown> =>
+  value && typeof value === "object" ? (value as Record<string, unknown>) : {};
+
+/** Claude Code: each `Read` of an image file is a tool call in an assistant row. */
+function claudeImages(path: string): string[] {
+  const images: string[] = [];
+  for (const row of rowsOf(path, ['"Read"'])) {
+    const content = record(row.message).content;
+    if (!Array.isArray(content)) continue;
+    for (const block of content) {
+      const use = record(block);
+      const file = record(use.input).file_path;
+      if (use.type === "tool_use" && use.name === "Read" && typeof file === "string" && imageFile.test(file))
+        images.push(file);
+    }
+  }
+  return images;
+}
+
+const escapes: Record<string, string> = { n: "\n", t: "\t", r: "\r", b: "\b", f: "\f", v: "\v", "0": "\0" };
+
+/** The text of a JavaScript string literal. */
+const unquote = (literal: string) =>
+  literal.replace(/\\(u\{[0-9a-fA-F]+\}|u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|[^])/g, (_, escaped: string) => {
+    if (escaped.length > 1) {
+      const point = Number.parseInt(escaped.replace(/^[ux]\{?|\}$/g, ""), 16);
+      return point <= 0x10ffff ? String.fromCodePoint(point) : escaped;
+    }
+    return escapes[escaped] ?? escaped;
+  });
+
+const stringLiteral = /(["'`])((?:\\[^]|(?!\1)[^\\])*)\1/g;
+
+/**
+ * The image files a Codex script opens. A reviewer seldom writes one `view_image` call per path: it lists file
+ * names and joins them to a folder, so every image named in a script that calls `view_image` is taken. A bare
+ * file name is joined to each folder the script names, and to the working directory, and kept where that file
+ * exists.
+ */
+function imagesInScript(source: string, workingDirectory: string | null): string[] {
+  if (!source.includes("view_image")) return [];
+  const literals: string[] = [];
+  for (const match of source.matchAll(stringLiteral)) {
+    const quoted = match[2] ?? "";
+    // The fixed start of a template such as `${folder}/home.png` or `/captures/${name}` is all that can be read.
+    const text = match[1] === "`" && quoted.includes("${") ? quoted.slice(0, quoted.indexOf("${")) : quoted;
+    if (text) literals.push(unquote(text));
+  }
+  const folders = literals.filter((text) => isAbsolute(text) && !imageFile.test(text));
+  if (workingDirectory) folders.push(workingDirectory);
+  const images: string[] = [];
+  for (const text of literals) {
+    if (!imageFile.test(text)) continue;
+    if (isAbsolute(text)) {
+      images.push(text);
+      continue;
+    }
+    for (const folder of folders) {
+      const joined = [join(folder, text), `${folder}${text}`].find((candidate) => existsSync(candidate));
+      if (joined) {
+        images.push(joined);
+        break;
+      }
+    }
+  }
+  return images;
+}
+
+/** Codex: an image is opened by a `view_image` call, written as JavaScript or as a plain function call. */
+function codexImages(path: string): Opened {
+  const images: string[] = [];
+  let viewed = false;
+  let workingDirectory: string | null = null;
+  for (const row of rowsOf(path, ["view_image", '"session_meta"'])) {
+    const payload = record(row.payload);
+    if (row.type === "session_meta") {
+      if (typeof payload.cwd === "string") workingDirectory = payload.cwd;
+    } else if (payload.type === "custom_tool_call" && typeof payload.input === "string") {
+      viewed ||= payload.input.includes("view_image");
+      images.push(...imagesInScript(payload.input, workingDirectory));
+    } else if (payload.type === "function_call" && payload.name === "view_image") {
+      viewed = true;
+      try {
+        const file = record(JSON.parse(String(payload.arguments))).path;
+        if (typeof file === "string" && imageFile.test(file)) images.push(file);
+      } catch {
+        // Arguments that do not parse name no image.
+      }
+    }
+  }
+  // A script that lists a folder as it runs opens images whose names are nowhere in it.
+  return { images, unlisted: viewed && images.length === 0 };
+}
+
+export type RolloutReviewer = {
+  reviewer: Reviewer;
+  /** False when the only sign is a command that read the role file, which other agents run too. */
+  sure: boolean;
+};
+
+/**
+ * Which of Loupe's reviewers a Codex subagent was, or null. Codex gives every subagent the same type, so the
+ * reviewer is known by the role file its message names, by its task's name, or by its reading that file. Only the
+ * start of the rollout is read, because every subagent's stop asks this.
+ */
+export function rolloutReviewer(path: string): RolloutReviewer | null {
+  let asked: Reviewer | null = null;
+  let named: Reviewer | null = null;
+  let read: Reviewer | null = null;
+  try {
+    const marks = ['"role":"user"', '"role": "user"', "first-look.md", "ui-reviewer.md", '"session_meta"'];
+    for (const row of rowsOf(path, marks, headBytes)) {
+      const payload = record(row.payload);
+      if (row.type === "session_meta") {
+        const task = typeof payload.agent_path === "string" ? payload.agent_path.match(roleTask)?.[1] : undefined;
+        if (task) named ??= task.toLowerCase().includes("first") ? "first-look" : "ui-reviewer";
+      } else if (payload.type === "message" && payload.role === "user" && Array.isArray(payload.content)) {
+        for (const part of payload.content) {
+          const text = record(part).text;
+          // Instructions and the environment block are user rows too, and are the same for every subagent.
+          if (typeof text !== "string" || /^\s*(?:#\s*AGENTS\.md|<)/.test(text)) continue;
+          asked ??= reviewerNamedIn(text);
+        }
+      } else if (payload.type === "custom_tool_call" && typeof payload.input === "string") {
+        read ??= reviewerNamedIn(payload.input);
+      } else if (payload.type === "function_call" && typeof payload.arguments === "string") {
+        read ??= reviewerNamedIn(payload.arguments);
+      }
+    }
+  } catch {
+    return null;
+  }
+  const reviewer = asked ?? named ?? read;
+  return reviewer ? { reviewer, sure: Boolean(asked ?? named) } : null;
+}
+
+/**
+ * The images a subagent opened, and on Codex the Loupe reviewer its transcript shows it to be. A transcript that
+ * is missing or unreadable gives no images and no reviewer.
+ */
+export function readTranscript(path: string, host: Host): Opened & { reviewer: Reviewer | null } {
+  if (!path) return { images: [], unlisted: false, reviewer: null };
+  let opened: Opened = { images: [], unlisted: false };
+  try {
+    opened = host === "codex" ? codexImages(path) : { images: claudeImages(path), unlisted: false };
+  } catch {
+    // An unreadable transcript names no image.
+  }
+  return {
+    images: [...new Set(opened.images)],
+    unlisted: opened.unlisted,
+    reviewer: host === "codex" ? (rolloutReviewer(path)?.reviewer ?? null) : null,
+  };
+}
+
+/** The number on a reviewer's closing `Findings: 6` line, or null when it wrote none. */
+export function countFindings(words: string): number | null {
+  const lines = words.split("\n");
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    const match = lines[index]!.match(/^\s*(?:[-*>]\s+)?[*_`]*Findings\s*:[*_`]*\s*(\d+)\s*\.?\s*[*_`]*\.?\s*$/i);
+    if (match) return Number(match[1]);
+  }
+  return null;
+}

@@ -1,0 +1,383 @@
+import { describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
+import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  claudeReviewerTranscript,
+  type Repository,
+  rows,
+  runHold,
+  runVerify,
+  type Scratch,
+  scratch,
+  sessionStart,
+  spawnVerify,
+  subagentStop,
+  tinyPng,
+} from "../hold/test-support";
+import { reportLine } from "./handoff";
+
+type Review = NonNullable<Parameters<typeof reportLine>[0]["review"]>;
+type ReviewImage = Review["images"][number];
+
+const page = "src/routes/patch/+page.svelte";
+
+// Built from local time parts, because the report line shows the local time.
+const reviewedAt = new Date(2026, 11, 23, 14, 2);
+const sameDay = new Date(2026, 11, 23, 16, 30);
+
+const image = (index: number, cell?: { page: string; width: number }): ReviewImage => ({
+  path: `/tmp/demo-app/captures/${index}.png`,
+  mtimeMs: reviewedAt.getTime() - 60_000,
+  bytes: tinyPng.length,
+  copy: null,
+  ...cell,
+});
+
+const images = (count: number) => Array.from({ length: count }, (_, index) => image(index));
+
+const review = (more: Partial<Review> = {}): Review => ({
+  kind: "review",
+  id: "r-41c7",
+  at: reviewedAt.toISOString(),
+  host: "claude",
+  session: "session-one",
+  agent: "agent-1",
+  reviewer: "first-look",
+  relayed: false,
+  cwd: "/tmp/demo-app",
+  root: "/tmp/demo-app",
+  commonDir: "/tmp/demo-app/.git",
+  head: null,
+  files: {},
+  lastChangeMs: reviewedAt.getTime() - 120_000,
+  images: images(4),
+  unlisted: false,
+  imagesFresh: true,
+  findings: null,
+  words: "Looks fine.",
+  transcript: null,
+  message: null,
+  ...more,
+});
+
+const line = (more: Partial<Review> = {}, changedSince: string[] = [], now = sameDay) =>
+  reportLine({ review: review(more), changedSince, now });
+
+describe("reportLine", () => {
+  test("names the page and the widths when every image has a page", () => {
+    const captured = [
+      image(0, { page: "Patch editor", width: 1280 }),
+      image(1, { page: "Patch editor", width: 375 }),
+      image(2, { page: "Patch editor", width: 375 }),
+    ];
+    expect(line({ images: captured, findings: 6 })).toBe(
+      "Loupe r-41c7: Patch editor at 375 and 1280 px, reviewed 14:02, after the last change. 6 findings.",
+    );
+  });
+
+  test("joins pages in the order first seen and widths in ascending order", () => {
+    const captured = [
+      image(0, { page: "Patch editor", width: 1280 }),
+      image(1, { page: "Patch list", width: 768 }),
+      image(2, { page: "Settings", width: 375 }),
+      image(3, { page: "Patch editor", width: 375 }),
+    ];
+    expect(line({ images: captured })).toContain("Patch editor, Patch list and Settings at 375, 768 and 1280 px, reviewed 14:02");
+  });
+
+  test("counts the images when one of them has no page", () => {
+    const captured = [image(0, { page: "Patch editor", width: 375 }), image(1)];
+    const text = line({ images: captured });
+    expect(text).toStartWith("Loupe r-41c7: 2 images reviewed 14:02");
+    expect(text).not.toContain("Patch editor");
+  });
+
+  test("says findings were not counted", () => {
+    expect(line()).toBe("Loupe r-41c7: 4 images reviewed 14:02, after the last change. Findings not counted.");
+  });
+
+  test("marks a relayed review and writes one image and one finding in the singular", () => {
+    expect(line({ relayed: true, images: images(1), findings: 1 })).toBe(
+      "Loupe r-41c7 (relayed): 1 image reviewed 14:02, after the last change. 1 finding.",
+    );
+  });
+
+  test("lists the files changed since the review", () => {
+    expect(line({ findings: 6 }, [page, "src/app.css"])).toBe(
+      `Loupe r-41c7: 4 images reviewed 14:02. Changed since: ${page}, src/app.css.`,
+    );
+  });
+
+  test("lists all of six changed files", () => {
+    const changed = ["a.css", "b.css", "c.css", "d.css", "e.css", "f.css"];
+    const text = line({}, changed);
+    for (const file of changed) expect(text).toContain(file);
+    expect(text).not.toContain("more");
+  });
+
+  test("lists six changed files and counts the rest", () => {
+    const changed = ["a.css", "b.css", "c.css", "d.css", "e.css", "f.css", "g.css", "h.css"];
+    const text = line({}, changed);
+    expect(text).toMatch(/Changed since: a\.css, b\.css, c\.css, d\.css, e\.css,? (and )?f\.css,? and 2 more\.$/);
+    expect(text).not.toContain("g.css");
+  });
+
+  test("says when every image was made before the last change", () => {
+    const stale = "Loupe r-41c7: 4 images reviewed 14:02, all made before the last change.";
+    expect(line({ imagesFresh: false })).toBe(stale);
+    expect(line({ imagesFresh: false }, [page])).toBe(stale);
+  });
+
+  test("makes no claim about the last change when it cannot tell", () => {
+    // Nothing had changed when the reviewer finished, or none of its images could be read.
+    expect(line({ imagesFresh: null, findings: 6 })).toBe("Loupe r-41c7: 4 images reviewed 14:02. 6 findings.");
+  });
+
+  test("does not count images it cannot name", () => {
+    // A Codex reviewer whose script found its files as it ran: images were opened, but which is not on record.
+    expect(line({ images: [], unlisted: true, imagesFresh: null, findings: 2 })).toBe(
+      "Loupe r-41c7: images reviewed 14:02. 2 findings.",
+    );
+  });
+
+  test("says when the reviewer opened no image", () => {
+    const none = "Loupe r-41c7: reviewed 14:02, but the reviewer opened no image.";
+    expect(line({ images: [], imagesFresh: false, findings: 0 })).toBe(none);
+    expect(line({ images: [], imagesFresh: null, findings: 0 }, [page])).toBe(none);
+  });
+
+  test("gives the date of a review from another day", () => {
+    const nextDay = new Date(2026, 11, 23, 9, 0);
+    const at = new Date(2026, 11, 22, 14, 2).toISOString();
+    expect(line({ at }, [], nextDay)).toContain("reviewed 22 Dec 14:02, after the last change.");
+  });
+
+  test("says when there is no review", () => {
+    expect(reportLine({ review: null, changedSince: [] })).toBe("No review on record.");
+  });
+});
+
+const minutesFromNow = (minutes: number) => new Date(Date.now() + minutes * 60_000);
+
+const withScratch = (body: (context: Scratch) => void) => () => {
+  const context = scratch();
+  try {
+    body(context);
+  } finally {
+    context.cleanup();
+  }
+};
+
+const startSession = (context: Scratch, repository: Repository, session: string) =>
+  runHold(context.home, "claude", sessionStart(session, repository.root));
+
+/** Has a first-look reviewer open one fresh capture and report three findings. */
+const recordReview = (context: Scratch, repository: Repository, session: string) => {
+  const capture = join(context.folder, "patch-editor.png");
+  writeFileSync(capture, tinyPng);
+  const captured = minutesFromNow(-1);
+  utimesSync(capture, captured, captured);
+  const words = "The toolbar is crowded.\n\nFindings: 3";
+  const transcript = claudeReviewerTranscript(context.folder, [capture], words);
+  runHold(context.home, "claude", subagentStop("claude", session, repository.root, { transcript, words }));
+  const saved = rows(context.home, "reviews.jsonl").filter((row) => row.kind === "review");
+  expect(saved.length).toBeGreaterThan(0);
+};
+
+/** A repository in which `session` edited the patch page and had it reviewed. */
+const reviewedRepository = (context: Scratch, session = "session-one") => {
+  const repository = context.repository("demo-app");
+  startSession(context, repository, session);
+  repository.write(page, "<h1>Patch editor</h1>\n", minutesFromNow(-2));
+  recordReview(context, repository, session);
+  return repository;
+};
+
+const handoff = (context: Scratch, cwd: string, env: Record<string, string> = {}, args: string[] = []) => {
+  const run = runVerify(context.home, cwd, ["handoff", ...args], env);
+  expect(run.status).toBe(0);
+  return run.stdout.trim();
+};
+
+const afterTheLastChange =
+  /^Loupe r-[0-9a-f]{4,}: 1 image reviewed \d\d:\d\d, after the last change\. 3 findings\.$/;
+
+describe("ui-verify handoff", () => {
+  test(
+    "says there is no review and hints at what to write instead",
+    withScratch((context) => {
+      const repository = context.repository("demo-app");
+      const run = runVerify(context.home, repository.root, ["handoff"]);
+      expect(run.status).toBe(0);
+      expect(run.stdout.trim()).toBe("No review on record.");
+      expect(run.stderr).toContain("Not reviewed by Loupe:");
+    }),
+  );
+
+  test(
+    "reports a review with nothing changed since",
+    withScratch((context) => {
+      const repository = reviewedRepository(context);
+      expect(handoff(context, repository.root, { CLAUDE_CODE_SESSION_ID: "session-one" })).toMatch(afterTheLastChange);
+    }),
+  );
+
+  test(
+    "names the file changed since the review",
+    withScratch((context) => {
+      const repository = reviewedRepository(context);
+      repository.write(page, "<h1>Patch editor, renamed</h1>\n");
+      const text = handoff(context, repository.root, { CLAUDE_CODE_SESSION_ID: "session-one" });
+      expect(text).toStartWith("Loupe r-");
+      expect(text).toContain(`Changed since: ${page}.`);
+    }),
+  );
+
+  test(
+    "measures changes against the session's baseline, and against HEAD when the session has none",
+    withScratch((context) => {
+      const repository = context.repository("demo-app");
+      repository.write("src/app.css", "body { margin: 0; }\n", minutesFromNow(-10));
+      startSession(context, repository, "session-one");
+      repository.write(page, "<h1>Patch editor</h1>\n", minutesFromNow(-2));
+      recordReview(context, repository, "session-one");
+      // Newer than the review but unchanged since the baseline, so only the fallback counts it.
+      repository.touch("src/app.css", minutesFromNow(60));
+
+      const root = repository.root;
+      expect(handoff(context, root, { CLAUDE_CODE_SESSION_ID: "session-one" })).toMatch(afterTheLastChange);
+      expect(handoff(context, root, { CODEX_THREAD_ID: "session-one" })).toMatch(afterTheLastChange);
+      expect(handoff(context, root, {}, ["--session", "session-one"])).toMatch(afterTheLastChange);
+      expect(
+        handoff(context, root, { CODEX_THREAD_ID: "session-one", CLAUDE_CODE_SESSION_ID: "session-unknown" }),
+      ).toMatch(afterTheLastChange);
+
+      expect(handoff(context, root)).toContain("Changed since: src/app.css.");
+      expect(handoff(context, root, { CLAUDE_CODE_SESSION_ID: "session-unknown" })).toContain(
+        "Changed since: src/app.css.",
+      );
+      expect(handoff(context, root, { CODEX_THREAD_ID: "session-unknown" })).toContain("Changed since: src/app.css.");
+    }),
+  );
+
+  test(
+    "does not use a review from a different checkout",
+    withScratch((context) => {
+      const repository = reviewedRepository(context);
+      const worktree = context.worktree(repository, "demo-app-patch-list");
+      const other = context.repository("demo-app-other");
+      expect(handoff(context, worktree.root)).toBe("No review on record.");
+      expect(handoff(context, other.root)).toBe("No review on record.");
+    }),
+  );
+
+  test(
+    "gives the same line from a subfolder of the checkout",
+    withScratch((context) => {
+      const repository = reviewedRepository(context);
+      const env = { CLAUDE_CODE_SESSION_ID: "session-one" };
+      const fromRoot = handoff(context, repository.root, env);
+      expect(fromRoot).toMatch(afterTheLastChange);
+      expect(handoff(context, join(repository.root, "src", "routes"), env)).toBe(fromRoot);
+    }),
+  );
+});
+
+/** The smallest record folder `check` accepts: one capture, ready once it has a verdict. */
+const recordFolder = (context: Scratch, checkout: string, judged: boolean) => {
+  const folder = join(context.folder, "record");
+  const id = "patch-editor@375-light";
+  const capture = join("captures", `${id}.png`);
+  mkdirSync(join(folder, "captures"), { recursive: true });
+  writeFileSync(join(folder, capture), tinyPng);
+  const record = {
+    tool: "ui-verify",
+    createdAt: new Date().toISOString(),
+    commit: null,
+    checkout,
+    base: null,
+    environment: {
+      platform: "test",
+      architecture: "test",
+      runtime: "test",
+      browser: "none",
+      origins: [],
+      listeners: {},
+    },
+    tier: "quick",
+    cells: [
+      {
+        id,
+        page: "patch-editor",
+        url: "file:///demo-app/patch.html",
+        width: 375,
+        theme: "light",
+        capture,
+        sha256: createHash("sha256").update(tinyPng).digest("hex"),
+        status: null,
+        blank: false,
+        pageErrors: [],
+        unsettled: false,
+      },
+    ],
+    probes: [],
+    weakenedChecks: null,
+    notVerified: [],
+  };
+  writeFileSync(join(folder, "record.json"), JSON.stringify(record));
+  const verdicts = judged ? { [id]: { result: "ok", note: "Toolbar fits.", at: new Date().toISOString() } } : {};
+  writeFileSync(join(folder, "ledger.json"), JSON.stringify({ verdicts, references: [] }));
+  return folder;
+};
+
+const lastLine = (output: string) => output.trimEnd().split("\n").at(-1);
+
+describe("ui-verify handoff as a command", () => {
+  // The tests above call the command's function. This one starts the real command, to cover the way in.
+  test(
+    "prints the same line as a new process, with the session read from the environment",
+    withScratch((context) => {
+      const repository = reviewedRepository(context);
+      const env = { CLAUDE_CODE_SESSION_ID: "session-one" };
+      const run = spawnVerify(context.home, repository.root, ["handoff"], env);
+      expect(run.status).toBe(0);
+      expect(run.stderr).toBe("");
+      expect(run.stdout.trim()).toBe(handoff(context, repository.root, env));
+      expect(run.stdout.trim()).toMatch(afterTheLastChange);
+    }),
+  );
+});
+
+describe("ui-verify check", () => {
+  const check = (context: Scratch, repository: Repository, judged: boolean) =>
+    runVerify(context.home, repository.root, ["check", "--record", recordFolder(context, repository.root, judged)]);
+
+  for (const [state, judged, status] of [
+    ["a ready", true, 0],
+    ["an unready", false, 1],
+  ] as const) {
+    test(
+      `ends the report of ${state} record with the report line and exits ${status}`,
+      withScratch((context) => {
+        const repository = reviewedRepository(context);
+        const run = check(context, repository, judged);
+        const expected = handoff(context, repository.root);
+        expect(expected).toMatch(afterTheLastChange);
+        expect(run.stdout).toContain("# UI verification:");
+        expect(lastLine(run.stdout)).toBe(expected);
+        expect(run.status).toBe(status);
+      }),
+    );
+
+    test(
+      `exits ${status} for ${state} record with no review on record`,
+      withScratch((context) => {
+        const repository = context.repository("demo-app");
+        const run = check(context, repository, judged);
+        expect(lastLine(run.stdout)).toBe("No review on record.");
+        expect(run.status).toBe(status);
+      }),
+    );
+  }
+});

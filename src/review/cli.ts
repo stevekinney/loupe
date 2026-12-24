@@ -1,0 +1,103 @@
+/**
+ * The two commands an agent runs about a review: `handoff` prints the report line, and `review --import` saves a
+ * reviewer's words when no hook saw the reviewer stop.
+ */
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { parseArgs } from "node:util";
+import { checkoutAt } from "../hold/git";
+import { type Io, processIo } from "../hold/io";
+import { interfaceMatcher } from "../hold/patterns";
+import { type Host, baselineFor, loupeHome, now, readSettings } from "../hold/store";
+import { handoff, sessionsFrom } from "./handoff";
+import { saveReview } from "./record";
+
+export const handoffUsage = `ui-verify handoff [--session <id>]
+
+Prints one line for the checkout you are in, from its newest saved review: what was reviewed, when, and whether
+files have changed since. End a hand-off of interface work with that line. With no review on record, end it with
+"Not reviewed by Loupe:" and the reason instead.`;
+
+export const reviewUsage = `ui-verify review --import <file|-> [--reviewer first-look|ui-reviewer] [--image <path>]... [--session <id>] [--host claude|codex]
+
+Saves a reviewer's words as a review of the checkout you are in, when no hook saved them: pass the reviewer's whole
+answer as a file, or - for standard input, and each image it opened. Prints the report line.`;
+
+const noReviewHint = `No review of this checkout is saved. End your message with "Not reviewed by Loupe:" and the reason, or save the reviewer's answer with: ui-verify review --import <file> --image <path>`;
+
+/** `ui-verify handoff`. Prints the report line and exits 0. */
+export function handoffMain(args: string[], io: Io = processIo()): number {
+  const { values } = parseArgs({ args, options: { session: { type: "string" }, help: { type: "boolean", default: false } } });
+  if (values.help) {
+    io.out(handoffUsage);
+    return 0;
+  }
+  const { line, review } = handoff(io.cwd, sessionsFrom(values.session, io.env), io.env);
+  io.out(line);
+  if (!review) io.err(noReviewHint);
+  return 0;
+}
+
+const imagePath = /(?:[A-Za-z]:)?[\\/][^\s"'`<>()[\]{}|*?]+\.(?:png|jpe?g|webp|gif)\b/gi;
+
+/** The image files a reviewer's answer names that exist, in the order it names them. */
+const imagesNamedIn = (words: string) => [...new Set(words.match(imagePath) ?? [])].filter((path) => existsSync(path));
+
+/** `ui-verify review --import`. Saves the review, prints the report line, exits 0. Throws for input it cannot use. */
+export function reviewMain(args: string[], io: Io = processIo()): number {
+  const { values } = parseArgs({
+    args,
+    options: {
+      import: { type: "string" },
+      reviewer: { type: "string" },
+      image: { type: "string", multiple: true },
+      session: { type: "string" },
+      host: { type: "string" },
+      help: { type: "boolean", default: false },
+    },
+  });
+  if (values.help || values.import === undefined) {
+    (values.help ? io.out : io.err)(reviewUsage);
+    return values.help ? 0 : 2;
+  }
+  const reviewer = values.reviewer ?? "first-look";
+  if (reviewer !== "first-look" && reviewer !== "ui-reviewer") throw new Error("--reviewer is first-look or ui-reviewer.");
+  if (values.host !== undefined && values.host !== "claude" && values.host !== "codex")
+    throw new Error("--host is claude or codex.");
+  let words: string;
+  try {
+    words = values.import === "-" ? io.input() : readFileSync(resolve(io.cwd, values.import), "utf8");
+  } catch (error) {
+    throw new Error(`Could not read ${values.import === "-" ? "standard input" : values.import}: ${(error as Error).message}`);
+  }
+  const home = loupeHome(io.env);
+  const root = checkoutAt(io.cwd)?.root;
+  const sessions = sessionsFrom(values.session, io.env);
+  // The session that has worked in this checkout, when the shell names more than one. A person has none.
+  const session = sessions.find((id) => root && baselineFor(home, id, root)) ?? sessions[0] ?? "by-hand";
+  const host: Host =
+    values.host ??
+    ((root && baselineFor(home, session, root, "codex")) || (!values.session && session === io.env.CODEX_THREAD_ID)
+      ? "codex"
+      : "claude");
+  saveReview({
+    home,
+    at: now(io.env),
+    host,
+    session,
+    agent: null,
+    reviewer,
+    relayed: true,
+    cwd: io.cwd,
+    words,
+    transcript: null,
+    message: null,
+    opened: () => ({
+      images: values.image?.length ? values.image.map((image) => resolve(io.cwd, image)) : imagesNamedIn(words),
+      unlisted: false,
+    }),
+    matches: interfaceMatcher(readSettings(home).settings.interfaceFiles),
+  });
+  io.out(handoff(io.cwd, sessions, io.env).line);
+  return 0;
+}
