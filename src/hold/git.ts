@@ -22,9 +22,10 @@ export const setDeadline = (at: number) => {
 
 /**
  * Runs git in a folder. Returns its output, or null when git exits with an error. Throws when git cannot be run
- * or runs out of time, so a slow disk is never mistaken for an answer. Never takes a lock the agent may hold.
+ * or runs out of time, so a slow disk is never mistaken for an answer. Throws too when git is stopped by a signal,
+ * unless the caller says a git that stops itself has only failed. Never takes a lock the agent may hold.
  */
-function git(directory: string, args: string[], input?: string): string | null {
+function git(directory: string, args: string[], input?: string, stopped: "throws" | "fails" = "throws"): string | null {
   const remaining = deadline - Date.now();
   if (remaining <= 0) throw new Error(`Ran out of time before git ${args[0]}.`);
   const result = spawnSync("git", ["-C", directory, ...args], {
@@ -35,7 +36,7 @@ function git(directory: string, args: string[], input?: string): string | null {
     env: { ...process.env, GIT_OPTIONAL_LOCKS: "0", GIT_LITERAL_PATHSPECS: "1" },
   });
   if (result.error) throw new Error(`git ${args[0]} did not run: ${result.error.message}`);
-  if (result.signal) throw new Error(`git ${args[0]} was stopped by ${result.signal}.`);
+  if (result.signal && stopped === "throws") throw new Error(`git ${args[0]} was stopped by ${result.signal}.`);
   return result.status === 0 ? result.stdout : null;
 }
 
@@ -269,13 +270,25 @@ function commitsMadeHere(root: string, since: string): Made[] {
 const names = ["-r", "--no-renames", "--name-only", "--no-commit-id", "-z"];
 
 /**
+ * Whether the git that printed this version redoes a merge when `diff-tree` asks it to. One before 2.36 does not
+ * know how. One from 2.36 to 2.46.0 knows the option and aborts when asked this way, which on some systems also
+ * files a crash report, so it is never asked. A version that cannot be read is taken for one that cannot.
+ */
+export function redoesMerges(version: string): boolean {
+  const found = /(\d+)\.(\d+)(?:\.(\d+))?/.exec(version);
+  if (!found) return false;
+  const [major, minor, patch] = [Number(found[1]), Number(found[2]), Number(found[3] ?? 0)];
+  return major > 2 || (major === 2 && (minor > 46 || (minor === 46 && patch >= 1)));
+}
+
+/**
  * The paths that commits made in this checkout changed by this checkout's own hand.
  *
  * A commit changed what differs from its parent. An amend changed what differs from the commit it replaced, which
  * may have been someone else's. A merge concluded by hand changed only what git could not merge by itself and
  * what was then written differently from both sides: the files that differ from every parent, less those that
- * are exactly what git's own merge of the parents gives. git redoes a merge of two commits only, and a git too
- * old redoes none, so where it cannot every file that differs from every parent counts.
+ * are exactly what git's own merge of the parents gives. git redoes a merge of two commits only, and a git before
+ * 2.46.1 is not asked to, so where it cannot every file that differs from every parent counts.
  */
 function touchedBy(root: string, made: Made[]): Set<string> {
   const touched = new Set<string>();
@@ -295,11 +308,14 @@ function touchedBy(root: string, made: Made[]): Set<string> {
     const listed = must(root, ["diff-tree", "--root", ...names, "--stdin"], `${compared.join("\n")}\n`);
     for (const path of list(listed)) touched.add(path);
   }
+  let redoes: boolean | undefined;
   for (const { commit, parents } of merges) {
     const unlikeEitherSide = list(must(root, ["diff-tree", "--cc", ...names, commit]));
     // Asked to redo a merge of more than two commits, git answers without failing and names no file.
-    const redone = parents.length === 2;
-    const unlikeGitsMerge = redone ? git(root, ["diff-tree", "--remerge-diff", ...names, commit]) : null;
+    const redone = parents.length === 2 && (redoes ??= redoesMerges(git(root, ["--version"]) ?? ""));
+    // A git that aborts all the same has only failed to redo the merge. It is no reason to give up on the stop.
+    const redo = ["diff-tree", "--remerge-diff", ...names, commit];
+    const unlikeGitsMerge = redone ? git(root, redo, undefined, "fails") : null;
     const byHand = unlikeGitsMerge === null ? null : new Set(list(unlikeGitsMerge));
     for (const path of unlikeEitherSide) if (!byHand || byHand.has(path)) touched.add(path);
   }

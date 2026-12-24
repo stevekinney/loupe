@@ -28,7 +28,7 @@ var deadline = Number.POSITIVE_INFINITY;
 var setDeadline = (at) => {
   deadline = at;
 };
-function git(directory, args, input) {
+function git(directory, args, input, stopped = "throws") {
   const remaining = deadline - Date.now();
   if (remaining <= 0)
     throw new Error(`Ran out of time before git ${args[0]}.`);
@@ -41,7 +41,7 @@ function git(directory, args, input) {
   });
   if (result.error)
     throw new Error(`git ${args[0]} did not run: ${result.error.message}`);
-  if (result.signal)
+  if (result.signal && stopped === "throws")
     throw new Error(`git ${args[0]} was stopped by ${result.signal}.`);
   return result.status === 0 ? result.stdout : null;
 }
@@ -197,6 +197,13 @@ function commitsMadeHere(root, since) {
   return made;
 }
 var names = ["-r", "--no-renames", "--name-only", "--no-commit-id", "-z"];
+function redoesMerges(version) {
+  const found = /(\d+)\.(\d+)(?:\.(\d+))?/.exec(version);
+  if (!found)
+    return false;
+  const [major, minor, patch] = [Number(found[1]), Number(found[2]), Number(found[3] ?? 0)];
+  return major > 2 || major === 2 && (minor > 46 || minor === 46 && patch >= 1);
+}
 function touchedBy(root, made) {
   const touched = new Set;
   const plain = [];
@@ -218,10 +225,12 @@ function touchedBy(root, made) {
     for (const path of list(listed))
       touched.add(path);
   }
+  let redoes;
   for (const { commit, parents } of merges) {
     const unlikeEitherSide = list(must(root, ["diff-tree", "--cc", ...names, commit]));
-    const redone = parents.length === 2;
-    const unlikeGitsMerge = redone ? git(root, ["diff-tree", "--remerge-diff", ...names, commit]) : null;
+    const redone = parents.length === 2 && (redoes ??= redoesMerges(git(root, ["--version"]) ?? ""));
+    const redo = ["diff-tree", "--remerge-diff", ...names, commit];
+    const unlikeGitsMerge = redone ? git(root, redo, undefined, "fails") : null;
     const byHand = unlikeGitsMerge === null ? null : new Set(list(unlikeGitsMerge));
     for (const path of unlikeEitherSide)
       if (!byHand || byHand.has(path))

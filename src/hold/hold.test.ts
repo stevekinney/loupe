@@ -13,7 +13,7 @@ import {
 } from "node:fs";
 import { basename, join } from "node:path";
 import { saveReview } from "../review/record";
-import { setDeadline } from "./git";
+import { redoesMerges, setDeadline } from "./git";
 import {
   type Host,
   type Repository,
@@ -1313,6 +1313,29 @@ const withBranchToReplay = (repository: Repository) => {
   return repository;
 };
 
+describe("which gits are asked to redo a merge", () => {
+  test.each([
+    ["git version 2.35.9", false],
+    ["git version 2.36.0", false],
+    ["git version 2.43.0", false],
+    ["git version 2.45.9", false],
+    ["git version 2.46.0", false],
+    ["git version 2.46", false],
+    ["git version 2.46.1", true],
+    ["git version 2.46.10", true],
+    ["git version 2.47.0", true],
+    ["git version 2.47", true],
+    ["git version 2.54.0 (Apple Git-157)", true],
+    ["git version 2.47.0.windows.1", true],
+    ["git version 3.0.0", true],
+    ["git version 1.99.99", false],
+    ["git version unknown", false],
+    ["", false],
+  ])("%p: %p", (version, asked) => {
+    expect(redoesMerges(version)).toBe(asked);
+  });
+});
+
 describe.each(hosts)("what git did by itself on %s", (host) => {
   const diverged = (s: Scratch) => diverge(liveRepository(s));
 
@@ -1404,32 +1427,43 @@ describe.each(hosts)("what git did by itself on %s", (host) => {
     }),
   );
 
-  test(
-    "with a git too old to redo a merge, a merge concluded by hand counts every file that differs from both sides",
-    withScratch((s) => {
-      const repository = diverged(s);
-      start(s, host, repository);
-      expect(repository.attempt("merge", "main")).toBe(1);
-      repository.write(stylesheet, "body { margin: 3px; }\n", at(1));
-      repository.commit("Merge the default branch");
-      // A git that does not know how to redo a merge, as one from before 2.36 does not.
-      const old = join(s.folder, "old-git");
-      mkdirSync(old);
-      writeFileSync(
-        join(old, "git"),
-        `#!/bin/sh\nfor word in "$@"; do\n  if [ "$word" = "--remerge-diff" ]; then echo "fatal: unrecognized argument: --remerge-diff" >&2; exit 128; fi\ndone\nexec '${Bun.which("git")}' "$@"\n`,
-        { mode: 0o755 },
-      );
-      const result = spawnHold(s.home, host, stop(host, session, repository.root), {
-        LOUPE_NOW: at(2).toISOString(),
-        PATH: `${old}:${process.env.PATH}`,
-      });
-      expect(result.stderr).toBe("");
-      expect(result.output).toMatchObject({ decision: "block" });
-      // It cannot tell the navigation, which git merged by itself, from the stylesheet, which the session settled.
-      expect(holdRows(s).map((row) => row.event)).toEqual(["stop"]);
-      expect(changedFiles(s)).toEqual([stylesheet, nav].sort());
-    }),
+  // Two kinds of git cannot redo a merge with the command the hold asks: one from before 2.36 does not know the
+  // option, and one from 2.36 to 2.46.0 knows it, reports a bug in itself and aborts. The third here says it is
+  // one of those, and leaves a mark if it is asked all the same.
+  const aborts = 'echo "BUG: log-tree.c:1058: did a remerge diff without remerge_objdir?!?" >&2; kill -s ABRT $$';
+  test.each([
+    ["too old to redo a merge", 'echo "fatal: unrecognized argument: --remerge-diff" >&2; exit 128', ""],
+    ["that aborts when asked to redo a merge", aborts, ""],
+    ["that says it is 2.43.0", `: > "$(dirname "$0")/asked"; ${aborts}`, "git version 2.43.0"],
+  ])(
+    "with a git %s, a merge concluded by hand counts every file that differs from both sides",
+    (_, refusal, version) =>
+      withScratch((s) => {
+        const repository = diverged(s);
+        start(s, host, repository);
+        expect(repository.attempt("merge", "main")).toBe(1);
+        repository.write(stylesheet, "body { margin: 3px; }\n", at(1));
+        repository.commit("Merge the default branch");
+        const other = join(s.folder, "other-git");
+        mkdirSync(other);
+        const says = version ? `  if [ "$word" = "--version" ]; then echo "${version}"; exit 0; fi\n` : "";
+        writeFileSync(
+          join(other, "git"),
+          `#!/bin/sh\nfor word in "$@"; do\n${says}  if [ "$word" = "--remerge-diff" ]; then ${refusal}; fi\ndone\nexec '${Bun.which("git")}' "$@"\n`,
+          { mode: 0o755 },
+        );
+        const result = spawnHold(s.home, host, stop(host, session, repository.root), {
+          LOUPE_NOW: at(2).toISOString(),
+          PATH: `${other}:${process.env.PATH}`,
+        });
+        expect(result.stderr).toBe("");
+        expect(result.output).toMatchObject({ decision: "block" });
+        // It cannot tell the navigation, which git merged by itself, from the stylesheet, which the session settled.
+        expect(holdRows(s).map((row) => row.event)).toEqual(["stop"]);
+        expect(changedFiles(s)).toEqual([stylesheet, nav].sort());
+        // A git that would abort is not asked at all.
+        expect(existsSync(join(other, "asked"))).toBe(false);
+      })(),
   );
 
   test(
