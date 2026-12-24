@@ -4607,8 +4607,8 @@ var defects_default = [
     fix: "Put a slider or knob beside the number field and keep the two in step. Keep the field for an exact value (UI-239).",
     detection: {
       tier: "dom",
-      check: "For each visible, editable number field with a minimum, a maximum and a name for a level (volume, opacity, brightness, mix, gain), look in the part of the page that belongs to that field alone for a slider named for the same level, or one within 120px that names no level.",
-      threshold: "Every such field has its own range input or slider role.",
+      check: "For each visible, editable number field with a minimum, a maximum and a name for a level (volume, opacity, brightness, mix, gain), look for a slider that works and is closer to it than to any other such field: one named for the same level, or one within 120px that names no level.",
+      threshold: "Every such field has its own working range input or slider role.",
       question: null,
       alternatives: []
     }
@@ -26509,26 +26509,31 @@ async function inspectLevelFields(scope) {
       return value !== null && value.trim() !== "" && Number.isFinite(Number(value));
     };
     const levelsIn = (name) => new Set([...name.toLowerCase().matchAll(new RegExp(level, "gi"))].map(([word]) => /^(?:wet|dry|mix|balance)$/.test(word) ? "mix" : /^(?:volume|loudness|gain)$/.test(word) ? "volume" : /^(?:opacity|transparency)$/.test(word) ? "opacity" : word));
-    const near = (field, slider) => {
-      const a = field.getBoundingClientRect();
-      const b = slider.getBoundingClientRect();
-      return Math.max(a.left - b.right, b.left - a.right) <= 120 && Math.max(a.top - b.bottom, b.top - a.bottom) <= 120;
+    const distance = (one, other) => {
+      const a = one.getBoundingClientRect();
+      const b = other.getBoundingClientRect();
+      return Math.hypot(Math.max(0, a.left - b.right, b.left - a.right), Math.max(0, a.top - b.bottom, b.top - a.bottom));
     };
-    const sets = (slider, field, name) => {
+    const fields = [...root.querySelectorAll(fieldSelector)].filter(visible);
+    const paired = new Set;
+    for (const slider of root.querySelectorAll(sliderSelector)) {
+      if (!rendered(slider) || slider.matches(":disabled") || slider.closest("[aria-disabled=true],[inert]"))
+        continue;
       const sliderLevels = levelsIn(nameOf(slider));
-      return sliderLevels.size > 0 ? [...levelsIn(name)].some((word) => sliderLevels.has(word)) : near(field, slider);
-    };
+      const candidates = fields.filter((field) => sliderLevels.size === 0 || [...levelsIn(nameOf(field))].some((word) => sliderLevels.has(word))).map((field) => ({ field, gap: distance(field, slider) })).filter(({ gap }) => sliderLevels.size > 0 || gap <= 120);
+      const closest = Math.min(...candidates.map(({ gap }) => gap));
+      for (const { field, gap } of candidates)
+        if (gap <= closest + 1)
+          paired.add(field);
+    }
     const findings = [];
     let measured = 0;
-    for (const field of root.querySelectorAll(fieldSelector)) {
+    for (const field of fields) {
       const name = nameOf(field);
-      if (!visible(field) || !level.test(name) || !bound(field, "min") || !bound(field, "max") || field.matches(":disabled,[readonly],[aria-readonly=true]"))
+      if (!level.test(name) || !bound(field, "min") || !bound(field, "max") || field.matches(":disabled,[readonly],[aria-readonly=true]"))
         continue;
       measured += 1;
-      let group = field;
-      while (group !== root && group.parentElement && [...group.parentElement.querySelectorAll(fieldSelector)].filter(visible).length === 1)
-        group = group.parentElement;
-      if (![...group.querySelectorAll(sliderSelector)].some((slider) => rendered(slider) && sets(slider, field, name)))
+      if (!paired.has(field))
         findings.push({
           element: `${field.localName} “${name}”`,
           message: "this level can only be typed, with no slider or knob beside it"

@@ -85,5 +85,5 @@ Uploads, pickers, and specialty fields that make simple input slow or impossible
 
 - **Why it fails**: A volume or an opacity is set by feel, and a bare number field makes people type a guess, look, and type again.
 - **Fix**: Put a slider or knob beside the number field and keep the two in step. Keep the field for an exact value (UI-239).
-- **Check** (Rendered measurement): For each visible, editable number field with a minimum, a maximum and a name for a level (volume, opacity, brightness, mix, gain), look in the part of the page that belongs to that field alone for a slider named for the same level, or one within 120px that names no level.
-- **Passes when**: Every such field has its own range input or slider role.
+- **Check** (Rendered measurement): For each visible, editable number field with a minimum, a maximum and a name for a level (volume, opacity, brightness, mix, gain), look for a slider that works and is closer to it than to any other such field: one named for the same level, or one within 120px that names no level.
+- **Passes when**: Every such field has its own working range input or slider role.
