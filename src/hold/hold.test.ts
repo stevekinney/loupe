@@ -690,20 +690,96 @@ describe.each(hosts)("upstream and the session's own commits on %s", (host) => {
     }),
   );
 
+  // Each way of replaying a commit names itself differently in the checkout's log: `rebase (pick)`,
+  // `pull --rebase origin main (pick)`, and plain `pull (pick)` when the rebase comes from configuration.
+  test.each([
+    ["a fetch and a rebase", [["fetch", "-q", "origin"], ["rebase", "-q", "origin/main"]]],
+    ["a pull told to rebase", [["pull", "-q", "--rebase", "origin", "main"]]],
+    ["a pull set to rebase", [["-c", "pull.rebase=true", "pull", "-q"]]],
+  ])(
+    "after %s, the session's replayed commit counts and what it was replayed onto does not",
+    (_, commands) =>
+      withScratch((s) => {
+        const repository = s.repository("demo-app");
+        const remote = join(s.folder, "remote.git");
+        repository.git("clone", "-q", "--bare", repository.root, remote);
+        repository.git("remote", "add", "origin", remote);
+        repository.git("fetch", "-q", "origin");
+        repository.git("branch", "-q", "--set-upstream-to=origin/main", "main");
+        // Someone else pushes while the session works.
+        const other = join(s.folder, "other-clone");
+        repository.git("clone", "-q", remote, other);
+        mkdirSync(join(other, "src/routes/library"), { recursive: true });
+        writeFileSync(join(other, arrived), "<h1>Library</h1>\n");
+        repository.git("-C", other, "add", "-A");
+        repository.git("-C", other, "commit", "-q", "-m", "Upstream work");
+        repository.git("-C", other, "push", "-q", "origin", "HEAD:main");
+
+        start(s, host, repository);
+        repository.write(page, "<h1>Patch editor</h1>\n", at(1));
+        repository.commit("Add the patch editor");
+        for (const command of commands) repository.git(...command);
+        repository.git("push", "-q", "origin", "HEAD:main");
+        expect(existsSync(join(repository.root, arrived))).toBe(true);
+        expect(repository.git("rev-parse", "HEAD")).toBe(repository.git("rev-parse", "refs/remotes/origin/main"));
+        finish(s, host, repository, 2);
+        expect(lastHold(s).state).toBe("never-reviewed");
+        expect(changedFiles(s)).toEqual([page]);
+      })(),
+  );
+
   test(
-    "after a pull that rebases, the session's replayed commit counts and what it was replayed onto does not",
+    "a file the session committed on a branch still counts after its squash is pulled back into the default branch",
+    withScratch((s) => {
+      const repository = s.repository("demo-app");
+      const upstream = s.worktree(repository, "upstream-work");
+      start(s, host, repository);
+      repository.git("checkout", "-q", "-b", "patch-editor");
+      repository.write(page, "<h1>Patch editor</h1>\n", at(1));
+      repository.commit("Add the patch editor");
+      // The pull request is squashed upstream. The session goes back to the default branch and pulls: the commit
+      // it is on now was made somewhere else, and holds the session's page.
+      const squash = upstreamCommit(upstream, repository, "<h1>Patch editor</h1>\n", page);
+      repository.git("checkout", "-q", "main");
+      repository.git("merge", "-q", "--ff-only", squash);
+      finish(s, host, repository, 2);
+      expect(lastHold(s).state).toBe("never-reviewed");
+      expect(changedFiles(s)).toEqual([page]);
+    }),
+  );
+
+  test(
+    "a commit made in this checkout before the session began is not the session's",
+    withScratch((s) => {
+      const repository = s.repository("demo-app");
+      // Work an earlier session left on a branch.
+      repository.git("checkout", "-q", "-b", "earlier-work");
+      repository.write(page, "<h1>Patch editor</h1>\n", at(1));
+      const earlier = repository.commit("Add the patch editor");
+      repository.git("checkout", "-q", "main");
+      // This session starts after it. git stamps a commit with the real time, so the session's clock is set ahead
+      // of every commit in the checkout.
+      const later = (minute: number) => ({ LOUPE_NOW: new Date(Date.now() + 86_400_000 + minute * 60_000).toISOString() });
+      expect(runHold(s.home, host, sessionStart(session, repository.root), later(0)).output).toEqual({});
+      // It lands that work and pushes it.
+      repository.git("merge", "-q", "--ff-only", earlier);
+      repository.git("update-ref", "refs/remotes/origin/main", earlier);
+      expect(runHold(s.home, host, stop(host, session, repository.root), later(1)).output).toEqual({});
+      expect(holdRows(s)).toEqual([]);
+    }),
+  );
+
+  test(
+    "a cherry-pick that only fast-forwards to someone else's commit does not make its files the session's",
     withScratch((s) => {
       const repository = s.repository("demo-app");
       const upstream = s.worktree(repository, "upstream-work");
       const tip = upstreamCommit(upstream, repository, "<h1>Library</h1>\n");
       start(s, host, repository);
-      repository.write(page, "<h1>Patch editor</h1>\n", at(1));
-      repository.commit("Add the patch editor");
-      repository.git("rebase", "-q", tip);
-      repository.git("update-ref", "refs/remotes/origin/main", repository.git("rev-parse", "HEAD"));
-      finish(s, host, repository, 2);
-      expect(lastHold(s).state).toBe("never-reviewed");
-      expect(changedFiles(s)).toEqual([page]);
+      repository.git("cherry-pick", "--ff", tip);
+      expect(repository.git("rev-parse", "HEAD")).toBe(tip);
+      expect(finish(s, host, repository, 2)).toEqual({});
+      expect(holdRows(s)).toEqual([]);
     }),
   );
 

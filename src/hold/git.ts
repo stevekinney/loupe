@@ -181,31 +181,38 @@ export const isAncestor = (root: string, ancestor: string, commit: string) =>
 
 /**
  * A reflog subject for a commit made in this checkout: a commit, an amend, a hand-resolved merge, a cherry-pick, a
- * revert, or a commit replayed by a rebase. A pull, a fast-forward, a reset or the start of a rebase only moves to
- * commits made somewhere else.
+ * revert, an applied patch, or a commit replayed by a rebase, whichever command ran the rebase (a pull that
+ * rebases logs `pull (pick)`). A fast-forward, a reset, a checkout and the start and finish of a rebase only move
+ * to commits that were made somewhere else.
  */
-const madeHere = /^(?:commit|cherry-pick|revert)\b|^(?:pull\b.*)?rebase\b.*\((?:pick|continue|squash|fixup|reword|edit)\)/;
+const madeHere =
+  /^(?:commit|cherry-pick|revert|am)\b|^(?:pull|rebase)\b.*?\((?:pick|continue|squash|fixup|reword|edit)\): /;
+
+/** A cherry-pick that could fast-forward made no commit: it moved to one that was already there. */
+const movedOnly = /: fast-forward$/i;
 
 /**
- * The paths touched by the commits made in this checkout between a commit and `HEAD`. Only the reflog tells such
- * a commit from one that was pulled in: once it is pushed, the history shows the two alike.
+ * The paths touched by the commits made in this checkout since a moment. Only the reflog tells such a commit from
+ * one that was pulled in: once it is pushed, or squashed upstream and pulled back, the history shows the two
+ * alike. With no reflog nothing is listed.
  */
 function committedHere(root: string, since: string): Set<string> {
-  const made = new Set<string>();
-  for (const line of git(root, ["reflog", "show", "--format=%H%x09%gs", "-n", "2000", "HEAD"])?.split("\n") ?? []) {
-    const tab = line.indexOf("\t");
-    if (tab > 0 && madeHere.test(line.slice(tab + 1))) made.add(line.slice(0, tab));
+  // A reflog entry's time is in whole seconds.
+  const from = Math.floor(Date.parse(since) / 1000);
+  const commits = new Set<string>();
+  const log = git(root, ["reflog", "show", "--date=unix", "--format=%H%x09%gd%x09%gs", "-n", "2000", "HEAD"]);
+  for (const line of log?.split("\n") ?? []) {
+    const [commit, selector, ...rest] = line.split("\t");
+    const subject = rest.join("\t");
+    const time = Number(selector?.match(/@\{(\d+)\}$/)?.[1]);
+    if (commit && time >= from && madeHere.test(subject) && !movedOnly.test(subject)) commits.add(commit);
   }
-  if (made.size === 0) return new Set();
-  const commits = must(root, ["rev-list", `${since}..HEAD`])
-    .split("\n")
-    .filter((commit) => made.has(commit));
-  if (commits.length === 0) return new Set();
+  if (commits.size === 0) return new Set();
   // For a merge this lists only what was changed by hand, not everything the merge brought in.
   const touched = must(
     root,
     ["diff-tree", "--cc", "-r", "--root", "--no-renames", "--name-only", "--no-commit-id", "-z", "--stdin"],
-    `${commits.join("\n")}\n`,
+    `${[...commits].join("\n")}\n`,
   );
   return new Set(list(touched));
 }
@@ -223,7 +230,7 @@ export type Changed = {
  */
 export function changedSince(
   checkout: Checkout,
-  baseline: Pick<Baseline, "head" | "dirty">,
+  baseline: Pick<Baseline, "head" | "dirty" | "at">,
   matches: (path: string) => boolean,
 ): Changed {
   const { root } = checkout;
@@ -249,8 +256,8 @@ export function changedSince(
       const asUpstream = Object.keys(files).filter((path) => (upstream[path] ?? absent) === files[path]);
       if (asUpstream.length) {
         // A file that reads as upstream has it came in by a merge, a pull or a rebase, and is not this session's,
-        // unless a commit made here changed it: pushed work reads as upstream has it too.
-        const own = committedHere(root, baseline.head);
+        // unless a commit made here since the baseline changed it: pushed work reads as upstream has it too.
+        const own = committedHere(root, baseline.at);
         files = Object.fromEntries(Object.entries(files).filter(([path]) => !asUpstream.includes(path) || own.has(path)));
       }
     }
