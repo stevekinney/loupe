@@ -21,6 +21,7 @@ import {
   claudeReviewerTranscript,
   codexReviewerRollout,
   configure,
+  gitKeepsReferenceTables,
   publish,
   rows,
   runHold,
@@ -1071,33 +1072,80 @@ describe.each(hosts)("whose work a change is on %s", (host) => {
   );
 });
 
-describe.each(hosts)("what git did by itself on %s", (host) => {
-  const nav = "src/routes/nav/+page.svelte";
-  const library = "src/routes/library/+page.svelte";
-  const lines = (first: string, last: string) => `${[first, "b", "c", "d", "e", "f", last].join("\n")}\n`;
+const nav = "src/routes/nav/+page.svelte";
+const library = "src/routes/library/+page.svelte";
+const lines = (first: string, last: string) => `${[first, "b", "c", "d", "e", "f", last].join("\n")}\n`;
 
-  /**
-   * A checkout on a branch from an earlier session. The branch and the default branch have each changed the
-   * navigation, in places git can merge by itself, and the stylesheet, in one place it cannot. The default
-   * branch has also gained a page.
-   */
-  const diverged = (s: Scratch) => {
+/**
+ * Leaves a checkout on a branch from an earlier session. The branch and the default branch have each changed the
+ * navigation, in places git can merge by itself, and the stylesheet, in one place it cannot. The default branch
+ * has also gained a page.
+ */
+const diverge = (repository: Repository) => {
+  repository.write(nav, lines("a", "g"));
+  repository.write(stylesheet, "body { margin: 0; }\n");
+  repository.commitAt(at(-50), "Add the navigation");
+  repository.git("checkout", "-q", "-b", "feature");
+  repository.write(nav, lines("a", "G"));
+  repository.write(stylesheet, "body { margin: 1px; }\n");
+  repository.commitAt(at(-40), "Work from an earlier session");
+  repository.git("checkout", "-q", "main");
+  repository.write(nav, lines("A", "g"));
+  repository.write(stylesheet, "body { margin: 2px; }\n");
+  repository.write(library, "<h1>Library</h1>\n");
+  repository.commitAt(at(-30), "Upstream work");
+  repository.git("checkout", "-q", "feature");
+  return repository;
+};
+
+describe.each(hosts)("what git did by itself on %s", (host) => {
+  const diverged = (s: Scratch) => diverge(liveRepository(s));
+
+  /** The same, with the earlier session's branch in a linked worktree, where an agent's work usually is. */
+  const divergedInWorktree = (s: Scratch) => {
     const repository = liveRepository(s);
     repository.write(nav, lines("a", "g"));
     repository.write(stylesheet, "body { margin: 0; }\n");
     repository.commitAt(at(-50), "Add the navigation");
-    repository.git("checkout", "-q", "-b", "feature");
-    repository.write(nav, lines("a", "G"));
-    repository.write(stylesheet, "body { margin: 1px; }\n");
-    repository.commitAt(at(-40), "Work from an earlier session");
-    repository.git("checkout", "-q", "main");
+    const worktree = s.worktree(repository, "feature");
+    worktree.write(nav, lines("a", "G"));
+    worktree.write(stylesheet, "body { margin: 1px; }\n");
+    worktree.commitAt(at(-40), "Work from an earlier session");
     repository.write(nav, lines("A", "g"));
     repository.write(stylesheet, "body { margin: 2px; }\n");
     repository.write(library, "<h1>Library</h1>\n");
     repository.commitAt(at(-30), "Upstream work");
-    repository.git("checkout", "-q", "feature");
-    return repository;
+    return worktree;
   };
+
+  test(
+    "in a linked worktree, a merge stopped on a conflict counts nothing it brought in, and an edit made then is counted",
+    withScratch((s) => {
+      const worktree = divergedInWorktree(s);
+      start(s, host, worktree);
+      expect(worktree.attempt("merge", "main")).toBe(1);
+      // A linked worktree keeps the marks of its unfinished merge in a folder of its own.
+      expect(existsSync(join(worktree.root, ".git", "MERGE_HEAD"))).toBe(false);
+      expect(finish(s, host, worktree, 2)).toEqual({});
+      expect(holdRows(s)).toEqual([]);
+      worktree.write(stylesheet, "body { margin: 3px; }\n", at(3));
+      blocked(finish(s, host, worktree, 4));
+      expect(changedFiles(s)).toEqual([stylesheet]);
+    }),
+  );
+
+  test(
+    "in a linked worktree, a merge concluded by hand counts only the file the session resolved",
+    withScratch((s) => {
+      const worktree = divergedInWorktree(s);
+      start(s, host, worktree);
+      expect(worktree.attempt("merge", "main")).toBe(1);
+      worktree.write(stylesheet, "body { margin: 3px; }\n", at(1));
+      worktree.commit("Merge the default branch");
+      blocked(finish(s, host, worktree, 2));
+      expect(changedFiles(s)).toEqual([stylesheet]);
+    }),
+  );
 
   test(
     "a merge concluded by taking the other side's file leaves nothing of the session's",
@@ -1136,6 +1184,19 @@ describe.each(hosts)("what git did by itself on %s", (host) => {
       expect(readFileSync(join(repository.root, stylesheet), "utf8")).toContain("<<<<<<<");
       expect(finish(s, host, repository, 2)).toEqual({});
       expect(holdRows(s)).toEqual([]);
+    }),
+  );
+
+  test(
+    "a merge by a way other than git's own default leaves no record of what git merged, so that counts as well",
+    withScratch((s) => {
+      const repository = diverged(s);
+      start(s, host, repository);
+      expect(repository.attempt("merge", "-s", "resolve", "main")).toBe(1);
+      expect(readFileSync(join(repository.root, nav), "utf8")).toBe(lines("A", "G"));
+      blocked(finish(s, host, repository, 2));
+      // The page that came in whole is still not the session's.
+      expect(changedFiles(s)).toEqual([stylesheet, nav].sort());
     }),
   );
 
@@ -1227,6 +1288,52 @@ describe.each(hosts)("what git did by itself on %s", (host) => {
       expect(existsSync(join(repository.root, library))).toBe(true);
       expect(finish(s, host, repository, 2)).toEqual({});
       expect(holdRows(s)).toEqual([]);
+    }),
+  );
+
+  test(
+    "a revert stopped on a conflict counts nothing that git wrote, and counts a file the session then writes by hand",
+    withScratch((s) => {
+      const repository = liveRepository(s);
+      repository.write(stylesheet, "body { margin: 0; }\n");
+      repository.commitAt(at(-50), "Add styles");
+      repository.write(stylesheet, "body { margin: 1px; }\n");
+      repository.write(library, "<h1>Library</h1>\n");
+      const change = repository.commitAt(at(-40), "A change to undo");
+      repository.write(stylesheet, "body { margin: 2px; }\n");
+      repository.commitAt(at(-30), "Later work");
+      start(s, host, repository);
+      expect(repository.attempt("revert", "--no-edit", change)).toBe(1);
+      // git took away the page the change had added, and left its marks in the stylesheet.
+      expect(existsSync(join(repository.root, library))).toBe(false);
+      expect(readFileSync(join(repository.root, stylesheet), "utf8")).toContain("<<<<<<<");
+      expect(finish(s, host, repository, 2)).toEqual({});
+      expect(holdRows(s)).toEqual([]);
+      // The session settles it by keeping what the undone change wrote. The commit being undone holds exactly
+      // that, and it is not what git brings in.
+      repository.write(stylesheet, "body { margin: 1px; }\n", at(3));
+      blocked(finish(s, host, repository, 4));
+      expect(changedFiles(s)).toEqual([stylesheet]);
+    }),
+  );
+
+  test(
+    "a revert held back from committing counts once it is committed, and not before",
+    withScratch((s) => {
+      const repository = liveRepository(s);
+      repository.write(page, "<h1>Patch editor</h1>\n");
+      const change = repository.commitAt(at(-40), "A change to undo");
+      repository.write("notes.txt", "later\n");
+      repository.commitAt(at(-30), "Later work");
+      start(s, host, repository);
+      repository.git("revert", "--no-commit", change);
+      expect(existsSync(join(repository.root, page))).toBe(false);
+      // git marks the revert as unfinished until it is committed, so what it wrote is still git's own.
+      expect(finish(s, host, repository, 2)).toEqual({});
+      expect(holdRows(s)).toEqual([]);
+      repository.commit("Undo the change");
+      blocked(finish(s, host, repository, 4));
+      expect(changedFiles(s)).toEqual([page]);
     }),
   );
 
@@ -1382,6 +1489,67 @@ describe.each(hosts)("what git did by itself on %s", (host) => {
       blocked(finish(s, host, repository, 2));
       expect(changedFiles(s)).toEqual([part, page].sort());
       expect(holdRows(s).filter((row) => row.event === "error")).toEqual([]);
+    }),
+  );
+});
+
+
+// git can keep a repository's references in one table in place of a file for each. The marks of an unfinished
+// operation are then not files, so only git itself can say that one is there. One host is enough: the rule is git's.
+describe.skipIf(!gitKeepsReferenceTables())("what git did by itself where it keeps its references in a table", () => {
+  const host: Host = "claude";
+
+  const diverged = (s: Scratch) => {
+    const repository = s.emptyRepository("demo-app", "reftable");
+    configure(s.home, [repository.root]);
+    repository.write("README.md", "# Demo\n");
+    repository.commitAt(at(-60), "Start");
+    return diverge(repository);
+  };
+
+  test(
+    "a merge stopped on a conflict counts nothing that git wrote, and an edit made then is counted",
+    withScratch((s) => {
+      const repository = diverged(s);
+      start(s, host, repository);
+      expect(repository.attempt("merge", "main")).toBe(1);
+      expect(readFileSync(join(repository.root, nav), "utf8")).toBe(lines("A", "G"));
+      // The record of what git merged by itself is not a file here.
+      expect(existsSync(join(repository.root, ".git", "AUTO_MERGE"))).toBe(false);
+      expect(finish(s, host, repository, 2)).toEqual({});
+      expect(holdRows(s)).toEqual([]);
+      repository.write(stylesheet, "body { margin: 3px; }\n", at(3));
+      blocked(finish(s, host, repository, 4));
+      expect(changedFiles(s)).toEqual([stylesheet]);
+    }),
+  );
+
+  test(
+    "a cherry-pick stopped on a conflict counts nothing that git wrote, and an edit made then is counted",
+    withScratch((s) => {
+      const repository = diverged(s);
+      start(s, host, repository);
+      expect(repository.attempt("cherry-pick", "main")).toBe(1);
+      expect(readFileSync(join(repository.root, nav), "utf8")).toBe(lines("A", "G"));
+      // Nor is the mark of the cherry-pick.
+      expect(existsSync(join(repository.root, ".git", "CHERRY_PICK_HEAD"))).toBe(false);
+      expect(finish(s, host, repository, 2)).toEqual({});
+      expect(holdRows(s)).toEqual([]);
+      repository.write(nav, lines("A", "session"), at(3));
+      blocked(finish(s, host, repository, 4));
+      expect(changedFiles(s)).toEqual([nav]);
+    }),
+  );
+
+  test(
+    "a rebase stopped on a conflict counts nothing that git wrote",
+    withScratch((s) => {
+      const repository = diverged(s);
+      start(s, host, repository);
+      expect(repository.attempt("rebase", "main")).toBe(1);
+      expect(readFileSync(join(repository.root, nav), "utf8")).toBe(lines("A", "G"));
+      expect(finish(s, host, repository, 2)).toEqual({});
+      expect(holdRows(s)).toEqual([]);
     }),
   );
 });
@@ -1647,7 +1815,7 @@ describe.each(hosts)("the commits a checkout made on %s", (host) => {
     withScratch((s) => {
       const repository = liveRepository(s);
       start(s, host, repository);
-      repository.git("checkout", "-q", "-b", "patch-editor");
+      repository.git("checkout", "-q", "-b", "work/patch-editor");
       repository.write(page, "<h1>Patch editor</h1>\n", at(1));
       repository.commit("Add the patch editor");
       repository.git("checkout", "-q", "main");
@@ -1666,7 +1834,7 @@ describe.each(hosts)("the commits a checkout made on %s", (host) => {
       expect(finish(s, host, repository, 3)).toEqual({});
       expect(holdRows(s)).toHaveLength(1);
       // Back on the branch it is the session's work like any other.
-      repository.git("checkout", "-q", "patch-editor");
+      repository.git("checkout", "-q", "work/patch-editor");
       blocked(finish(s, host, repository, 4));
       expect(changedFiles(s)).toEqual([page]);
     }),

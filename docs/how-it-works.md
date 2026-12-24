@@ -173,6 +173,8 @@ The rule has limits that are known and kept:
 - Work committed on a branch the agent then leaves is not held, because the files in the folder no longer hold it. A stop that finds such work adds a row of its own to the log, `committed-elsewhere`, once for each set of commits.
 - The log of `HEAD` keeps whole seconds, so a commit made in the second the session began is not counted. With no such log nothing committed is counted.
 - A file that already differed from the commit when the session began, and was then put back as the commit has it, is not counted.
+- A revert made with `--no-commit` is counted once it is committed and not before, because git marks it as unfinished until then.
+- git records what it merged by itself only when it merges in its default way. With another strategy, such as `-s resolve`, a file git merged counts as the session's while the operation is unfinished, and a record left standing by an earlier conflict can be read in its place.
 
 A review covers the changed files when each still holds what it held as the reviewer finished, and the reviewer's images are not older than the last change. A file the review does not list, because another session changed it, is covered when it has not been written since the newest image the reviewer opened was made. Which came first goes by the time each file was last written. A file that was deleted or renamed leaves no time, and the record then makes no claim either way.
 

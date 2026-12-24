@@ -340,6 +340,16 @@ describe("what a Codex script was shown", () => {
     expect(opened(answered(source, [completed]))).toMatchObject({ images: [], unlisted: false });
   });
 
+  test("goes by the first answer to a call when a later row answers it again", () => {
+    // A rollout can hold a second row for one call. Real ones do, and the copy may have dropped the image.
+    const [call, shown] = answered(view("/demo-app/a.png"), [completed, picture]);
+    const again = item({ type: "custom_tool_call_output", call_id: `call_${count}`, output: [completed] });
+    expect(readTranscript(transcript([asked(), call, shown, again]), "codex").images).toEqual(["/demo-app/a.png"]);
+    const [other, text] = answered(view("/demo-app/b.png"), [failed]);
+    const late = item({ type: "custom_tool_call_output", call_id: `call_${count}`, output: [completed, picture] });
+    expect(readTranscript(transcript([asked(), other, text, late]), "codex").images).toEqual([]);
+  });
+
   test("keeps a plain view_image call, whose answer has no known form", () => {
     expect(readTranscript(transcript([asked(), viewImage("/demo-app/a.png")]), "codex").images).toEqual(["/demo-app/a.png"]);
   });

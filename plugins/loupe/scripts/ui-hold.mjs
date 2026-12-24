@@ -63,34 +63,24 @@ var commonDirectory = (directory, reported) => real(resolve(directory, reported)
 function checkoutAt(directory) {
   if (!directory || !statSync(directory, { throwIfNoEntry: false })?.isDirectory())
     return null;
-  const whole = git(directory, [
-    "rev-parse",
-    "--show-toplevel",
-    "--git-common-dir",
-    "--absolute-git-dir",
-    "HEAD",
-    "--symbolic-full-name",
-    "HEAD"
-  ]);
-  const [top, common, own, head, ref] = whole?.split(`
+  const whole = git(directory, ["rev-parse", "--show-toplevel", "--git-common-dir", "HEAD", "--symbolic-full-name", "HEAD"]);
+  const [top, common, head, ref] = whole?.split(`
 `) ?? [];
-  if (top && common && own && head && ref)
+  if (top && common && head && ref)
     return {
       root: real(top),
       commonDir: commonDirectory(directory, common),
-      gitDir: real(own),
       head,
       branch: ref.startsWith("refs/heads/") ? ref.slice("refs/heads/".length) : null
     };
-  const located = git(directory, ["rev-parse", "--show-toplevel", "--git-common-dir", "--absolute-git-dir"]);
-  const [root, commonDir, gitDir] = located?.split(`
+  const located = git(directory, ["rev-parse", "--show-toplevel", "--git-common-dir"]);
+  const [root, commonDir] = located?.split(`
 `) ?? [];
-  if (!root || !commonDir || !gitDir)
+  if (!root || !commonDir)
     return null;
   return {
     root: real(root),
     commonDir: commonDirectory(directory, commonDir),
-    gitDir: real(gitDir),
     head: git(root, ["rev-parse", "-q", "--verify", "HEAD^{commit}"])?.trim() || null,
     branch: git(root, ["symbolic-ref", "-q", "--short", "HEAD"])?.trim() || null
   };
@@ -246,14 +236,17 @@ function touchedBy(root, made) {
   return touched;
 }
 var unfinishedMarks = ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "REBASE_HEAD"];
-var tenMinutes = 10 * 60 * 1000;
-function gitsOwnTrees(checkout) {
-  const marks = unfinishedMarks.map((name) => ({ name, entry: statSync(join(checkout.gitDir, name), { throwIfNoEntry: false }) })).filter((mark) => mark.entry);
+function gitsOwnTrees(root) {
+  const names = [...unfinishedMarks, "AUTO_MERGE"];
+  const kinds = git(root, ["cat-file", "--batch-check=%(objecttype)"], `${names.join(`
+`)}
+`)?.split(`
+`) ?? [];
+  const marks = unfinishedMarks.filter((_, index) => kinds[index] === "commit");
   if (marks.length === 0)
     return [];
-  const trees = marks.map((mark) => mark.name).filter((name) => name !== "REVERT_HEAD");
-  const result = statSync(join(checkout.gitDir, "AUTO_MERGE"), { throwIfNoEntry: false });
-  if (result && marks.some((mark) => Math.abs(result.mtimeMs - mark.entry.mtimeMs) <= tenMinutes))
+  const trees = marks.filter((name) => name !== "REVERT_HEAD");
+  if (kinds[unfinishedMarks.length] === "tree")
     trees.unshift("AUTO_MERGE");
   return trees;
 }
@@ -261,7 +254,7 @@ function changedSince(checkout, baseline, matches) {
   const { root } = checkout;
   const made = commitsMadeHere(root, baseline.at);
   const uncommitted = candidates(root, checkout.head, matches);
-  const gitsOwn = uncommitted.length > 0 ? gitsOwnTrees(checkout) : [];
+  const gitsOwn = uncommitted.length > 0 ? gitsOwnTrees(root) : [];
   const committed = made.length > 0 && (checkout.head !== baseline.head || gitsOwn.length > 0) ? touchedBy(root, made) : new Set;
   const paths = [...new Set([...uncommitted, ...[...committed].filter(matches)])];
   if (paths.length === 0)

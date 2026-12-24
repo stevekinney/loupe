@@ -53,8 +53,8 @@ export type Scratch = {
   folder: string;
   /** A new git repository with one commit holding `README.md`. */
   repository(name?: string): Repository;
-  /** A new git repository with no commit at all. */
-  emptyRepository(name?: string): Repository;
+  /** A new git repository with no commit at all, keeping its references the way `format` names. */
+  emptyRepository(name?: string, format?: "files" | "reftable"): Repository;
   /** A linked worktree of `repository` on a new branch. */
   worktree(repository: Repository, name: string): Repository;
   cleanup(): void;
@@ -147,10 +147,10 @@ export function scratch(): Scratch {
       cpSync(templateRepository(), root, { recursive: true, preserveTimestamps: true });
       return repositoryAt(root);
     },
-    emptyRepository(name = `demo-app-${++count}`) {
+    emptyRepository(name = `demo-app-${++count}`, format = "files") {
       const root = join(base, name);
       mkdirSync(root, { recursive: true });
-      git(root, ["init", "-q", "-b", "main"]);
+      git(root, ["init", "-q", "-b", "main", ...(format === "files" ? [] : [`--ref-format=${format}`])]);
       return repositoryAt(root);
     },
     worktree(repository, name) {
@@ -163,6 +163,18 @@ export function scratch(): Scratch {
     },
   };
 }
+
+let tables: boolean | null = null;
+
+/** Whether this machine's git can keep a repository's references in one table. Older gits cannot. */
+export const gitKeepsReferenceTables = () => {
+  if (tables === null) {
+    const root = mkdtempSync(join(tmpdir(), "loupe-hold-table-"));
+    tables = spawnGit(root, ["init", "-q", "--ref-format=reftable"]).status === 0;
+    rmSync(root, { recursive: true, force: true });
+  }
+  return tables;
+};
 
 export type Run = { stdout: string; stderr: string; status: number | null };
 

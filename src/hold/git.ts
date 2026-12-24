@@ -53,8 +53,6 @@ export type Checkout = {
   root: string;
   /** The git folder the checkout shares with its linked worktrees. */
   commonDir: string;
-  /** The checkout's own git folder, where git keeps the marks of a merge that is not finished. */
-  gitDir: string;
   head: string | null;
   branch: string | null;
 };
@@ -73,34 +71,24 @@ const commonDirectory = (directory: string, reported: string) => real(resolve(di
 /** The checkout a folder is in, or null when it is in none. */
 export function checkoutAt(directory: string): Checkout | null {
   if (!directory || !statSync(directory, { throwIfNoEntry: false })?.isDirectory()) return null;
-  // One question answers all five in a checkout with a commit, which is nearly every one.
-  const whole = git(directory, [
-    "rev-parse",
-    "--show-toplevel",
-    "--git-common-dir",
-    "--absolute-git-dir",
-    "HEAD",
-    "--symbolic-full-name",
-    "HEAD",
-  ]);
-  const [top, common, own, head, ref] = whole?.split("\n") ?? [];
-  if (top && common && own && head && ref)
+  // One question answers all four in a checkout with a commit, which is nearly every one.
+  const whole = git(directory, ["rev-parse", "--show-toplevel", "--git-common-dir", "HEAD", "--symbolic-full-name", "HEAD"]);
+  const [top, common, head, ref] = whole?.split("\n") ?? [];
+  if (top && common && head && ref)
     return {
       root: real(top),
       commonDir: commonDirectory(directory, common),
-      gitDir: real(own),
       head,
       // A detached checkout names no branch.
       branch: ref.startsWith("refs/heads/") ? ref.slice("refs/heads/".length) : null,
     };
   // No commit yet, or no checkout at all.
-  const located = git(directory, ["rev-parse", "--show-toplevel", "--git-common-dir", "--absolute-git-dir"]);
-  const [root, commonDir, gitDir] = located?.split("\n") ?? [];
-  if (!root || !commonDir || !gitDir) return null;
+  const located = git(directory, ["rev-parse", "--show-toplevel", "--git-common-dir"]);
+  const [root, commonDir] = located?.split("\n") ?? [];
+  if (!root || !commonDir) return null;
   return {
     root: real(root),
     commonDir: commonDirectory(directory, commonDir),
-    gitDir: real(gitDir),
     head: git(root, ["rev-parse", "-q", "--verify", "HEAD^{commit}"])?.trim() || null,
     branch: git(root, ["symbolic-ref", "-q", "--short", "HEAD"])?.trim() || null,
   };
@@ -313,27 +301,26 @@ function touchedBy(root: string, made: Made[]): Set<string> {
   return touched;
 }
 
-/** The marks git keeps in a checkout's git folder while it is bringing in another commit and has not finished. */
+/** The marks git keeps for a checkout while it is bringing in another commit and has not finished. */
 const unfinishedMarks = ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "REBASE_HEAD"];
-
-const tenMinutes = 10 * 60 * 1000;
 
 /**
  * The trees git itself has written into the working folder for a merge, a cherry-pick, a revert or a rebase that
  * is not finished: the result of its own merge, conflict marks and all, and the commit being brought in. Empty
- * when no such operation is under way.
+ * when no such operation is under way. git is asked for each mark, because a mark is a file only where git keeps
+ * a file for every reference, and each linked worktree has marks of its own.
  */
-function gitsOwnTrees(checkout: Checkout): string[] {
-  const marks = unfinishedMarks
-    .map((name) => ({ name, entry: statSync(join(checkout.gitDir, name), { throwIfNoEntry: false }) }))
-    .filter((mark) => mark.entry);
+function gitsOwnTrees(root: string): string[] {
+  const names = [...unfinishedMarks, "AUTO_MERGE"];
+  // One line for each name: the kind of thing it names, or the name and "missing".
+  const kinds = git(root, ["cat-file", "--batch-check=%(objecttype)"], `${names.join("\n")}\n`)?.split("\n") ?? [];
+  const marks = unfinishedMarks.filter((_, index) => kinds[index] === "commit");
   if (marks.length === 0) return [];
   // A revert brings in the undoing of a commit, which no tree holds.
-  const trees = marks.map((mark) => mark.name).filter((name) => name !== "REVERT_HEAD");
-  // git leaves the result of its last merge behind after an operation that has no other mark, such as a stash
-  // that did not apply cleanly. One written long before this operation began is not this operation's.
-  const result = statSync(join(checkout.gitDir, "AUTO_MERGE"), { throwIfNoEntry: false });
-  if (result && marks.some((mark) => Math.abs(result.mtimeMs - mark.entry!.mtimeMs) <= tenMinutes)) trees.unshift("AUTO_MERGE");
+  const trees = marks.filter((name) => name !== "REVERT_HEAD");
+  // git's own way of merging writes its result afresh for every operation it leaves unfinished, so with a mark
+  // beside it this is that operation's. Another way of merging writes none, and can leave an older one standing.
+  if (kinds[unfinishedMarks.length] === "tree") trees.unshift("AUTO_MERGE");
   return trees;
 }
 
@@ -362,7 +349,7 @@ export function changedSince(
   const { root } = checkout;
   const made = commitsMadeHere(root, baseline.at);
   const uncommitted = candidates(root, checkout.head, matches);
-  const gitsOwn = uncommitted.length > 0 ? gitsOwnTrees(checkout) : [];
+  const gitsOwn = uncommitted.length > 0 ? gitsOwnTrees(root) : [];
   // While `HEAD` is where the baseline found it, a file that does not differ from it is as the baseline saw it.
   // The commits then matter only to tell the session's own work from what an unfinished merge brought in.
   const committed =
