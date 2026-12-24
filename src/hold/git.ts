@@ -318,7 +318,10 @@ const unfinished = [
   { incoming: "REBASE_HEAD", changes: ["--root", "REBASE_HEAD"] },
 ];
 
-/** True while a rebase is under way. Its own folder says so: the mark alone outlives a rebase that was quit. */
+/**
+ * True while a rebase is under way. Its own folder says so: the mark alone outlives a rebase that was quit, and
+ * one that stopped and was then continued to its end.
+ */
 function rebasing(root: string): boolean {
   const folders = git(root, ["rev-parse", "--git-path", "rebase-merge", "--git-path", "rebase-apply"]);
   return (folders?.split("\n").filter(Boolean) ?? []).some((folder) => entryAt(resolve(root, folder)) !== undefined);
