@@ -195,6 +195,42 @@ test("stops its own timer when the script answers in time", async () => {
   expect(await eventually(() => !running(), 3000)).toBe(true);
 });
 
+test("answers only once its timer has ended, so that no ended process is left for something else to collect", () => {
+  // A stand-in timer that takes a moment to end once it is told to, and says when it has. A launcher that did
+  // not wait for it would leave it to the first process of the system, which in some containers collects nothing.
+  const begun = join(fixture.folder, "begun");
+  const ended = join(fixture.folder, "ended");
+  const sleep = fakeScript(
+    "tools/sleep",
+    [
+      "#!/bin/sh",
+      `trap 'kill "$real" 2>/dev/null; /bin/sleep 0.3; echo ended > "$ENDED_FILE"; exit 0' TERM`,
+      '/bin/sleep "$@" &',
+      "real=$!",
+      'echo begun > "$BEGUN_FILE"',
+      'wait "$real"',
+      "",
+    ].join("\n"),
+  );
+  chmodSync(sleep, 0o755);
+  const script = fakeScript(
+    "patient/ui-hold.mjs",
+    [
+      'import { existsSync } from "node:fs";',
+      "while (!existsSync(process.env.BEGUN_FILE)) await new Promise((done) => setTimeout(done, 10));",
+      printing({ quick: true }),
+    ].join("\n"),
+  );
+  const result = launch({
+    LOUPE_HOLD_SCRIPT: script,
+    BEGUN_FILE: begun,
+    ENDED_FILE: ended,
+    PATH: `${dirname(sleep)}:${process.env.PATH}`,
+  });
+  expect(result).toEqual({ status: 0, stdout: JSON.stringify({ quick: true }) });
+  expect(existsSync(ended)).toBe(true);
+});
+
 test("ends without an error when it is told to stop, and leaves no file behind", async () => {
   const temporary = join(fixture.folder, "temporary");
   mkdirSync(temporary);

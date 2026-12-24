@@ -93,11 +93,23 @@ trap 'exit 0' HUP INT TERM
 "$runtime" "$script" "$@" <&3 3<&- >"$answer" 2>/dev/null &
 child=$!
 (
-  # The watchdog. It holds none of this command's descriptors, so nothing waits on it.
-  trap 'kill "$nap" 2>/dev/null; exit 0' TERM
+  # The watchdog. It holds none of this command's descriptors, so whatever reads the answer never waits on it.
+  # Told to stop, it stops its timer and waits for it to end. A process that has ended stays in the process
+  # table until its parent collects it. Left behind, the timer would pass to the first process of the system, and
+  # in a container whose first process collects nothing it would stay in the table for good.
+  stop=
+  nap=
+  trap 'stop=1; [ -z "$nap" ] || kill "$nap" 2>/dev/null' TERM
   sleep "$limit" &
   nap=$!
+  # It was told to stop before it knew its timer.
+  [ -z "$stop" ] || kill "$nap" 2>/dev/null
   wait "$nap"
+  if [ -n "$stop" ]; then
+    # Being told to stop ends the wait above at once, before the timer has ended.
+    wait "$nap" 2>/dev/null
+    exit 0
+  fi
   kill -9 "$child" 2>/dev/null
 ) </dev/null >/dev/null 2>&1 3<&- &
 watchdog=$!
@@ -105,6 +117,8 @@ watchdog=$!
 wait "$child" 2>/dev/null
 code=$?
 kill "$watchdog" 2>/dev/null
+# The watchdog is collected too, for the same reason as its timer.
+wait "$watchdog" 2>/dev/null
 
 [ "$code" = 0 ] || allow
 output=$(cat "$answer" 2>/dev/null)
