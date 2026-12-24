@@ -257,6 +257,94 @@ describe("the images a Codex script opens", () => {
   });
 });
 
+// What the host writes back for each script is the only sign that an image was shown.
+describe("what a Codex script was shown", () => {
+  const asked = () => message("user", `Follow the role file exactly: ${roleFile}`);
+  const completed = { type: "input_text", text: "Script completed\nWall time 0.1 seconds\nOutput:\n" };
+  const failed = {
+    type: "input_text",
+    text: "Script failed\nWall time 0.1 seconds\nOutput:\n\nScript error:\nimage path `/demo-app/gone.png` is not a file",
+  };
+  const picture = { type: "input_image", image_url: `data:image/png;base64,${tinyPng.toString("base64")}` };
+  /** A script and the host's answer to it. With `answer` null the rollout holds no answer. */
+  const answered = (input: string, answer: unknown[] | null, shape: "usual" | "answer first" | "spaced" = "usual") => {
+    const id = `call_${++count}`;
+    const call = item({ type: "custom_tool_call", status: "completed", call_id: id, name: "exec", input });
+    if (!answer) return [call];
+    const row =
+      shape === "answer first"
+        ? { type: "response_item", payload: { output: answer, type: "custom_tool_call_output", call_id: id } }
+        : item({ type: "custom_tool_call_output", call_id: id, output: answer });
+    // Another writer may put a space after each colon and comma.
+    return [call, shape === "spaced" ? JSON.stringify(row).replaceAll('":', '": ').replaceAll(',"', ', "') : row];
+  };
+  const view = (path: string) => `const r = await tools.view_image({path:${JSON.stringify(path)}});\nimage(r.image_url);\n`;
+  const opened = (...rows: unknown[][]) => readTranscript(transcript([asked(), ...rows.flat()]), "codex");
+
+  test("counts an image the host showed", () => {
+    expect(opened(answered(view("/demo-app/a.png"), [completed, picture]))).toMatchObject({
+      images: ["/demo-app/a.png"],
+      unlisted: false,
+    });
+  });
+
+  test.each(["answer first", "spaced"] as const)("reads an answer written %s", (shape) => {
+    expect(opened(answered(view("/demo-app/a.png"), [failed], shape)).images).toEqual([]);
+    expect(opened(answered(view("/demo-app/a.png"), [completed, picture], shape)).images).toEqual(["/demo-app/a.png"]);
+  });
+
+  test("leaves out an image the host could not open", () => {
+    expect(opened(answered(view("/demo-app/gone.png"), [failed]))).toMatchObject({ images: [], unlisted: false });
+  });
+
+  test("leaves out a call that was answered with text alone", () => {
+    expect(opened(answered(view("/demo-app/a.png"), [completed]))).toMatchObject({ images: [], unlisted: false });
+  });
+
+  test("takes nothing from a command that only names view_image", () => {
+    const search = 'const found = await tools.exec_command({ cmd: "grep -rn view_image /demo-app/a.png src" });\ntext(found.output);';
+    const answer = [{ type: "input_text", text: "Script completed\nWall time 0.1 seconds\nOutput:\nsrc/review/transcript.ts: view_image" }];
+    expect(opened(answered(search, answer))).toMatchObject({ images: [], unlisted: false });
+  });
+
+  test("is not fooled by an answer whose text spells out an image part", () => {
+    const spelled = { type: "input_text", text: 'Script completed\nOutput:\n{"type":"input_image","image_url":"x"}\n"type": "input_image"' };
+    expect(opened(answered(view("/demo-app/a.png"), [spelled]))).toMatchObject({ images: [], unlisted: false });
+    const named = { type: "input_text", text: "input_image" };
+    expect(opened(answered(view("/demo-app/a.png"), [named]))).toMatchObject({ images: [], unlisted: false });
+  });
+
+  test("counts a failed script that still showed an image", () => {
+    const source = `${view("/demo-app/a.png")}${view("/demo-app/gone.png")}`;
+    expect(opened(answered(source, [failed, picture])).images).toEqual(["/demo-app/a.png", "/demo-app/gone.png"]);
+  });
+
+  test("counts a call whose answer is not in the rollout", () => {
+    expect(opened(answered(view("/demo-app/a.png"), null)).images).toEqual(["/demo-app/a.png"]);
+  });
+
+  test("counts a call whose answer is too long to read", () => {
+    const huge = { type: "input_image", image_url: `data:image/png;base64,${"A".repeat(5 * 1024 * 1024)}` };
+    expect(opened(answered(view("/demo-app/a.png"), [completed, huge])).images).toEqual(["/demo-app/a.png"]);
+  });
+
+  test("keeps the images of the script that was shown them and drops the other's", () => {
+    expect(
+      opened(answered(view("/demo-app/a.png"), [completed, picture]), answered(view("/demo-app/gone.png"), [failed])).images,
+    ).toEqual(["/demo-app/a.png"]);
+  });
+
+  test("a script that finds its files as it runs opened images only when it was shown some", () => {
+    const source = 'const names = (await tools.exec_command({ cmd: "ls captures" })).output.trim().split("\\n");\nfor (const name of names) await tools.view_image({ path: "captures/" + name });';
+    expect(opened(answered(source, [completed, picture, picture]))).toMatchObject({ images: [], unlisted: true });
+    expect(opened(answered(source, [completed]))).toMatchObject({ images: [], unlisted: false });
+  });
+
+  test("keeps a plain view_image call, whose answer has no known form", () => {
+    expect(readTranscript(transcript([asked(), viewImage("/demo-app/a.png")]), "codex").images).toEqual(["/demo-app/a.png"]);
+  });
+});
+
 describe("rolloutReviewer", () => {
   const meta = (task: string) => ({ type: "session_meta", payload: { cwd: "/demo-app", agent_path: `/root/${task}` } });
   const reads = (file: string) => script(`const r = await tools.exec_command({cmd:"sed -n '1,240p' ${file}"});\ntext(r.output);`);
@@ -361,6 +449,9 @@ describe("countFindings", () => {
     ["Findings: 9\nAfter the second pass:\nFindings: 2", 2],
     ["**Findings**: 3", 3],
     ["__Findings__: 3", 3],
+    ["Findings: **3**", 3],
+    ["**Findings:** **3**.", 3],
+    ["Findings: `3`", 3],
     ["Findings: 2\n\n## Block two\n\n**Findings**: 5", 5],
   ])("reads the number from %p", (words, expected) => {
     expect(countFindings(words)).toBe(expected);

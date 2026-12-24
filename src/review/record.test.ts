@@ -91,6 +91,7 @@ type Finish = {
   task?: string;
   reads?: "first-look" | "ui-reviewer";
   scripts?: string[];
+  views?: "shown" | "failed" | "text" | "huge" | "none";
   at?: Date;
 };
 
@@ -105,12 +106,13 @@ const finish = ({
   task,
   reads,
   scripts,
+  views,
   at = now,
 }: Finish = {}) => {
   const transcript =
     host === "claude"
       ? claudeReviewerTranscript(work.folder, images, words)
-      : codexReviewerRollout(work.folder, { role, images, report: words, task, reads, scripts });
+      : codexReviewerRollout(work.folder, { role, images, report: words, task, reads, scripts, views });
   const result = runHold(
     work.home,
     host,
@@ -257,6 +259,23 @@ describe("whether the images are newer than the last change", () => {
     change();
     finish({ images: [join(work.folder, "gone.png")] });
     expect(newestReview().imagesFresh).toBeNull();
+  });
+
+  test("is null when a changed file was deleted, though the images are newer than the other changes", () => {
+    startSession("session-1");
+    repository.write("src/app.css", "body { margin: 0; }\n", changedAt);
+    repository.remove(page);
+    finish({ images: [image("new.png", afterChange)] });
+    // A deletion leaves no time on disk, so it may be the last change, made after the capture.
+    expect(newestReview()).toMatchObject({ lastChangeMs: changedAt.getTime(), imagesFresh: null });
+  });
+
+  test("is still false when every image is older than a change that has a time, though another file was deleted", () => {
+    startSession("session-1");
+    repository.write("src/app.css", "body { margin: 0; }\n", changedAt);
+    repository.remove(page);
+    finish({ images: [image("old.png", beforeChange)] });
+    expect(newestReview().imagesFresh).toBe(false);
   });
 });
 
@@ -430,6 +449,34 @@ describe("which subagents are reviewers", () => {
     expect(newestReview()).toMatchObject({ images: [], unlisted: true, imagesFresh: null });
   });
 
+  test("a Codex subagent whose command only names view_image, and was shown no image, writes nothing", () => {
+    startSession("session-1", "codex");
+    change();
+    // An agent at work on Loupe reads the role file and searches for the tool's name. It reviewed nothing.
+    const search = 'const found = await tools.exec_command({ cmd: "grep -rn view_image src" });\ntext(found.output);';
+    finish({ host: "codex", images: [], role: null, task: "loupe_discovery", reads: "first-look", scripts: [search] });
+    expectNothingSaved();
+  });
+
+  test("a Codex reviewer whose every image failed to open is saved as having opened none", () => {
+    startSession("session-1", "codex");
+    change();
+    finish({ host: "codex", task: "loupe_first_look", images: [image("home.png")], views: "failed" });
+    expect(newestReview()).toMatchObject({ images: [], unlisted: false, imagesFresh: false });
+  });
+
+  test.each(["huge", "none"] as const)(
+    "a Codex reviewer's image counts when the answer to its call is %s",
+    (views) => {
+      startSession("session-1", "codex");
+      change();
+      const opened = image("home.png");
+      // An answer too long to read holds the image itself, and a missing one says nothing against the call.
+      finish({ host: "codex", images: [opened], views });
+      expect(newestReview()).toMatchObject({ images: [{ path: opened }], imagesFresh: true });
+    },
+  );
+
   test("a reviewer's stop with no baseline saves the review against the files that differ from the commit", () => {
     change();
     finish({ images: [image("home.png")] });
@@ -437,7 +484,9 @@ describe("which subagents are reviewers", () => {
     const review = newestReview();
     expect(review.files).toEqual({ [page]: repository.git("hash-object", page) });
     expect(review.lastChangeMs).toBeCloseTo(changedAt.getTime(), -1);
-    expect(review.imagesFresh).toBe(true);
+    // Nothing says what was committed since the session began, so the capture cannot be shown to follow the
+    // last change.
+    expect(review.imagesFresh).toBeNull();
     const baselines = rows<{ kind: string; root: string; source: string }>(
       work.home,
       join("sessions", "claude-session-1.jsonl"),
@@ -459,6 +508,24 @@ describe("ui-verify review --import with no baseline", () => {
     expect(result.status).toBe(0);
     expect(newestReview()).toMatchObject({ imagesFresh: false, files: { [page]: repository.git("hash-object", page) } });
     expect(result.stdout).toContain("all made before the last change");
+  });
+
+  test("makes no claim for a capture that a committed change has outdated", () => {
+    // The capture is older than a change that has since been committed, and newer than one that has not.
+    const capture = image("capture.png", minutes(-30));
+    change();
+    repository.commit("Change the Patch editor");
+    repository.write("src/app.css", "body { margin: 0; }\n", minutes(-40));
+    const result = runVerify(
+      work.home,
+      repository.root,
+      ["review", "--import", file("report.md", "Findings: 1\n"), "--image", capture, "--session", "session-9", "--host", "claude"],
+      { LOUPE_NOW: now.toISOString() },
+    );
+    expect(result.status).toBe(0);
+    expect(newestReview()).toMatchObject({ files: { "src/app.css": repository.git("hash-object", "src/app.css") }, imagesFresh: null });
+    expect(result.stdout).not.toContain("after the last change");
+    expect(result.stdout.trim()).toMatch(/^Loupe r-[0-9a-f]{4,} \(relayed\): 1 image reviewed \d\d:\d\d\. 1 finding\.$/);
   });
 });
 

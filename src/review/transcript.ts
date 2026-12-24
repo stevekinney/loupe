@@ -47,20 +47,12 @@ const lineLimit = 4 * 1024 * 1024;
 const headBytes = 8 * 1024 * 1024;
 
 /**
- * The rows of a transcript that hold one of `marks`. A transcript can run to hundreds of megabytes of image
- * data, so it is read in pieces, each line is searched as bytes, and only a line that could matter is decoded
- * and parsed.
+ * Gives each line of a transcript to `visit`, as bytes. A transcript can run to hundreds of megabytes of image
+ * data, so it is read in pieces, and a line longer than the limit is passed over without being kept.
  */
-function rowsOf(path: string, marks: string[], limit = readLimit): Record<string, unknown>[] {
-  const rows: Record<string, unknown>[] = [];
+function eachLine(path: string, limit: number, visit: (line: Buffer) => void): void {
   const keep = (line: Buffer) => {
-    if (line.length > lineLimit || !marks.some((mark) => line.includes(mark))) return;
-    try {
-      const row: unknown = JSON.parse(line.toString("utf8"));
-      if (row && typeof row === "object") rows.push(row as Record<string, unknown>);
-    } catch {
-      // The host may still be writing the last line.
-    }
+    if (line.length <= lineLimit) visit(line);
   };
   const file = openSync(path, "r");
   try {
@@ -96,6 +88,29 @@ function rowsOf(path: string, marks: string[], limit = readLimit): Record<string
   } finally {
     closeSync(file);
   }
+}
+
+/** A line as the row it holds, or null for one that is not a whole row: the host may still be writing the last. */
+function rowIn(line: Buffer): Record<string, unknown> | null {
+  try {
+    const row: unknown = JSON.parse(line.toString("utf8"));
+    return row && typeof row === "object" ? (row as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The rows of a transcript that hold one of `marks`. Each line is searched as bytes, and only a line that could
+ * matter is decoded and parsed.
+ */
+function rowsOf(path: string, marks: string[], limit = readLimit): Record<string, unknown>[] {
+  const rows: Record<string, unknown>[] = [];
+  eachLine(path, limit, (line) => {
+    if (!marks.some((mark) => line.includes(mark))) return;
+    const row = rowIn(line);
+    if (row) rows.push(row);
+  });
   return rows;
 }
 
@@ -174,30 +189,68 @@ function imagesInScript(source: string, workingDirectory: string | null): string
   return images;
 }
 
-/** Codex: an image is opened by a `view_image` call, written as JavaScript or as a plain function call. */
+/**
+ * How the host's answer to a script is known, in the line as it is written. A quote inside a text is written
+ * with a backslash before it, so these match a row's own keys and never words a script printed. The answer is
+ * read this way, without being parsed, because it holds the image itself.
+ */
+const answerRow = /"type"\s*:\s*"response_item"/;
+const answerKind = /"type"\s*:\s*"custom_tool_call_output"/;
+const answerTo = /"call_id"\s*:\s*"([^"\\]+)"/;
+const imagePart = /"type"\s*:\s*"input_image"/;
+
+/** One call that may have opened images, and whether the host showed it one. Null when its answer cannot be read. */
+type Viewing = { images: string[]; shown: boolean | null };
+
+/**
+ * Codex: an image is opened by a `view_image` call, written as JavaScript or as a plain function call.
+ *
+ * A script that names `view_image` opened an image only when the host's answer to it holds one. A script whose
+ * answer is text alone was shown nothing: every image failed to open, or the script only mentions the name, as a
+ * search for it does. An answer that is missing, or too long to read, is taken to hold an image, because the
+ * long ones do. A script that was shown any image counts for every image it names. The answer to a plain call
+ * has no form that is known, so such a call always counts.
+ */
 function codexImages(path: string): Opened {
-  const images: string[] = [];
-  let viewed = false;
+  const viewings: Viewing[] = [];
+  const scripts = new Map<string, Viewing>();
   let workingDirectory: string | null = null;
-  for (const row of rowsOf(path, ["view_image", '"session_meta"'])) {
+  eachLine(path, readLimit, (line) => {
+    if (line.includes("custom_tool_call_output")) {
+      const written = line.toString("latin1");
+      if (answerRow.test(written) && answerKind.test(written)) {
+        const script = scripts.get(written.match(answerTo)?.[1] ?? "");
+        // The first answer to a call is the host's. A later row that repeats it may have dropped the image.
+        if (script && script.shown === null) script.shown = imagePart.test(written);
+        return;
+      }
+    }
+    if (!line.includes("view_image") && !line.includes('"session_meta"')) return;
+    const row = rowIn(line);
+    if (!row) return;
     const payload = record(row.payload);
     if (row.type === "session_meta") {
       if (typeof payload.cwd === "string") workingDirectory = payload.cwd;
     } else if (payload.type === "custom_tool_call" && typeof payload.input === "string") {
-      viewed ||= payload.input.includes("view_image");
-      images.push(...imagesInScript(payload.input, workingDirectory));
+      if (!payload.input.includes("view_image")) return;
+      const viewing: Viewing = { images: imagesInScript(payload.input, workingDirectory), shown: null };
+      viewings.push(viewing);
+      if (typeof payload.call_id === "string") scripts.set(payload.call_id, viewing);
     } else if (payload.type === "function_call" && payload.name === "view_image") {
-      viewed = true;
+      const viewing: Viewing = { images: [], shown: null };
       try {
         const file = record(JSON.parse(String(payload.arguments))).path;
-        if (typeof file === "string" && imageFile.test(file)) images.push(file);
+        if (typeof file === "string" && imageFile.test(file)) viewing.images.push(file);
       } catch {
         // Arguments that do not parse name no image.
       }
+      viewings.push(viewing);
     }
-  }
+  });
+  const opened = viewings.filter((viewing) => viewing.shown !== false);
+  const images = opened.flatMap((viewing) => viewing.images);
   // A script that lists a folder as it runs opens images whose names are nowhere in it.
-  return { images, unlisted: viewed && images.length === 0 };
+  return { images, unlisted: opened.length > 0 && images.length === 0 };
 }
 
 export type RolloutReviewer = {
@@ -269,7 +322,7 @@ export function countFindings(words: string): number | null {
   const lines = words.split("\n");
   for (let index = lines.length - 1; index >= 0; index -= 1) {
     const match = lines[index]!.match(
-      /^\s*(?:[-*>]\s+)?[*_`]*Findings[*_`]*\s*:[*_`]*\s*(\d+)\s*\.?\s*[*_`]*\.?\s*$/i,
+      /^\s*(?:[-*>]\s+)?[*_`]*Findings[*_`]*\s*:[*_`]*\s*[*_`]*(\d+)\s*\.?\s*[*_`]*\.?\s*$/i,
     );
     if (match) return Number(match[1]);
   }

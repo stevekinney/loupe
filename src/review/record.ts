@@ -16,7 +16,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { type Checkout, changedSince, checkoutAt, dirtyFiles, newestChange } from "../hold/git";
+import { type Checkout, absent, changedSince, checkoutAt, dirtyFiles, newestChange } from "../hold/git";
 import {
   type Baseline,
   type FileState,
@@ -177,6 +177,8 @@ export function saveReview(input: ReviewInput): Review {
 
   let files: FileState = {};
   let lastChangeMs: number | null = null;
+  // Whether every change has left a time on disk, so that a capture can be shown to be newer than the last one.
+  let everyChangeDated = true;
   if (checkout) {
     const baseline = baselineFor(home, session, checkout.root, host);
     if (baseline) {
@@ -186,10 +188,14 @@ export function saveReview(input: ReviewInput): Review {
     } else {
       // Nothing says where this session began. What differs from the commit right now is the best account of
       // what the reviewer was shown, and the baseline written here sets the same files aside for later stops.
+      // A change committed since the session began is not among them, and it may be the newest.
       files = writeBaseline(home, host, session, checkout, "review", input.matches, input.at).dirty;
       lastChangeMs = newestChange(checkout.root, Object.keys(files));
+      everyChangeDated = false;
     }
   }
+  // A file that was deleted, or renamed away, has no time left to read.
+  if (Object.values(files).includes(absent)) everyChangeDated = false;
 
   const opened = input.opened();
   const details = captureDetails();
@@ -210,6 +216,8 @@ export function saveReview(input: ReviewInput): Review {
   const newest = lastChangeMs;
   // A review that opened no image saw nothing, whatever changed. One whose images cannot be named or read may
   // have seen the change, and with no changed file on disk there is nothing for a capture to be older than.
+  // Images older than a change that has a time are stale whatever else changed. Images newer than every such
+  // time are known to follow the last change only when every change has left one.
   const imagesFresh =
     images.length === 0
       ? opened.unlisted
@@ -217,7 +225,11 @@ export function saveReview(input: ReviewInput): Review {
         : false
       : newest === null || times.length === 0
         ? null
-        : times.some((time) => time > newest);
+        : times.some((time) => time > newest)
+          ? everyChangeDated
+            ? true
+            : null
+          : false;
 
   const review: Review = {
     kind: "review",

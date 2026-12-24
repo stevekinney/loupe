@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { repositoryRoot } from "../generate/generate";
 import { type Scratch, scratch } from "./test-support";
@@ -37,10 +37,10 @@ function install(root: string, version: string, { withScript = true } = {}) {
 }
 
 /** Runs the launcher with `HOME` in the scratch folder, so it can never find a real installation. */
-function launch(variables: Record<string, string>, input = "{}", args = ["--host", "claude"]) {
+function spawnLauncher(variables: Record<string, string>, input = "{}", args = ["--host", "claude"]) {
   const environment: Record<string, string | undefined> = { ...process.env };
   for (const name of Object.keys(environment)) if (name.startsWith("LOUPE_")) delete environment[name];
-  const result = spawnSync("sh", [launcher, ...args], {
+  return spawnSync("sh", [launcher, ...args], {
     input,
     encoding: "utf8",
     timeout: 15_000,
@@ -52,6 +52,10 @@ function launch(variables: Record<string, string>, input = "{}", args = ["--host
       ...variables,
     },
   });
+}
+
+function launch(variables: Record<string, string>, input = "{}", args = ["--host", "claude"]) {
+  const result = spawnLauncher(variables, input, args);
   return { status: result.status, stdout: result.stdout.trim() };
 }
 
@@ -97,6 +101,55 @@ test("prints {} and returns soon after the limit when the script runs too long",
 test("prints {} when the script prints something that is not a JSON object", () => {
   const script = fakeScript("chatty/ui-hold.mjs", 'process.stdout.write("Loupe is ready.\\n");\n');
   expect(launch({ LOUPE_HOLD_SCRIPT: script })).toEqual({ status: 0, stdout: "{}" });
+});
+
+test("prints {} when the script prints more than one line", () => {
+  const script = fakeScript("two-lines/ui-hold.mjs", `${printing({ decision: "block" })}process.stdout.write("\\nand more\\n");\n`);
+  expect(launch({ LOUPE_HOLD_SCRIPT: script })).toEqual({ status: 0, stdout: "{}" });
+});
+
+test("prints {} when the script's output begins like an object and does not end like one", () => {
+  const script = fakeScript("cut-short/ui-hold.mjs", 'process.stdout.write(\'{"decision":"blo\');\n');
+  expect(launch({ LOUPE_HOLD_SCRIPT: script })).toEqual({ status: 0, stdout: "{}" });
+});
+
+test("returns soon after the limit when the runtime is a wrapper that leaves the script running", () => {
+  // A version manager's shim starts the real runtime and waits for it. Stopping the shim does not stop that.
+  const wrapper = fakeScript("shim/node", `#!/bin/sh\n"${process.execPath}" "$@"\n`);
+  chmodSync(wrapper, 0o755);
+  const script = fakeScript("slow/ui-hold.mjs", `setTimeout(() => { ${printing({ late: true })} }, 6000);\n`);
+  const started = performance.now();
+  const result = launch({ LOUPE_HOLD_SCRIPT: script, LOUPE_HOLD_RUNTIME: wrapper, LOUPE_HOLD_LIMIT: "1" });
+  expect(performance.now() - started).toBeLessThan(4000);
+  expect(result).toEqual({ status: 0, stdout: "{}" });
+});
+
+test("says nothing on standard error when it stops a script at the limit", () => {
+  // A shell reports a child it has seen stopped, and a host may show that to its owner as the hook's complaint.
+  const script = fakeScript("slow/ui-hold.mjs", `setTimeout(() => { ${printing({ late: true })} }, 6000);\n`);
+  const result = spawnLauncher({ LOUPE_HOLD_SCRIPT: script, LOUPE_HOLD_LIMIT: "1" });
+  expect({ status: result.status, stdout: result.stdout.trim(), stderr: result.stderr }).toEqual({
+    status: 0,
+    stdout: "{}",
+    stderr: "",
+  });
+});
+
+test("leaves nothing behind in the folder it keeps the answer in", () => {
+  const temporary = join(fixture.folder, "temporary");
+  mkdirSync(temporary);
+  const script = fakeScript("quick/ui-hold.mjs", printing({ quick: true }));
+  expect(launch({ LOUPE_HOLD_SCRIPT: script, TMPDIR: temporary })).toEqual({ status: 0, stdout: JSON.stringify({ quick: true }) });
+  expect(readdirSync(temporary)).toEqual([]);
+});
+
+test("prints {} when it has nowhere to keep the answer", () => {
+  // Which folders are tried differs from one system to the next, so the tool that makes the file is made to fail.
+  const failing = fakeScript("no-room/mktemp", "#!/bin/sh\nexit 1\n");
+  chmodSync(failing, 0o755);
+  const script = fakeScript("quick/ui-hold.mjs", printing({ quick: true }));
+  const result = launch({ LOUPE_HOLD_SCRIPT: script, PATH: `${dirname(failing)}:${process.env.PATH}` });
+  expect(result).toEqual({ status: 0, stdout: "{}" });
 });
 
 test("runs the script with an empty input when it is started with no standard input at all", () => {

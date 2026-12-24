@@ -24,7 +24,8 @@ Saves a reviewer's words as a review of the checkout you are in, when no hook sa
 answer as a file, or - for standard input, and --image once for each image it opened. An image is never taken
 from the answer's text. Prints the report line.`;
 
-const noReviewHint = `No review of this checkout is saved. End your message with "Not reviewed by Loupe:" and the reason, or save the reviewer's answer with: ui-verify review --import <file> --image <path>`;
+// The command is named by its arguments alone: it is run as a script, and no `ui-verify` is on anyone's path.
+const noReviewHint = `No review of this checkout is saved. End your message with "Not reviewed by Loupe:" and the reason, or save the reviewer's answer by running this same script with: review --import <file> --image <path>`;
 
 /** `ui-verify handoff`. Prints the report line and exits 0. */
 export function handoffMain(args: string[], io: Io = processIo()): number {

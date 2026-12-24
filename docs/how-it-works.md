@@ -94,7 +94,7 @@ The script is what makes the record trustworthy: the agent doesn't write the evi
 | `reference` | Records that a design or base capture is about to be opened, and refuses while any capture is unjudged |
 | `compare` | Lists every box that moved, resized, appeared or disappeared against a base record |
 | `check` | Prints the report and exits 0 only when nothing blocks |
-| `handoff` | Prints the report line: the newest saved review of the checkout and what changed since |
+| `handoff` | Prints the report line: the newest saved review that covers the checkout's files as they are, or the newest of all when none does, and what changed since |
 | `review` | Saves a reviewer's answer that no hook saved, and marks it as relayed |
 | `hold` | Answers the host's hooks, checks the settings file, and summarizes the log |
 
@@ -164,14 +164,28 @@ A reviewer's findings are worth something only if the reviewer saw the screen as
 
 Changes are measured by content. An interface file is the session's when it differs from the last commit, or a commit made in this checkout since the baseline touched it, and it does not hold what the baseline says it held. So an edit made by a shell command counts like one made by an editing tool, and an edit that was undone counts for nothing. Everything else that differs from the baseline's commit came in by a pull, a merge or a change of branch, and is not counted. Only the checkout's own log of where `HEAD` has been tells a commit made here from one that arrived: the history shows them alike, and so does the upstream branch once the work is pushed. The price is that work committed in another checkout and merged into this one is not counted. The rule was chosen that way round because a hold for someone else's files is what gets a hold switched off.
 
-A review covers the changed files when each still holds what it held as the reviewer finished, and the reviewer's images are not older than the last change. The log records each such stop's state: `reviewed`, `never-reviewed` or `changed-after-review`, and two more that are never held: `reviewed-unsaved`, when a reviewer finished and its review could not be saved, and `no-baseline`, for a session first seen at that stop.
+What git writes by itself is treated the same way. For a merge the agent concluded by hand, only the files it wrote differently from git's own merge of the two sides are counted, not everything the other side brought in. An amend counts what it changed in the commit it replaced, which may have been someone else's. While a merge, a cherry-pick, a revert or a rebase is stopped partway, the files git itself wrote for it are left out. So is a file whose bytes are still what the baseline's commit stores, whatever line endings git would now convert it to. A cherry-pick, an applied patch and a squash merge are counted as the session's work, because the agent chose to bring that work in.
+
+The rule has limits that are known and kept:
+
+- A file git was ignoring when the session began, and stopped ignoring during it, counts as new.
+- Edits inside a submodule are not seen.
+- Work committed on a branch the agent then leaves is not held, because the files in the folder no longer hold it. A stop that finds such work adds a row of its own to the log, `committed-elsewhere`, once for each set of commits.
+- The log of `HEAD` keeps whole seconds, so a commit made in the second the session began is not counted. With no such log nothing committed is counted.
+- A file that already differed from the commit when the session began, and was then put back as the commit has it, is not counted.
+
+A review covers the changed files when each still holds what it held as the reviewer finished, and the reviewer's images are not older than the last change. A file the review does not list, because another session changed it, is covered when it has not been written since the newest image the reviewer opened was made. Which came first goes by the time each file was last written. A file that was deleted or renamed leaves no time, and the record then makes no claim either way.
+
+The log records each such stop's state: `reviewed`, `never-reviewed` or `changed-after-review`, and two more that are never held: `reviewed-unsaved`, when a reviewer finished and its review could not be saved, and `no-baseline`, for a session first seen at that stop.
+
+On Codex a reviewer opens images from a script, and the script's text alone does not show that it was given any. The host's answer to the script does: an answer that holds an image counts, and an answer of text alone, as when every image failed to open or the script only mentions the tool's name, does not. An answer that is missing or too long to read is taken to hold an image, because the long ones do.
 
 The state lives in `~/.loupe`, or in the folder `LOUPE_HOME` names:
 
 - `config.json`: the live projects and the interface file patterns.
 - `sessions/`: one file for each session, with its baseline and the hold's decisions about it.
 - `reviews.jsonl` and `reviews/`: each review, and a copy of each image it opened. A copy is deleted once it is thirty days old and a later review is saved; the rows are kept.
-- `holds.jsonl`: one row for each stop with changed interface files, each publish and each error.
+- `holds.jsonl`: one row for each stop with changed interface files, each stop that left committed interface work on another branch, each publish and each error.
 
 Each file is only appended to, one JSON object to a line, so two sessions writing at once cannot lose each other's rows.
 
@@ -179,7 +193,7 @@ Each file is only appended to, one JSON object to a line, so two sessions writin
 
 A hook that misbehaves can stop every session on the machine, so the hold does nothing when in doubt:
 
-- The launcher prints `{}`, which tells the host to carry on, when it finds no Loupe or no runtime, when the script fails or prints anything but a JSON object, and when no answer comes within nine seconds.
+- The launcher prints `{}`, which tells the host to carry on, when it finds no Loupe or no runtime, when the script fails or prints anything but one line in braces, and when no answer comes within nine seconds. It keeps the answer in a temporary file and not in a pipe, so a runtime that leaves the script running cannot keep the host waiting.
 - The script answers `{}` to an input it cannot read and to any error, and logs the error. It reads its input without asking Node.js about standard input: that makes the descriptor stop waiting, and a read of input the host has not written yet then fails.
 - A decision is written to the session's file before it is printed. When it cannot be written no hold is made, because a hold that left no trace could repeat without end.
 - A round of work is held at most twice: once when no review covers the changes, and once more when files changed after the review. The same state of the files is never held twice.

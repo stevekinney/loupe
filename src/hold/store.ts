@@ -40,13 +40,17 @@ export type Baseline = {
 
 export type Outcome = "allow" | "hold-first" | "hold-last" | "refuse";
 
-/** One answer the hold gave a session, kept so it can count its holds and never hold twice for one file state. */
+/**
+ * One answer the hold gave a session, kept so it can count its holds and never hold twice for one file state. An
+ * `elsewhere` row is not an answer: it marks work the session left on another branch as logged, so that it is
+ * logged once.
+ */
 export type Decision = {
   kind: "decision";
   at: string;
   host: Host;
   session: string;
-  event: "stop" | "publish";
+  event: "stop" | "publish" | "elsewhere";
   root: string | null;
   state: string;
   stateKey: string | null;
@@ -110,7 +114,8 @@ export type HoldRow = {
   at: string;
   host: Host;
   session: string | null;
-  event: "stop" | "publish" | "error";
+  /** `elsewhere` is a stop that found interface work the session committed on a branch it has since left. */
+  event: "stop" | "publish" | "elsewhere" | "error";
   root: string | null;
   project: string | null;
   live: boolean;

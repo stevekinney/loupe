@@ -25,8 +25,9 @@ export function reviewsOf(home: string, root: string): Found {
   const markers: Finished[] = [];
   for (const row of readReviews(home)) {
     if (row.kind === "review") {
-      // A record saved while git could not say where the reviewer was names no checkout, so its marker stands.
-      if (row.root !== null) saved.add(row.id);
+      // A record saved while git could not say where the reviewer was names no checkout, so its marker stands,
+      // unless the record shows the reviewer opened no image: that is known whatever git said.
+      if (row.root !== null || (row.images.length === 0 && !row.unlisted)) saved.add(row.id);
       if (row.root === root) reviews.push(row);
     } else if (row.kind === "finished") markers.push(row);
   }
@@ -38,16 +39,20 @@ export function reviewsOf(home: string, root: string): Found {
 
 /**
  * The changed files that are not as a review saw them. A file the review lists is compared by content. One it
- * does not list, because another session changed it, counts as seen when it has not been written since.
+ * does not list, because another session changed it, counts as seen when it has not been written since the
+ * newest image the reviewer opened was made: a review shows no more than its captures do. With no image whose
+ * time is known, the moment the reviewer finished stands in.
  */
-export function differing(review: Pick<Review, "at" | "files">, files: FileState, root: string): string[] {
+export function differing(review: Pick<Review, "at" | "files" | "images">, files: FileState, root: string): string[] {
   const finished = Date.parse(review.at);
+  const made = review.images.map((image) => image.mtimeMs).filter((time): time is number => typeof time === "number");
+  const shown = made.length > 0 ? Math.min(finished, Math.max(...made)) : finished;
   return Object.keys(files)
     .filter((path) => {
       const seen = review.files[path];
       if (seen !== undefined) return seen !== files[path];
       const written = entryAt(join(root, path))?.mtimeMs;
-      return written === undefined || written > finished;
+      return written === undefined || written > shown;
     })
     .sort();
 }
@@ -71,7 +76,7 @@ export type Assessment = {
 };
 
 /** Where a session's changed files stand against the reviews of their checkout. */
-export function assess(found: Found, changed: Changed, root: string, baselineAt: string): Assessment {
+export function assess(found: Found, changed: Changed, root: string, baselineAt: string, session: string): Assessment {
   const since = found.reviews.filter((review) => review.at >= baselineAt);
   const newest = since.at(-1);
   const stale = newest && sawNothingNew(newest) ? newest : null;
@@ -85,7 +90,15 @@ export function assess(found: Found, changed: Changed, root: string, baselineAt:
       marker.at >= baselineAt && (changed.lastChangeMs === null || Date.parse(marker.at) > changed.lastChangeMs),
   );
   if (unsaved) return { state: "reviewed-unsaved", review: unsaved.id, changedSince: [], stale: null };
-  const outgrown = since.findLast((review) => !sawNothingNew(review));
+  // A review the work has outgrown is one that saw some of it: the session's own, one that lists a changed file,
+  // or one whose captures are newer than some changed file. Another session's review of none of it is no review
+  // of this work at all.
+  const paths = Object.keys(changed.files);
+  const sawSome = (review: Review) =>
+    review.session === session ||
+    paths.some((path) => path in review.files) ||
+    differing(review, changed.files, root).length < paths.length;
+  const outgrown = since.findLast((review) => !sawNothingNew(review) && sawSome(review));
   if (outgrown)
     return {
       state: "changed-after-review",

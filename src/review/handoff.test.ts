@@ -194,6 +194,23 @@ const reviewedRepository = (context: Scratch, session = "session-one") => {
   return repository;
 };
 
+/** Has a later reviewer of `session` finish, having opened `captures`. */
+const laterReview = (context: Scratch, repository: Repository, session: string, captures: string[]) => {
+  const words = "Nothing to add.\n\nFindings: 0";
+  const transcript = claudeReviewerTranscript(context.folder, captures, words);
+  const before = rows(context.home, "reviews.jsonl").length;
+  runHold(context.home, "claude", subagentStop("claude", session, repository.root, { transcript, words }));
+  expect(rows(context.home, "reviews.jsonl").length).toBeGreaterThan(before);
+};
+
+/** A capture made an hour ago, before the work it is said to show. */
+const oldCapture = (context: Scratch) => {
+  const capture = join(context.folder, "old-capture.png");
+  writeFileSync(capture, tinyPng);
+  utimesSync(capture, minutesFromNow(-60), minutesFromNow(-60));
+  return capture;
+};
+
 const handoff = (context: Scratch, cwd: string, env: Record<string, string> = {}, args: string[] = []) => {
   const run = runVerify(context.home, cwd, ["handoff", ...args], env);
   expect(run.status).toBe(0);
@@ -290,6 +307,77 @@ describe("ui-verify handoff", () => {
       );
       repository.write("src/app.css", "body { margin: 0; }\n", minutesFromNow(60));
       expect(handoff(context, repository.root)).toContain("Changed since: src/app.css.");
+    }),
+  );
+
+  test(
+    "reports the review that covers the files when a later reviewer opened no image",
+    withScratch((context) => {
+      const repository = reviewedRepository(context);
+      laterReview(context, repository, "session-one", []);
+      expect(handoff(context, repository.root, { CLAUDE_CODE_SESSION_ID: "session-one" })).toMatch(afterTheLastChange);
+    }),
+  );
+
+  test(
+    "reports the review that covers the files when a later reviewer was shown an older capture",
+    withScratch((context) => {
+      const repository = reviewedRepository(context);
+      laterReview(context, repository, "session-one", [oldCapture(context)]);
+      expect(handoff(context, repository.root, { CLAUDE_CODE_SESSION_ID: "session-one" })).toMatch(afterTheLastChange);
+    }),
+  );
+
+  test(
+    "reports the newest review when no review covers the files",
+    withScratch((context) => {
+      const repository = reviewedRepository(context);
+      repository.write(page, "<h1>Patch editor, renamed</h1>\n");
+      laterReview(context, repository, "session-one", []);
+      expect(handoff(context, repository.root, { CLAUDE_CODE_SESSION_ID: "session-one" })).toMatch(
+        /^Loupe r-[0-9a-f]{4,}: reviewed \d\d:\d\d, but the reviewer opened no image\.$/,
+      );
+    }),
+  );
+
+  test(
+    "reports another session's earlier review that covers the files, whoever asks",
+    withScratch((context) => {
+      const repository = reviewedRepository(context);
+      // A second session begins with the work in place, and its reviewer opens no image.
+      startSession(context, repository, "session-two");
+      laterReview(context, repository, "session-two", []);
+      // The earlier review is measured from its own session's starting record, so it keeps what it can show.
+      const askers: Record<string, string>[] = [
+        { CLAUDE_CODE_SESSION_ID: "session-one" },
+        { CLAUDE_CODE_SESSION_ID: "session-two" },
+        {},
+      ];
+      for (const env of askers) expect(handoff(context, repository.root, env)).toMatch(afterTheLastChange);
+    }),
+  );
+
+  test(
+    "an earlier review that covers the files claims nothing about the last change once its own starting record is gone",
+    withScratch((context) => {
+      const repository = reviewedRepository(context);
+      startSession(context, repository, "session-two");
+      laterReview(context, repository, "session-two", []);
+      rmSync(join(context.home, "sessions", "claude-session-one.jsonl"));
+      // Measured from the asking session's record, a change the reviewing session made and committed could go unseen.
+      expect(handoff(context, repository.root, { CLAUDE_CODE_SESSION_ID: "session-two" })).toMatch(
+        /^Loupe r-[0-9a-f]{4,}: 1 image reviewed \d\d:\d\d\. 3 findings\.$/,
+      );
+    }),
+  );
+
+  test(
+    "says how to save a reviewer's answer without naming a command that is not on the path",
+    withScratch((context) => {
+      const repository = context.repository("demo-app");
+      const run = runVerify(context.home, repository.root, ["handoff"]);
+      expect(run.stderr).toContain("review --import <file> --image <path>");
+      expect(run.stderr).not.toMatch(/(?:^|[\s:])ui-verify review/);
     }),
   );
 

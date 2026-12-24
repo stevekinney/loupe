@@ -51,6 +51,8 @@ export function summary(home: string): string[] {
     `Stops held: ${held.length} (first ${held.filter((row) => row.outcome === "hold-first").length}, last ${held.filter((row) => row.outcome === "hold-last").length})`,
     `Stops that would have been held outside a live project: ${wouldHold.length} (first ${wouldHold.filter((row) => row.would === "hold-first").length}, last ${wouldHold.filter((row) => row.would === "hold-last").length})`,
     `Publishes refused: ${publishes.filter((row) => row.outcome === "refuse").length}; would have been refused outside a live project: ${publishes.filter((row) => row.would === "refuse").length}`,
+    // Not held for, because the files in the folder do not hold it. Counted to say how much goes by this way.
+    `Stops that left committed interface work on another branch: ${rows.filter((row) => row.event === "elsewhere").length}`,
   );
 
   const open = stops.filter((row) => unreviewed.has(row.state));
@@ -73,7 +75,11 @@ export function summary(home: string): string[] {
       ? `Seconds from a hold to the next stop: ${spread(gaps, 0.9, "90th percentile")} (${gaps.length} measured)`
       : "Seconds from a hold to the next stop: none measured",
   );
-  const times = rows.map((row) => row.ms).filter((ms) => typeof ms === "number");
+  // A row for work left on another branch is written partway through a stop's run, and is not a run of its own.
+  const times = rows
+    .filter((row) => row.event !== "elsewhere")
+    .map((row) => row.ms)
+    .filter((ms) => typeof ms === "number");
   if (times.length) lines.push(`Milliseconds per run: ${spread(times, 0.95, "95th percentile")}`);
   lines.push(`Errors: ${errors.length}`);
   for (const [message, count] of tally(errors, (row) => row.error ?? "unknown").slice(0, 5)) lines.push(`  ${count} × ${message}`);

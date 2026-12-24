@@ -1,10 +1,11 @@
 /**
- * The report line: one line an agent puts at the end of a hand-off, made from the newest review of the checkout.
- * It says what was reviewed, when, and whether anything has changed since, so a reader need not ask.
+ * The report line: one line an agent puts at the end of a hand-off, made from a review of the checkout: the
+ * newest that covers the files as they are, or failing that the newest. It says what was reviewed, when, and
+ * whether anything has changed since, so a reader need not ask.
  */
 import { changedSince, checkoutAt, currentBlobs, dirtyFiles } from "../hold/git";
 import { interfaceMatcher } from "../hold/patterns";
-import { differing, reviewsOf } from "../hold/state";
+import { covers, differing, reviewsOf } from "../hold/state";
 import { type FileState, type Review, baselineFor, loupeHome, now, readSettings } from "../hold/store";
 
 const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -55,10 +56,20 @@ export function reportLine(input: { review: Review | null; changedSince: string[
   return `${start}${review.imagesFresh === true ? ", after the last change" : ""}. ${findings}`;
 }
 
+/** How many of the sessions that last had a reviewer in a checkout are looked back through for a review that covers. */
+const sessionsBack = 3;
+
 /**
- * The report line for the checkout a folder is in. Changes are measured from the baseline of the session whose
- * reviewer it was, so the line reads the same whoever asks for it. When that baseline is gone they are measured
- * from the first of `sessions` that has one here, or from `HEAD`, and the line then says only what it can show.
+ * The report line for the checkout a folder is in.
+ *
+ * The hold lets a stop through on any review that covers the files as they are, so the line reports the newest
+ * review that does, and the newest of all when none does. A later reviewer that opened no image, or was shown an
+ * old capture, does not take the line from an earlier one that saw the work. The reviews looked back through are
+ * those of the named sessions and of the last few sessions that had a reviewer here.
+ *
+ * For each review, changes are measured from the baseline of the session whose reviewer it was, so the line
+ * reads the same whoever asks for it. When that baseline is gone they are measured from the first of `sessions`
+ * that has one here, or from `HEAD`, and the line then says only what it can show.
  */
 export function handoff(
   cwd: string,
@@ -69,31 +80,63 @@ export function handoff(
   const checkout = checkoutAt(cwd);
   if (!checkout) return none;
   const home = loupeHome(env);
-  const review = reviewsOf(home, checkout.root).reviews.at(-1);
-  if (!review) return none;
+  const reviews = reviewsOf(home, checkout.root).reviews;
+  const newest = reviews.at(-1);
+  if (!newest) return none;
   const matches = interfaceMatcher(readSettings(home).settings.interfaceFiles);
-  let files: FileState | null = null;
-  let fromItsBaseline = false;
-  for (const session of [review.session, ...sessions]) {
-    const baseline = baselineFor(home, session, checkout.root);
-    if (!baseline) continue;
-    try {
-      files = changedSince(checkout, baseline, matches).files;
-      fromItsBaseline = session === review.session;
-    } catch {
-      // A baseline whose commit is gone says nothing; fall back to what differs from `HEAD`.
+
+  type Measure = { files: FileState; fromItsBaseline: boolean };
+  const bySession = new Map<string, Measure>();
+  const current: FileState = {};
+  /** The changed files a review is held against, and whether its own session's baseline was the measure. */
+  const measure = (review: Review): Measure => {
+    let found = bySession.get(review.session);
+    if (!found) {
+      let files: FileState | null = null;
+      let fromItsBaseline = false;
+      for (const session of [review.session, ...sessions]) {
+        const baseline = baselineFor(home, session, checkout.root);
+        if (!baseline) continue;
+        try {
+          files = changedSince(checkout, baseline, matches).files;
+          fromItsBaseline = session === review.session;
+        } catch {
+          // A baseline whose commit is gone says nothing; fall back to what differs from `HEAD`.
+        }
+        break;
+      }
+      found = { files: files ?? dirtyFiles(checkout, matches), fromItsBaseline };
+      bySession.set(review.session, found);
     }
-    break;
+    // A file the reviewer saw is compared as it is now even when it no longer counts as changed: put back as the
+    // baseline has it, it is not as it was reviewed.
+    const unlisted = Object.keys(review.files).filter((path) => !(path in found.files));
+    const unread = unlisted.filter((path) => !(path in current));
+    if (unread.length > 0) Object.assign(current, currentBlobs(checkout.root, unread));
+    const seen = Object.fromEntries(unlisted.flatMap((path) => (path in current ? [[path, current[path]!]] : [])));
+    return { files: { ...seen, ...found.files }, fromItsBaseline: found.fromItsBaseline };
+  };
+
+  let review = newest;
+  let measured = measure(newest);
+  if (!covers(newest, measured.files, checkout.root)) {
+    const recent = [...new Set(reviews.map((earlier) => earlier.session).reverse())].slice(0, sessionsBack);
+    const lookedAt = new Set([...recent, ...sessions]);
+    for (let index = reviews.length - 2; index >= 0; index -= 1) {
+      const earlier = reviews[index]!;
+      if (!lookedAt.has(earlier.session)) continue;
+      const against = measure(earlier);
+      if (!covers(earlier, against.files, checkout.root)) continue;
+      review = earlier;
+      measured = against;
+      break;
+    }
   }
-  files ??= dirtyFiles(checkout, matches);
-  // A file the reviewer saw is compared as it is now even when it no longer counts as changed: put back as the
-  // baseline has it, it is not as it was reviewed.
-  const unlisted = Object.keys(review.files).filter((path) => !(path in files!));
-  files = { ...currentBlobs(checkout.root, unlisted), ...files };
-  // Measured any other way, a later edit can go unseen, so the line does not say there was none.
-  const shown = fromItsBaseline || review.imagesFresh !== true ? review : { ...review, imagesFresh: null };
+  // Measured any other way than from its own session's baseline, a later edit can go unseen, so the line does
+  // not say there was none.
+  const shown = measured.fromItsBaseline || review.imagesFresh !== true ? review : { ...review, imagesFresh: null };
   return {
-    line: reportLine({ review: shown, changedSince: differing(review, files, checkout.root), now: now(env) }),
+    line: reportLine({ review: shown, changedSince: differing(review, measured.files, checkout.root), now: now(env) }),
     review,
   };
 }

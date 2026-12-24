@@ -5,8 +5,9 @@
 #
 # Install it as ~/.local/bin/loupe-hold and name it in each entry as: loupe-hold --host claude  (or codex)
 #
-# Whatever goes wrong (no Loupe, no runtime, a crash, no answer in time) it prints {} and exits 0, which tells
-# the host to carry on. Remove the entry that names it and the hold is off.
+# Whatever goes wrong (no Loupe, no runtime, a crash, no answer in time, an answer that is not one line in
+# braces, nowhere to keep the answer) it prints {} and exits 0, which tells the host to carry on. Remove the
+# entry that names it and the hold is off.
 #
 #   LOUPE_HOLD_SCRIPT   the script to run, instead of the newest installed one
 #   LOUPE_HOLD_ROOTS    plugin cache folders to search, separated by colons
@@ -81,26 +82,36 @@ cd / 2>/dev/null
 
 newline='
 '
-result=$(
-  "$runtime" "$script" "$@" <&3 3<&- 2>/dev/null &
-  child=$!
-  (
-    # The watchdog. It holds none of this command's descriptors, so nothing waits on it.
-    trap 'kill "$nap" 2>/dev/null; exit 0' TERM
-    sleep "$limit" &
-    nap=$!
-    wait "$nap"
-    kill -9 "$child" 2>/dev/null
-  ) </dev/null >/dev/null 2>&1 3<&- &
-  watchdog=$!
-  wait "$child"
-  code=$?
-  kill "$watchdog" 2>/dev/null
-  printf '\n%s' "$code"
-)
-code=${result##*"$newline"}
-output=$(printf '%s' "${result%"$newline"*}")
+
+# The answer goes to a file and not through a pipe. A runtime that is a wrapper, as a version manager's shim is,
+# can leave the script running after the wrapper is stopped, and a pipe would then stay open, and this command
+# waiting on it, for as long as the script went on.
+answer=$(mktemp 2>/dev/null) || allow
+trap 'rm -f "$answer"' EXIT
+trap 'exit 0' HUP INT TERM
+
+"$runtime" "$script" "$@" <&3 3<&- >"$answer" 2>/dev/null &
+child=$!
+(
+  # The watchdog. It holds none of this command's descriptors, so nothing waits on it.
+  trap 'kill "$nap" 2>/dev/null; exit 0' TERM
+  sleep "$limit" &
+  nap=$!
+  wait "$nap"
+  kill -9 "$child" 2>/dev/null
+) </dev/null >/dev/null 2>&1 3<&- &
+watchdog=$!
+# A shell reports a child it sees stopped. That report is not the hook's to make.
+wait "$child" 2>/dev/null
+code=$?
+kill "$watchdog" 2>/dev/null
 
 [ "$code" = 0 ] || allow
-case $output in '{'*) printf '%s\n' "$output" ;; *) allow ;; esac
+output=$(cat "$answer" 2>/dev/null)
+# The hold answers with one line in braces. Anything else was cut short or is something else's words.
+case $output in
+  *"$newline"*) allow ;;
+  '{'*'}') printf '%s\n' "$output" ;;
+  *) allow ;;
+esac
 exit 0

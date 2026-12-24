@@ -159,6 +159,33 @@ describe("ui-hold --summary", () => {
   );
 });
 
+describe("ui-hold --summary and work left on another branch", () => {
+  test("counts it on a line of its own, apart from the stops and their times", () => {
+    const live = fixture.repository("demo-app");
+    configure(fixture.home, [live.root]);
+    const start = Date.parse("2026-03-02T10:00:00.000Z");
+    const at = (seconds: number) => new Date(start + seconds * 1000);
+    const clock = (seconds: number) => ({ LOUPE_NOW: at(seconds).toISOString() });
+    const page = "src/routes/patch/+page.svelte";
+
+    runHold(fixture.home, "claude", sessionStart("session-live", live.root), clock(0));
+    live.git("checkout", "-q", "-b", "patch-editor");
+    live.write(page, "<h1>Patch editor</h1>\n", at(60));
+    live.commitAt(at(60), "Add the patch editor");
+    live.git("checkout", "-q", "main");
+    runHold(fixture.home, "claude", stop("claude", "session-live", live.root), clock(120));
+
+    const logged = rows<{ event: string; state: string; ms: number }>(fixture.home, "holds.jsonl");
+    expect(logged.map((row) => [row.event, row.state])).toEqual([["elsewhere", "committed-elsewhere"]]);
+    const result = runHoldCommand(fixture.home, ["--summary"], clock(300));
+    expect(result.status).toBe(0);
+    expect(result.stdout).toMatch(/left committed interface work on another branch: 1\b/);
+    expect(result.stdout).toMatch(/Stops held: 0\b/);
+    // The row is part of a stop's run and not a run of its own, so it adds no time to the runs.
+    expect(result.stdout).not.toMatch(/Milliseconds per run/);
+  });
+});
+
 describe("help", () => {
   test.each([
     // New processes: these are the two ways the command is reached.

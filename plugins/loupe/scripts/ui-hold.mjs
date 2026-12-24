@@ -63,24 +63,34 @@ var commonDirectory = (directory, reported) => real(resolve(directory, reported)
 function checkoutAt(directory) {
   if (!directory || !statSync(directory, { throwIfNoEntry: false })?.isDirectory())
     return null;
-  const whole = git(directory, ["rev-parse", "--show-toplevel", "--git-common-dir", "HEAD", "--symbolic-full-name", "HEAD"]);
-  const [top, common, head, ref] = whole?.split(`
+  const whole = git(directory, [
+    "rev-parse",
+    "--show-toplevel",
+    "--git-common-dir",
+    "--absolute-git-dir",
+    "HEAD",
+    "--symbolic-full-name",
+    "HEAD"
+  ]);
+  const [top, common, own, head, ref] = whole?.split(`
 `) ?? [];
-  if (top && common && head && ref)
+  if (top && common && own && head && ref)
     return {
       root: real(top),
       commonDir: commonDirectory(directory, common),
+      gitDir: real(own),
       head,
       branch: ref.startsWith("refs/heads/") ? ref.slice("refs/heads/".length) : null
     };
-  const located = git(directory, ["rev-parse", "--show-toplevel", "--git-common-dir"]);
-  const [root, commonDir] = located?.split(`
+  const located = git(directory, ["rev-parse", "--show-toplevel", "--git-common-dir", "--absolute-git-dir"]);
+  const [root, commonDir, gitDir] = located?.split(`
 `) ?? [];
-  if (!root || !commonDir)
+  if (!root || !commonDir || !gitDir)
     return null;
   return {
     root: real(root),
     commonDir: commonDirectory(directory, commonDir),
+    gitDir: real(gitDir),
     head: git(root, ["rev-parse", "-q", "--verify", "HEAD^{commit}"])?.trim() || null,
     branch: git(root, ["symbolic-ref", "-q", "--short", "HEAD"])?.trim() || null
   };
@@ -100,12 +110,13 @@ function entryAt(path) {
   try {
     return lstatSync(path, { throwIfNoEntry: false });
   } catch (error) {
-    if (error.code === "ENOTDIR")
+    const code = error.code;
+    if (code === "ENOTDIR" || code === "ELOOP")
       return;
     throw error;
   }
 }
-function workingBlobs(root, paths) {
+function workingBlobs(root, paths, asStored = true) {
   const state = {};
   const present = [];
   for (const path of paths) {
@@ -118,7 +129,8 @@ function workingBlobs(root, paths) {
   }
   if (present.length === 0)
     return state;
-  const hashed = git(root, ["hash-object", "--stdin-paths"], `${present.join(`
+  const hash = asStored ? ["hash-object"] : ["hash-object", "--no-filters"];
+  const hashed = git(root, [...hash, "--stdin-paths"], `${present.join(`
 `)}
 `);
   const ids = hashed?.split(`
@@ -130,19 +142,40 @@ function workingBlobs(root, paths) {
     return state;
   }
   for (const path of present)
-    state[path] = git(root, ["hash-object", "--", path])?.trim() || absent;
+    state[path] = git(root, [...hash, "--", path])?.trim() || absent;
   return state;
 }
-function treeBlobs(root, commit, paths) {
+var listWholeTreeAbove = 400;
+function treeBlobs(root, tree, paths, orNothing = false) {
   const state = {};
-  for (let start = 0;start < paths.length; start += 200) {
-    const listed = must(root, ["ls-tree", "-r", "-z", "--full-tree", commit, "--", ...paths.slice(start, start + 200)]);
+  const take = (listed, wanted) => {
     for (const entry of list(listed)) {
       const tab = entry.indexOf("\t");
       const [, type, id] = entry.slice(0, tab).split(" ");
-      if (type === "blob" && id)
-        state[entry.slice(tab + 1)] = id;
+      const path = entry.slice(tab + 1);
+      if (type === "blob" && id && (!wanted || wanted.has(path)))
+        state[path] = id;
     }
+  };
+  if (paths.length > listWholeTreeAbove) {
+    let whole = null;
+    try {
+      whole = git(root, ["ls-tree", "-r", "-z", "--full-tree", tree]);
+    } catch (error) {
+      if (Date.now() >= deadline)
+        throw error;
+    }
+    if (whole !== null) {
+      take(whole, new Set(paths));
+      return state;
+    }
+  }
+  for (let start = 0;start < paths.length; start += 200) {
+    const args = ["ls-tree", "-r", "-z", "--full-tree", tree, "--", ...paths.slice(start, start + 200)];
+    const listed = orNothing ? git(root, args) : must(root, args);
+    if (listed === null)
+      return null;
+    take(listed);
   }
   return state;
 }
@@ -156,44 +189,133 @@ function dirtyFiles(checkout, matches) {
 }
 var commitExists = (root, commit) => git(root, ["cat-file", "-e", `${commit}^{commit}`]) !== null;
 var madeHere = /^(?:commit|cherry-pick|revert|am)\b/;
-var movedOnly = /: fast-forward$/i;
-function committedHere(root, since) {
-  const from = Math.floor(Date.parse(since) / 1000);
-  const commits = new Set;
-  const log = git(root, ["reflog", "show", "--date=unix", "--format=%H%x09%gd%x09%gs", "-n", "2000", "HEAD"]);
-  for (const line of log?.split(`
-`) ?? []) {
-    const [commit, selector, ...rest] = line.split("\t");
+var movedOnly = /^(?:cherry-pick|revert): fast-forward$/;
+var amended = /^commit \(amend\)/;
+function commitsMadeHere(root, since) {
+  const from = Math.ceil(Date.parse(since) / 1000);
+  const log = git(root, ["reflog", "show", "--date=unix", "--format=%H%x09%P%x09%gd%x09%gs", "-n", "2000", "HEAD"]);
+  const entries = (log?.split(`
+`) ?? []).map((line) => line.split("\t"));
+  const made = [];
+  const seen = new Set;
+  entries.forEach(([commit, parents, selector, ...rest], index) => {
     const subject = rest.join("\t");
     const time = Number(selector?.match(/@\{(\d+)\}$/)?.[1]);
-    if (commit && time >= from && madeHere.test(subject) && !movedOnly.test(subject))
-      commits.add(commit);
+    if (!commit || !(time >= from) || !madeHere.test(subject) || movedOnly.test(subject) || seen.has(commit))
+      return;
+    seen.add(commit);
+    made.push({
+      commit,
+      parents: parents ? parents.split(" ") : [],
+      previous: entries[index + 1]?.[0] || null,
+      amend: amended.test(subject)
+    });
+  });
+  return made;
+}
+var names = ["-r", "--no-renames", "--name-only", "--no-commit-id", "-z"];
+function touchedBy(root, made) {
+  const touched = new Set;
+  const plain = [];
+  const merges = [];
+  for (const entry of made) {
+    if (entry.amend && entry.previous)
+      plain.push(`${entry.commit} ${entry.previous}`);
+    else if (entry.parents.length > 1)
+      merges.push(entry.commit);
+    else
+      plain.push(entry.commit);
   }
-  if (commits.size === 0)
-    return new Set;
-  const touched = must(root, ["diff-tree", "--cc", "-r", "--root", "--no-renames", "--name-only", "--no-commit-id", "-z", "--stdin"], `${[...commits].join(`
+  if (plain.length > 0) {
+    const listed = must(root, ["diff-tree", "--root", ...names, "--stdin"], `${plain.join(`
 `)}
 `);
-  return new Set(list(touched));
+    for (const path of list(listed))
+      touched.add(path);
+  }
+  for (const merge of merges) {
+    const unlikeEitherSide = git(root, ["diff-tree", "--cc", ...names, merge]);
+    const unlikeGitsMerge = git(root, ["diff-tree", "--remerge-diff", ...names, merge]);
+    if (unlikeEitherSide === null || unlikeGitsMerge === null)
+      continue;
+    const byHand = new Set(list(unlikeGitsMerge));
+    for (const path of list(unlikeEitherSide))
+      if (byHand.has(path))
+        touched.add(path);
+  }
+  return touched;
+}
+var unfinishedMarks = ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "REBASE_HEAD"];
+var tenMinutes = 10 * 60 * 1000;
+function gitsOwnTrees(checkout) {
+  const marks = unfinishedMarks.map((name) => ({ name, entry: statSync(join(checkout.gitDir, name), { throwIfNoEntry: false }) })).filter((mark) => mark.entry);
+  if (marks.length === 0)
+    return [];
+  const trees = marks.map((mark) => mark.name).filter((name) => name !== "REVERT_HEAD");
+  const result = statSync(join(checkout.gitDir, "AUTO_MERGE"), { throwIfNoEntry: false });
+  if (result && marks.some((mark) => Math.abs(result.mtimeMs - mark.entry.mtimeMs) <= tenMinutes))
+    trees.unshift("AUTO_MERGE");
+  return trees;
 }
 function changedSince(checkout, baseline, matches) {
   const { root } = checkout;
+  const made = commitsMadeHere(root, baseline.at);
   const uncommitted = candidates(root, checkout.head, matches);
-  const committed = checkout.head !== baseline.head ? [...committedHere(root, baseline.at)].filter(matches) : [];
-  const paths = [...new Set([...uncommitted, ...committed])];
+  const gitsOwn = uncommitted.length > 0 ? gitsOwnTrees(checkout) : [];
+  const committed = made.length > 0 && (checkout.head !== baseline.head || gitsOwn.length > 0) ? touchedBy(root, made) : new Set;
+  const paths = [...new Set([...uncommitted, ...[...committed].filter(matches)])];
   if (paths.length === 0)
-    return { files: {}, lastChangeMs: null };
+    return { files: {}, lastChangeMs: null, made };
   const current = workingBlobs(root, paths);
   const tracked = paths.filter((path) => !(path in baseline.dirty));
   const before = baseline.head && tracked.length ? treeBlobs(root, baseline.head, tracked) : {};
+  const was = (path) => baseline.dirty[path] ?? before[path] ?? absent;
   const files = {};
   for (const path of paths) {
     const is = current[path];
-    const was = baseline.dirty[path] ?? before[path] ?? absent;
-    if (is !== undefined && is !== was)
+    if (is !== undefined && is !== was(path))
       files[path] = is;
   }
-  return { files, lastChangeMs: newestChange(root, Object.keys(files)) };
+  const open = uncommitted.filter((path) => path in files && !committed.has(path));
+  for (const tree of open.length > 0 ? gitsOwn : []) {
+    const wrote = treeBlobs(root, tree, open, true);
+    if (!wrote)
+      continue;
+    for (const path of open)
+      if (path in files && (wrote[path] ?? absent) === files[path])
+        delete files[path];
+  }
+  const differing = Object.keys(files).filter((path) => files[path] !== absent);
+  if (differing.length > 0) {
+    const bytes = workingBlobs(root, differing, false);
+    for (const path of differing)
+      if (bytes[path] === was(path))
+        delete files[path];
+  }
+  return { files, lastChangeMs: newestChange(root, Object.keys(files)), made };
+}
+function leftElsewhere(checkout, made, matches) {
+  if (made.length === 0 || !checkout.head)
+    return null;
+  const { root } = checkout;
+  const newest = made.slice(0, 200);
+  const outside = git(root, ["rev-list", "-n", "5000", "--stdin"], `${newest.map((entry) => entry.commit).join(`
+`)}
+^${checkout.head}
+`);
+  const unreached = new Set(outside?.split(`
+`).filter(Boolean) ?? []);
+  const left = newest.filter((entry) => unreached.has(entry.commit));
+  if (left.length === 0)
+    return null;
+  const branches = git(root, ["name-rev", "--refs=refs/heads/*", "--name-only", ...left.map((entry) => entry.commit)]);
+  const named = branches?.split(`
+`) ?? [];
+  const kept = left.filter((_, index) => named[index] && named[index] !== "undefined");
+  if (kept.length === 0)
+    return null;
+  const files = [...touchedBy(root, kept)].filter(matches).sort();
+  return files.length > 0 ? { commits: kept.map((entry) => entry.commit), files } : null;
 }
 function newestChange(root, paths) {
   let newest = null;
@@ -416,16 +538,10 @@ var readLimit = 1024 * 1024 * 1024;
 var pieceBytes = 8 * 1024 * 1024;
 var lineLimit = 4 * 1024 * 1024;
 var headBytes = 8 * 1024 * 1024;
-function rowsOf(path, marks, limit = readLimit) {
-  const rows = [];
+function eachLine(path, limit, visit) {
   const keep = (line) => {
-    if (line.length > lineLimit || !marks.some((mark) => line.includes(mark)))
-      return;
-    try {
-      const row = JSON.parse(line.toString("utf8"));
-      if (row && typeof row === "object")
-        rows.push(row);
-    } catch {}
+    if (line.length <= lineLimit)
+      visit(line);
   };
   const file = openSync2(path, "r");
   try {
@@ -464,6 +580,24 @@ function rowsOf(path, marks, limit = readLimit) {
   } finally {
     closeSync2(file);
   }
+}
+function rowIn(line) {
+  try {
+    const row = JSON.parse(line.toString("utf8"));
+    return row && typeof row === "object" ? row : null;
+  } catch {
+    return null;
+  }
+}
+function rowsOf(path, marks, limit = readLimit) {
+  const rows = [];
+  eachLine(path, limit, (line) => {
+    if (!marks.some((mark) => line.includes(mark)))
+      return;
+    const row = rowIn(line);
+    if (row)
+      rows.push(row);
+  });
   return rows;
 }
 var record = (value) => value && typeof value === "object" ? value : {};
@@ -526,28 +660,53 @@ function imagesInScript(source, workingDirectory) {
   }
   return images;
 }
+var answerRow = /"type"\s*:\s*"response_item"/;
+var answerKind = /"type"\s*:\s*"custom_tool_call_output"/;
+var answerTo = /"call_id"\s*:\s*"([^"\\]+)"/;
+var imagePart = /"type"\s*:\s*"input_image"/;
 function codexImages(path) {
-  const images = [];
-  let viewed = false;
+  const viewings = [];
+  const scripts = new Map;
   let workingDirectory = null;
-  for (const row of rowsOf(path, ["view_image", '"session_meta"'])) {
+  eachLine(path, readLimit, (line) => {
+    if (line.includes("custom_tool_call_output")) {
+      const written = line.toString("latin1");
+      if (answerRow.test(written) && answerKind.test(written)) {
+        const script = scripts.get(written.match(answerTo)?.[1] ?? "");
+        if (script && script.shown === null)
+          script.shown = imagePart.test(written);
+        return;
+      }
+    }
+    if (!line.includes("view_image") && !line.includes('"session_meta"'))
+      return;
+    const row = rowIn(line);
+    if (!row)
+      return;
     const payload = record(row.payload);
     if (row.type === "session_meta") {
       if (typeof payload.cwd === "string")
         workingDirectory = payload.cwd;
     } else if (payload.type === "custom_tool_call" && typeof payload.input === "string") {
-      viewed ||= payload.input.includes("view_image");
-      images.push(...imagesInScript(payload.input, workingDirectory));
+      if (!payload.input.includes("view_image"))
+        return;
+      const viewing = { images: imagesInScript(payload.input, workingDirectory), shown: null };
+      viewings.push(viewing);
+      if (typeof payload.call_id === "string")
+        scripts.set(payload.call_id, viewing);
     } else if (payload.type === "function_call" && payload.name === "view_image") {
-      viewed = true;
+      const viewing = { images: [], shown: null };
       try {
         const file = record(JSON.parse(String(payload.arguments))).path;
         if (typeof file === "string" && imageFile.test(file))
-          images.push(file);
+          viewing.images.push(file);
       } catch {}
+      viewings.push(viewing);
     }
-  }
-  return { images, unlisted: viewed && images.length === 0 };
+  });
+  const opened = viewings.filter((viewing) => viewing.shown !== false);
+  const images = opened.flatMap((viewing) => viewing.images);
+  return { images, unlisted: opened.length > 0 && images.length === 0 };
 }
 function rolloutReviewer(path) {
   let asked = null;
@@ -597,7 +756,7 @@ function countFindings(words) {
   const lines = words.split(`
 `);
   for (let index = lines.length - 1;index >= 0; index -= 1) {
-    const match = lines[index].match(/^\s*(?:[-*>]\s+)?[*_`]*Findings[*_`]*\s*:[*_`]*\s*(\d+)\s*\.?\s*[*_`]*\.?\s*$/i);
+    const match = lines[index].match(/^\s*(?:[-*>]\s+)?[*_`]*Findings[*_`]*\s*:[*_`]*\s*[*_`]*(\d+)\s*\.?\s*[*_`]*\.?\s*$/i);
     if (match)
       return Number(match[1]);
   }
@@ -708,6 +867,7 @@ function saveReview(input) {
   appendRow(reviewsFile(home), marker);
   let files = {};
   let lastChangeMs = null;
+  let everyChangeDated = true;
   if (checkout) {
     const baseline = baselineFor(home, session, checkout.root, host);
     if (baseline) {
@@ -717,8 +877,11 @@ function saveReview(input) {
     } else {
       files = writeBaseline(home, host, session, checkout, "review", input.matches, input.at).dirty;
       lastChangeMs = newestChange(checkout.root, Object.keys(files));
+      everyChangeDated = false;
     }
   }
+  if (Object.values(files).includes(absent))
+    everyChangeDated = false;
   const opened = input.opened();
   const details = captureDetails();
   const images = [...new Set(opened.images.map((image) => resolve2(cwd, image)))].map((path, index) => {
@@ -735,7 +898,7 @@ function saveReview(input) {
   });
   const times = images.map((image) => image.mtimeMs).filter((time) => time !== null);
   const newest = lastChangeMs;
-  const imagesFresh = images.length === 0 ? opened.unlisted ? null : false : newest === null || times.length === 0 ? null : times.some((time) => time > newest);
+  const imagesFresh = images.length === 0 ? opened.unlisted ? null : false : newest === null || times.length === 0 ? null : times.some((time) => time > newest) ? everyChangeDated ? true : null : false;
   const review = {
     kind: "review",
     id,
@@ -786,7 +949,7 @@ function reviewsOf(home, root) {
   const markers = [];
   for (const row of readReviews(home)) {
     if (row.kind === "review") {
-      if (row.root !== null)
+      if (row.root !== null || row.images.length === 0 && !row.unlisted)
         saved.add(row.id);
       if (row.root === root)
         reviews.push(row);
@@ -798,17 +961,19 @@ function reviewsOf(home, root) {
 }
 function differing(review, files, root) {
   const finished = Date.parse(review.at);
+  const made = review.images.map((image) => image.mtimeMs).filter((time) => typeof time === "number");
+  const shown = made.length > 0 ? Math.min(finished, Math.max(...made)) : finished;
   return Object.keys(files).filter((path) => {
     const seen = review.files[path];
     if (seen !== undefined)
       return seen !== files[path];
     const written = entryAt(join5(root, path))?.mtimeMs;
-    return written === undefined || written > finished;
+    return written === undefined || written > shown;
   }).sort();
 }
 var sawNothingNew = (review) => review.images.length === 0 && !review.unlisted || review.imagesFresh === false;
 var covers = (review, files, root) => !sawNothingNew(review) && differing(review, files, root).length === 0;
-function assess(found, changed, root, baselineAt) {
+function assess(found, changed, root, baselineAt, session) {
   const since = found.reviews.filter((review) => review.at >= baselineAt);
   const newest = since.at(-1);
   const stale = newest && sawNothingNew(newest) ? newest : null;
@@ -820,7 +985,9 @@ function assess(found, changed, root, baselineAt) {
   const unsaved = found.unsaved.findLast((marker) => marker.at >= baselineAt && (changed.lastChangeMs === null || Date.parse(marker.at) > changed.lastChangeMs));
   if (unsaved)
     return { state: "reviewed-unsaved", review: unsaved.id, changedSince: [], stale: null };
-  const outgrown = since.findLast((review) => !sawNothingNew(review));
+  const paths = Object.keys(changed.files);
+  const sawSome = (review) => review.session === session || paths.some((path) => path in review.files) || differing(review, changed.files, root).length < paths.length;
+  const outgrown = since.findLast((review) => !sawNothingNew(review) && sawSome(review));
   if (outgrown)
     return {
       state: "changed-after-review",
@@ -835,18 +1002,21 @@ function assess(found, changed, root, baselineAt) {
 var text = (value) => typeof value === "string" && value !== "" ? value : null;
 var sixHours = 6 * 60 * 60 * 1000;
 var named = (files, limit) => files.length > limit ? `${files.slice(0, limit).join(", ")} and ${files.length - limit} more` : files.join(", ");
-function handoffCommand(context, session) {
+var quoted = (word) => `'${word.replaceAll("'", `'\\''`)}'`;
+function reportLineStep(context, session) {
+  const named = /^[\w.:-]+$/.test(session) ? ` --session ${session}` : "";
   const script = context.scriptFolder ? join6(context.scriptFolder, "ui-verify.mjs") : null;
-  const command = script && existsSync4(script) ? `"${process.execPath}" "${script}" handoff` : "ui-verify handoff";
-  return /^[\w.:-]+$/.test(session) ? `${command} --session ${session}` : command;
+  if (script && existsSync4(script))
+    return `Then end your message with the line this prints: ${quoted(process.execPath)} ${quoted(script)} handoff${named}.`;
+  return `Then end your message with Loupe's report line: run the hand-off command the ui-verify skill gives${named ? `, with${named} added` : ""}.`;
 }
 var hostNote = (host) => host === "claude" ? " (the loupe:first-look agent)" : " (a fresh read-only subagent named loupe_first_look, whose message starts with the full path of Loupe's agents/first-look.md)";
 var cannotReview = `If a review can't run, end with "Not reviewed by Loupe:" and the reason.`;
 function firstMessage(context, session, files) {
-  return `Loupe has not reviewed the interface files you changed: ${named(files, 8)}. Before you hand this over, capture only the pages you changed, at one phone width and one desktop width, and have Loupe's first look review them${hostNote(context.host)}. Fix findings in what you changed and list the rest for the owner. Then end your message with the line this prints: ${handoffCommand(context, session)}. ${cannotReview}`;
+  return `Loupe has not reviewed the interface files you changed: ${named(files, 8)}. Before you hand this over, capture only the pages you changed, at one phone width and one desktop width, and have Loupe's first look review them${hostNote(context.host)}. Fix findings in what you changed and list the rest for the owner. ${reportLineStep(context, session)} ${cannotReview}`;
 }
 function lastMessage(context, session, files) {
-  return `You changed interface files after Loupe's last review: ${named(files, 8)}. Capture the pages they render once more, at one phone width and one desktop width, and have Loupe's first look review the new captures once${hostNote(context.host)}. Fix findings in what you changed and list the rest for the owner. Then end your message with the line this prints: ${handoffCommand(context, session)}. This is the last time Loupe holds this hand-off: if you change files again after that review, say which and stop. ${cannotReview}`;
+  return `You changed interface files after Loupe's last review: ${named(files, 8)}. Capture the pages they render once more, at one phone width and one desktop width, and have Loupe's first look review the new captures once${hostNote(context.host)}. Fix findings in what you changed and list the rest for the owner. ${reportLineStep(context, session)} This is the last time Loupe holds this hand-off: if you change files again after that review, say which and stop. ${cannotReview}`;
 }
 var staleNote = (review) => review.images.length === 0 ? "Loupe's last reviewer opened no image, so its review does not count. " : "Loupe's last review looked at images made before your last change, so it does not count. ";
 var retryNote = `If a review can't run, publish again and end your message with "Not reviewed by Loupe:" and the reason. A second attempt with the same files goes through.`;
@@ -938,7 +1108,8 @@ function stop(context, session, input) {
   const matches = interfaceMatcher(context.settings.interfaceFiles);
   const { project, live } = projectOf(context, checkout);
   const lastWords = text(input.last_assistant_message) ?? "";
-  const stops = readSession(home, host, session).filter((row) => row.kind === "decision" && row.event === "stop" && row.root === root);
+  const decisions = readSession(home, host, session).filter((row) => row.kind === "decision" && row.root === root);
+  const stops = decisions.filter((row) => row.event === "stop");
   const round = stops.slice(stops.findLastIndex((row) => row.roundEnd) + 1);
   const decide = (decision, more = {}, answer = {}) => {
     appendSession(home, { kind: "decision", at: context.now.toISOString(), host, session, event: "stop", root, ...decision });
@@ -974,6 +1145,34 @@ function stop(context, session, input) {
     writeBaseline(home, host, session, checkout, "stop", matches, context.now);
     return decide({ state: "no-baseline", stateKey: null, outcome: "allow", reason: null, roundEnd: true });
   }
+  try {
+    const left = leftElsewhere(checkout, changed.made, matches);
+    const leftKey = left ? stateKey(Object.fromEntries(left.commits.map((commit) => [commit, "left"]))) : null;
+    if (left && leftKey !== decisions.findLast((row) => row.event === "elsewhere")?.stateKey) {
+      const found = { state: "committed-elsewhere", stateKey: leftKey, outcome: "allow" };
+      appendSession(home, {
+        kind: "decision",
+        at: context.now.toISOString(),
+        host,
+        session,
+        event: "elsewhere",
+        root,
+        ...found,
+        reason: null,
+        roundEnd: false
+      });
+      log(context, session, {
+        event: "elsewhere",
+        root,
+        project,
+        live,
+        ...found,
+        files: left.files.slice(0, 20),
+        fileCount: left.files.length,
+        message: text(input.prompt_id) ?? text(input.turn_id)
+      });
+    }
+  } catch {}
   const files = Object.keys(changed.files).sort();
   const key = stateKey(changed.files);
   if (files.length === 0) {
@@ -993,7 +1192,7 @@ function stop(context, session, input) {
       });
     return {};
   }
-  const assessment = assess(reviewsOf(home, root), changed, root, baseline.at);
+  const assessment = assess(reviewsOf(home, root), changed, root, baseline.at, session);
   const { state } = assessment;
   const more = { files: files.slice(0, 20), fileCount: files.length, review: assessment.review };
   if (state === "reviewed" || state === "reviewed-unsaved")
@@ -1216,7 +1415,7 @@ function summary(home) {
   ];
   const held = stops.filter(isHold);
   const wouldHold = stops.filter((row) => row.would === "hold-first" || row.would === "hold-last");
-  lines.push(`Stops held: ${held.length} (first ${held.filter((row) => row.outcome === "hold-first").length}, last ${held.filter((row) => row.outcome === "hold-last").length})`, `Stops that would have been held outside a live project: ${wouldHold.length} (first ${wouldHold.filter((row) => row.would === "hold-first").length}, last ${wouldHold.filter((row) => row.would === "hold-last").length})`, `Publishes refused: ${publishes.filter((row) => row.outcome === "refuse").length}; would have been refused outside a live project: ${publishes.filter((row) => row.would === "refuse").length}`);
+  lines.push(`Stops held: ${held.length} (first ${held.filter((row) => row.outcome === "hold-first").length}, last ${held.filter((row) => row.outcome === "hold-last").length})`, `Stops that would have been held outside a live project: ${wouldHold.length} (first ${wouldHold.filter((row) => row.would === "hold-first").length}, last ${wouldHold.filter((row) => row.would === "hold-last").length})`, `Publishes refused: ${publishes.filter((row) => row.outcome === "refuse").length}; would have been refused outside a live project: ${publishes.filter((row) => row.would === "refuse").length}`, `Stops that left committed interface work on another branch: ${rows.filter((row) => row.event === "elsewhere").length}`);
   const open = stops.filter((row) => unreviewed.has(row.state));
   const carried = open.filter((row) => row.reportLine).length;
   lines.push(open.length ? `Report line on stops with unreviewed changes: ${carried} of ${open.length} (${Math.round(carried / open.length * 100)}%)` : "Report line on stops with unreviewed changes: no such stop yet");
@@ -1229,7 +1428,7 @@ function summary(home) {
       gaps.push((Date.parse(next.at) - Date.parse(row.at)) / 1000);
   }
   lines.push(gaps.length ? `Seconds from a hold to the next stop: ${spread(gaps, 0.9, "90th percentile")} (${gaps.length} measured)` : "Seconds from a hold to the next stop: none measured");
-  const times = rows.map((row) => row.ms).filter((ms) => typeof ms === "number");
+  const times = rows.filter((row) => row.event !== "elsewhere").map((row) => row.ms).filter((ms) => typeof ms === "number");
   if (times.length)
     lines.push(`Milliseconds per run: ${spread(times, 0.95, "95th percentile")}`);
   lines.push(`Errors: ${errors.length}`);

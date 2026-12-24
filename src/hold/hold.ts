@@ -17,6 +17,7 @@ import {
   checkoutAt,
   commitExists,
   inProject,
+  leftElsewhere,
   projectFolder,
   stateKey,
 } from "./git";
@@ -62,14 +63,20 @@ const sixHours = 6 * 60 * 60 * 1000;
 const named = (files: string[], limit: number) =>
   files.length > limit ? `${files.slice(0, limit).join(", ")} and ${files.length - limit} more` : files.join(", ");
 
+/** A word as a shell reads it whole, whatever it holds. */
+const quoted = (word: string) => `'${word.replaceAll("'", `'\\''`)}'`;
+
 /**
- * The command that prints the report line, as the agent can run it: the script beside this one, run by the
- * runtime that is running this one, which the agent's own shell may not have on its path.
+ * How to end the message with the report line. The command is given as the agent can run it: the script beside
+ * this one, run by the runtime that is running this one, which the agent's own shell may not have on its path.
+ * Where no such script is, no command is named, because none would run.
  */
-function handoffCommand(context: Context, session: string): string {
+function reportLineStep(context: Context, session: string): string {
+  const named = /^[\w.:-]+$/.test(session) ? ` --session ${session}` : "";
   const script = context.scriptFolder ? join(context.scriptFolder, "ui-verify.mjs") : null;
-  const command = script && existsSync(script) ? `"${process.execPath}" "${script}" handoff` : "ui-verify handoff";
-  return /^[\w.:-]+$/.test(session) ? `${command} --session ${session}` : command;
+  if (script && existsSync(script))
+    return `Then end your message with the line this prints: ${quoted(process.execPath)} ${quoted(script)} handoff${named}.`;
+  return `Then end your message with Loupe's report line: run the hand-off command the ui-verify skill gives${named ? `, with${named} added` : ""}.`;
 }
 
 const hostNote = (host: Host) =>
@@ -80,11 +87,11 @@ const hostNote = (host: Host) =>
 const cannotReview = `If a review can't run, end with "Not reviewed by Loupe:" and the reason.`;
 
 function firstMessage(context: Context, session: string, files: string[]): string {
-  return `Loupe has not reviewed the interface files you changed: ${named(files, 8)}. Before you hand this over, capture only the pages you changed, at one phone width and one desktop width, and have Loupe's first look review them${hostNote(context.host)}. Fix findings in what you changed and list the rest for the owner. Then end your message with the line this prints: ${handoffCommand(context, session)}. ${cannotReview}`;
+  return `Loupe has not reviewed the interface files you changed: ${named(files, 8)}. Before you hand this over, capture only the pages you changed, at one phone width and one desktop width, and have Loupe's first look review them${hostNote(context.host)}. Fix findings in what you changed and list the rest for the owner. ${reportLineStep(context, session)} ${cannotReview}`;
 }
 
 function lastMessage(context: Context, session: string, files: string[]): string {
-  return `You changed interface files after Loupe's last review: ${named(files, 8)}. Capture the pages they render once more, at one phone width and one desktop width, and have Loupe's first look review the new captures once${hostNote(context.host)}. Fix findings in what you changed and list the rest for the owner. Then end your message with the line this prints: ${handoffCommand(context, session)}. This is the last time Loupe holds this hand-off: if you change files again after that review, say which and stop. ${cannotReview}`;
+  return `You changed interface files after Loupe's last review: ${named(files, 8)}. Capture the pages they render once more, at one phone width and one desktop width, and have Loupe's first look review the new captures once${hostNote(context.host)}. Fix findings in what you changed and list the rest for the owner. ${reportLineStep(context, session)} This is the last time Loupe holds this hand-off: if you change files again after that review, say which and stop. ${cannotReview}`;
 }
 
 /** Why the newest review does not count, said before the hold's own message. */
@@ -198,9 +205,10 @@ function stop(context: Context, session: string, input: Input): Answer {
   const matches = interfaceMatcher(context.settings.interfaceFiles);
   const { project, live } = projectOf(context, checkout);
   const lastWords = text(input.last_assistant_message) ?? "";
-  const stops = readSession(home, host, session).filter(
-    (row): row is Decision => row.kind === "decision" && row.event === "stop" && row.root === root,
+  const decisions = readSession(home, host, session).filter(
+    (row): row is Decision => row.kind === "decision" && row.root === root,
   );
+  const stops = decisions.filter((row) => row.event === "stop");
   const round = stops.slice(stops.findLastIndex((row) => row.roundEnd) + 1);
 
   /** Records the answer for this session first, so a hold is counted before the agent is sent back. */
@@ -246,6 +254,39 @@ function stop(context: Context, session: string, input: Input): Answer {
     return decide({ state: "no-baseline", stateKey: null, outcome: "allow", reason: null, roundEnd: true });
   }
 
+  // Work the session committed on a branch it has since left is not in this folder, so the stop is not held for
+  // it. It is logged, once, so that how often this happens can be counted.
+  try {
+    const left = leftElsewhere(checkout, changed.made, matches);
+    const leftKey = left ? stateKey(Object.fromEntries(left.commits.map((commit) => [commit, "left"]))) : null;
+    if (left && leftKey !== decisions.findLast((row) => row.event === "elsewhere")?.stateKey) {
+      const found = { state: "committed-elsewhere", stateKey: leftKey, outcome: "allow" as const };
+      appendSession(home, {
+        kind: "decision",
+        at: context.now.toISOString(),
+        host,
+        session,
+        event: "elsewhere",
+        root,
+        ...found,
+        reason: null,
+        roundEnd: false,
+      });
+      log(context, session, {
+        event: "elsewhere",
+        root,
+        project,
+        live,
+        ...found,
+        files: left.files.slice(0, 20),
+        fileCount: left.files.length,
+        message: text(input.prompt_id) ?? text(input.turn_id),
+      });
+    }
+  } catch {
+    // A count that cannot be taken must not cost the stop its answer.
+  }
+
   const files = Object.keys(changed.files).sort();
   const key = stateKey(changed.files);
   if (files.length === 0) {
@@ -267,7 +308,7 @@ function stop(context: Context, session: string, input: Input): Answer {
     return {};
   }
 
-  const assessment = assess(reviewsOf(home, root), changed, root, baseline.at);
+  const assessment = assess(reviewsOf(home, root), changed, root, baseline.at, session);
   const { state } = assessment;
   const more = { files: files.slice(0, 20), fileCount: files.length, review: assessment.review };
   if (state === "reviewed" || state === "reviewed-unsaved")

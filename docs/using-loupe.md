@@ -71,11 +71,11 @@ A script writes the line, not the agent, so it says the same thing whether the n
 
 | The line says | What it means |
 | :-- | :-- |
-| `after the last change` | At least one capture the reviewer opened is newer than the last edit to an interface file the session changed, and none of those files has changed since |
+| `after the last change` | At least one capture the reviewer opened was made after the last edit to an interface file the session changed, and none of those files has changed since |
 | `Changed since:` and file names | Those files were edited after the review, so nobody has reviewed them as they are |
 | `all made before the last change` | The reviewer looked at captures older than the last edit |
 | `but the reviewer opened no image` | A reviewer ran and never looked at a capture |
-| Neither `after` nor `before` | Loupe could not compare the two: it knows of no interface file the session changed, the host's record does not name the images, or the starting record of the session that ran the review is gone |
+| Neither `after` nor `before` | Loupe could not put the captures and the edits in order. It knows of no interface file the session changed; a changed file was deleted or renamed, which leaves no time to compare; the host's record does not name the images, or none of them can be found; nothing recorded where the session began; or the starting record of the session that ran the review is gone |
 | `(relayed)` after the id | The agent saved the reviewer's answer itself, because no hook reported the reviewer to Loupe |
 | `No review on record.` | Nothing was saved for this checkout |
 
@@ -83,7 +83,11 @@ A script writes the line, not the agent, so it says the same thing whether the n
 
 The line counts interface files by content, not by which tool wrote them. An edit made by a shell command counts like any other. A file is the session's when it differs from the last commit, or when a commit made in this checkout during the session touched it. Tests, stories, fixtures and generated files are left out, and so is a file that came in by a pull, a merge or a change of branch.
 
-`ui-verify handoff` prints the line for the checkout you are in. Reviews are saved by the hooks described next. Without them the agent saves the reviewer's answer itself with `ui-verify review --import`, naming each image the reviewer opened with `--image`, and the line says `(relayed)`. Loupe then has no record of where the session began, so it compares the captures only with the files that were not yet committed: edits committed before the review get neither `after` nor `before`.
+Which came first, a capture or an edit, goes by the time each file was last written. Two things follow. Putting a file back with a tool that writes it again, as `git stash` and then `git stash pop` do, makes it newer than the captures, and the line then says `all made before the last change` until there is a new capture. And a copy that keeps the original's time, as `cp -p` makes, looks as old as the original.
+
+`ui-verify handoff` prints the line for the checkout you are in. It reports the newest review that covers the files as they are now, and the newest of all when none does, so a later reviewer that opened no image or was shown an old capture does not replace one that saw the work.
+
+Reviews are saved by the hooks described next. Without them the agent saves the reviewer's answer itself with `ui-verify review --import`, naming each image the reviewer opened with `--image`, and the line says `(relayed)`. Loupe then has no record of where the session began until that first review is saved, so it cannot tell which committed edits are the session's. That first line never says `after the last change`. It still says `all made before the last change` when every capture is older than a file that is not yet committed. Later reviews in the same session are measured from the first.
 
 ## Hold unreviewed work
 
@@ -152,11 +156,11 @@ Then, to have the hold send agents back in a project, list its main checkout in 
 }
 ```
 
-The same file can replace the patterns that say which files are interface files, under `interfaceFiles` with an `include` and an `exclude` list. `ui-verify hold --check-settings` prints every entry and exits 1 when one is unusable. `ui-verify hold --summary` prints what the log holds: how many stops had changed interface files, how many were reviewed, how many were held or would have been, and how long the hold took.
+The same file can replace the patterns that say which files are interface files, under `interfaceFiles` with an `include` and an `exclude` list. `ui-verify hold --check-settings` prints every entry and exits 1 when one is unusable. `ui-verify hold --summary` prints what the log holds: how many stops had changed interface files, how many were reviewed, how many were held or would have been, how many left committed interface work on another branch, and how long the hold took.
 
 The hold is built so that its failures cost you nothing:
 
-- **It fails open**: if it crashes, finds no Loupe, or takes longer than nine seconds, the launcher prints `{}` and the agent stops as usual.
+- **It fails open**: if it crashes, finds no Loupe, takes longer than nine seconds, or answers with anything but one line in braces, the launcher prints `{}` and the agent stops as usual.
 - **It holds a hand-off at most twice**, and never twice for the same state of the files.
 - **It never holds a subagent**, a session it has no starting record for, or a stop while a Loupe reviewer is still running.
 - **It is off** as soon as you remove its entries, and silent as soon as you take a project out of `live`.
@@ -164,10 +168,14 @@ The hold is built so that its failures cost you nothing:
 It also has limits worth knowing:
 
 - It looks at the checkout the agent is in when it stops. In a checkout the session did not start in, such as a worktree made partway through, what the agent did before its first stop there is not counted. Files the agent edits in another checkout by their full path are not counted.
+- It looks at the files as they are in the folder. Work the agent committed on a branch and then left by changing branch is not held. The log counts each such stop, so you can see how often it happens.
 - It reads only this checkout's own commits. Work committed in another checkout and brought into this one by a merge or a pull is not counted.
+- What git wrote by itself is not the agent's work. Files that a merge, a pull or a rebase brought in are not counted, even while it is stopped on a conflict, and only what the agent then wrote by hand is. A cherry-pick, an applied patch and a squash merge are counted as the agent's work, because the agent chose to bring that work in.
+- A file git was ignoring when the session began, and stopped ignoring during it, counts as new. Edits inside a submodule are not counted.
 - A session that was already open when you added the hooks gets its starting record at its next stop, so what it changed before that is not counted.
-- Two sessions in one checkout share its files. A review that finishes after the last change covers them for both.
+- Two sessions in one checkout share its files. A review by either covers a file for both when the newest capture the reviewer opened was made after the file was last written.
 - Codex gives every subagent the same type, so Loupe knows a reviewer by its task name, `loupe_first_look` or `loupe_ui_reviewer`. A subagent with another name is saved only when its message or a command of its own names the role file and it opened an image. A reviewer started any other way is not saved, and the agent imports its answer.
+- A Codex reviewer opens images from a script. The script counts when the host's record shows it was given at least one image, and it then counts for every image it names, including one that failed to open beside the others.
 - Codex does not say whether a subagent is still running when the session stops, so a stop during a review can be held once by mistake.
 
 Everything the hold keeps is in `~/.loupe`: the settings, one small file for each session, the reviews with a copy of each image they opened, and the log. An image copy is deleted once it is thirty days old and a later review is saved. The written record of each review is kept.

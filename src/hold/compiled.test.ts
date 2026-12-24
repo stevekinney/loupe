@@ -4,6 +4,7 @@
  */
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { spawn, spawnSync } from "node:child_process";
+import { copyFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { repositoryRoot } from "../generate/generate";
 import { type Scratch, configure, environment, rows, scratch, sessionStart, stop } from "./test-support";
@@ -54,7 +55,7 @@ test("the compiled hold, run by Node.js, holds a stop and names the compiled com
   // The command the agent is told to run is the script beside the hold, run by the runtime that ran the hold, so
   // it works wherever Loupe is installed and whatever the agent's shell has on its path.
   const runtime = spawnSync("node", ["-p", "process.execPath"], { encoding: "utf8" }).stdout.trim();
-  expect(answer.reason).toContain(`"${runtime}" "${join(scripts, "ui-verify.mjs")}" handoff --session session-a`);
+  expect(answer.reason).toContain(`'${runtime}' '${join(scripts, "ui-verify.mjs")}' handoff --session session-a`);
   expect(rows(fixture.home, "holds.jsonl").at(-1)).toMatchObject({ outcome: "hold-first" });
 });
 
@@ -67,7 +68,23 @@ test("the compiled hold, run by Bun, names Bun in the command for the report lin
   });
   expect(result.status).toBe(0);
   const answer = JSON.parse(result.stdout) as { reason: string };
-  expect(answer.reason).toContain(`"${process.execPath}" "${join(scripts, "ui-verify.mjs")}" handoff --session session-a`);
+  expect(answer.reason).toContain(`'${process.execPath}' '${join(scripts, "ui-verify.mjs")}' handoff --session session-a`);
+});
+
+test("the command for the report line runs as written, from a folder whose name a shell would otherwise read", () => {
+  const folder = join(fixture.folder, 'it\'s "odd" $HOME `id` here');
+  mkdirSync(folder, { recursive: true });
+  for (const name of ["ui-hold.mjs", "ui-verify.mjs"]) copyFileSync(join(scripts, name), join(folder, name));
+  const repository = changedRepository();
+  const result = node([join(folder, "ui-hold.mjs"), "--host", "claude"], stop("claude", "session-a", repository.root));
+  expect(result.status).toBe(0);
+  const { reason } = JSON.parse(result.stdout) as { reason: string };
+  const command = reason.match(/the line this prints: (.*)\. If a review can't run/)?.[1];
+  expect(command).toBeString();
+  // Run exactly as the agent is told to run it.
+  const run = spawnSync("sh", ["-c", command!], { cwd: repository.root, encoding: "utf8", env: environment(fixture.home) });
+  expect(run.status).toBe(0);
+  expect(run.stdout.trim()).toBe("No review on record.");
 });
 
 /**

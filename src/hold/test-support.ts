@@ -38,6 +38,8 @@ export type Repository = {
   touch(path: string, at: Date): void;
   /** Runs git in the repository and returns its trimmed output. Throws when git fails. */
   git(...args: string[]): string;
+  /** Runs git where it may fail, as a merge that stops on a conflict does. Returns its exit code. */
+  attempt(...args: string[]): number;
   /** Stages everything and commits. Returns the commit id. */
   commit(message?: string): string;
   /** Commits as if at a moment, which is also the time the checkout's own log gives the commit. */
@@ -51,13 +53,15 @@ export type Scratch = {
   folder: string;
   /** A new git repository with one commit holding `README.md`. */
   repository(name?: string): Repository;
+  /** A new git repository with no commit at all. */
+  emptyRepository(name?: string): Repository;
   /** A linked worktree of `repository` on a new branch. */
   worktree(repository: Repository, name: string): Repository;
   cleanup(): void;
 };
 
-const git = (root: string, args: string[], more: Record<string, string> = {}) => {
-  const result = spawnSync("git", ["-C", root, ...args], {
+const spawnGit = (root: string, args: string[], more: Record<string, string> = {}) =>
+  spawnSync("git", ["-C", root, ...args], {
     encoding: "utf8",
     env: {
       ...process.env,
@@ -68,8 +72,13 @@ const git = (root: string, args: string[], more: Record<string, string> = {}) =>
       GIT_COMMITTER_EMAIL: "loupe-test@example.invalid",
       GIT_CONFIG_GLOBAL: "/dev/null",
       GIT_CONFIG_SYSTEM: "/dev/null",
+      // A merge or a revert that writes its own message must never wait for an editor.
+      GIT_EDITOR: "true",
     },
   });
+
+const git = (root: string, args: string[], more: Record<string, string> = {}) => {
+  const result = spawnGit(root, args, more);
   if (result.status !== 0) throw new Error(`git ${args.join(" ")} failed: ${result.stderr}`);
   return result.stdout.trim();
 };
@@ -91,6 +100,7 @@ const repositoryAt = (root: string): Repository => {
       utimesSync(join(root, path), at, at);
     },
     git: (...args) => git(root, args),
+    attempt: (...args) => spawnGit(root, args).status ?? 1,
     commit(message = "Change") {
       git(root, ["add", "-A"]);
       git(root, ["commit", "-q", "--allow-empty", "-m", message]);
@@ -135,6 +145,12 @@ export function scratch(): Scratch {
     repository(name = `demo-app-${++count}`) {
       const root = join(base, name);
       cpSync(templateRepository(), root, { recursive: true, preserveTimestamps: true });
+      return repositoryAt(root);
+    },
+    emptyRepository(name = `demo-app-${++count}`) {
+      const root = join(base, name);
+      mkdirSync(root, { recursive: true });
+      git(root, ["init", "-q", "-b", "main"]);
       return repositoryAt(root);
     },
     worktree(repository, name) {
@@ -345,6 +361,12 @@ export function codexReviewerRollout(
     reads?: "first-look" | "ui-reviewer";
     /** Further scripts the subagent ran, as it wrote them. */
     scripts?: string[];
+    /**
+     * How each `view_image` call was answered. `shown` is the host's answer when the image opened: the script's
+     * output and the image itself. `failed` is its answer when the file could not be opened, `text` an answer with
+     * no image in it, `huge` an answer too long for the hold to read, and `none` no answer at all.
+     */
+    views?: "shown" | "failed" | "text" | "huge" | "none";
   },
 ): string {
   const roleFileOf = (role: string) => `/plugins/cache/example/loupe/0.0.0/agents/${role}.md`;
@@ -352,12 +374,27 @@ export function codexReviewerRollout(
     type: "response_item",
     payload: { type: "message", role, content: [{ type: kind, text }] },
   });
-  const call = (id: string, input: string) => [
+  const completed = { type: "input_text", text: "Script completed\nWall time 0.0 seconds\nOutput:\n" };
+  const picture = (bytes: number) => ({
+    type: "input_image",
+    image_url: `data:image/png;base64,${tinyPng.toString("base64")}${"A".repeat(bytes)}`,
+  });
+  const answers: Record<NonNullable<typeof options.views>, unknown[] | null> = {
+    shown: [completed, picture(0)],
+    failed: [
+      {
+        type: "input_text",
+        text: "Script failed\nWall time 0.0 seconds\nOutput:\n\nScript error:\nunable to locate image at `/captures/missing.png`: No such file or directory (os error 2)",
+      },
+    ],
+    text: [completed],
+    // Longer than the longest line the hold reads.
+    huge: [completed, picture(5 * 1024 * 1024)],
+    none: null,
+  };
+  const call = (id: string, input: string, output: unknown[] | null = [completed]) => [
     { type: "response_item", payload: { type: "custom_tool_call", status: "completed", call_id: id, name: "exec", input } },
-    {
-      type: "response_item",
-      payload: { type: "custom_tool_call_output", call_id: id, output: [{ type: "input_text", text: "Script completed" }] },
-    },
+    ...(output ? [{ type: "response_item", payload: { type: "custom_tool_call_output", call_id: id, output } }] : []),
   ];
   const lines: unknown[] = [
     {
@@ -376,9 +413,24 @@ export function codexReviewerRollout(
   if (options.reads)
     lines.push(...call("call_role", `const r = await tools.exec_command({cmd:"sed -n '1,240p' ${roleFileOf(options.reads)}"});\ntext(r.output);\n`));
   options.images.forEach((image, index) => {
-    lines.push(...call(`call_${index}`, `const r = await tools.view_image({path:${JSON.stringify(image)}});\nimage(r.image_url);\n`));
+    lines.push(
+      ...call(
+        `call_${index}`,
+        `const r = await tools.view_image({path:${JSON.stringify(image)}});\nimage(r.image_url);\n`,
+        answers[options.views ?? "shown"],
+      ),
+    );
   });
-  (options.scripts ?? []).forEach((source, index) => lines.push(...call(`call_script_${index}`, source)));
+  (options.scripts ?? []).forEach((source, index) =>
+    lines.push(
+      ...call(
+        `call_script_${index}`,
+        source,
+        // A script that opens images is answered like any other call that does; one that opens none gets text.
+        source.includes("tools.view_image(") ? answers[options.views ?? "shown"] : [completed],
+      ),
+    ),
+  );
   lines.push(message("assistant", options.report, "output_text"));
   const path = join(folder, `rollout-${++transcripts}.jsonl`);
   mkdirSync(folder, { recursive: true });
