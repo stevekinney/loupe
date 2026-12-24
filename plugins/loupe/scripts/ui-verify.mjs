@@ -29159,7 +29159,7 @@ async function inspectLevelFields(scope) {
     const sliderSelector = "input[type=range],[role=slider]";
     const visible = (element) => {
       const box = element.getBoundingClientRect();
-      return box.width > 1 && box.height > 1 && element.checkVisibility({ visibilityProperty: true });
+      return box.width > 1 && box.height > 1 && element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
     };
     const rendered = (element) => element.checkVisibility({ visibilityProperty: true });
     const nameOf = (field) => {
