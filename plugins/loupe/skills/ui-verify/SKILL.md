@@ -164,7 +164,7 @@ Loupe saves each review when its reviewer finishes: which reviewer it was, the i
 node "<Loupe plugin root>/scripts/ui-verify.mjs" handoff
 ```
 
-It reads like `Loupe r-41c7: settings at 375 and 1280 px, reviewed 14:02, after the last change. 6 findings.` Make it the last line of your message to the person, exactly as printed. It is their proof that a reviewer saw the screen as it is now, so never reword it and never write one yourself.
+It reads like `Loupe r-41c7: settings at 375 and 1280 px, reviewed 14:02, after the last change. 6 findings.` Make it the last line of your message to the person, exactly as printed. It is how they know whether a reviewer saw the screen as it is now, so never reword it and never write one yourself.
 
 What the line says decides what you do before you hand over:
 
