@@ -139,7 +139,7 @@ In Codex there is no bundled subagent. The `ui-verify` skill has the session run
 
 ### Which model reviews
 
-Loupe names no model and no effort for either reviewer. The agent doing the work chooses both when it starts one, and with no choice made the host's own default applies. The reviewer is always a subagent of that session, so it uses the Claude account in Claude Code and the OpenAI account in Codex, and never an API key or OpenRouter. Up to 0.26.2 both agents were fixed to Sonnet in Claude Code.
+Loupe names no model and no effort for either reviewer. The agent doing the work chooses both when it starts one, and with no choice made the host's own default applies. The reviewer is always a subagent of that session, so it uses whatever the session is signed in with, normally the Claude subscription in Claude Code and the ChatGPT subscription in Codex. Loupe never sends a review through an API key of its own or through OpenRouter. Up to 0.26.2 both agents were fixed to Sonnet in Claude Code.
 
 The scores below are for the model each one names. They say nothing about another model the agent may choose.
 
