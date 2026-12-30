@@ -144,6 +144,8 @@ describe("readTranscript on a Codex rollout", () => {
       expect(readTranscript(path, "codex")).toEqual({
         images: ["/demo-app/a.png", "/demo-app/b.png"],
         unlisted: false,
+        model: null,
+        effort: null,
         reviewer: role,
       });
     }
@@ -207,7 +209,7 @@ describe("readTranscript on a Codex rollout", () => {
       message("user", `Follow the role file exactly: ${roleFile}`),
       viewImage("/demo-app/a.png"),
     ]);
-    expect(readTranscript(path, "codex")).toEqual({
+    expect(readTranscript(path, "codex")).toMatchObject({
       images: ["/demo-app/a.png"],
       unlisted: false,
       reviewer: "first-look",
@@ -267,7 +269,7 @@ describe("the images a Codex script opens", () => {
   test("says images were opened, but not which, when a script finds its files as it runs", () => {
     capture("home.png");
     const source = `const folder = ${JSON.stringify(captures())};\nconst listed = await tools.exec_command({ cmd: "ls " + folder });\nfor (const name of listed.output.trim().split("\\n")) await tools.view_image({ path: folder + "/" + name });`;
-    expect(images(source)).toEqual({ images: [], unlisted: true, reviewer: "first-look" });
+    expect(images(source)).toMatchObject({ images: [], unlisted: true, reviewer: "first-look" });
   });
 
   test("takes no image from a script that opens none", () => {
@@ -412,6 +414,56 @@ describe("what a Codex script was shown", () => {
       note: "view_image",
     });
     expect(readTranscript(transcript([asked(), call]), "codex")).toMatchObject({ images: [], unlisted: false });
+  });
+});
+
+describe("the model and effort a reviewer ran on", () => {
+  const claudeAnswer = (model: string, effort?: string) => ({
+    type: "assistant",
+    effort,
+    message: { role: "assistant", model, content: [{ type: "text", text: "Findings: 0" }] },
+  });
+  const turn = (model: string, effort?: string) => ({ type: "turn_context", payload: { model, effort } });
+  const ran = (lines: unknown[], host: "claude" | "codex") => {
+    const { model, effort } = readTranscript(transcript(lines), host);
+    return { model, effort };
+  };
+
+  test("are the ones that wrote a Claude Code reviewer's last answer", () => {
+    expect(ran([claudeAnswer("model-a", "low"), claudeAnswer("model-b", "high")], "claude")).toEqual({
+      model: "model-b",
+      effort: "high",
+    });
+  });
+
+  test("are not taken from a row Claude Code wrote itself", () => {
+    expect(ran([claudeAnswer("model-a", "low"), claudeAnswer("<synthetic>")], "claude")).toEqual({
+      model: "model-a",
+      effort: "low",
+    });
+  });
+
+  test("leave out the effort when an older Claude Code wrote none", () => {
+    expect(ran([claudeAnswer("model-a")], "claude")).toEqual({ model: "model-a", effort: null });
+  });
+
+  test("are the ones a Codex reviewer's last turn ran on", () => {
+    expect(ran([turn("model-a", "low"), turn("model-b", "high")], "codex")).toEqual({ model: "model-b", effort: "high" });
+  });
+
+  test("are not read out of what a Codex reviewer was told or ran", () => {
+    const quoted = JSON.stringify(turn("model-b", "high"));
+    expect(ran([turn("model-a", "low"), message("user", quoted), script(`text(${quoted})`)], "codex")).toEqual({
+      model: "model-a",
+      effort: "low",
+    });
+  });
+
+  test("are null when the transcript names neither or is missing", () => {
+    for (const host of ["claude", "codex"] as const) {
+      expect(ran([{ type: "user" }], host)).toEqual({ model: null, effort: null });
+      expect(readTranscript(join(work.folder, "gone.jsonl"), host)).toMatchObject({ model: null, effort: null });
+    }
   });
 });
 

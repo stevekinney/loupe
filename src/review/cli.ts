@@ -18,11 +18,11 @@ Prints one line for the checkout you are in, from its newest saved review: what 
 files have changed since. End a hand-off of interface work with that line. With no review on record, end it with
 "Not reviewed by Loupe:" and the reason instead.`;
 
-export const reviewUsage = `ui-verify review --import <file|-> [--reviewer first-look|ui-reviewer] [--image <path>]... [--session <id>] [--host claude|codex]
+export const reviewUsage = `ui-verify review --import <file|-> [--reviewer first-look|ui-reviewer] [--image <path>]... [--model <model>] [--effort <effort>] [--session <id>] [--host claude|codex]
 
 Saves a reviewer's words as a review of the checkout you are in, when no hook saved them: pass the reviewer's whole
 answer as a file, or - for standard input, and --image once for each image it opened. An image is never taken
-from the answer's text. Prints the report line.`;
+from the answer's text. --model and --effort are what the reviewer ran on, as far as you know. Prints the report line.`;
 
 // The command is named by its arguments alone: it is run as a script, and no `ui-verify` is on anyone's path.
 const noReviewHint = `No review of this checkout is saved. End your message with "Not reviewed by Loupe:" and the reason, or save the reviewer's answer by running this same script with: review --import <file> --image <path>`;
@@ -50,6 +50,8 @@ export function reviewMain(args: string[], io: Io = processIo()): number {
       import: { type: "string" },
       reviewer: { type: "string" },
       image: { type: "string", multiple: true },
+      model: { type: "string" },
+      effort: { type: "string" },
       session: { type: "string" },
       host: { type: "string" },
       help: { type: "boolean", default: false },
@@ -95,7 +97,7 @@ export function reviewMain(args: string[], io: Io = processIo()): number {
     words,
     transcript: null,
     message: null,
-    opened: () => ({ images, unlisted: false }),
+    opened: () => ({ images, unlisted: false, model: values.model || null, effort: values.effort || null }),
     matches: interfaceMatcher(readSettings(home).settings.interfaceFiles),
   });
   io.out(handoff(io.cwd, sessions, io.env).line);

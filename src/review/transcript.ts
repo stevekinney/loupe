@@ -1,6 +1,6 @@
 /**
- * What a reviewer's own transcript says it did: which images it opened, and on Codex whether it was one of
- * Loupe's reviewers at all. The two hosts write different files, and neither format is documented, so every
+ * What a reviewer's own transcript says it did: which images it opened, which model and effort it ran on, and on
+ * Codex whether it was one of Loupe's reviewers at all. The two hosts write different files, and neither format is documented, so every
  * reader here skips what it does not recognise instead of failing.
  */
 import { closeSync, existsSync, fstatSync, openSync, readSync } from "node:fs";
@@ -9,13 +9,19 @@ import type { Host, Reviewer } from "../hold/store";
 
 export type { Reviewer } from "../hold/store";
 
-/** What a reviewer opened, as far as its transcript says. */
-export type Opened = {
+/** The model a reviewer ran on and at what effort, each null when nothing says. */
+export type RanOn = { model: string | null; effort: string | null };
+
+/** What a reviewer opened and what it ran on, as far as its transcript says. */
+export type Opened = RanOn & {
   /** The image files, in the order opened and without repeats. */
   images: string[];
   /** It opened images, but the transcript does not say which files they were. */
   unlisted: boolean;
 };
+
+/** What a reviewer with no transcript is known to have done. */
+export const nothingOpened: Opened = { images: [], unlisted: false, model: null, effort: null };
 
 const imageFile = /\.(?:png|jpe?g|webp|gif)$/i;
 
@@ -117,16 +123,26 @@ function rowsOf(path: string, marks: string[], limit = readLimit): Record<string
 const record = (value: unknown): Record<string, unknown> =>
   value && typeof value === "object" ? (value as Record<string, unknown>) : {};
 
+const named = (value: unknown): string | null => (typeof value === "string" && value ? value : null);
+
 /**
  * Claude Code: each `Read` of an image file is a tool call in an assistant row, and a read that failed, as one
  * of a file that is not there does, is answered in a user row by a result marked as an error. An image was
  * opened when some read of it did not fail.
+ *
+ * Every assistant row also names the model that wrote it, and in later versions the effort. The last such row is
+ * the one kept, because its model wrote the review. A row the host wrote itself, as it does for a failed request,
+ * names the model `<synthetic>`.
  */
-function claudeImages(path: string): string[] {
+function claudeReview(path: string): Opened {
   const reads: { id: unknown; file: string }[] = [];
   const failed = new Set<string>();
-  for (const row of rowsOf(path, ['"Read"', '"is_error":true', '"is_error": true'])) {
-    const content = record(row.message).content;
+  let ran: RanOn = { model: null, effort: null };
+  const marks = ['"Read"', '"is_error":true', '"is_error": true', '"type":"assistant"', '"type": "assistant"'];
+  for (const row of rowsOf(path, marks)) {
+    const { content, model } = record(row.message);
+    if (row.type === "assistant" && named(model) && model !== "<synthetic>")
+      ran = { model: named(model), effort: named(row.effort) };
     if (!Array.isArray(content)) continue;
     for (const block of content) {
       const part = record(block);
@@ -137,7 +153,8 @@ function claudeImages(path: string): string[] {
         failed.add(part.tool_use_id);
     }
   }
-  return reads.filter((read) => typeof read.id !== "string" || !failed.has(read.id)).map((read) => read.file);
+  const images = reads.filter((read) => typeof read.id !== "string" || !failed.has(read.id)).map((read) => read.file);
+  return { ...ran, images, unlisted: false };
 }
 
 const escapes: Record<string, string> = { n: "\n", t: "\t", r: "\r", b: "\b", f: "\f", v: "\v", "0": "\0" };
@@ -210,11 +227,15 @@ type Viewing = { images: string[]; shown: boolean | null };
  * search for it does. An answer that is missing, or too long to read, is taken to hold an image, because the
  * long ones do. A script that was shown any image counts for every image it names. The answer to a plain call
  * has no form that is known, so such a call always counts.
+ *
+ * Each turn begins with a row that holds the model and the effort it runs on, which are not always the ones the
+ * agent asked for: an agent type can fix its own. The last turn wrote the review.
  */
-function codexImages(path: string): Opened {
+function codexReview(path: string): Opened {
   const viewings: Viewing[] = [];
   const scripts = new Map<string, Viewing>();
   let workingDirectory: string | null = null;
+  let ran: RanOn = { model: null, effort: null };
   eachLine(path, readLimit, (line) => {
     if (line.includes("custom_tool_call_output")) {
       const written = line.toString("latin1");
@@ -225,12 +246,14 @@ function codexImages(path: string): Opened {
         return;
       }
     }
-    if (!line.includes("view_image") && !line.includes('"session_meta"')) return;
+    if (!["view_image", '"session_meta"', '"turn_context"'].some((mark) => line.includes(mark))) return;
     const row = rowIn(line);
     if (!row) return;
     const payload = record(row.payload);
     if (row.type === "session_meta") {
       if (typeof payload.cwd === "string") workingDirectory = payload.cwd;
+    } else if (row.type === "turn_context") {
+      ran = { model: named(payload.model), effort: named(payload.effort) };
     } else if (payload.type === "custom_tool_call" && typeof payload.input === "string") {
       if (!payload.input.includes("view_image")) return;
       const viewing: Viewing = { images: imagesInScript(payload.input, workingDirectory), shown: null };
@@ -250,7 +273,7 @@ function codexImages(path: string): Opened {
   const opened = viewings.filter((viewing) => viewing.shown !== false);
   const images = opened.flatMap((viewing) => viewing.images);
   // A script that lists a folder as it runs opens images whose names are nowhere in it.
-  return { images, unlisted: opened.length > 0 && images.length === 0 };
+  return { ...ran, images, unlisted: opened.length > 0 && images.length === 0 };
 }
 
 export type RolloutReviewer = {
@@ -299,20 +322,20 @@ export function rolloutReviewer(path: string): RolloutReviewer | null {
 }
 
 /**
- * The images a subagent opened, and on Codex the Loupe reviewer its transcript shows it to be. A transcript that
- * is missing or unreadable gives no images and no reviewer.
+ * The images a subagent opened, the model and effort it ran on, and on Codex the Loupe reviewer its transcript
+ * shows it to be. A transcript that is missing or unreadable gives none of them.
  */
 export function readTranscript(path: string, host: Host): Opened & { reviewer: Reviewer | null } {
-  if (!path) return { images: [], unlisted: false, reviewer: null };
-  let opened: Opened = { images: [], unlisted: false };
+  let opened: Opened = nothingOpened;
+  if (!path) return { ...opened, reviewer: null };
   try {
-    opened = host === "codex" ? codexImages(path) : { images: claudeImages(path), unlisted: false };
+    opened = host === "codex" ? codexReview(path) : claudeReview(path);
   } catch {
     // An unreadable transcript names no image.
   }
   return {
+    ...opened,
     images: [...new Set(opened.images)],
-    unlisted: opened.unlisted,
     reviewer: host === "codex" ? (rolloutReviewer(path)?.reviewer ?? null) : null,
   };
 }
