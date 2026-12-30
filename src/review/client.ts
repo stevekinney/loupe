@@ -1,13 +1,14 @@
 /**
- * The model calls behind the reviewer calibration and the score: a minimal Anthropic Messages API client, and the
- * switch that sends a review to Codex instead. Importing it does nothing.
+ * The model calls behind the reviewer calibration and the score: a minimal Anthropic Messages API client, which can
+ * go through OpenRouter, and the switch that sends a review to Codex instead. Importing it does nothing.
  *
  * - `review` is a tool loop that gives the model Read, Grep and Glob over the plugin folder, which is what the
  *   ui-reviewer agent has in Claude Code.
  * - `look` runs one named setup of the first look over one page's images.
  * - `askForJson` gets an answer in a fixed shape, for a judge.
  *
- * The key comes from ANTHROPIC_API_KEY; run a script that uses this under `with-anthropic-credentials`.
+ * The key comes from ANTHROPIC_API_KEY; run a script that uses this under `with-anthropic-credentials`. A call through
+ * OpenRouter takes OPENROUTER_API_KEY instead.
  *
  * No call names a fallback model: a score has to come from the model it is recorded under, so a refusal is reported
  * as a review that did not finish.
@@ -167,34 +168,104 @@ export function runTool(
 /** Sends one request body and returns the answer. Tests pass their own, so none of them reaches the network. */
 export type Transport = (body: unknown) => Promise<ApiResponse>;
 
-const post: Transport = async (body) => {
-  const key = process.env.ANTHROPIC_API_KEY;
-  if (!key)
-    throw new Error(
-      "ANTHROPIC_API_KEY is not set. Run this under `with-anthropic-credentials`.",
-    );
-  for (let attempt = 0; ; attempt += 1) {
-    let failure: string;
-    try {
-      const response = await fetch("https://api.anthropic.com/v1/messages", {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "x-api-key": key,
-          "anthropic-version": "2023-06-01",
-        },
-        body: JSON.stringify(body),
-      });
-      if (response.ok) return (await response.json()) as ApiResponse;
-      failure = `Anthropic API ${response.status}: ${(await response.text()).slice(0, 300)}`;
-      if (![429, 500, 502, 503, 529].includes(response.status)) attempt = 3;
-    } catch (error) {
-      failure = `Anthropic API: ${(error as Error).message}`;
-    }
-    if (attempt >= 3) throw new Error(failure);
-    await new Promise((done) => setTimeout(done, 2000 * 2 ** attempt));
-  }
+/** The company a call goes through. Anthropic serves the model on either one. */
+export const routes = ["anthropic", "openrouter"] as const;
+export type Route = (typeof routes)[number];
+
+/** OpenRouter's names for the models a score uses. */
+const openRouterNames: Record<string, string> = {
+  "claude-sonnet-5-6": "anthropic/claude-sonnet-5.6",
+  "claude-opus-5-6": "anthropic/claude-opus-5.6",
 };
+
+/** The request that sends `body` through `route`, reading its key from `environment`. */
+export function requestThrough(
+  route: Route,
+  body: { model: string },
+  environment: Record<string, string | undefined> = process.env,
+): { url: string; headers: Record<string, string>; body: string } {
+  const headers = {
+    "content-type": "application/json",
+    "anthropic-version": "2023-06-01",
+  };
+  if (route === "anthropic") {
+    const key = environment.ANTHROPIC_API_KEY;
+    if (!key)
+      throw new Error(
+        "ANTHROPIC_API_KEY is not set. Run this under `with-anthropic-credentials`.",
+      );
+    return {
+      url: "https://api.anthropic.com/v1/messages",
+      headers: { ...headers, "x-api-key": key },
+      body: JSON.stringify(body),
+    };
+  }
+  const key = environment.OPENROUTER_API_KEY;
+  if (!key) throw new Error("OPENROUTER_API_KEY is not set.");
+  const model = openRouterNames[body.model];
+  if (!model) throw new Error(`no OpenRouter name for the model ${body.model}`);
+  return {
+    url: "https://openrouter.ai/api/v1/messages",
+    headers: { ...headers, authorization: `Bearer ${key}` },
+    body: JSON.stringify({
+      ...body,
+      model,
+      // Only Anthropic itself may serve it, and never a provider that keeps the images to train on.
+      provider: {
+        only: ["anthropic"],
+        allow_fallbacks: false,
+        data_collection: "deny",
+      },
+      // The account's own defaults apply to anything left out, and each of these changes what is asked or answered.
+      plugins: ["web", "response-healing", "context-compression"].map((id) => ({
+        id,
+        enabled: false,
+      })),
+    }),
+  };
+}
+
+/** Sends requests through `route`. An OpenRouter answer that anyone but Anthropic served is refused. */
+export const sendThrough =
+  (route: Route): Transport =>
+  async (body) => {
+    const name = route === "anthropic" ? "Anthropic API" : "OpenRouter";
+    const request = requestThrough(route, body as { model: string });
+    for (let attempt = 0; ; attempt += 1) {
+      let failure: string;
+      try {
+        const response = await fetch(request.url, {
+          method: "POST",
+          headers: request.headers,
+          body: request.body,
+        });
+        if (response.ok) {
+          const answer = (await response.json()) as ApiResponse & {
+            provider?: string;
+            error?: unknown;
+          };
+          if (!answer.error) {
+            if (route === "anthropic" || answer.provider === "Anthropic")
+              return answer;
+            failure = `OpenRouter answered from ${answer.provider ?? "an unnamed provider"}, not Anthropic`;
+            attempt = 3;
+          } else {
+            // OpenRouter answers 200 with only an error when the provider fails late, which is worth another try.
+            failure = `${name}: ${JSON.stringify(answer.error).slice(0, 300)}`;
+          }
+        } else {
+          failure = `${name} ${response.status}: ${(await response.text()).slice(0, 300)}`;
+          if (![429, 500, 502, 503, 529].includes(response.status)) attempt = 3;
+        }
+      } catch (error) {
+        failure = `${name}: ${(error as Error).message}`;
+      }
+      if (attempt >= 3) throw new Error(failure);
+      await new Promise((done) => setTimeout(done, 2000 * 2 ** attempt));
+    }
+  };
+
+const post = sendThrough("anthropic");
 
 /** The image type from the file's first bytes, since a capture's name can lie about it. */
 export function mediaType(bytes: Uint8Array): MediaType {

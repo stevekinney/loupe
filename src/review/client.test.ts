@@ -1,4 +1,4 @@
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, expect, spyOn, test } from "bun:test";
 import {
   mkdirSync,
   mkdtempSync,
@@ -15,12 +15,15 @@ import {
   askForJson,
   look,
   mediaType,
+  requestThrough,
   resolveInside,
   runTool,
+  sendThrough,
   setups,
   type Transport,
 } from "./client";
 import type { Page } from "./corpus";
+import { judge } from "./judge";
 
 const root = mkdtempSync(join(tmpdir(), "loupe-tools-root-"));
 const outside = mkdtempSync(join(tmpdir(), "loupe-tools-outside-"));
@@ -190,4 +193,96 @@ test("an image's type comes from its bytes, not its name", () => {
   expect(mediaType(Buffer.from([0xff, 0xd8, 0xff, 0xe0]))).toBe("image/jpeg");
   expect(mediaType(Buffer.from("RIFF0000WEBPVP8 "))).toBe("image/webp");
   expect(() => mediaType(Buffer.from("<svg/>"))).toThrow();
+});
+
+test("a call through OpenRouter keeps the request, renames the model and lets only Anthropic serve it", () => {
+  const body = { model: "claude-opus-5-6", max_tokens: 5, messages: [] };
+  const keys = { ANTHROPIC_API_KEY: "first", OPENROUTER_API_KEY: "second" };
+  const direct = requestThrough("anthropic", body, keys);
+  expect(direct.url).toBe("https://api.anthropic.com/v1/messages");
+  expect(direct.headers["x-api-key"]).toBe("first");
+  expect(JSON.parse(direct.body)).toEqual(body);
+
+  const routed = requestThrough("openrouter", body, keys);
+  expect(routed.url).toBe("https://openrouter.ai/api/v1/messages");
+  expect(routed.headers.authorization).toBe("Bearer second");
+  expect(JSON.stringify(routed)).not.toContain("first");
+  expect(JSON.parse(routed.body)).toEqual({
+    ...body,
+    model: "anthropic/claude-opus-5.6",
+    provider: {
+      only: ["anthropic"],
+      allow_fallbacks: false,
+      data_collection: "deny",
+    },
+    plugins: [
+      { id: "web", enabled: false },
+      { id: "response-healing", enabled: false },
+      { id: "context-compression", enabled: false },
+    ],
+  });
+});
+
+test("every model a score uses has an OpenRouter name, and an unknown model or a missing key stops the call", () => {
+  const keys = { OPENROUTER_API_KEY: "key" };
+  for (const model of [
+    judge.model,
+    ...Object.values(setups).flatMap((setup) => setup.model ?? []),
+  ])
+    expect(() => requestThrough("openrouter", { model }, keys)).not.toThrow();
+  expect(() =>
+    requestThrough("openrouter", { model: "claude-other" }, keys),
+  ).toThrow("no OpenRouter name");
+  expect(() =>
+    requestThrough("openrouter", { model: judge.model }, {}),
+  ).toThrow("OPENROUTER_API_KEY");
+});
+
+/** Sends one call through OpenRouter with the network answering each of `replies` in turn, all with status 200. */
+async function throughOpenRouter(...replies: object[]) {
+  const before = process.env.OPENROUTER_API_KEY;
+  process.env.OPENROUTER_API_KEY = "key";
+  let calls = 0;
+  const network = spyOn(globalThis, "fetch").mockImplementation((async () =>
+    Response.json(
+      replies[Math.min(calls++, replies.length - 1)],
+    )) as unknown as typeof fetch);
+  const wait = spyOn(globalThis, "setTimeout").mockImplementation(((
+    done: () => void,
+  ) => queueMicrotask(done)) as unknown as typeof setTimeout);
+  try {
+    const result = await sendThrough("openrouter")({ model: judge.model }).then(
+      (answer) => answer.stop_reason,
+      (error: Error) => error.message,
+    );
+    return { result, calls };
+  } finally {
+    network.mockRestore();
+    wait.mockRestore();
+    if (before === undefined) delete process.env.OPENROUTER_API_KEY;
+    else process.env.OPENROUTER_API_KEY = before;
+  }
+}
+
+test("only an answer Anthropic served is taken, and another provider's is refused at once", async () => {
+  const answer = { stop_reason: "end_turn", provider: "Anthropic" };
+  expect(await throughOpenRouter(answer)).toEqual({
+    result: "end_turn",
+    calls: 1,
+  });
+  const other = await throughOpenRouter({ ...answer, provider: "Somebody" });
+  expect(other.calls).toBe(1);
+  expect(other.result).toContain("from Somebody, not Anthropic");
+});
+
+test("an error sent with status 200 is tried again and reported in its own words", async () => {
+  const failed = { error: { type: "overloaded_error", message: "Overloaded" } };
+  const answer = { stop_reason: "end_turn", provider: "Anthropic" };
+  expect(await throughOpenRouter(failed, answer)).toEqual({
+    result: "end_turn",
+    calls: 2,
+  });
+  const never = await throughOpenRouter(failed);
+  expect(never.calls).toBe(4);
+  expect(never.result).toContain("Overloaded");
 });

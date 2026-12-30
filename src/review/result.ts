@@ -44,6 +44,8 @@ export type Result = {
     only?: string[];
   };
   judge: { model: string; effort: string; promptVersion: string };
+  /** Set when any of its reviews or grades came through OpenRouter. The same models answered either way. */
+  route?: "openrouter";
   set: "december" | "held-out";
   startedAt: string;
   runs: Run[];
