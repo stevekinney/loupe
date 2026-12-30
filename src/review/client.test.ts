@@ -264,6 +264,27 @@ async function throughOpenRouter(...replies: object[]) {
   }
 }
 
+test("Inkling goes to DeepInfra alone with nothing kept, and never to Anthropic's own API", () => {
+  const model = setups["slices-inkling-mini"]!.model!;
+  const routed = requestThrough(
+    "openrouter",
+    { model },
+    { OPENROUTER_API_KEY: "key" },
+  );
+  expect(JSON.parse(routed.body)).toMatchObject({
+    model: "thinkingmachines/inkling-2-mini",
+    provider: {
+      only: ["deepinfra"],
+      allow_fallbacks: false,
+      data_collection: "deny",
+      zdr: true,
+    },
+  });
+  expect(() =>
+    requestThrough("anthropic", { model }, { ANTHROPIC_API_KEY: "key" }),
+  ).toThrow("only served through openrouter");
+});
+
 test("only an answer Anthropic served is taken, and another provider's is refused at once", async () => {
   const answer = { stop_reason: "end_turn", provider: "Anthropic" };
   expect(await throughOpenRouter(answer)).toEqual({
