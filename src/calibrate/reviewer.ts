@@ -19,11 +19,13 @@ import { defects } from "../catalog/load";
 import { repositoryRoot } from "../generate/generate";
 import { findingsSection } from "./findings-section";
 import {
+  agentBrief,
   ask,
+  codex,
   judgeModel,
   review as anthropicReview,
   reviewerModel,
-} from "./anthropic";
+} from "../review/client";
 
 /** Stops starting new captures once this many input and output tokens have been spent. */
 const budgetTokens = Number(
@@ -59,60 +61,9 @@ let spentTokens = 0;
  * LOUPE_CALIBRATION_MODEL=codex scores the prompt with Codex as both reviewer and judge, which spends Codex usage
  * and no Anthropic usage. That measures whether the prompt works on a different model, not the shipped Claude agent,
  * so its result goes to calibration/ui-reviewer.codex.json and is never recorded as the ui-reviewer calibration.
- * The default is the Anthropic API, with the reviewer and judge models named in ./anthropic.ts.
+ * The default is the Anthropic API, with the reviewer and judge models named in ../review/client.ts.
  */
 const useCodex = process.env.LOUPE_CALIBRATION_MODEL === "codex";
-
-/** The agent file's body with the plugin root filled in, since neither Codex nor the API substitutes `${CLAUDE_PLUGIN_ROOT}`. */
-async function reviewerInstructions(): Promise<string> {
-  const source = await Bun.file(
-    join(pluginPath, "agents", "ui-reviewer.md"),
-  ).text();
-  return source
-    .replace(/^---\n[\s\S]*?\n---\n/, "")
-    .replaceAll("${CLAUDE_PLUGIN_ROOT}", pluginPath);
-}
-
-/** Runs `codex exec` read-only with the prompt on standard input; `-i` is variadic and would swallow a prompt argument. */
-async function codex(
-  prompt: string,
-  cwd: string,
-  image?: string,
-): Promise<{ result: string; tokens: number }> {
-  const output = join(
-    mkdtempSync(join(tmpdir(), "loupe-codex-out-")),
-    "message.md",
-  );
-  const child = Bun.spawn(
-    [
-      "codex",
-      "exec",
-      "-s",
-      "read-only",
-      "-C",
-      cwd,
-      "--skip-git-repo-check",
-      "--ephemeral",
-      "-o",
-      output,
-      ...(image ? ["-i", image] : []),
-    ],
-    {
-      stdin: new Blob([prompt]),
-      stdout: "ignore",
-      stderr: "pipe",
-    },
-  );
-  const [stderr, code] = await Promise.all([
-    new Response(child.stderr).text(),
-    child.exited,
-  ]);
-  if (code !== 0)
-    throw new Error(
-      `codex exited ${code}: ${stderr.trim().split("\n").at(-1)}`,
-    );
-  return { result: await Bun.file(output).text(), tokens: 0 };
-}
 
 async function review(capture: Capture, folder: string): Promise<Outcome> {
   const defect = defects.find((candidate) => candidate.id === capture.ruleId);
@@ -127,13 +78,14 @@ async function review(capture: Capture, folder: string): Promise<Outcome> {
     };
   try {
     const task = `Review the capture at ${join(folder, capture.file)}. It shows one component rendered on its own, light theme. You have no record folder, references or source.`;
-    const instructions = await reviewerInstructions();
+    const instructions = agentBrief("ui-reviewer");
     const report = useCodex
-      ? await codex(
-          `${instructions}\n\n${task}`,
-          folder,
-          join(folder, capture.file),
-        )
+      ? {
+          result: await codex(`${instructions}\n\n${task}`, folder, [
+            join(folder, capture.file),
+          ]),
+          tokens: 0,
+        }
       : await anthropicReview({
           model: reviewerModel,
           system: instructions,
@@ -147,7 +99,7 @@ async function review(capture: Capture, folder: string): Promise<Outcome> {
     const findings = findingsSection(report.result);
     const judgePrompt = `A reviewer wrote these findings about a screenshot:\n\n${findings || "(no findings section)"}\n\nDoes any finding describe this specific defect, in substance if not in words?\n\nDefect: ${defect.title}. ${defect.why}\n\nAnswer with one word: yes or no.`;
     const judge = useCodex
-      ? await codex(judgePrompt, folder)
+      ? { result: await codex(judgePrompt, folder), tokens: 0 }
       : await ask(judgeModel, judgePrompt).then(({ text, usage }) => ({
           result: text,
           tokens: usage.inputTokens + usage.outputTokens,
