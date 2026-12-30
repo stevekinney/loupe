@@ -1,0 +1,516 @@
+/**
+ * The model calls behind the reviewer calibration and the score: a minimal Anthropic Messages API client, and the
+ * switch that sends a review to Codex instead. Importing it does nothing.
+ *
+ * - `review` is a tool loop that gives the model Read, Grep and Glob over the plugin folder, which is what the
+ *   ui-reviewer agent has in Claude Code.
+ * - `look` runs one named setup of the first look over one page's images.
+ * - `askForJson` gets an answer in a fixed shape, for a judge.
+ *
+ * The key comes from ANTHROPIC_API_KEY; run a script that uses this under `with-anthropic-credentials`.
+ *
+ * No call names a fallback model: a score has to come from the model it is recorded under, so a refusal is reported
+ * as a review that did not finish.
+ *
+ * The tools approximate Claude Code's: Grep takes `pattern`, `path` and `context` (lines either side), and every
+ * path must resolve inside the allowed root.
+ */
+import { spawnSync } from "node:child_process";
+import {
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, isAbsolute, join, relative, resolve } from "node:path";
+import { repositoryRoot } from "../generate/generate";
+import type { Page } from "./corpus";
+import type { Finished, Unfinished, Usage } from "./result";
+
+export const reviewerModel = "claude-sonnet-5-5";
+export const judgeModel = "claude-haiku-5-5";
+
+const maxToolTurns = 20;
+const maxToolOutput = 30_000;
+
+type MediaType = "image/png" | "image/webp" | "image/jpeg";
+
+export type Block =
+  | { type: "text"; text: string }
+  | {
+      type: "tool_use";
+      id: string;
+      name: string;
+      input: Record<string, unknown>;
+    }
+  | {
+      type: "tool_result";
+      tool_use_id: string;
+      content: string;
+      is_error?: boolean;
+    }
+  | {
+      type: "image";
+      source: { type: "base64"; media_type: MediaType; data: string };
+    };
+
+type Message = { role: "user" | "assistant"; content: string | Block[] };
+
+type ApiResponse = {
+  model: string;
+  content: Block[];
+  stop_reason: string;
+  usage: { input_tokens: number; output_tokens: number };
+};
+
+export const tools = [
+  {
+    name: "Read",
+    description:
+      "Read a text file. file_path must be absolute and inside the plugin folder.",
+    input_schema: {
+      type: "object",
+      properties: { file_path: { type: "string" } },
+      required: ["file_path"],
+    },
+  },
+  {
+    name: "Grep",
+    description:
+      "Search files for a regular expression (extended syntax). Returns matching lines with line numbers and `context` lines either side.",
+    input_schema: {
+      type: "object",
+      properties: {
+        pattern: { type: "string" },
+        path: {
+          type: "string",
+          description: "A file or folder inside the plugin folder.",
+        },
+        context: {
+          type: "integer",
+          description: "Lines of context before and after each match.",
+        },
+      },
+      required: ["pattern", "path"],
+    },
+  },
+  {
+    name: "Glob",
+    description:
+      "List files under the plugin folder matching a glob such as skills/ui-rules/references/*.md.",
+    input_schema: {
+      type: "object",
+      properties: { pattern: { type: "string" } },
+      required: ["pattern"],
+    },
+  },
+] as const;
+
+/** Resolves `path` and refuses anything that escapes `root`, including through a symlink. */
+export function resolveInside(root: string, path: string): string {
+  const absolute = isAbsolute(path) ? path : resolve(root, path);
+  const real = realpathSync(absolute);
+  const inside = relative(realpathSync(root), real);
+  if (inside.startsWith("..") || isAbsolute(inside))
+    throw new Error(`${path} is outside ${root}`);
+  return real;
+}
+
+const truncate = (text: string) =>
+  text.length > maxToolOutput
+    ? `${text.slice(0, maxToolOutput)}\n[truncated]`
+    : text;
+
+/** Runs one tool call against `root`. Errors come back as text for the model to read, never as exceptions. */
+export function runTool(
+  root: string,
+  name: string,
+  input: Record<string, unknown>,
+): { content: string; isError: boolean } {
+  try {
+    if (name === "Read") {
+      const path = resolveInside(root, String(input.file_path ?? ""));
+      if (statSync(path).isDirectory()) throw new Error(`${path} is a folder`);
+      return { content: truncate(readFileSync(path, "utf8")), isError: false };
+    }
+    if (name === "Grep") {
+      const path = resolveInside(root, String(input.path ?? root));
+      const context = Math.max(0, Math.min(10, Number(input.context ?? 0)));
+      const result = spawnSync(
+        "grep",
+        ["-rnE", `-C${context}`, "--", String(input.pattern ?? ""), path],
+        { encoding: "utf8" },
+      );
+      // grep exits 1 for "no match", which is a result, not an error.
+      if (result.status === 1)
+        return { content: "No matches.", isError: false };
+      if (result.status !== 0)
+        throw new Error(result.stderr.trim() || "grep failed");
+      return { content: truncate(result.stdout), isError: false };
+    }
+    if (name === "Glob") {
+      const matches = [
+        ...new Bun.Glob(String(input.pattern ?? "")).scanSync({ cwd: root }),
+      ]
+        .slice(0, 200)
+        .map((file) => join(root, file));
+      return { content: matches.join("\n") || "No files.", isError: false };
+    }
+    throw new Error(`unknown tool ${name}`);
+  } catch (error) {
+    return { content: (error as Error).message, isError: true };
+  }
+}
+
+/** Sends one request body and returns the answer. Tests pass their own, so none of them reaches the network. */
+export type Transport = (body: unknown) => Promise<ApiResponse>;
+
+const post: Transport = async (body) => {
+  const key = process.env.ANTHROPIC_API_KEY;
+  if (!key)
+    throw new Error(
+      "ANTHROPIC_API_KEY is not set. Run this under `with-anthropic-credentials`.",
+    );
+  for (let attempt = 0; ; attempt += 1) {
+    let failure: string;
+    try {
+      const response = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-api-key": key,
+          "anthropic-version": "2023-06-01",
+        },
+        body: JSON.stringify(body),
+      });
+      if (response.ok) return (await response.json()) as ApiResponse;
+      failure = `Anthropic API ${response.status}: ${(await response.text()).slice(0, 300)}`;
+      if (![429, 500, 502, 503, 529].includes(response.status)) attempt = 3;
+    } catch (error) {
+      failure = `Anthropic API: ${(error as Error).message}`;
+    }
+    if (attempt >= 3) throw new Error(failure);
+    await new Promise((done) => setTimeout(done, 2000 * 2 ** attempt));
+  }
+};
+
+/** The image type from the file's first bytes, since a capture's name can lie about it. */
+export function mediaType(bytes: Uint8Array): MediaType {
+  const start = Buffer.from(bytes.subarray(0, 12));
+  if (start.subarray(1, 4).toString("latin1") === "PNG") return "image/png";
+  if (start[0] === 0xff && start[1] === 0xd8) return "image/jpeg";
+  if (
+    start.subarray(0, 4).toString("latin1") === "RIFF" &&
+    start.subarray(8, 12).toString("latin1") === "WEBP"
+  )
+    return "image/webp";
+  throw new Error("not a PNG, WebP or JPEG image");
+}
+
+export function imageBlock(path: string): Block {
+  const bytes = readFileSync(path);
+  return {
+    type: "image",
+    source: {
+      type: "base64",
+      media_type: mediaType(bytes),
+      data: bytes.toString("base64"),
+    },
+  };
+}
+
+const textOf = (blocks: Block[]) =>
+  blocks
+    .filter(
+      (block): block is Extract<Block, { type: "text" }> =>
+        block.type === "text",
+    )
+    .map((block) => block.text)
+    .join("\n");
+
+/** One answer with no tools: used for the judge. */
+export async function ask(
+  model: string,
+  prompt: string,
+  // The models think by default and thinking counts against max_tokens, so a tiny limit returns no text at all.
+  maxTokens = 2048,
+): Promise<{ text: string; usage: Usage }> {
+  const response = await post({
+    model,
+    max_tokens: maxTokens,
+    messages: [{ role: "user", content: prompt }],
+  });
+  return {
+    text: textOf(response.content),
+    usage: {
+      inputTokens: response.usage.input_tokens,
+      outputTokens: response.usage.output_tokens,
+    },
+  };
+}
+
+/** The reviewer: instructions as the system prompt, one capture as an image, and tools over `root` until it answers. */
+export async function review(options: {
+  model: string;
+  system: string;
+  task: string;
+  imagePath: string;
+  root: string;
+}): Promise<{ text: string; usage: Usage }> {
+  const messages: Message[] = [
+    {
+      role: "user",
+      content: [
+        imageBlock(options.imagePath),
+        { type: "text", text: options.task },
+      ],
+    },
+  ];
+  const usage: Usage = { inputTokens: 0, outputTokens: 0 };
+  for (let turn = 0; turn < maxToolTurns; turn += 1) {
+    const response = await post({
+      model: options.model,
+      max_tokens: 8192,
+      system: options.system,
+      tools,
+      messages,
+    });
+    usage.inputTokens += response.usage.input_tokens;
+    usage.outputTokens += response.usage.output_tokens;
+    if (response.stop_reason !== "tool_use")
+      return { text: textOf(response.content), usage };
+    messages.push({ role: "assistant", content: response.content });
+    messages.push({
+      role: "user",
+      content: response.content
+        .filter(
+          (block): block is Extract<Block, { type: "tool_use" }> =>
+            block.type === "tool_use",
+        )
+        .map((call) => {
+          const result = runTool(options.root, call.name, call.input);
+          return {
+            type: "tool_result" as const,
+            tool_use_id: call.id,
+            content: result.content,
+            ...(result.isError ? { is_error: true } : {}),
+          };
+        }),
+    });
+  }
+  throw new Error(
+    `the reviewer used all ${maxToolTurns} tool turns without answering`,
+  );
+}
+
+/** An agent file's body with the plugin root filled in, since neither Codex nor the API fills in `${CLAUDE_PLUGIN_ROOT}`. */
+export function agentBrief(agent: "first-look" | "ui-reviewer"): string {
+  const plugin = join(repositoryRoot, "plugins", "loupe");
+  return readFileSync(join(plugin, "agents", `${agent}.md`), "utf8")
+    .replace(/^---\n[\s\S]*?\n---\n/, "")
+    .replaceAll("${CLAUDE_PLUGIN_ROOT}", plugin);
+}
+
+/** Runs `codex exec` read-only with the prompt on standard input; `-i` is variadic and would swallow a prompt argument. */
+export async function codex(
+  prompt: string,
+  cwd: string,
+  images: string[] = [],
+): Promise<string> {
+  const folder = mkdtempSync(join(tmpdir(), "loupe-codex-out-"));
+  const output = join(folder, "message.md");
+  try {
+    const child = Bun.spawn(
+      [
+        "codex",
+        "exec",
+        "-s",
+        "read-only",
+        "-C",
+        cwd,
+        "--skip-git-repo-check",
+        "--ephemeral",
+        "-o",
+        output,
+        ...images.flatMap((image) => ["-i", image]),
+      ],
+      { stdin: new Blob([prompt]), stdout: "ignore", stderr: "pipe" },
+    );
+    const [stderr, code] = await Promise.all([
+      new Response(child.stderr).text(),
+      child.exited,
+    ]);
+    if (code !== 0)
+      throw new Error(
+        `codex exited ${code}: ${stderr.trim().split("\n").at(-1)}`,
+      );
+    return await Bun.file(output).text();
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+}
+
+export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
+
+/** One way of reviewing a page. Everything that can move a score is a field here, and the result file records it. */
+export type Setup = {
+  name: string;
+  host: "anthropic" | "codex";
+  /** Null where the host picks its own model. */
+  model: string | null;
+  effort: Effort | null;
+  brief: () => string;
+  /** The files handed over, by name beside page.json. */
+  images: (page: Page) => string[];
+  /** The message sent with the images. */
+  task: (page: Page) => string;
+};
+
+const attached =
+  "The image files are attached to this message and already open, so there is nothing to Read.";
+
+const shipped: Setup = {
+  name: "shipped",
+  host: "anthropic",
+  // What the first look ran on as a subagent in December 2026, from its transcripts.
+  model: "claude-sonnet-5-6",
+  effort: "medium",
+  brief: () => agentBrief("first-look"),
+  images: (page) => [page.whole],
+  task: (page) =>
+    `Give your first look at this page as it is now: ${page.whole}\n\n${attached}`,
+};
+
+/** The setups a replay can name. */
+export const setups: Record<string, Setup> = {
+  shipped,
+  "shipped-codex": {
+    ...shipped,
+    name: "shipped-codex",
+    host: "codex",
+    model: null,
+    effort: null,
+  },
+  slices: {
+    ...shipped,
+    name: "slices",
+    images: (page) => [page.whole, ...page.parts],
+    task: (
+      page,
+    ) => `Give your first look at one page. These image files all show the same page as it is now:
+${[
+  `- The whole page (reaches you scaled down when it is tall): ${page.whole}`,
+  ...page.parts.map(
+    (part, index) =>
+      `- Screen-height piece ${index + 1} of ${page.parts.length}, at full size, counted from the top: ${part}`,
+  ),
+].join("\n")}
+
+${attached} Report on the page as one thing, not file by file: your blunt first sentence, one verdict (ship, fix or mess), and at most eight findings, worst first. For each finding say where on the page it is, what is wrong with the evidence you can see, and what it should be.`,
+  },
+};
+
+/** Thinking counts against this, so a small limit would cut a review off before it says anything. */
+const maxAnswerTokens = 16_000;
+
+const none: Usage = { inputTokens: 0, outputTokens: 0 };
+
+const usageOf = (response: ApiResponse): Usage => ({
+  inputTokens: response.usage.input_tokens,
+  outputTokens: response.usage.output_tokens,
+});
+
+/** The answer's text, or why there is none to trust: it was cut off, refused, empty or stopped for another reason. */
+function settle(response: ApiResponse): Finished | Unfinished {
+  if (response.stop_reason !== "end_turn")
+    return { finished: false, reason: `stopped: ${response.stop_reason}` };
+  const text = textOf(response.content).trim();
+  return text
+    ? { finished: true, text, model: response.model }
+    : { finished: false, reason: "the answer was empty" };
+}
+
+/**
+ * One review of one page by one setup. `rules` is text the page is held to as well, such as a project's design rules.
+ * An answer that did not finish comes back as such; a request that failed throws.
+ */
+export async function look(
+  setup: Setup,
+  page: Page,
+  folder: string,
+  options: { rules?: string; transport?: Transport } = {},
+): Promise<{ answer: Finished | Unfinished; usage: Usage }> {
+  const files = setup.images(page).map((file) => join(folder, file));
+  const task = options.rules
+    ? `Hold the page to these standing design rules as well as to your own eye. A broken rule is a finding even when the page looks tidy, and it outranks a fault you had to hunt for.\n\n${options.rules}\n\n${setup.task(page)}`
+    : setup.task(page);
+  if (setup.host === "codex") {
+    const text = (
+      await codex(`${setup.brief()}\n\n${task}`, folder, files)
+    ).trim();
+    return {
+      answer: text
+        ? { finished: true, text, model: "codex" }
+        : { finished: false, reason: "the answer was empty" },
+      usage: none,
+    };
+  }
+  const response = await (options.transport ?? post)({
+    model: setup.model,
+    max_tokens: maxAnswerTokens,
+    output_config: { effort: setup.effort },
+    system: setup.brief(),
+    messages: [
+      {
+        role: "user",
+        content: [
+          ...files.flatMap((file): Block[] => [
+            { type: "text", text: basename(file) },
+            imageBlock(file),
+          ]),
+          { type: "text", text: task },
+        ],
+      },
+    ],
+  });
+  return { answer: settle(response), usage: usageOf(response) };
+}
+
+/** An answer in the shape `schema` gives. Asks once more when the model's output did not fit it. */
+export async function askForJson<T>(options: {
+  model: string;
+  effort: Effort;
+  content: Block[];
+  schema: Record<string, unknown>;
+  transport?: Transport;
+}): Promise<{ value: T | null; reason: string; usage: Usage }> {
+  const usage: Usage = { ...none };
+  let reason = "";
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const response = await (options.transport ?? post)({
+      model: options.model,
+      max_tokens: maxAnswerTokens,
+      output_config: {
+        effort: options.effort,
+        format: { type: "json_schema", schema: options.schema },
+      },
+      messages: [{ role: "user", content: options.content }],
+    });
+    usage.inputTokens += response.usage.input_tokens;
+    usage.outputTokens += response.usage.output_tokens;
+    const answer = settle(response);
+    if (answer.finished) {
+      try {
+        return { value: JSON.parse(answer.text) as T, reason: "", usage };
+      } catch {
+        reason = "the answer was not JSON";
+        continue;
+      }
+    }
+    reason = answer.reason;
+    if (response.stop_reason !== "schema_enforcement_failed") break;
+  }
+  return { value: null, reason, usage };
+}
