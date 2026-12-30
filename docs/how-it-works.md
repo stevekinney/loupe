@@ -137,6 +137,16 @@ The reviewer is a subagent that can only read files. Its tool list is Read, Grep
 
 In Codex there is no bundled subagent. The `ui-verify` skill has the session run the same review as a fresh read-only role that follows the agent file.
 
+### How the first look is scored
+
+The first look is scored on screens a person really rejected. Those screens, the person's words and every review of them live in a private folder outside this repository, the corpus, and only counts are published. `src/review/corpus.ts` holds its format, and the commands refuse to write a corpus into a public checkout.
+
+`bun src/review/replay.ts --corpus <path> --setup shipped` gives each page to a fresh reviewer three times. A stored judge then answers two questions about each review: whether it named what the person complained about (yes, partly or no), and how many of its findings are real. The judge is never told which setup wrote the review. A review or a grade that didn't finish is counted as unfinished, never as a miss, and running the same command again resumes it. `--brief-from <release>` replays an earlier release's agent, and `--compare <a> <b>` calls a gap real only when it is larger than the spread between identical runs.
+
+The judge has its own check. `--check-judge` regrades 20 reviews that were already graded by reading them against the images, and passes at 18 of 20. Run it again after any change to the judge's prompt or model. These runs call the Anthropic API directly (`shipped-codex` calls Codex for the reviews), and stop at 6 million tokens unless `--ceiling` says otherwise.
+
+The score is reviewed on 2027-03-01. It is a removal candidate if no change to the first look has been accepted or rejected on its numbers by then.
+
 ### How far the reviewer is calibrated
 
 The bars are recall of at least 0.90 on planted judgment defects and zero false alarms on fixed controls, scored on 20 judgment rules the prompt was never tuned on.
@@ -229,6 +239,7 @@ The hold was written after a test of what each host's hooks can do, on Claude Co
 - `src/review/`: the review record, the report line, and the reading of a reviewer's transcript on each host.
 - `src/hold/`: the hold: which files are interface files, what a session changed, the state on disk, and the answer to each hook.
 - `src/verify/`: the verification record, readiness rules, scripted steps, page slices, and box comparison behind `ui-verify`.
+- `src/review/`: the reviewer setups, the private corpus's format and importer, and the replay that scores a setup on it.
 - `src/calibrate/`: the `ui-reviewer` calibration run; its latest result is `calibration/ui-reviewer.json`.
 - `src/templates/`: the hand-written parts of the generated files.
 - `docs/`: this documentation.
