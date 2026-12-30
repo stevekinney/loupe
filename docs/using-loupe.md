@@ -28,6 +28,15 @@ There is one command, and you can also just say what you want.
 
 In Codex, ask in words: "verify this interface work with Loupe". Codex has no bundled reviewer agent, so the session runs the same review as a fresh read-only role.
 
+The agent picks the reviewer's model and effort, and the review uses whatever that session is signed in with, normally your Claude or ChatGPT subscription. To settle it yourself, say so: "have Opus at high effort take the first look".
+
+Your own settings can overrule that choice. In Claude Code, `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` with `CLAUDE_CODE_SUBAGENT_MODEL` puts every subagent on one model. In Codex, if `~/.codex/config.toml` gives the `default` agent type a `config_file` that fixes a model, that model wins over the one the agent picks, and nothing says so. A type of its own with no `config_file` leaves the choice to the agent:
+
+```toml
+[agents.loupe_reviewer]
+description = "Runs one of Loupe's read-only reviews on the model and effort the caller names."
+```
+
 ## What you need
 
 - **Playwright in the project**: the scripts use your project's own copy. When it is missing, the script prints the command to add it.
@@ -232,4 +241,4 @@ The [capture reference](../plugins/loupe/skills/ui-verify/references/capture.md)
 
 ## Use it with Peanut Gallery
 
-Loupe knows what is generally wrong with interfaces. [Peanut Gallery](https://github.com/stevekinney/peanut-gallery) knows what your project agreed to build. When both are installed, the agent captures once with Loupe and hands the record to Peanut Gallery, which maps it to your design rows and runs its own independent review in place of Loupe's reviewer.
+Loupe knows what is generally wrong with interfaces. [Peanut Gallery](https://github.com/stevekinney/peanut-gallery) knows what your project agreed to build. When both are installed, the agent captures once with Loupe and hands the record to Peanut Gallery, which maps it to your design rows. Loupe's reviewers still look at the screens, because Peanut Gallery has none that does.

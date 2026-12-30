@@ -80,7 +80,7 @@ Add `ui.rules.md` at the repository root to change taste values (type scale, rad
 
 ## Use Loupe with Peanut Gallery
 
-Loupe owns the generic UI Defect Catalog and the browser checks for its rules. [Peanut Gallery](https://github.com/stevekinney/peanut-gallery) owns the project's agreed design rows, required evidence and delivery review. Capture once with Loupe, then give Peanut Gallery the original record and screenshots. Use `ui-verify check --record <folder> --revision <full-candidate-sha>` to check capture hashes and the recorded revision. Peanut Gallery maps the applicable observations to its design rows and leads the independent review when both plugins are in use.
+Loupe owns the generic UI Defect Catalog and the browser checks for its rules. [Peanut Gallery](https://github.com/stevekinney/peanut-gallery) owns the project's agreed design rows, required evidence and delivery review. Capture once with Loupe, then give Peanut Gallery the original record and screenshots. Use `ui-verify check --record <folder> --revision <full-candidate-sha>` to check capture hashes and the recorded revision. Peanut Gallery maps the applicable observations to its design rows and leads the delivery review when both plugins are in use. The reviewers that look at the screens are Loupe's.
 
 ## Use Loupe with Chrome's Modern Web Guidance
 

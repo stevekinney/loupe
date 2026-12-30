@@ -172,7 +172,10 @@ export type Transport = (body: unknown) => Promise<ApiResponse>;
 export const routes = ["anthropic", "openrouter"] as const;
 export type Route = (typeof routes)[number];
 
-/** OpenRouter's name for each model a score uses, and the one company that may serve it. */
+/**
+ * OpenRouter's name for each model a score uses, and the one company that may serve it. To try another model, add its
+ * row here, its price in replay.ts and a setup that names it. `zdr` holds it to a host that keeps nothing it is sent.
+ */
 const openRouterModels: Record<
   string,
   { name: string; host: string; provider: string; zdr?: true }
@@ -186,13 +189,6 @@ const openRouterModels: Record<
     name: "anthropic/claude-opus-5.6",
     host: "anthropic",
     provider: "Anthropic",
-  },
-  // An open model that many companies serve, so it is held to one that keeps nothing it is sent.
-  "inkling-2-mini": {
-    name: "thinkingmachines/inkling-2-mini",
-    host: "deepinfra",
-    provider: "DeepInfra",
-    zdr: true,
   },
 };
 
@@ -468,7 +464,7 @@ const attached =
 const shipped: Setup = {
   name: "shipped",
   host: "anthropic",
-  // What the first look ran on as a subagent in December 2026, from its transcripts.
+  // What the first look ran on in December 2026, from its transcripts. A live one runs on what the agent picks.
   model: "claude-sonnet-5-6",
   effort: "medium",
   brief: () => agentBrief("first-look"),
@@ -506,12 +502,6 @@ export const setups: Record<string, Setup> = {
     effort: null,
   },
   slices,
-  // The same request to a small open model, to see what the reviewer's price buys.
-  "slices-inkling-mini": {
-    ...slices,
-    name: "slices-inkling-mini",
-    model: "inkling-2-mini",
-  },
 };
 
 /** Thinking counts against this, so a small limit would cut a review off before it says anything. */
