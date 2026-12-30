@@ -121,7 +121,7 @@ class Spender {
   }
 
   private path(key: unknown): string {
-    // An answer from one route never stands in for one from another, so a result has a single route.
+    // An answer from one route never stands in for one from another, so no replay mixes the two.
     const { route = "anthropic" } = this.options;
     const hash = new Bun.CryptoHasher("sha256").update(
       JSON.stringify(route === "anthropic" ? key : [route, key]),
@@ -396,7 +396,8 @@ export async function regrade(
     new Date().toISOString(),
     runs,
     false,
-    options.route,
+    // The reviews keep the route they came by.
+    saved.route ?? options.route,
   );
 }
 
@@ -584,8 +585,9 @@ export function briefFrom(reference: string): string {
 const usage =
   "usage: bun src/review/replay.ts --corpus <path> (--setup <name> [--runs 3] [--brief-from <ref>] [--rules <file>] [--pages <key,key>] [--set <december|held-out>] | --regrade <result> | --check-judge | --compare <result> <result>) [--through <anthropic|openrouter>] [--ceiling <tokens>]";
 
-async function main(): Promise<number> {
+export async function main(given: string[]): Promise<number> {
   const { values, positionals } = parseArgs({
+    args: given,
     allowPositionals: true,
     options: {
       corpus: { type: "string" },
@@ -629,7 +631,10 @@ async function main(): Promise<number> {
     console.error(usage);
     return 2;
   }
+  let counted = 0;
   const save = (result: Result) => {
+    const fresh = meter.spent - counted;
+    counted = meter.spent;
     const name = `${result.setup.name.replaceAll(/[^A-Za-z0-9.-]/g, "-")}-${result.set}-${result.startedAt.slice(0, 19).replaceAll(":", "")}`;
     mkdirSync(results, { recursive: true });
     writeFileSync(
@@ -637,7 +642,7 @@ async function main(): Promise<number> {
       `${JSON.stringify(result, null, 2)}\n`,
     );
     console.log(
-      `${summarize(result)}\n  asked for just now: ${meter.spent} tokens, the rest was already in the cache\n  saved as ${name}`,
+      `${summarize(result)}\n  asked for just now: ${fresh} tokens, the rest was already in the cache\n  saved as ${name}`,
     );
     return unfinishedIn(result) ? 1 : 0;
   };
@@ -695,4 +700,4 @@ async function main(): Promise<number> {
   return code;
 }
 
-if (import.meta.main) process.exit(await main());
+if (import.meta.main) process.exit(await main(process.argv.slice(2)));

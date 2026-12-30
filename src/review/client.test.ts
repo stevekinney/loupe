@@ -1,4 +1,4 @@
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, expect, spyOn, test } from "bun:test";
 import {
   mkdirSync,
   mkdtempSync,
@@ -12,13 +12,13 @@ import { join } from "node:path";
 import { repositoryRoot } from "../generate/generate";
 import { tinyPng } from "../hold/test-support";
 import {
-  answerThrough,
   askForJson,
   look,
   mediaType,
   requestThrough,
   resolveInside,
   runTool,
+  sendThrough,
   setups,
   type Transport,
 } from "./client";
@@ -215,6 +215,11 @@ test("a call through OpenRouter keeps the request, renames the model and lets on
       allow_fallbacks: false,
       data_collection: "deny",
     },
+    plugins: [
+      { id: "web", enabled: false },
+      { id: "response-healing", enabled: false },
+      { id: "context-compression", enabled: false },
+    ],
   });
 });
 
@@ -233,18 +238,51 @@ test("every model a score uses has an OpenRouter name, and an unknown model or a
   ).toThrow("OPENROUTER_API_KEY");
 });
 
-test("an OpenRouter answer from another provider is refused", () => {
-  const answer = {
-    model: "anthropic/claude-opus-5.6",
-    content: [],
-    stop_reason: "end_turn",
-    usage: { input_tokens: 1, output_tokens: 1 },
-  };
-  const served = { ...answer, provider: "Anthropic" };
-  expect(answerThrough("openrouter", served)).toEqual(served);
-  expect(answerThrough("anthropic", answer)).toEqual(answer);
-  expect(() =>
-    answerThrough("openrouter", { ...answer, provider: "Amazon Bedrock" }),
-  ).toThrow("Amazon Bedrock");
-  expect(() => answerThrough("openrouter", answer)).toThrow("unnamed");
+/** Sends one call through OpenRouter with the network answering each of `replies` in turn, all with status 200. */
+async function throughOpenRouter(...replies: object[]) {
+  const before = process.env.OPENROUTER_API_KEY;
+  process.env.OPENROUTER_API_KEY = "key";
+  let calls = 0;
+  const network = spyOn(globalThis, "fetch").mockImplementation((async () =>
+    Response.json(
+      replies[Math.min(calls++, replies.length - 1)],
+    )) as unknown as typeof fetch);
+  const wait = spyOn(globalThis, "setTimeout").mockImplementation(((
+    done: () => void,
+  ) => queueMicrotask(done)) as unknown as typeof setTimeout);
+  try {
+    const result = await sendThrough("openrouter")({ model: judge.model }).then(
+      (answer) => answer.stop_reason,
+      (error: Error) => error.message,
+    );
+    return { result, calls };
+  } finally {
+    network.mockRestore();
+    wait.mockRestore();
+    if (before === undefined) delete process.env.OPENROUTER_API_KEY;
+    else process.env.OPENROUTER_API_KEY = before;
+  }
+}
+
+test("only an answer Anthropic served is taken, and another provider's is refused at once", async () => {
+  const answer = { stop_reason: "end_turn", provider: "Anthropic" };
+  expect(await throughOpenRouter(answer)).toEqual({
+    result: "end_turn",
+    calls: 1,
+  });
+  const other = await throughOpenRouter({ ...answer, provider: "Somebody" });
+  expect(other.calls).toBe(1);
+  expect(other.result).toContain("from Somebody, not Anthropic");
+});
+
+test("an error sent with status 200 is tried again and reported in its own words", async () => {
+  const failed = { error: { type: "overloaded_error", message: "Overloaded" } };
+  const answer = { stop_reason: "end_turn", provider: "Anthropic" };
+  expect(await throughOpenRouter(failed, answer)).toEqual({
+    result: "end_turn",
+    calls: 2,
+  });
+  const never = await throughOpenRouter(failed);
+  expect(never.calls).toBe(4);
+  expect(never.result).toContain("Overloaded");
 });

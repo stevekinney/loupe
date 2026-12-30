@@ -1,8 +1,9 @@
-import { afterAll, beforeEach, expect, test } from "bun:test";
+import { afterAll, beforeEach, expect, spyOn, test } from "bun:test";
 import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -16,6 +17,7 @@ import {
   checkJudge,
   compare,
   costOf,
+  main,
   regrade,
   replay,
   summarize,
@@ -420,6 +422,11 @@ test("a regrade through another route asks again, records the route and still co
   expect(routed.route).toBe("openrouter");
   expect(summarize(routed)).toContain("through openrouter");
   expect(compare(saved, routed).difference).toBe(0);
+  const back = await regrade(routed, {
+    corpus,
+    transport: model(() => "unused").transport,
+  });
+  expect(back.route).toBe("openrouter");
 });
 
 test("a replay stopped on one route is not finished with reviews from the other", async () => {
@@ -435,4 +442,50 @@ test("a replay stopped on one route is not finished with reviews from the other"
     route: "openrouter",
   });
   expect(other.calls.reviews).toBe(3);
+});
+
+test("--through openrouter sends every call there, saves the route, and counts each set's own tokens", async () => {
+  const path = join(corpus.root, "cases", "m2", "case.json");
+  const held = JSON.parse(readFileSync(path, "utf8"));
+  held.located.set = "held-out";
+  writeFileSync(path, JSON.stringify(held));
+
+  const { transport } = model((call) => `The row, ${call}`);
+  const hosts = new Set<string>();
+  const network = spyOn(globalThis, "fetch").mockImplementation((async (
+    url: string,
+    request: { body: string },
+  ) => {
+    hosts.add(new URL(url).host);
+    const answer = await transport(JSON.parse(request.body));
+    return Response.json({ ...answer, provider: "Anthropic" });
+  }) as unknown as typeof fetch);
+  const printed: string[] = [];
+  const log = spyOn(console, "log").mockImplementation((line: string) => {
+    printed.push(line);
+  });
+  const quiet = spyOn(console, "error").mockImplementation(() => {});
+  const before = process.env.OPENROUTER_API_KEY;
+  process.env.OPENROUTER_API_KEY = "key";
+  try {
+    const command = ["--corpus", corpus.root, "--setup", "shipped"];
+    expect(
+      await main([...command, "--runs", "1", "--through", "openrouter"]),
+    ).toBe(0);
+    expect(await main([...command, "--through", "elsewhere"])).toBe(2);
+  } finally {
+    for (const one of [network, log, quiet]) one.mockRestore();
+    if (before === undefined) delete process.env.OPENROUTER_API_KEY;
+    else process.env.OPENROUTER_API_KEY = before;
+  }
+  expect([...hosts]).toEqual(["openrouter.ai"]);
+  const results = join(corpus.root, "results");
+  const saved = readdirSync(results).map(
+    (name) => JSON.parse(readFileSync(join(results, name), "utf8")) as Result,
+  );
+  expect(saved.map((one) => one.route)).toEqual(["openrouter", "openrouter"]);
+  // Two reviews and three grades for each set, at 1,100 tokens a call.
+  expect(
+    printed.map((text) => /asked for just now: (\d+)/.exec(text)?.[1]),
+  ).toEqual(["5500", "5500"]);
 });

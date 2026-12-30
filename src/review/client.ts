@@ -216,28 +216,21 @@ export function requestThrough(
         allow_fallbacks: false,
         data_collection: "deny",
       },
+      // The account's own defaults apply to anything left out, and each of these changes what is asked or answered.
+      plugins: ["web", "response-healing", "context-compression"].map((id) => ({
+        id,
+        enabled: false,
+      })),
     }),
   };
 }
 
-/** An answer that came through `route`, refused when anyone but Anthropic served it. */
-export function answerThrough(
-  route: Route,
-  answer: ApiResponse & { provider?: string },
-): ApiResponse {
-  if (route === "openrouter" && answer.provider !== "Anthropic")
-    throw new Error(
-      `OpenRouter answered from ${answer.provider ?? "an unnamed provider"}, not Anthropic`,
-    );
-  return answer;
-}
-
+/** Sends requests through `route`. An OpenRouter answer that anyone but Anthropic served is refused. */
 export const sendThrough =
   (route: Route): Transport =>
   async (body) => {
     const name = route === "anthropic" ? "Anthropic API" : "OpenRouter";
     const request = requestThrough(route, body as { model: string });
-    let served: ApiResponse;
     for (let attempt = 0; ; attempt += 1) {
       let failure: string;
       try {
@@ -247,18 +240,29 @@ export const sendThrough =
           body: request.body,
         });
         if (response.ok) {
-          served = (await response.json()) as ApiResponse;
-          break;
+          const answer = (await response.json()) as ApiResponse & {
+            provider?: string;
+            error?: unknown;
+          };
+          if (!answer.error) {
+            if (route === "anthropic" || answer.provider === "Anthropic")
+              return answer;
+            failure = `OpenRouter answered from ${answer.provider ?? "an unnamed provider"}, not Anthropic`;
+            attempt = 3;
+          } else {
+            // OpenRouter answers 200 with only an error when the provider fails late, which is worth another try.
+            failure = `${name}: ${JSON.stringify(answer.error).slice(0, 300)}`;
+          }
+        } else {
+          failure = `${name} ${response.status}: ${(await response.text()).slice(0, 300)}`;
+          if (![429, 500, 502, 503, 529].includes(response.status)) attempt = 3;
         }
-        failure = `${name} ${response.status}: ${(await response.text()).slice(0, 300)}`;
-        if (![429, 500, 502, 503, 529].includes(response.status)) attempt = 3;
       } catch (error) {
         failure = `${name}: ${(error as Error).message}`;
       }
       if (attempt >= 3) throw new Error(failure);
       await new Promise((done) => setTimeout(done, 2000 * 2 ** attempt));
     }
-    return answerThrough(route, served);
   };
 
 const post = sendThrough("anthropic");
