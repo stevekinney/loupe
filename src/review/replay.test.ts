@@ -1,0 +1,291 @@
+import { afterAll, beforeEach, expect, test } from "bun:test";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { tinyPng } from "../hold/test-support";
+import { setups, type Transport } from "./client";
+import { openCorpus, type Corpus } from "./corpus";
+import {
+  briefFrom,
+  checkJudge,
+  compare,
+  costOf,
+  regrade,
+  replay,
+  summarize,
+} from "./replay";
+import type { Grade, Result } from "./result";
+
+const base = mkdtempSync(join(tmpdir(), "loupe-replay-"));
+afterAll(() => rmSync(base, { recursive: true, force: true }));
+
+let corpus: Corpus;
+beforeEach(() => {
+  const root = mkdtempSync(join(base, "corpus-"));
+  const put = (folder: string, name: string, value: object) => {
+    mkdirSync(join(root, folder), { recursive: true });
+    writeFileSync(join(root, folder, name), JSON.stringify(value));
+    if (name === "page.json")
+      writeFileSync(join(root, folder, "whole.png"), tinyPng);
+  };
+  const page = (key: string) => ({
+    key,
+    project: "demo-app",
+    width: 1280,
+    whole: "whole.png",
+    parts: [],
+  });
+  for (const [index, key] of ["aaaa", "bbbb"].entries()) {
+    put(`pages/${key}`, "page.json", page(key));
+    put(`cases/m${index + 1}`, "case.json", {
+      id: `m${index + 1}`,
+      words: `Complaint ${index + 1}`,
+      message: `Complaint ${index + 1}`,
+      defect: "The row starts away from the page's edge.",
+      at: "2026-12-01T00:00:00.000Z",
+      project: "demo-app",
+      screenshots: [],
+      located: {
+        set: "december",
+        page: key,
+        whereOnPage: "The second row",
+        bestImage: "whole.png",
+      },
+    });
+  }
+  put("accepted/cccc", "page.json", { ...page("cccc"), complaints: [] });
+  corpus = openCorpus(root);
+});
+
+type Body = {
+  system?: string;
+  output_config: { format?: { schema: { properties: object } } };
+  messages: { content: { text?: string }[] }[];
+};
+
+/**
+ * Stands in for the API. `review` is what the reviewer answers on its nth call; the judge names a complaint when the
+ * review holds the word "row", and counts four findings, three of them real.
+ */
+function model(review: (call: number) => string | null) {
+  const calls = { reviews: 0, named: 0, sound: 0 };
+  const seen: string[] = [];
+  const transport: Transport = async (raw) => {
+    const body = raw as Body;
+    const text = body.messages[0]!.content.map((one) => one.text ?? "").join(
+      "\n",
+    );
+    const reply = (answer: string | null) => ({
+      model: "claude-sonnet-5-6",
+      stop_reason: answer === null ? "max_tokens" : "end_turn",
+      content: [{ type: "text" as const, text: answer ?? "half" }],
+      usage: { input_tokens: 1000, output_tokens: 100 },
+    });
+    const shape = body.output_config.format?.schema.properties;
+    if (!shape) return reply(review(++calls.reviews));
+    seen.push(text);
+    if ("named" in shape) {
+      calls.named += 1;
+      const said = text.slice(text.indexOf("=== REVIEW ==="));
+      return reply(
+        JSON.stringify({
+          named: said.includes("row") ? "yes" : "no",
+          note: "",
+        }),
+      );
+    }
+    calls.sound += 1;
+    return reply(JSON.stringify({ verdict: "fix", findings: 4, sound: 3 }));
+  };
+  return { calls, seen, transport };
+}
+
+const shipped = setups.shipped!;
+
+test("a replay grades every case, run and accepted screen, and adds up its cost", async () => {
+  const { calls, transport } = model((call) => `The row is off, ${call}`);
+  const result = await replay(shipped, "december", 2, { corpus, transport });
+  expect(calls).toEqual({ reviews: 6, named: 4, sound: 6 });
+  expect(result.runs.map((run) => run.grades.map((one) => one.named))).toEqual([
+    ["yes", "yes"],
+    ["yes", "yes"],
+  ]);
+  expect(result.runs[0]!.accepted[0]!.sound).toEqual({
+    verdict: "fix",
+    findings: 4,
+    sound: 3,
+  });
+  // Six reviews at 1,000 and 100 tokens on Sonnet, ten judgements on Opus.
+  expect(result.cost).toBeCloseTo(6 * 0.003 + 10 * 0.006, 6);
+  expect(summarize(result)).toContain("run 1: 2 named, 0 partly, 0 missed");
+});
+
+test("a review that was cut off is unfinished, never a miss, and is asked for again next time", async () => {
+  const first = model((call) =>
+    call === 1 ? null : `The row is off, ${call}`,
+  );
+  const options = { corpus, transport: first.transport };
+  const stopped = await replay(shipped, "december", 1, options);
+  expect(stopped.runs[0]!.grades.map((one) => one.named)).toEqual([
+    null,
+    "yes",
+  ]);
+  expect(summarize(stopped)).toContain("0 missed, 1 unfinished");
+
+  const second = model(() => "The row is off again");
+  const resumed = await replay(shipped, "december", 1, {
+    corpus,
+    transport: second.transport,
+  });
+  // Only the missing review is asked for, and its two judgements.
+  expect(second.calls).toEqual({ reviews: 1, named: 1, sound: 1 });
+  expect(resumed.runs[0]!.grades.map((one) => one.named)).toEqual([
+    "yes",
+    "yes",
+  ]);
+});
+
+test("a finished replay is not reused: the next one asks for new reviews", async () => {
+  const options = { corpus, transport: model(() => "The row").transport };
+  await replay(shipped, "december", 1, options);
+  const again = model(() => "The row");
+  await replay(shipped, "december", 1, { corpus, transport: again.transport });
+  expect(again.calls.reviews).toBe(3);
+  // The same words about the same page keep their grade.
+  expect(again.calls.named).toBe(0);
+});
+
+test("the token ceiling stops a replay, and running it again gets further", async () => {
+  const options = {
+    corpus,
+    ceiling: 1,
+    transport: model(() => "The row").transport,
+  };
+  const stopped = await replay(shipped, "december", 1, options);
+  expect(stopped.runs[0]!.grades.every((one) => one.named === null)).toBe(true);
+  const again = model(() => "The row");
+  for (let turn = 0; turn < 12; turn += 1)
+    await replay(shipped, "december", 1, {
+      corpus,
+      ceiling: 1,
+      transport: again.transport,
+    });
+  expect(again.calls.named).toBe(2);
+});
+
+test("the judge is told the complaint and the review, and never which setup wrote it", async () => {
+  const { seen, transport } = model(() => "The row is off");
+  await replay({ ...shipped, name: "secret-setup" }, "december", 1, {
+    corpus,
+    transport,
+  });
+  expect(seen.some((text) => text.includes("Complaint 1"))).toBe(true);
+  expect(seen.join("\n")).not.toContain("secret-setup");
+  expect(seen.join("\n")).not.toContain("demo-app");
+});
+
+test("a saved result is graded again without asking for a review, and only its corpus is written to", async () => {
+  const saved = await replay(shipped, "december", 1, {
+    corpus,
+    transport: model(() => "Nothing much").transport,
+  });
+  rmSync(join(corpus.root, ".cache"), { recursive: true });
+  const { calls, transport } = model(() => "unused");
+  const again = await regrade(saved, { corpus, transport });
+  expect(calls.reviews).toBe(0);
+  expect(calls.named).toBe(2);
+  expect(again.setup.name).toBe("shipped-regraded");
+  expect(readdirSync(corpus.root).sort()).toEqual([
+    ".cache",
+    "accepted",
+    "cases",
+    "pages",
+  ]);
+});
+
+test("the judge check passes at eighteen of twenty and fails below it", async () => {
+  const saved = await replay(shipped, "december", 1, {
+    corpus,
+    transport: model(() => "The row is off").transport,
+  });
+  const key = (wrong: number) => ({
+    readBy: "a person",
+    answers: Array.from({ length: 20 }, (_, index) => ({
+      result: "saved",
+      run: 1,
+      case: "m1",
+      named: (index < wrong ? "no" : "yes") as Grade,
+    })),
+  });
+  const options = { corpus, transport: model(() => "").transport };
+  const check = (wrong: number) => checkJudge(key(wrong), () => saved, options);
+  expect(await check(2)).toMatchObject({ agreed: 18, passed: true });
+  expect(await check(3)).toMatchObject({ agreed: 17, passed: false });
+});
+
+const made = (name: string, runs: Grade[][]): Result => ({
+  version: 1,
+  setup: { name, model: "m", effort: "medium", brief: "", task: "" },
+  judge: { model: "j", effort: "medium", promptVersion: "1" },
+  set: "december",
+  startedAt: "",
+  runs: runs.map((grades) => ({
+    pages: [],
+    accepted: [],
+    grades: grades.map((named, index) => ({
+      case: `m${index + 1}`,
+      named,
+      note: "",
+    })),
+  })),
+  usage: {
+    reviewer: { inputTokens: 0, outputTokens: 0 },
+    judge: { inputTokens: 0, outputTokens: 0 },
+  },
+  cost: 0,
+});
+
+test("a gap counts only when it is larger than the spread between identical runs", () => {
+  const low = made("low", [
+    ["no", "no", "yes"],
+    ["no", "no", "yes"],
+  ]);
+  const high = made("high", [
+    ["yes", "yes", "yes"],
+    ["yes", "yes", "yes"],
+  ]);
+  const loose = made("loose", [
+    ["yes", "yes", "yes"],
+    ["no", "no", "yes"],
+  ]);
+  expect(compare(low, high)).toMatchObject({
+    difference: 2,
+    largerThanSpread: true,
+    cases: [
+      { case: "m1", before: "0/2", after: "2/2" },
+      { case: "m2", before: "0/2", after: "2/2" },
+    ],
+  });
+  expect(compare(low, loose).largerThanSpread).toBe(false);
+  // One run a side has no spread to compare with.
+  const once = (one: Result) => ({ ...one, runs: one.runs.slice(0, 1) });
+  expect(compare(once(low), once(high)).largerThanSpread).toBe(false);
+  expect(() => compare(low, made("other", [["yes"]]))).toThrow(
+    "different cases",
+  );
+});
+
+test("an earlier release's brief is read from history, and an unknown one stops the replay", () => {
+  expect(briefFrom("HEAD")).toBe(shipped.brief());
+  expect(() => briefFrom("no-such-release")).toThrow("no first-look brief");
+});
+
+test("a model with no known price has no cost rather than a free one", () => {
+  expect(costOf("codex", { inputTokens: 1, outputTokens: 1 })).toBeNull();
+});
