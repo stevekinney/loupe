@@ -117,13 +117,21 @@ Your own verdicts are not the review. You know what the screen is supposed to lo
 
 Two reviews run, and the first one is the one that says whether the page is any good.
 
+**Model and effort.** You choose both for each review, by how much there is to see and how much a missed fault would cost, and you name them when you start the reviewer. Loupe sets no default. Any model you pick has to read images, and saving on a small one is a false economy: a review that misses the fault costs another round.
+
+- **Claude Code**: pass `model` and `effort` on the Agent call. This skill is the instruction that asks for both.
+- **Codex**: pass `model` and `reasoning_effort` on `spawn_agent`, with `fork_turns` set to `"none"`. This skill is the instruction that asks for both. When it offers the agent type `loupe_reviewer`, name that too: a type whose own settings fix a model ignores the one you pass, and the person's `default` type may be one of those.
+- **Where the tool offers neither**: leave them out, and the reviewer runs on the person's own subagent settings, or on the session's model when they have none. Don't tell them which model it ran on unless you know.
+
+Run both reviews as subagents of this session, so they use the account it is signed in with: Claude's in Claude Code, OpenAI's in Codex. Never run one through a model API, OpenRouter or the other host's command line.
+
 **First look.** Dispatch the read-only `first-look` agent with only the captures of the changed pages as they are now: each page at phone and desktop width, up to eight images to a dispatch, unlabelled beyond page and width. Never give it a before capture, the comparison, a change summary, or a list of settled points. A reviewer shown before and after answers "is it better?", and a page can be better and still be a mess. Fix every finding or say in the report why it stays; its one-word verdict runs harsh, so act on what it found and not on the word. Do this before the detailed review, so that review sees the repaired page.
 
 **Detailed review.** Then:
 
 - **Claude Code**: dispatch the read-only `ui-reviewer` agent.
 - **Codex**: run each review as its own fresh read-only role, the first look following `<Loupe plugin root>/agents/first-look.md` and the detailed one following `<Loupe plugin root>/agents/ui-reviewer.md`. Name the first one's task `loupe_first_look` and the second's `loupe_ui_reviewer`, and start each one's message with the full path of its file, which it reads before anything else. That name and that file are how Loupe tells a reviewer from any other subagent. The detailed one uses only read-only inspection, judges each capture before opening comparisons, and returns `Not reviewed` for anything the evidence cannot establish.
-- **With Peanut Gallery**: when it owns the design review, hand it this record and use its required independent reviewer in place of this one.
+- **With Peanut Gallery**: run both reviews here all the same. It checks a record against the project's agreed design rows and has no reviewer that looks at screens, so give it this record and the detailed review's report.
 
 Give the detailed reviewer the record folder, which cells are neighbours and not part of the change, the design or design rows if there are any, and the changed source paths. Don't tell it what you changed or what you think is wrong: that would teach it to see what you see. Require the nine-section report the agent file specifies.
 
@@ -176,10 +184,10 @@ What the line says decides what you do before you hand over:
 
 ```bash
 node "<Loupe plugin root>/scripts/ui-verify.mjs" review --import <file holding the reviewer's whole answer> \
-  --reviewer first-look --image <a capture it opened> --image <another>
+  --reviewer first-look --model <its model> --effort <its effort> --image <a capture it opened> --image <another>
 ```
 
-Use `--reviewer ui-reviewer` for the detailed review. Save what the reviewer wrote, whole and unedited. Pass `--image` once for each capture the reviewer opened: an image is never taken from its answer, and with none the line says it opened no image.
+Use `--reviewer ui-reviewer` for the detailed review. Save what the reviewer wrote, whole and unedited. Pass the `--model` and `--effort` you started it with, and leave out either one you didn't set. Pass `--image` once for each capture the reviewer opened: an image is never taken from its answer, and with none the line says it opened no image.
 
 The person can also have Loupe hold a hand-off or a publish when no reviewer has seen the interface files you changed. Its message names the files and says what to capture and review. Do that once, then end with the line.
 

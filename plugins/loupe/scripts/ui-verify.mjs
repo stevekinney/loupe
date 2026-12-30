@@ -197,7 +197,7 @@ var plugin_default = {
   name: "loupe",
   displayName: "Loupe",
   icon: "./assets/icon.png",
-  version: "0.26.3",
+  version: "0.28.1",
   description: "Plan interfaces before building them, check rendered screens against a catalog of known defects, and review screenshots of each state. Every rule includes a fix and a way to verify it.",
   author: {
     name: "Lost Gradient",
@@ -725,6 +725,7 @@ var readReviews = (home, everything = false) => readRows(reviewsFile(home), ever
 // src/review/transcript.ts
 import { closeSync as closeSync2, existsSync as existsSync3, fstatSync as fstatSync2, openSync as openSync2, readSync as readSync2 } from "node:fs";
 import { isAbsolute, join as join4 } from "node:path";
+var nothingOpened = { images: [], unlisted: false, model: null, effort: null };
 var imageFile = /\.(?:png|jpe?g|webp|gif)$/i;
 var roleFile = /loupe[^\s"'`<>]*[\\/]agents[\\/](first-look|ui-reviewer)\.md/i;
 var roleTask = /(?:^|\/)loupe[_-]?(first[_-]?look|ui[_-]?reviewer)(?:[_-]?\d+)?$/i;
@@ -803,11 +804,16 @@ function rowsOf(path, marks, limit = readLimit) {
   return rows;
 }
 var record = (value) => value && typeof value === "object" ? value : {};
-function claudeImages(path) {
+var named = (value) => typeof value === "string" && value ? value : null;
+function claudeReview(path) {
   const reads = [];
   const failed = new Set;
-  for (const row of rowsOf(path, ['"Read"', '"is_error":true', '"is_error": true'])) {
-    const content = record(row.message).content;
+  let ran = { model: null, effort: null };
+  const marks = ['"Read"', '"is_error":true', '"is_error": true', '"type":"assistant"', '"type": "assistant"'];
+  for (const row of rowsOf(path, marks)) {
+    const { content, model } = record(row.message);
+    if (row.type === "assistant" && named(model) && model !== "<synthetic>")
+      ran = { model: named(model), effort: named(row.effort) };
     if (!Array.isArray(content))
       continue;
     for (const block of content) {
@@ -819,7 +825,8 @@ function claudeImages(path) {
         failed.add(part.tool_use_id);
     }
   }
-  return reads.filter((read) => typeof read.id !== "string" || !failed.has(read.id)).map((read) => read.file);
+  const images = reads.filter((read) => typeof read.id !== "string" || !failed.has(read.id)).map((read) => read.file);
+  return { ...ran, images, unlisted: false };
 }
 var escapes = { n: `
 `, t: "\t", r: "\r", b: "\b", f: "\f", v: "\v", "0": "\x00" };
@@ -866,10 +873,11 @@ var answerRow = /"type"\s*:\s*"response_item"/;
 var answerKind = /"type"\s*:\s*"custom_tool_call_output"/;
 var answerTo = /"call_id"\s*:\s*"([^"\\]+)"/;
 var imagePart = /"type"\s*:\s*"input_image"/;
-function codexImages(path) {
+function codexReview(path) {
   const viewings = [];
   const scripts = new Map;
   let workingDirectory = null;
+  let ran = { model: null, effort: null };
   eachLine(path, readLimit, (line) => {
     if (line.includes("custom_tool_call_output")) {
       const written = line.toString("latin1");
@@ -880,7 +888,7 @@ function codexImages(path) {
         return;
       }
     }
-    if (!line.includes("view_image") && !line.includes('"session_meta"'))
+    if (!["view_image", '"session_meta"', '"turn_context"'].some((mark) => line.includes(mark)))
       return;
     const row = rowIn(line);
     if (!row)
@@ -889,6 +897,8 @@ function codexImages(path) {
     if (row.type === "session_meta") {
       if (typeof payload.cwd === "string")
         workingDirectory = payload.cwd;
+    } else if (row.type === "turn_context") {
+      ran = { model: named(payload.model), effort: named(payload.effort) };
     } else if (payload.type === "custom_tool_call" && typeof payload.input === "string") {
       if (!payload.input.includes("view_image"))
         return;
@@ -908,7 +918,7 @@ function codexImages(path) {
   });
   const opened = viewings.filter((viewing) => viewing.shown !== false);
   const images = opened.flatMap((viewing) => viewing.images);
-  return { images, unlisted: opened.length > 0 && images.length === 0 };
+  return { ...ran, images, unlisted: opened.length > 0 && images.length === 0 };
 }
 function rolloutReviewer(path) {
   let asked = null;
@@ -942,15 +952,15 @@ function rolloutReviewer(path) {
   return reviewer ? { reviewer, sure: named !== null } : null;
 }
 function readTranscript(path, host) {
+  let opened = nothingOpened;
   if (!path)
-    return { images: [], unlisted: false, reviewer: null };
-  let opened = { images: [], unlisted: false };
+    return { ...opened, reviewer: null };
   try {
-    opened = host === "codex" ? codexImages(path) : { images: claudeImages(path), unlisted: false };
+    opened = host === "codex" ? codexReview(path) : claudeReview(path);
   } catch {}
   return {
+    ...opened,
     images: [...new Set(opened.images)],
-    unlisted: opened.unlisted,
     reviewer: host === "codex" ? rolloutReviewer(path)?.reviewer ?? null : null
   };
 }
@@ -1109,6 +1119,8 @@ function saveReview(input) {
     session,
     agent: input.agent,
     reviewer: input.reviewer,
+    model: opened.model,
+    effort: opened.effort,
     relayed: input.relayed,
     cwd,
     root: checkout?.root ?? null,
@@ -1203,7 +1215,7 @@ function assess(found, changed, root, baselineAt, session) {
 // src/hold/hold.ts
 var text = (value) => typeof value === "string" && value !== "" ? value : null;
 var sixHours = 6 * 60 * 60 * 1000;
-var named = (files, limit) => files.length > limit ? `${files.slice(0, limit).join(", ")} and ${files.length - limit} more` : files.join(", ");
+var named2 = (files, limit) => files.length > limit ? `${files.slice(0, limit).join(", ")} and ${files.length - limit} more` : files.join(", ");
 var quoted = (word) => `'${word.replaceAll("'", `'\\''`)}'`;
 function reportLineStep(context, session) {
   const named = /^[\w.:-]+$/.test(session) ? ` --session ${session}` : "";
@@ -1215,15 +1227,15 @@ function reportLineStep(context, session) {
 var hostNote = (host) => host === "claude" ? " (the loupe:first-look agent)" : " (a fresh read-only subagent named loupe_first_look, whose message starts with the full path of Loupe's agents/first-look.md)";
 var cannotReview = `If a review can't run, end with "Not reviewed by Loupe:" and the reason.`;
 function firstMessage(context, session, files) {
-  return `Loupe has not reviewed the interface files you changed: ${named(files, 8)}. Before you hand this over, capture only the pages you changed, at one phone width and one desktop width, and have Loupe's first look review them${hostNote(context.host)}. Fix findings in what you changed and list the rest for the owner. ${reportLineStep(context, session)} ${cannotReview}`;
+  return `Loupe has not reviewed the interface files you changed: ${named2(files, 8)}. Before you hand this over, capture only the pages you changed, at one phone width and one desktop width, and have Loupe's first look review them${hostNote(context.host)}. Fix findings in what you changed and list the rest for the owner. ${reportLineStep(context, session)} ${cannotReview}`;
 }
 function lastMessage(context, session, files) {
-  return `You changed interface files after Loupe's last review: ${named(files, 8)}. Capture the pages they render once more, at one phone width and one desktop width, and have Loupe's first look review the new captures once${hostNote(context.host)}. Fix findings in what you changed and list the rest for the owner. ${reportLineStep(context, session)} This is the last time Loupe holds this hand-off: if you change files again after that review, say which and stop. ${cannotReview}`;
+  return `You changed interface files after Loupe's last review: ${named2(files, 8)}. Capture the pages they render once more, at one phone width and one desktop width, and have Loupe's first look review the new captures once${hostNote(context.host)}. Fix findings in what you changed and list the rest for the owner. ${reportLineStep(context, session)} This is the last time Loupe holds this hand-off: if you change files again after that review, say which and stop. ${cannotReview}`;
 }
 var staleNote = (review) => review.images.length === 0 ? "Loupe's last reviewer opened no image, so its review does not count. " : "Loupe's last review looked at images made before your last change, so it does not count. ";
 var retryNote = `If a review can't run, publish again and end your message with "Not reviewed by Loupe:" and the reason. A second attempt with the same files goes through.`;
-var refusalMessage = (files) => `Loupe has not reviewed these pages since they last changed: ${named(files, 8)}. Before you publish, capture each one (a canvas board at its own width, any other page at one phone width and one desktop width) and have Loupe's first look review the captures (the loupe:first-look agent). Fix what it finds in these pages, then publish again. ${retryNote}`;
-var lastRefusalMessage = (files) => `Loupe has still not reviewed these pages as they are now: ${named(files, 8)}. Capture each one as it is now and have Loupe's first look review those captures (the loupe:first-look agent), then publish again. This is the last time Loupe refuses this publish: if you change the pages again after that review, say which and publish. ${retryNote}`;
+var refusalMessage = (files) => `Loupe has not reviewed these pages since they last changed: ${named2(files, 8)}. Before you publish, capture each one (a canvas board at its own width, any other page at one phone width and one desktop width) and have Loupe's first look review the captures (the loupe:first-look agent). Fix what it finds in these pages, then publish again. ${retryNote}`;
+var lastRefusalMessage = (files) => `Loupe has still not reviewed these pages as they are now: ${named2(files, 8)}. Capture each one as it is now and have Loupe's first look review those captures (the loupe:first-look agent), then publish again. This is the last time Loupe refuses this publish: if you change the pages again after that review, say which and publish. ${retryNote}`;
 function projectOf(context, checkout) {
   if (!checkout)
     return { project: null, live: false };
@@ -1270,7 +1282,7 @@ function sessionStart(context, session, input) {
 function subagentStop(context, session, input) {
   const transcript = text(input.agent_transcript_path);
   let seen = null;
-  const opened = () => seen ??= transcript ? readTranscript(transcript, context.host) : { images: [], unlisted: false };
+  const opened = () => seen ??= transcript ? readTranscript(transcript, context.host) : nothingOpened;
   let reviewer = context.host === "claude" ? reviewerFromAgentType(input.agent_type) : null;
   if (context.host === "codex") {
     const found = transcript ? rolloutReviewer(transcript) : null;
@@ -1833,11 +1845,11 @@ var handoffUsage = `ui-verify handoff [--session <id>]
 Prints one line for the checkout you are in, from its newest saved review: what was reviewed, when, and whether
 files have changed since. End a hand-off of interface work with that line. With no review on record, end it with
 "Not reviewed by Loupe:" and the reason instead.`;
-var reviewUsage = `ui-verify review --import <file|-> [--reviewer first-look|ui-reviewer] [--image <path>]... [--session <id>] [--host claude|codex]
+var reviewUsage = `ui-verify review --import <file|-> [--reviewer first-look|ui-reviewer] [--image <path>]... [--model <model>] [--effort <effort>] [--session <id>] [--host claude|codex]
 
 Saves a reviewer's words as a review of the checkout you are in, when no hook saved them: pass the reviewer's whole
 answer as a file, or - for standard input, and --image once for each image it opened. An image is never taken
-from the answer's text. Prints the report line.`;
+from the answer's text. --model and --effort are what the reviewer ran on, as far as you know. Prints the report line.`;
 var noReviewHint = `No review of this checkout is saved. End your message with "Not reviewed by Loupe:" and the reason, or save the reviewer's answer by running this same script with: review --import <file> --image <path>`;
 function handoffMain(args, io = processIo()) {
   const { values } = parseArgs({ args, options: { session: { type: "string" }, help: { type: "boolean", default: false } } });
@@ -1859,6 +1871,8 @@ function reviewMain(args, io = processIo()) {
       import: { type: "string" },
       reviewer: { type: "string" },
       image: { type: "string", multiple: true },
+      model: { type: "string" },
+      effort: { type: "string" },
       session: { type: "string" },
       host: { type: "string" },
       help: { type: "boolean", default: false }
@@ -1900,7 +1914,7 @@ function reviewMain(args, io = processIo()) {
     words,
     transcript: null,
     message: null,
-    opened: () => ({ images, unlisted: false }),
+    opened: () => ({ images, unlisted: false, model: values.model || null, effort: values.effort || null }),
     matches: interfaceMatcher(readSettings(home).settings.interfaceFiles)
   });
   io.out(handoff(io.cwd, sessions, io.env).line);

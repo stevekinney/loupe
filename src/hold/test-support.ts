@@ -354,7 +354,12 @@ export function configure(home: string, live: string[], more: Record<string, unk
 let transcripts = 0;
 
 /** A Claude Code subagent transcript in which a reviewer opened `images` with `Read` and then wrote `report`. */
-export function claudeReviewerTranscript(folder: string, images: string[], report: string): string {
+export function claudeReviewerTranscript(
+  folder: string,
+  images: string[],
+  report: string,
+  ran: { model?: string; effort?: string } = {},
+): string {
   const lines: unknown[] = [{ type: "user", message: { role: "user", content: images.join("\n") } }];
   images.forEach((image, index) => {
     const use = {
@@ -379,7 +384,11 @@ export function claudeReviewerTranscript(folder: string, images: string[], repor
       },
     });
   });
-  lines.push({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: report }] } });
+  lines.push({
+    type: "assistant",
+    effort: ran.effort,
+    message: { role: "assistant", model: ran.model, content: [{ type: "text", text: report }] },
+  });
   const path = join(folder, `agent-${++transcripts}.jsonl`);
   mkdirSync(folder, { recursive: true });
   writeFileSync(path, `${lines.map((line) => JSON.stringify(line)).join("\n")}\n`);
@@ -407,6 +416,7 @@ export function codexReviewerRollout(
      * no image in it, `huge` an answer too long for the hold to read, and `none` no answer at all.
      */
     views?: "shown" | "failed" | "text" | "huge" | "none";
+    ran?: { model?: string; effort?: string };
   },
 ): string {
   const roleFileOf = (role: string) => `/plugins/cache/example/loupe/0.0.0/agents/${role}.md`;
@@ -441,6 +451,7 @@ export function codexReviewerRollout(
       type: "session_meta",
       payload: { id: "child", thread_source: "subagent", cwd: folder, agent_path: `/root/${options.task ?? "helper"}` },
     },
+    ...(options.ran ? [{ type: "turn_context", payload: { cwd: folder, ...options.ran } }] : []),
     message("developer", "You are Codex."),
     message("user", "# AGENTS.md instructions\n\nPlan first for non-trivial work."),
     message(

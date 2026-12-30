@@ -138,7 +138,7 @@ export type ReviewInput = {
   words: string;
   transcript: string | null;
   message: string | null;
-  /** Finds what the reviewer opened. It is called after the marker is written, because it can be slow. */
+  /** Finds what the reviewer opened and what it ran on. It is called after the marker is written, because it can be slow. */
   opened: () => Opened;
   matches: (path: string) => boolean;
 };
@@ -239,6 +239,8 @@ export function saveReview(input: ReviewInput): Review {
     session,
     agent: input.agent,
     reviewer: input.reviewer,
+    model: opened.model,
+    effort: opened.effort,
     relayed: input.relayed,
     cwd,
     root: checkout?.root ?? null,

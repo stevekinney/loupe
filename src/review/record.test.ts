@@ -38,6 +38,8 @@ type Row = {
   session: string;
   agent: string | null;
   reviewer: string;
+  model: string | null;
+  effort: string | null;
   relayed: boolean;
   cwd: string;
   root: string | null;
@@ -106,6 +108,7 @@ type Finish = {
   scripts?: string[];
   views?: "shown" | "failed" | "text" | "huge" | "none";
   at?: Date;
+  ran?: { model?: string; effort?: string };
 };
 
 /** Runs the SubagentStop hook for a subagent that opened `images` and answered `words`. */
@@ -121,11 +124,12 @@ const finish = ({
   scripts,
   views,
   at = now,
+  ran,
 }: Finish = {}) => {
   const transcript =
     host === "claude"
-      ? claudeReviewerTranscript(work.folder, images, words)
-      : codexReviewerRollout(work.folder, { role, images, report: words, task, reads, scripts, views });
+      ? claudeReviewerTranscript(work.folder, images, words, ran)
+      : codexReviewerRollout(work.folder, { role, images, report: words, task, reads, scripts, views, ran });
   const result = runHold(
     work.home,
     host,
@@ -191,6 +195,15 @@ describe("what a reviewer's stop saves", () => {
     expect(review.relayed).toBe(false);
     expect(review.head).toBe(repository.git("rev-parse", "HEAD"));
     expect(realpathSync(review.commonDir ?? "")).toBe(realpathSync(join(repository.root, ".git")));
+  });
+
+  test("holds the model and effort the reviewer ran on, on each host", () => {
+    for (const host of ["claude", "codex"] as const) {
+      startSession(`session-${host}`, host);
+      const ran = { model: `${host}-model`, effort: "high" };
+      finish({ host, session: `session-${host}`, images: [image("home.png")], ran });
+      expect(newestReview()).toMatchObject({ host, ...ran });
+    }
   });
 
   test("lists the images in the order opened, without repeats, with modification time and size", () => {
@@ -625,6 +638,14 @@ describe("ui-verify review --import", () => {
         `^Loupe ${review?.id} \\(relayed\\): 2 images reviewed \\d\\d:\\d\\d, after the last change\\. 1 finding\\.$`,
       ),
     );
+  });
+
+  test("saves the model and effort the agent names, and null for the ones it leaves out", () => {
+    const report = file("report.md", "Findings: 0\n");
+    importReview([report, "--model", "model-a", "--effort", "high"]);
+    expect(newestReview()).toMatchObject({ relayed: true, model: "model-a", effort: "high" });
+    importReview([report]);
+    expect(newestReview()).toMatchObject({ relayed: true, model: null, effort: null });
   });
 
   test("takes no image from the text: without --image the review opened none, and the line says so", () => {

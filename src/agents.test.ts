@@ -38,6 +38,16 @@ test.each([
 );
 
 test.each(["ui-reviewer", "first-look"])(
+  "%s fixes no model or effort, so the agent that starts it chooses both",
+  async (agent) => {
+    const source = await Bun.file(join(agentsPath, `${agent}.md`)).text();
+    const frontmatter = source.match(/^---\n([\s\S]*?)\n---/)?.[1];
+    expect(frontmatter).toContain(`name: ${agent}`);
+    expect(frontmatter).not.toMatch(/^(model|effort):/m);
+  },
+);
+
+test.each(["ui-reviewer", "first-look"])(
   "%s is told to end its answer with a count of its findings that the review record can read",
   async (agent) => {
     const source = await Bun.file(join(agentsPath, `${agent}.md`)).text();
@@ -76,9 +86,12 @@ test("the ui-verify skill has the agent end a hand-off with the report line, or 
   expect(section).toContain("end your message with `Not reviewed by Loupe:` and the reason");
 });
 
-test("the ui-verify skill has the agent import a review that no hook saved, naming each image", async () => {
+test("the ui-verify skill has the agent import a review that no hook saved, naming its model, its effort and each image", async () => {
   const section = await reportLineSection();
-  expect(section).toMatch(/scripts\/ui-verify\.mjs" review --import <[^>]+> \\\n\s+--reviewer first-look --image </);
+  expect(section).toMatch(
+    /scripts\/ui-verify\.mjs" review --import <[^>]+> \\\n\s+--reviewer first-look --model <[^>]+> --effort <[^>]+> --image </,
+  );
+  expect(section).toContain("Pass the `--model` and `--effort` you started it with");
   expect(section).toContain("`(relayed)`");
   expect(section).toContain("Pass `--image` once for each capture the reviewer opened");
 });
