@@ -12,15 +12,18 @@ import { join } from "node:path";
 import { repositoryRoot } from "../generate/generate";
 import { tinyPng } from "../hold/test-support";
 import {
+  answerThrough,
   askForJson,
   look,
   mediaType,
+  requestThrough,
   resolveInside,
   runTool,
   setups,
   type Transport,
 } from "./client";
 import type { Page } from "./corpus";
+import { judge } from "./judge";
 
 const root = mkdtempSync(join(tmpdir(), "loupe-tools-root-"));
 const outside = mkdtempSync(join(tmpdir(), "loupe-tools-outside-"));
@@ -190,4 +193,58 @@ test("an image's type comes from its bytes, not its name", () => {
   expect(mediaType(Buffer.from([0xff, 0xd8, 0xff, 0xe0]))).toBe("image/jpeg");
   expect(mediaType(Buffer.from("RIFF0000WEBPVP8 "))).toBe("image/webp");
   expect(() => mediaType(Buffer.from("<svg/>"))).toThrow();
+});
+
+test("a call through OpenRouter keeps the request, renames the model and lets only Anthropic serve it", () => {
+  const body = { model: "claude-opus-5-6", max_tokens: 5, messages: [] };
+  const keys = { ANTHROPIC_API_KEY: "first", OPENROUTER_API_KEY: "second" };
+  const direct = requestThrough("anthropic", body, keys);
+  expect(direct.url).toBe("https://api.anthropic.com/v1/messages");
+  expect(direct.headers["x-api-key"]).toBe("first");
+  expect(JSON.parse(direct.body)).toEqual(body);
+
+  const routed = requestThrough("openrouter", body, keys);
+  expect(routed.url).toBe("https://openrouter.ai/api/v1/messages");
+  expect(routed.headers.authorization).toBe("Bearer second");
+  expect(JSON.stringify(routed)).not.toContain("first");
+  expect(JSON.parse(routed.body)).toEqual({
+    ...body,
+    model: "anthropic/claude-opus-5.6",
+    provider: {
+      only: ["anthropic"],
+      allow_fallbacks: false,
+      data_collection: "deny",
+    },
+  });
+});
+
+test("every model a score uses has an OpenRouter name, and an unknown model or a missing key stops the call", () => {
+  const keys = { OPENROUTER_API_KEY: "key" };
+  for (const model of [
+    judge.model,
+    ...Object.values(setups).flatMap((setup) => setup.model ?? []),
+  ])
+    expect(() => requestThrough("openrouter", { model }, keys)).not.toThrow();
+  expect(() =>
+    requestThrough("openrouter", { model: "claude-other" }, keys),
+  ).toThrow("no OpenRouter name");
+  expect(() =>
+    requestThrough("openrouter", { model: judge.model }, {}),
+  ).toThrow("OPENROUTER_API_KEY");
+});
+
+test("an OpenRouter answer from another provider is refused", () => {
+  const answer = {
+    model: "anthropic/claude-opus-5.6",
+    content: [],
+    stop_reason: "end_turn",
+    usage: { input_tokens: 1, output_tokens: 1 },
+  };
+  const served = { ...answer, provider: "Anthropic" };
+  expect(answerThrough("openrouter", served)).toEqual(served);
+  expect(answerThrough("anthropic", answer)).toEqual(answer);
+  expect(() =>
+    answerThrough("openrouter", { ...answer, provider: "Amazon Bedrock" }),
+  ).toThrow("Amazon Bedrock");
+  expect(() => answerThrough("openrouter", answer)).toThrow("unnamed");
 });

@@ -44,6 +44,8 @@ export type Result = {
     only?: string[];
   };
   judge: { model: string; effort: string; promptVersion: string };
+  /** What the calls went through, when it was not Anthropic's own API. The same models answered either way. */
+  route?: "openrouter";
   set: "december" | "held-out";
   startedAt: string;
   runs: Run[];

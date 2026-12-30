@@ -403,3 +403,36 @@ test("a judge that never answered is told apart from one that disagrees", async 
     passed: false,
   });
 });
+
+test("a regrade through another route asks again, records the route and still compares", async () => {
+  const saved = await replay(shipped, "december", 1, {
+    corpus,
+    transport: model(() => "The row").transport,
+  });
+  expect(saved).not.toHaveProperty("route");
+  const { calls, transport } = model(() => "unused");
+  const routed = await regrade(saved, {
+    corpus,
+    transport,
+    route: "openrouter",
+  });
+  expect(calls).toEqual({ reviews: 0, named: 2, sound: 3 });
+  expect(routed.route).toBe("openrouter");
+  expect(summarize(routed)).toContain("through openrouter");
+  expect(compare(saved, routed).difference).toBe(0);
+});
+
+test("a replay stopped on one route is not finished with reviews from the other", async () => {
+  const stopped = model((call) => (call === 1 ? null : "The row"));
+  await replay(shipped, "december", 1, {
+    corpus,
+    transport: stopped.transport,
+  });
+  const other = model(() => "The row");
+  await replay(shipped, "december", 1, {
+    corpus,
+    transport: other.transport,
+    route: "openrouter",
+  });
+  expect(other.calls.reviews).toBe(3);
+});

@@ -6,10 +6,12 @@
  *   … --corpus <path> --setup shipped --brief-from v0.22.1   the same setup with an earlier release's brief
  *   … --corpus <path> --regrade <result>                     a saved result's reviews, graded again by the stored judge
  *   … --corpus <path> --check-judge                          the stored judge against the answer key
+ *   bun src/review/replay.ts … --through openrouter          the same models and judge, paid with OpenRouter credit
  *   bun src/review/replay.ts --corpus <path> --compare <result> <result>
  *
- * It calls the Anthropic API, so it spends API credit and none of a Claude subscription's limit. `shipped-codex`
- * reviews through Codex and is still judged through the API. Everything it writes goes under the corpus, because it
+ * It calls the Anthropic API, so it spends API credit and none of a Claude subscription's limit. `--through openrouter`
+ * sends the same calls, with the private screens and words in them, through OpenRouter. `shipped-codex` reviews
+ * through Codex and is still judged through the API. Everything it writes goes under the corpus, because it
  * describes private screens; what it prints holds counts and case ids only.
  */
 import { spawnSync } from "node:child_process";
@@ -24,7 +26,15 @@ import {
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { repositoryRoot } from "../generate/generate";
-import { look, setups, type Setup, type Transport } from "./client";
+import {
+  look,
+  routes,
+  sendThrough,
+  setups,
+  type Route,
+  type Setup,
+  type Transport,
+} from "./client";
 import {
   caseSets,
   openCorpus,
@@ -82,6 +92,8 @@ async function each<T, R>(
 type Options = {
   corpus: Corpus;
   transport?: Transport;
+  /** What `transport` goes through, for the record. Anthropic when it is left out. */
+  route?: Route;
   /** Starts no call once this many tokens are spent. Calls already under way still finish. */
   ceiling?: number;
   /** Tokens spent so far. Replays given the same one share the ceiling. */
@@ -109,7 +121,11 @@ class Spender {
   }
 
   private path(key: unknown): string {
-    const hash = new Bun.CryptoHasher("sha256").update(JSON.stringify(key));
+    // An answer from one route never stands in for one from another, so a result has a single route.
+    const { route = "anthropic" } = this.options;
+    const hash = new Bun.CryptoHasher("sha256").update(
+      JSON.stringify(route === "anthropic" ? key : [route, key]),
+    );
     return join(this.folder, `${hash.digest("hex").slice(0, 32)}.json`);
   }
 
@@ -236,6 +252,7 @@ const finish = (
   startedAt: string,
   runs: Run[],
   reviewed: boolean,
+  route: Route = "anthropic",
 ): Result => {
   const reviewer = reviewed ? costOf(setup.model, spender.reviewer) : 0;
   const judging = costOf(judge.model, spender.judge);
@@ -243,6 +260,7 @@ const finish = (
     version: 1,
     setup,
     judge: { ...judge },
+    ...(route === "openrouter" ? { route } : {}),
     set,
     startedAt,
     runs,
@@ -341,6 +359,7 @@ export async function replay(
     startedAt,
     finished,
     true,
+    options.route,
   );
   if (spender.kept)
     options.log?.(
@@ -377,6 +396,7 @@ export async function regrade(
     new Date().toISOString(),
     runs,
     false,
+    options.route,
   );
 }
 
@@ -488,7 +508,7 @@ export function summarize(result: Result): string {
   const { reviewer, judge: judging } = result.usage;
   const unfinished = ungraded(result);
   return [
-    `${result.setup.name}, ${result.setup.model}, ${result.set} set`,
+    `${result.setup.name}, ${result.setup.model}, ${result.set} set${result.route ? `, through ${result.route}` : ""}`,
     ...result.runs.map(
       (run, index) => `  run ${index + 1}: ${describeRun(run)}`,
     ),
@@ -562,7 +582,7 @@ export function briefFrom(reference: string): string {
 }
 
 const usage =
-  "usage: bun src/review/replay.ts --corpus <path> (--setup <name> [--runs 3] [--brief-from <ref>] [--rules <file>] [--pages <key,key>] [--set <december|held-out>] | --regrade <result> | --check-judge | --compare <result> <result>) [--ceiling <tokens>]";
+  "usage: bun src/review/replay.ts --corpus <path> (--setup <name> [--runs 3] [--brief-from <ref>] [--rules <file>] [--pages <key,key>] [--set <december|held-out>] | --regrade <result> | --check-judge | --compare <result> <result>) [--through <anthropic|openrouter>] [--ceiling <tokens>]";
 
 async function main(): Promise<number> {
   const { values, positionals } = parseArgs({
@@ -578,6 +598,7 @@ async function main(): Promise<number> {
       regrade: { type: "string" },
       "check-judge": { type: "boolean" },
       compare: { type: "boolean" },
+      through: { type: "string", default: "anthropic" },
       ceiling: { type: "string", default: String(defaultCeiling) },
     },
   });
@@ -589,10 +610,18 @@ async function main(): Promise<number> {
   const results = join(corpus.root, "results");
   const load = (name: string) =>
     JSON.parse(readFileSync(join(results, `${name}.json`), "utf8")) as Result;
+  const route = routes.find((one) => one === values.through);
+  if (!route) {
+    console.error(usage);
+    return 2;
+  }
+  const meter = { spent: 0 };
   const options: Options = {
     corpus,
+    transport: sendThrough(route),
+    route,
     ceiling: Number(values.ceiling),
-    meter: { spent: 0 },
+    meter,
     log: (line) => console.error(line),
   };
   const runs = Number(values.runs);
@@ -607,7 +636,9 @@ async function main(): Promise<number> {
       join(results, `${name}.json`),
       `${JSON.stringify(result, null, 2)}\n`,
     );
-    console.log(`${summarize(result)}\n  saved as ${name}`);
+    console.log(
+      `${summarize(result)}\n  asked for just now: ${meter.spent} tokens, the rest was already in the cache\n  saved as ${name}`,
+    );
     return unfinishedIn(result) ? 1 : 0;
   };
 
