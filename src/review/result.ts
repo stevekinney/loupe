@@ -38,6 +38,10 @@ export type Result = {
     /** The reviewer's whole brief and the message sent with the images, so a result can be repeated. */
     brief: string;
     task: string;
+    /** The design rules the pages were held to as well, when there were any. */
+    rules?: string;
+    /** The pages asked for, when it was not all of them. */
+    only?: string[];
   };
   judge: { model: string; effort: string; promptVersion: string };
   set: "december" | "held-out";

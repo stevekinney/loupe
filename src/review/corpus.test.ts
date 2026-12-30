@@ -203,6 +203,15 @@ test("the import copies images by name, keeps the judges' grades with their revi
   );
   expect(saved).toContain("In `whole.png` the row");
   expect(existsSync(join(root, "corpus/results/mine.json"))).toBe(true);
+
+  // A second import from evidence that has lost an image would otherwise drop the corpus's copy.
+  rmSync(join(root, "data/screenshots-all/m2-1.webp"));
+  expect(() => importCorpus(join(root, "data"), join(root, "corpus"))).toThrow(
+    "replaces nothing",
+  );
+  expect(openCorpus(join(root, "corpus")).cases[1]?.screenshots).toEqual([
+    "screenshot-1.webp",
+  ]);
 });
 
 test("a judge's number for a setup follows the rotation the reviews were shown in", () => {

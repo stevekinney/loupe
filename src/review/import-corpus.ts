@@ -3,8 +3,8 @@
  * <corpus>`. It ran once, for that evidence, and can be deleted when the corpus no longer needs rebuilding from it.
  *
  * Paths inside the evidence point at folders that are gone, so only their last parts are used, and an image with no
- * copy beside the evidence stops the import. It replaces the cases, pages and results it writes, and leaves everything
- * else in the corpus alone.
+ * copy beside the evidence stops the import. It never replaces anything: a case, page or result that is already in the
+ * corpus stops it too, so rebuilding starts from a folder without them.
  */
 import {
   copyFileSync,
@@ -12,7 +12,6 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
-  rmSync,
   writeFileSync,
 } from "node:fs";
 import { basename, extname, join, resolve } from "node:path";
@@ -112,10 +111,16 @@ export function importCorpus(from: string, to: string) {
   const messages = json<Record<string, { text: string }>>(
     join(from, "builder-inputs", "shards", "index.json"),
   );
-  /** An empty folder for one case or page. Anything else in the corpus is left alone. */
+  const absent = (path: string) => {
+    if (existsSync(path))
+      throw new Error(
+        `${path} is already there, and an import replaces nothing`,
+      );
+    return path;
+  };
+  /** A new folder for one case or page. */
   const fresh = (...path: string[]) => {
-    const folder = join(to, ...path);
-    rmSync(folder, { recursive: true, force: true });
+    const folder = absent(join(to, ...path));
     mkdirSync(folder, { recursive: true });
     return folder;
   };
@@ -248,7 +253,7 @@ export function importCorpus(from: string, to: string) {
     }),
   });
   const save = (name: string, runs: Run[]) =>
-    write(join(to, "results", `${name}.json`), {
+    write(absent(join(to, "results", `${name}.json`)), {
       version: 1,
       setup: {
         name,
