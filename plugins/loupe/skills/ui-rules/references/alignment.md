@@ -113,7 +113,7 @@ Edges, gaps, and rhythm that drift because nothing shared a system. Each rule na
 
 - **Why it fails**: The description under a checkbox label starts to the right of the label's own text, so the extra indent reads as a second level that nothing else in the list has.
 - **Fix**: Start the description at the label's left edge, the same line the label text starts on, so the checkbox and its two lines of text make one block.
-- **Check** (Rendered measurement): For each checkbox, radio or switch, take the left edge of its label text (the first rendered line of its label, not counting the control) and the left edge of its description (the visible elements named by aria-describedby, or the label's own element that sits below the label text). Compare them when the description is below the label.
+- **Check** (Rendered measurement): For each checkbox, radio or switch, compare the left edge of its label's first line of text with that of each visible description below it (named by aria-describedby, or the element in or after the label). A visible icon or image leading the description's first line is its start.
 - **Passes when**: The description's left edge is no more than 2px to the right of the label text's left edge.
 
 ### UI-299 Three competing edges in a selected list

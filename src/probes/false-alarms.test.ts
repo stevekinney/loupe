@@ -1743,6 +1743,32 @@ test("UI-284 measures the label's visible text, not a hidden fragment before it"
   expect(await runProbe(hiddenFirst, false, "UI-284")).toEqual({ status: "pass" });
 });
 
+// An error line can lead with a decorative icon on the label's edge, which puts its words to the right of that edge.
+const errorLine = (icon: string, indent = "0", stacked = false) =>
+  page(
+    `<div style="display:flex;gap:8px;align-items:flex-start;width:320px"><input type="checkbox" id="c" aria-describedby="e" style="margin:3px 0 0"><div><label for="c">Accept the terms</label><p id="e" style="margin:0 0 0 ${indent};display:${stacked ? "block" : "flex"};gap:6px;align-items:flex-start">${icon}<span style="${stacked ? "display:block;margin-left:20px" : ""}">Accept the terms to continue.</span></p></div></div>`,
+  );
+const leadingIcon = (style = "") =>
+  `<svg aria-hidden="true" viewBox="0 0 14 14" width="14" height="14" style="flex:none;${style}"><circle cx="7" cy="7" r="7"/></svg>`;
+const leadingImage = `<img alt="" width="14" height="14" style="flex:none" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14'/%3E">`;
+
+test("UI-284 starts a description at its leading icon or image", async () => {
+  expect(await runProbe(errorLine(leadingIcon()), false, "UI-284")).toEqual({ status: "pass" });
+  expect(await runProbe(errorLine(leadingImage), false, "UI-284")).toEqual({ status: "pass" });
+});
+
+test("UI-284 fails an indented description with no icon, or whose icon is indented too", async () => {
+  expect((await runProbe(errorLine("", "20px"), false, "UI-284")).status).toBe("fail");
+  expect((await runProbe(errorLine(leadingIcon(), "20px"), false, "UI-284")).status).toBe("fail");
+});
+
+test("UI-284 does not start a description at an icon that is hidden or on another line", async () => {
+  // Each icon keeps its box on the label's edge, so only its visibility or its line rules it out.
+  for (const style of ["visibility:hidden", "opacity:0"])
+    expect((await runProbe(errorLine(leadingIcon(style)), false, "UI-284")).status).toBe("fail");
+  expect((await runProbe(errorLine(leadingIcon("display:block"), "0", true), false, "UI-284")).status).toBe("fail");
+});
+
 // UI-161 compared rectangles alone, so it reported a badge and a title that sit on different layers: a page button
 // under a modal sheet against the sheet's title, chips under a side sheet, a sticky bar over a heading scrolled
 // beneath it, and the invisible words of a visually hidden heading (stevekinney/loupe#15).

@@ -2491,7 +2491,7 @@ export const probes: Probe[] = [
             boxed.checkVisibility({ visibilityProperty: true })
           );
         };
-        /** The left edge and bottom of the first rendered line of text under `element`, skipping `skip`. */
+        /** The left edge, top and bottom of the first rendered line of text under `element`, skipping `skip`. */
         const firstLine = (element: Element, skip: Element[]) => {
           const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
           for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -2501,10 +2501,29 @@ export const probes: Probe[] = [
             const range = document.createRange();
             range.selectNodeContents(node);
             const rect = [...range.getClientRects()].find((candidate) => candidate.width > 0);
-            if (rect) return { left: rect.left, bottom: rect.bottom };
+            if (rect) return { left: rect.left, top: rect.top, bottom: rect.bottom };
           }
           return null;
         };
+        /** Where a description starts: a visible icon or image before its first words, on their line, or else the words. */
+        const descriptionStart = (element: Element, line: { left: number; top: number; bottom: number }) =>
+          Math.min(
+            line.left,
+            ...[...element.querySelectorAll("svg, img")]
+              .filter((icon) => {
+                const rect = icon.getBoundingClientRect();
+                const overlap = Math.min(rect.bottom, line.bottom) - Math.max(rect.top, line.top);
+                return (
+                  getComputedStyle(icon).visibility === "visible" &&
+                  icon.checkVisibility({ opacityProperty: true }) &&
+                  rect.width > 0 &&
+                  rect.right <= line.left + 1 &&
+                  // Half of the shorter of the two, so an icon that only touches the line from above or below doesn't count.
+                  overlap > Math.min(rect.height, line.bottom - line.top) / 2
+                );
+              })
+              .map((icon) => icon.getBoundingClientRect().left),
+          );
         const findings: { message: string; element: string }[] = [];
         let measured = 0;
         const choices = root.querySelectorAll(
@@ -2567,7 +2586,7 @@ export const probes: Probe[] = [
             const line = firstLine(description, []);
             if (!line || line.bottom <= labelLine.bottom) continue;
             measured++;
-            const indent = line.left - labelLine.left;
+            const indent = descriptionStart(description, line) - labelLine.left;
             if (indent > 2) {
               findings.push({
                 message: `the description starts ${indent.toFixed(0)}px to the right of its label's text; limit 2px`,
