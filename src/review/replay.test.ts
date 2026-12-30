@@ -209,24 +209,34 @@ test("a saved result is graded again without asking for a review, and only its c
   ]);
 });
 
-test("the judge check passes at eighteen of twenty and fails below it", async () => {
-  const saved = await replay(shipped, "december", 1, {
+/** Twenty different grades: two cases in each of ten runs. */
+const twenty = (named: (index: number) => Grade) => ({
+  readBy: "a person",
+  answers: Array.from({ length: 20 }, (_, index) => ({
+    result: "saved",
+    run: Math.floor(index / 2) + 1,
+    case: `m${(index % 2) + 1}`,
+    named: named(index),
+  })),
+});
+
+test("the judge check passes at eighteen of twenty, fails below it, and refuses a short or repeated key", async () => {
+  const saved = await replay(shipped, "december", 10, {
     corpus,
     transport: model(() => "The row is off").transport,
   });
-  const key = (wrong: number) => ({
-    readBy: "a person",
-    answers: Array.from({ length: 20 }, (_, index) => ({
-      result: "saved",
-      run: 1,
-      case: "m1",
-      named: (index < wrong ? "no" : "yes") as Grade,
-    })),
-  });
   const options = { corpus, transport: model(() => "").transport };
-  const check = (wrong: number) => checkJudge(key(wrong), () => saved, options);
-  expect(await check(2)).toMatchObject({ agreed: 18, passed: true });
-  expect(await check(3)).toMatchObject({ agreed: 17, passed: false });
+  const check = (key: ReturnType<typeof twenty>) =>
+    checkJudge(key, () => saved, options);
+  const wrong = (count: number) =>
+    twenty((index) => (index < count ? "no" : "yes"));
+  expect(await check(wrong(2))).toMatchObject({ agreed: 18, passed: true });
+  expect(await check(wrong(3))).toMatchObject({ agreed: 17, passed: false });
+  const key = wrong(0);
+  const short = { ...key, answers: key.answers.slice(1) };
+  await expect(check(short)).rejects.toThrow("needs 20 different grades");
+  const repeated = { ...key, answers: [...short.answers, short.answers[0]!] };
+  await expect(check(repeated)).rejects.toThrow("it has 19 in 20");
 });
 
 const made = (name: string, runs: Grade[][]): Result => ({
@@ -301,6 +311,16 @@ test("a comparison refuses unfinished grades and different judges, and needs a s
   ]);
   cut.runs[1]!.grades[0]!.named = null;
   expect(() => compare(whole, cut)).toThrow("cut has unfinished grades");
+  // A page whose findings were never judged is unfinished too, even with every complaint graded.
+  const unsound = structuredClone(whole);
+  unsound.runs[0]!.pages = [
+    {
+      page: "aaaa",
+      answer: { finished: true, text: "", model: "m" },
+      sound: null,
+    },
+  ];
+  expect(() => compare(whole, unsound)).toThrow("unfinished grades");
   expect(summarize(cut)).toContain("no average, because 1 grades");
   const older = { ...whole, judge: { ...whole.judge, promptVersion: "0" } };
   expect(() => compare(older, whole)).toThrow("different judges");
@@ -362,24 +382,24 @@ test("replays that share a meter share the ceiling", async () => {
 });
 
 test("a judge that never answered is told apart from one that disagrees", async () => {
-  const saved = await replay(shipped, "december", 1, {
+  const saved = await replay(shipped, "december", 10, {
     corpus,
     transport: model(() => "The row is off").transport,
   });
   rmSync(join(corpus.root, ".cache"), { recursive: true });
-  const key = {
-    readBy: "a person",
-    answers: [{ result: "saved", run: 1, case: "m1", named: "yes" as Grade }],
-  };
-  const checked = await checkJudge(key, () => saved, {
-    corpus,
-    transport: async () => {
-      throw new Error("no network");
+  const checked = await checkJudge(
+    twenty(() => "yes"),
+    () => saved,
+    {
+      corpus,
+      transport: async () => {
+        throw new Error("no network");
+      },
     },
-  });
+  );
   expect(checked).toMatchObject({
-    unanswered: 1,
+    agreed: 0,
+    unanswered: 20,
     passed: false,
-    disagreements: [{ judge: null, reason: "no network" }],
   });
 });

@@ -386,6 +386,8 @@ export type AnswerKey = {
   answers: { result: string; run: number; case: string; named: Grade }[];
 };
 
+/** How many different grades a key needs before agreeing with it means anything. */
+export const judgeSample = 20;
 /** The share of the key the judge has to agree with, 18 of its 20 grades. */
 export const judgeBar = 0.9;
 
@@ -394,6 +396,13 @@ export async function checkJudge(
   results: (name: string) => Result,
   options: Options,
 ) {
+  const distinct = new Set(
+    key.answers.map((one) => JSON.stringify([one.result, one.run, one.case])),
+  ).size;
+  if (distinct < judgeSample || distinct < key.answers.length)
+    throw new Error(
+      `the answer key needs ${judgeSample} different grades and no repeats: it has ${distinct} in ${key.answers.length}`,
+    );
   const spender = new Spender(options);
   const cases = new Map(options.corpus.cases.map((one) => [one.id, one]));
   const rows = await each(key.answers, async (entry) => {
@@ -499,7 +508,7 @@ export function compare(before: Result, after: Result) {
       "the two results were graded by different judges. Grade the older one again with --regrade",
     );
   for (const one of [before, after])
-    if (ungraded(one))
+    if (unfinishedIn(one))
       throw new Error(`${one.setup.name} has unfinished grades`);
   const ids = (result: Result) =>
     [
