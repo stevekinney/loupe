@@ -17,6 +17,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -81,8 +82,10 @@ async function each<T, R>(
 type Options = {
   corpus: Corpus;
   transport?: Transport;
-  /** Stops starting calls once this many tokens are spent. */
+  /** Starts no call once this many tokens are spent. Calls already under way still finish. */
   ceiling?: number;
+  /** Tokens spent so far. Replays given the same one share the ceiling. */
+  meter?: { spent: number };
   log?: (line: string) => void;
 };
 
@@ -93,11 +96,14 @@ type Options = {
 class Spender {
   reviewer: Usage = { inputTokens: 0, outputTokens: 0 };
   judge: Usage = { inputTokens: 0, outputTokens: 0 };
-  /** Tokens this process spent itself. A kept answer is counted in the result's cost and never against the ceiling. */
-  private spent = 0;
+  /** Answers taken from a stopped replay instead of asked for. */
+  kept = 0;
+  /** Tokens really spent. A kept answer is counted in the result's cost and never against the ceiling. */
+  private readonly meter: { spent: number };
   private readonly folder: string;
 
   constructor(private readonly options: Options) {
+    this.meter = options.meter ?? { spent: 0 };
     this.folder = join(options.corpus.root, ".cache");
     mkdirSync(this.folder, { recursive: true });
   }
@@ -116,17 +122,23 @@ class Spender {
   ): Promise<T | { failed: string }> {
     const path = this.path(key);
     let answer: T;
-    if (existsSync(path)) answer = JSON.parse(readFileSync(path, "utf8")) as T;
-    else {
-      if (this.spent >= (this.options.ceiling ?? defaultCeiling))
+    if (existsSync(path)) {
+      answer = JSON.parse(readFileSync(path, "utf8")) as T;
+      if (who === "reviewer") this.kept += 1;
+    } else {
+      if (this.meter.spent >= (this.options.ceiling ?? defaultCeiling))
         return { failed: "the token ceiling was reached" };
       try {
         answer = await call();
       } catch (error) {
         return { failed: (error as Error).message };
       }
-      this.spent += answer.usage.inputTokens + answer.usage.outputTokens;
-      if (keep(answer)) writeFileSync(path, JSON.stringify(answer));
+      this.meter.spent += answer.usage.inputTokens + answer.usage.outputTokens;
+      if (keep(answer)) {
+        // Renamed into place, so a process stopped here leaves no half-written answer to trip over.
+        writeFileSync(`${path}.part`, JSON.stringify(answer));
+        renameSync(`${path}.part`, path);
+      }
     }
     this[who].inputTokens += answer.usage.inputTokens;
     this[who].outputTokens += answer.usage.outputTokens;
@@ -243,9 +255,17 @@ export async function replay(
   setup: Setup,
   set: Result["set"],
   runs: number,
-  options: Options & { rules?: string; pages?: string[] },
+  options: Options & {
+    rules?: string;
+    pages?: string[];
+    /** Called with the result before its reviews are forgotten, so a failed save loses nothing. */
+    save?: (result: Result) => void;
+  },
 ): Promise<Result> {
   const { corpus, rules, transport } = options;
+  for (const key of options.pages ?? [])
+    if (!corpus.pages.has(key) && !corpus.accepted.has(key))
+      throw new Error(`there is no page ${key} in the corpus`);
   const startedAt = new Date().toISOString();
   const spender = new Spender(options);
   const brief = setup.brief();
@@ -265,6 +285,7 @@ export async function replay(
       const { host, model, effort } = setup;
       const key = [
         "look",
+        set,
         { host, model, effort, brief, rules },
         setup.task(page),
         folder,
@@ -302,17 +323,30 @@ export async function replay(
   const result = finish(
     spender,
     {
-      name: setup.name,
+      name: [
+        setup.name,
+        rules ? "with-rules" : "",
+        options.pages ? "some-pages" : "",
+      ]
+        .filter(Boolean)
+        .join("-"),
       model: setup.model ?? setup.host,
       effort: setup.effort ?? "the host's own",
       brief,
       task: pages[0] ? setup.task(pages[0]) : "",
+      ...(rules ? { rules } : {}),
+      ...(options.pages ? { only: options.pages } : {}),
     },
     set,
     startedAt,
     finished,
     true,
   );
+  if (spender.kept)
+    options.log?.(
+      `${spender.kept} reviews are from the replay that stopped, and the rest are new`,
+    );
+  options.save?.(result);
   // Only a stopped replay may reuse a review. The next whole one asks again, or its runs would be copies of these.
   if (!unfinishedIn(result)) for (const key of lookKeys) spender.forget(key);
   return result;
@@ -373,7 +407,7 @@ export async function checkJudge(
         `the answer key names a review that isn't there: ${entry.case}`,
       );
     const located = { ...one, located: one.located };
-    const { value } = await spender.judged(
+    const { value, reason } = await spender.judged(
       ["named", located, answer.text],
       () =>
         judgeNamed(
@@ -384,13 +418,21 @@ export async function checkJudge(
           options.transport,
         ),
     );
-    return { case: entry.case, key: entry.named, judge: value?.named ?? null };
+    return {
+      case: entry.case,
+      key: entry.named,
+      judge: value?.named ?? null,
+      ...(value ? {} : { reason }),
+    };
   });
   const agreed = rows.filter((row) => row.key === row.judge).length;
+  const unanswered = rows.filter((row) => row.judge === null).length;
   return {
     agreed,
     of: rows.length,
-    passed: rows.length > 0 && agreed / rows.length >= judgeBar,
+    /** Grades the judge never gave. Any at all means the check has to be run again, not that the judge is wrong. */
+    unanswered,
+    passed: !unanswered && rows.length > 0 && agreed / rows.length >= judgeBar,
     disagreements: rows.filter((row) => row.key !== row.judge),
     cost: costOf(judge.model, spender.judge),
   };
@@ -403,6 +445,8 @@ const spread = (values: number[]) =>
   values.length ? Math.max(...values) - Math.min(...values) : 0;
 const round = (value: number) => Math.round(value * 10) / 10;
 
+const ungraded = (result: Result) =>
+  total(result.runs.map((run) => countNamed(run).unfinished));
 const unfinishedIn = (result: Result) =>
   total(
     result.runs.map(
@@ -433,12 +477,15 @@ function describeRun(run: Run): string {
 export function summarize(result: Result): string {
   const named = result.runs.map((run) => countNamed(run).yes);
   const { reviewer, judge: judging } = result.usage;
+  const unfinished = ungraded(result);
   return [
     `${result.setup.name}, ${result.setup.model}, ${result.set} set`,
     ...result.runs.map(
       (run, index) => `  run ${index + 1}: ${describeRun(run)}`,
     ),
-    `  named in full: ${round(mean(named))} on average, ${spread(named)} between the best and worst run`,
+    unfinished
+      ? `  named in full: no average, because ${unfinished} grades are unfinished. Run it again to finish them`
+      : `  named in full: ${round(mean(named))} on average, ${spread(named)} between the best and worst run`,
     `  tokens: ${total(Object.values(reviewer))} reviewing, ${total(Object.values(judging))} judging; cost: ${result.cost === null ? "the reviewer's host doesn't say" : `$${result.cost.toFixed(2)}`}`,
   ].join("\n");
 }
@@ -447,6 +494,13 @@ export function summarize(result: Result): string {
 export function compare(before: Result, after: Result) {
   if (before.set !== after.set)
     throw new Error("the two results are on different sets");
+  if (JSON.stringify(before.judge) !== JSON.stringify(after.judge))
+    throw new Error(
+      "the two results were graded by different judges. Grade the older one again with --regrade",
+    );
+  for (const one of [before, after])
+    if (ungraded(one))
+      throw new Error(`${one.setup.name} has unfinished grades`);
   const ids = (result: Result) =>
     [
       ...new Set(
@@ -470,9 +524,9 @@ export function compare(before: Result, after: Result) {
     after: { setup: after.setup.name, named: named(after) },
     difference: round(difference),
     spreadBetweenIdenticalRuns: noise,
-    // One run has no spread to measure against.
+    // One run has no spread to measure against, on either side.
     largerThanSpread:
-      Math.max(before.runs.length, after.runs.length) > 1 &&
+      Math.min(before.runs.length, after.runs.length) > 1 &&
       Math.abs(difference) > noise,
     cases: ids(before)
       .map((id) => ({
@@ -499,7 +553,7 @@ export function briefFrom(reference: string): string {
 }
 
 const usage =
-  "usage: bun src/review/replay.ts --corpus <path> (--setup <name> [--runs 3] [--brief-from <ref>] [--rules <file>] [--pages <key,key>] | --regrade <result> | --check-judge | --compare <result> <result>) [--ceiling <tokens>]";
+  "usage: bun src/review/replay.ts --corpus <path> (--setup <name> [--runs 3] [--brief-from <ref>] [--rules <file>] [--pages <key,key>] [--set <december|held-out>] | --regrade <result> | --check-judge | --compare <result> <result>) [--ceiling <tokens>]";
 
 async function main(): Promise<number> {
   const { values, positionals } = parseArgs({
@@ -511,6 +565,7 @@ async function main(): Promise<number> {
       "brief-from": { type: "string" },
       rules: { type: "string" },
       pages: { type: "string" },
+      set: { type: "string" },
       regrade: { type: "string" },
       "check-judge": { type: "boolean" },
       compare: { type: "boolean" },
@@ -528,14 +583,17 @@ async function main(): Promise<number> {
   const options: Options = {
     corpus,
     ceiling: Number(values.ceiling),
+    meter: { spent: 0 },
     log: (line) => console.error(line),
   };
-  if (!(Number(values.ceiling) > 0) || !(Number(values.runs) >= 1)) {
+  const runs = Number(values.runs);
+  if (!(Number(values.ceiling) > 0) || !Number.isInteger(runs) || runs < 1) {
     console.error(usage);
     return 2;
   }
   const save = (result: Result) => {
     const name = `${result.setup.name.replaceAll(/[^A-Za-z0-9.-]/g, "-")}-${result.set}-${result.startedAt.slice(0, 19).replaceAll(":", "")}`;
+    mkdirSync(results, { recursive: true });
     writeFileSync(
       join(results, `${name}.json`),
       `${JSON.stringify(result, null, 2)}\n`,
@@ -575,19 +633,25 @@ async function main(): Promise<number> {
     : named;
   const sets = [...caseSets]
     .reverse()
+    .filter((set) => !values.set || values.set === set)
     .filter((set) => scoredCases(corpus, set).length);
+  if (!sets.length) {
+    console.error("the corpus has no located cases in that set");
+    return 2;
+  }
   let code = 0;
   for (const set of sets)
-    code = Math.max(
-      code,
-      save(
-        await replay(setup, set, Number(values.runs), {
-          ...options,
-          rules: values.rules ? readFileSync(values.rules, "utf8") : undefined,
-          pages: values.pages?.split(","),
-        }),
-      ),
-    );
+    await replay(setup, set, runs, {
+      ...options,
+      rules: values.rules ? readFileSync(values.rules, "utf8") : undefined,
+      pages: values.pages
+        ?.split(",")
+        .map((key) => key.trim())
+        .filter(Boolean),
+      save: (result) => {
+        code = Math.max(code, save(result));
+      },
+    });
   return code;
 }
 

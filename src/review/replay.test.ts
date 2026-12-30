@@ -289,3 +289,97 @@ test("an earlier release's brief is read from history, and an unknown one stops 
 test("a model with no known price has no cost rather than a free one", () => {
   expect(costOf("codex", { inputTokens: 1, outputTokens: 1 })).toBeNull();
 });
+
+test("a comparison refuses unfinished grades and different judges, and needs a spread on both sides", () => {
+  const whole = made("whole", [
+    ["yes", "yes"],
+    ["yes", "yes"],
+  ]);
+  const cut = made("cut", [
+    ["yes", "yes"],
+    ["yes", "yes"],
+  ]);
+  cut.runs[1]!.grades[0]!.named = null;
+  expect(() => compare(whole, cut)).toThrow("cut has unfinished grades");
+  expect(summarize(cut)).toContain("no average, because 1 grades");
+  const older = { ...whole, judge: { ...whole.judge, promptVersion: "0" } };
+  expect(() => compare(older, whole)).toThrow("different judges");
+  const once = made("once", [["no", "no"]]);
+  expect(compare(once, whole).largerThanSpread).toBe(false);
+});
+
+test("a save that fails keeps the reviews, and one that works lets them go", async () => {
+  const { calls, transport } = model(() => "The row");
+  const options = { corpus, transport };
+  const failing = replay(shipped, "december", 1, {
+    ...options,
+    save: () => {
+      throw new Error("the disk is full");
+    },
+  });
+  await expect(failing).rejects.toThrow("the disk is full");
+  let saved = 0;
+  await replay(shipped, "december", 1, {
+    ...options,
+    save: () => void saved++,
+  });
+  expect([calls.reviews, saved]).toEqual([3, 1]);
+  await replay(shipped, "december", 1, options);
+  expect(calls.reviews).toBe(6);
+});
+
+test("a result says which rules and pages it was held to, and an unknown page stops it", async () => {
+  const options = { corpus, transport: model(() => "The row").transport };
+  const { setup, runs } = await replay(shipped, "december", 1, {
+    ...options,
+    rules: "No dashes.",
+    pages: ["aaaa"],
+  });
+  expect(setup).toMatchObject({
+    name: "shipped-with-rules-some-pages",
+    rules: "No dashes.",
+    only: ["aaaa"],
+  });
+  expect(runs[0]!.grades.map((one) => one.case)).toEqual(["m1"]);
+  await expect(
+    replay(shipped, "december", 1, { ...options, pages: ["zzzz"] }),
+  ).rejects.toThrow("no page zzzz");
+});
+
+test("replays that share a meter share the ceiling", async () => {
+  const meter = { spent: 0 };
+  const { calls, transport } = model(() => "The row");
+  const options = { corpus, transport, meter, ceiling: 1 };
+  await replay(shipped, "december", 1, options);
+  const spent = calls.reviews;
+  await replay(
+    { ...shipped, name: "other", effort: "low" },
+    "december",
+    1,
+    options,
+  );
+  expect(calls.reviews).toBe(spent);
+});
+
+test("a judge that never answered is told apart from one that disagrees", async () => {
+  const saved = await replay(shipped, "december", 1, {
+    corpus,
+    transport: model(() => "The row is off").transport,
+  });
+  rmSync(join(corpus.root, ".cache"), { recursive: true });
+  const key = {
+    readBy: "a person",
+    answers: [{ result: "saved", run: 1, case: "m1", named: "yes" as Grade }],
+  };
+  const checked = await checkJudge(key, () => saved, {
+    corpus,
+    transport: async () => {
+      throw new Error("no network");
+    },
+  });
+  expect(checked).toMatchObject({
+    unanswered: 1,
+    passed: false,
+    disagreements: [{ judge: null, reason: "no network" }],
+  });
+});
