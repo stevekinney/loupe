@@ -3,10 +3,11 @@ import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { repositoryRoot } from "../generate/generate";
-import { type Scratch, scratch } from "./test-support";
+import { type Scratch, useScratch } from "./test-support";
 
 const launcher = join(repositoryRoot, "plugins", "loupe", "scripts", "loupe-hold.sh");
 
+const scratch = useScratch();
 let fixture: Scratch;
 
 beforeEach(() => {

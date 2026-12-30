@@ -25,12 +25,12 @@ import {
   publish,
   rows,
   runHold,
-  scratch,
   sessionStart,
   spawnHold,
   stop,
   subagentStop,
   tinyPng,
+  useScratch,
 } from "./test-support";
 
 const hosts: Host[] = ["claude", "codex"];
@@ -40,6 +40,8 @@ const stylesheet = "src/app.css";
 
 /** A moment on the one timeline every file time and every run of the hold is placed on. */
 const at = (minute: number) => new Date(Date.UTC(2026, 2, 2, 10, minute));
+
+const scratch = useScratch();
 
 const withScratch = (body: (s: Scratch) => void) => () => {
   const s = scratch();

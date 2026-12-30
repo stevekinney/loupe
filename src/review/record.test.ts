@@ -19,11 +19,11 @@ import {
   rows,
   runHold,
   runVerify,
-  scratch,
   sessionStart,
   spawnVerify,
   subagentStop,
   tinyPng,
+  useScratch,
   type Host,
   type Repository,
   type Scratch,
@@ -62,6 +62,7 @@ const beforeChange = minutes(-30);
 const changedAt = minutes(-20);
 const afterChange = minutes(-10);
 
+const scratch = useScratch();
 let work: Scratch;
 let repository: Repository;
 

@@ -7,13 +7,14 @@ import {
   rows,
   runHold,
   runHoldCommand,
-  scratch,
   sessionStart,
   spawnHoldCommand,
   spawnVerify,
   stop,
+  useScratch,
 } from "./test-support";
 
+const scratch = useScratch();
 let fixture: Scratch;
 
 beforeEach(() => {

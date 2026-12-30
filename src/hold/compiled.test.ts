@@ -7,11 +7,12 @@ import { spawn, spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { repositoryRoot } from "../generate/generate";
-import { type Scratch, configure, environment, rows, scratch, sessionStart, stop } from "./test-support";
+import { type Scratch, configure, environment, rows, sessionStart, stop, useScratch } from "./test-support";
 
 const scripts = join(repositoryRoot, "plugins", "loupe", "scripts");
 const page = "src/routes/patch/+page.svelte";
 
+const scratch = useScratch();
 let fixture: Scratch;
 
 beforeEach(() => {
