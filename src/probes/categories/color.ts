@@ -1,4 +1,5 @@
 import type { Locator, Page } from "playwright";
+import { type OpenCheckWindow, withOpenCheck } from "../open-layers";
 import { rememberScroll } from "../page-state";
 import type { Finding, Probe, ProbeResult } from "../types";
 
@@ -1186,8 +1187,9 @@ export const probes: Probe[] = [
     id: "UI-264",
     tier: "dom",
     calibration: { representable: true },
-    async run({ scope }) {
-      const out = await scope.evaluate((root) => {
+    async run({ page, scope }) {
+      const out = await withOpenCheck(page, () => scope.evaluate((root) => {
+        const floatingLayer = (window as OpenCheckWindow).__loupeFloatingLayer;
         const findings: { message: string; element: string }[] = [];
         let seen = 0;
         const swatch = document
@@ -1312,6 +1314,9 @@ export const probes: Probe[] = [
           let box: Element = field;
           let ratios = edges(box, backdrop(box.parentElement));
           const fieldRect = field.getBoundingClientRect();
+          // A dialog or popover open over the wrapper, such as an editor's link box, brings fields of its own.
+          const holdsOnlyThisField = (wrapper: Element) =>
+            [...wrapper.querySelectorAll(fieldSelector)].filter((other) => !floatingLayer?.(other, field)).length === 1;
           const spinFrame = (wrapper: Element, rect: DOMRect) => {
             if (!field.matches('input[type="number"], [role="spinbutton"]') ||
                 Math.abs(rect.top - fieldRect.top) > 2 || Math.abs(rect.bottom - fieldRect.bottom) > 2)
@@ -1352,7 +1357,7 @@ export const probes: Probe[] = [
               const rect = wrapper.getBoundingClientRect();
               if (rect.left !== fieldRect.left || rect.top !== fieldRect.top ||
                   rect.right !== fieldRect.right || rect.bottom !== fieldRect.bottom ||
-                  wrapper.querySelectorAll(fieldSelector).length !== 1) break;
+                  !holdsOnlyThisField(wrapper)) break;
               box = wrapper;
               ratios.push(...edges(box, backdrop(box.parentElement)));
             }
@@ -1363,7 +1368,7 @@ export const probes: Probe[] = [
             if (!wrapper || wrapper === root) break;
             const rect = wrapper.getBoundingClientRect();
             if (
-              wrapper.querySelectorAll(fieldSelector).length !== 1 ||
+              !holdsOnlyThisField(wrapper) ||
               (!nestedEditor && rect.height > fieldRect.height + 24) ||
               (!nestedEditor && rect.width > fieldRect.width * 2 && !spinFrame(wrapper, rect)) ||
               (nestedEditor && (rect.width > innerWidth || rect.height > innerHeight))
@@ -1525,7 +1530,7 @@ export const probes: Probe[] = [
             });
         }
         return { findings, seen };
-      });
+      }));
       return verdict(out.findings, out.seen, "field");
     },
   },
