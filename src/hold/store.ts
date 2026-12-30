@@ -90,6 +90,12 @@ export type Review = {
   session: string;
   agent: string | null;
   reviewer: Reviewer;
+  /**
+   * The model and effort that wrote the review, by its transcript. In a relayed review they are what the agent says
+   * it ran on. Null when nothing says, and missing from a review saved before Loupe 0.28.0.
+   */
+  model?: string | null;
+  effort?: string | null;
   /** The agent passed the reviewer's output along; the hook did not see the reviewer stop. */
   relayed: boolean;
   cwd: string;

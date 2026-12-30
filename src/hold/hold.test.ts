@@ -676,7 +676,7 @@ describe.each(hosts)("reviews that do not count on %s", (host) => {
         words: "Findings: 0",
         transcript: null,
         message: null,
-        opened: () => ({ images: opened, unlisted: false }),
+        opened: () => ({ images: opened, unlisted: false, model: null, effort: null }),
         matches: () => true,
       });
     } finally {

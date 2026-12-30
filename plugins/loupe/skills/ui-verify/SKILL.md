@@ -184,10 +184,10 @@ What the line says decides what you do before you hand over:
 
 ```bash
 node "<Loupe plugin root>/scripts/ui-verify.mjs" review --import <file holding the reviewer's whole answer> \
-  --reviewer first-look --image <a capture it opened> --image <another>
+  --reviewer first-look --model <its model> --effort <its effort> --image <a capture it opened> --image <another>
 ```
 
-Use `--reviewer ui-reviewer` for the detailed review. Save what the reviewer wrote, whole and unedited. Pass `--image` once for each capture the reviewer opened: an image is never taken from its answer, and with none the line says it opened no image.
+Use `--reviewer ui-reviewer` for the detailed review. Save what the reviewer wrote, whole and unedited. Pass the `--model` and `--effort` you started it with, and leave out either one you didn't set. Pass `--image` once for each capture the reviewer opened: an image is never taken from its answer, and with none the line says it opened no image.
 
 The person can also have Loupe hold a hand-off or a publish when no reviewer has seen the interface files you changed. Its message names the files and says what to capture and review. Do that once, then end with the line.
 

@@ -208,7 +208,7 @@ The state lives in `~/.loupe`, or in the folder `LOUPE_HOME` names:
 
 - `config.json`: the live projects and the interface file patterns.
 - `sessions/`: one file for each session, with its baseline and the hold's decisions about it.
-- `reviews.jsonl` and `reviews/`: each review, and a copy of each image it opened. A copy is deleted once it is thirty days old and a later review is saved; the rows are kept.
+- `reviews.jsonl` and `reviews/`: each review, with the model and effort the reviewer ran on, and a copy of each image it opened. Those two come from the reviewer's own transcript, or from the agent for a review marked as relayed, and are empty when neither says. A copy is deleted once it is thirty days old and a later review is saved; the rows are kept.
 - `holds.jsonl`: one row for each stop with changed interface files, each stop that left committed interface work on another branch, each publish and each error.
 
 Each file is only appended to, one JSON object to a line, so two sessions writing at once cannot lose each other's rows.

@@ -9,7 +9,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { saveReview, writeBaseline } from "../review/record";
-import { type Opened, readTranscript, reviewerFromAgentType, rolloutReviewer } from "../review/transcript";
+import { type Opened, nothingOpened, readTranscript, reviewerFromAgentType, rolloutReviewer } from "../review/transcript";
 import {
   type Changed,
   type Checkout,
@@ -165,7 +165,7 @@ function sessionStart(context: Context, session: string, input: Input): Answer {
 function subagentStop(context: Context, session: string, input: Input): Answer {
   const transcript = text(input.agent_transcript_path);
   let seen: Opened | null = null;
-  const opened = () => (seen ??= transcript ? readTranscript(transcript, context.host) : { images: [], unlisted: false });
+  const opened = () => (seen ??= transcript ? readTranscript(transcript, context.host) : nothingOpened);
   let reviewer = context.host === "claude" ? reviewerFromAgentType(input.agent_type) : null;
   if (context.host === "codex") {
     // Every Codex subagent has the same type, so the rollout says whether this one was a reviewer.
