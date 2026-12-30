@@ -1016,8 +1016,9 @@ export const probes: Probe[] = [
     id: "UI-280",
     tier: "dom",
     calibration: { representable: true },
-    async run({ scope }) {
-      const outcome = await scope.evaluate((root) => {
+    async run({ page, scope }) {
+      const outcome = await withOpenCheck(page, () => scope.evaluate((root) => {
+        const floatingLayer = (window as OpenCheckWindow).__loupeFloatingLayer;
         const name = (element: Element) =>
           `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
         const sides = ["Top", "Right", "Bottom", "Left"] as const;
@@ -1187,6 +1188,20 @@ export const probes: Probe[] = [
             port.scrollTo({ top: initial, behavior: "instant" });
           }
         };
+        // An open dialog or popover covers what is beneath it until it closes. It has to hide the covered action, so
+        // something solid in the layer must be painted between the two.
+        const coveredByLayer = (front: Action, back: Action, stack: Element[]) => {
+          const layer = floatingLayer?.(front.element, back.element);
+          // When the covered action is in a floating layer of its own, two open layers are colliding.
+          if (!layer || floatingLayer?.(back.element, front.element)) return false;
+          return stack.slice(0, stack.indexOf(back.element)).some((node) => {
+            if (!layer.contains(node) || front.element.contains(node) ||
+                alpha(getComputedStyle(node).backgroundColor) < 0.9) return false;
+            for (let up: Element | null = node; up && !up.contains(back.element); up = up.parentElement)
+              if (parseFloat(getComputedStyle(up).opacity) < 0.9) return false;
+            return true;
+          });
+        };
         visible.sort((a, b) => a.rect.top - b.rect.top);
         for (const [index, first] of visible.entries()) {
           for (let j = index + 1; j < visible.length; j++) {
@@ -1202,7 +1217,8 @@ export const probes: Probe[] = [
             if (right - left <= 2) continue;
             const stack = document.elementsFromPoint((left + right) / 2, (top + bottom) / 2);
             if (!stack.includes(first.element) || !stack.includes(second.element)) continue;
-            if (stack.indexOf(first.element) < stack.indexOf(second.element) ? scrollsClear(first, second) : scrollsClear(second, first)) continue;
+            const [front, back] = stack.indexOf(first.element) < stack.indexOf(second.element) ? [first, second] : [second, first];
+            if (coveredByLayer(front, back, stack) || scrollsClear(front, back)) continue;
             findings.push({
               element: name(first.element),
               message: `Actions "${label(first.element)}" and "${label(second.element)}" overlap by ${(right - left).toFixed(1)} × ${(bottom - top).toFixed(1)}px`,
@@ -1258,7 +1274,7 @@ export const probes: Probe[] = [
           }
         }
         return { measured, findings };
-      });
+      }));
       if (outcome.measured === 0)
         return {
           status: "not-applicable",

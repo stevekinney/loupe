@@ -3,11 +3,20 @@ import type { ElementHandle, Locator, Page } from "playwright";
 
 export type OpenCheck = (layer: Element) => boolean;
 /** The page while the check is on it. */
-export type OpenCheckWindow = Window & { __loupeIsOpen?: OpenCheck };
+export type OpenCheckWindow = Window & {
+  __loupeIsOpen?: OpenCheck;
+  __loupeFloatingLayer?: FloatingLayerCheck;
+};
+/** The open floating layer that holds `element` but not `other`, or null. */
+export type FloatingLayerCheck = (
+  element: Element,
+  other: Element,
+) => Element | null;
 
 /**
  * Runs in the page. Leaves a function on the window that says whether a layer is open. A closed one often stays in the
- * page with every role it has when open: invisible, faded out, inert, or parked off screen.
+ * page with every role it has when open: invisible, faded out, inert, or parked off screen. Leaves another that finds
+ * the open dialog or popover floating over the page around an element.
  */
 export function installOpenCheck(): void {
   const isOpen: OpenCheck = (layer) => {
@@ -55,11 +64,35 @@ export function installOpenCheck(): void {
     });
   };
   (window as OpenCheckWindow).__loupeIsOpen = isOpen;
+  (window as OpenCheckWindow).__loupeFloatingLayer = (element, other) => {
+    let layer: Element | null = null;
+    // A dialog can float by its own position or by that of a wrapper around it, as positioning libraries build it.
+    for (
+      let node: Element | null = element;
+      node && !node.contains(other);
+      node = node.parentElement
+    ) {
+      if (
+        node.matches(
+          "dialog[open], [role=dialog], [role=alertdialog], [popover]:popover-open",
+        ) &&
+        isOpen(node)
+      )
+        layer ??= node;
+      if (
+        layer &&
+        ["absolute", "fixed"].includes(getComputedStyle(node).position)
+      )
+        return layer;
+    }
+    return null;
+  };
 }
 
-/** Takes the function off the window again. */
+/** Takes the functions off the window again. */
 export function removeOpenCheck(): void {
   delete (window as OpenCheckWindow).__loupeIsOpen;
+  delete (window as OpenCheckWindow).__loupeFloatingLayer;
 }
 
 /** Runs `body` with the check on the page. */

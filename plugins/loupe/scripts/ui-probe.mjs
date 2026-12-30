@@ -4028,7 +4028,7 @@ var defects_default = [
     fix: "Give each control's edge, icon and checked mark at least 3:1 contrast against what sits behind it.",
     detection: {
       tier: "dom",
-      check: "For every enabled text field, select, textarea and custom checkbox, radio or switch, compute the contrast of its border, outline, shadow and fill against the surface behind it. In a segmented control, measure the track around the segments and the chosen segment. An icon or a checked mark inside a control that has no text of its own is not measured: judge it by eye against the same 3:1.",
+      check: "For every enabled text field, select, textarea and custom checkbox, radio or switch, compute the contrast of its border, outline, shadow and fill against the surface behind it. In a segmented control, measure the track around the segments and the chosen segment. A frame around one field counts as its edge, and the fields of a dialog or popover open over that frame don't make it a shared one. An icon or a checked mark inside a control that has no text of its own is not measured: judge it by eye against the same 3:1.",
       threshold: "Each control has a border, outline, shadow or fill with contrast >= 3:1 against the surface behind it (WCAG 1.4.11 Non-text Contrast). Disabled controls are exempt.",
       question: null,
       alternatives: []
@@ -4258,7 +4258,7 @@ var defects_default = [
     detection: {
       tier: "dom",
       check: "Check visible actions for overlapping hit areas, including nested groups. Compare row edges within each container. Inspect side-by-side columns separately. Separate a disclosure heading from its panel actions and check the expanded panel itself. A filled panel that insets its content on every side is a container. An icon-only control can be the visible end of a row.",
-      threshold: "Beyond a shared border, actions must not cover each other. A container with actions in two or more rows has every row start at one left edge (within 2px) or end at one right edge (within 2px).",
+      threshold: "Beyond a shared border, actions must not cover each other, unless one is in an open dialog or popover that floats over the other and hides it. A container with actions in two or more rows has every row start at one left edge (within 2px) or end at one right edge (within 2px).",
       question: null,
       alternatives: []
     }
@@ -4673,9 +4673,20 @@ function installOpenCheck() {
     });
   };
   window.__loupeIsOpen = isOpen;
+  window.__loupeFloatingLayer = (element, other) => {
+    let layer = null;
+    for (let node = element;node && !node.contains(other); node = node.parentElement) {
+      if (node.matches("dialog[open], [role=dialog], [role=alertdialog], [popover]:popover-open") && isOpen(node))
+        layer ??= node;
+      if (layer && ["absolute", "fixed"].includes(getComputedStyle(node).position))
+        return layer;
+    }
+    return null;
+  };
 }
 function removeOpenCheck() {
   delete window.__loupeIsOpen;
+  delete window.__loupeFloatingLayer;
 }
 async function withOpenCheck(page, body) {
   await page.evaluate(installOpenCheck);
@@ -10085,8 +10096,9 @@ var probes4 = [
     id: "UI-264",
     tier: "dom",
     calibration: { representable: true },
-    async run({ scope }) {
-      const out = await scope.evaluate((root) => {
+    async run({ page, scope }) {
+      const out = await withOpenCheck(page, () => scope.evaluate((root) => {
+        const floatingLayer = window.__loupeFloatingLayer;
         const findings = [];
         let seen = 0;
         const swatch = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
@@ -10181,6 +10193,7 @@ var probes4 = [
           let box = field;
           let ratios = edges(box, backdrop(box.parentElement));
           const fieldRect = field.getBoundingClientRect();
+          const holdsOnlyThisField = (wrapper) => [...wrapper.querySelectorAll(fieldSelector)].filter((other) => !floatingLayer?.(other, field)).length === 1;
           const spinFrame = (wrapper, rect) => {
             if (!field.matches('input[type="number"], [role="spinbutton"]') || Math.abs(rect.top - fieldRect.top) > 2 || Math.abs(rect.bottom - fieldRect.bottom) > 2)
               return false;
@@ -10216,7 +10229,7 @@ var probes4 = [
             while (box.parentElement && box.parentElement !== root) {
               const wrapper = box.parentElement;
               const rect = wrapper.getBoundingClientRect();
-              if (rect.left !== fieldRect.left || rect.top !== fieldRect.top || rect.right !== fieldRect.right || rect.bottom !== fieldRect.bottom || wrapper.querySelectorAll(fieldSelector).length !== 1)
+              if (rect.left !== fieldRect.left || rect.top !== fieldRect.top || rect.right !== fieldRect.right || rect.bottom !== fieldRect.bottom || !holdsOnlyThisField(wrapper))
                 break;
               box = wrapper;
               ratios.push(...edges(box, backdrop(box.parentElement)));
@@ -10228,7 +10241,7 @@ var probes4 = [
             if (!wrapper || wrapper === root)
               break;
             const rect = wrapper.getBoundingClientRect();
-            if (wrapper.querySelectorAll(fieldSelector).length !== 1 || !nestedEditor && rect.height > fieldRect.height + 24 || !nestedEditor && rect.width > fieldRect.width * 2 && !spinFrame(wrapper, rect) || nestedEditor && (rect.width > innerWidth || rect.height > innerHeight))
+            if (!holdsOnlyThisField(wrapper) || !nestedEditor && rect.height > fieldRect.height + 24 || !nestedEditor && rect.width > fieldRect.width * 2 && !spinFrame(wrapper, rect) || nestedEditor && (rect.width > innerWidth || rect.height > innerHeight))
               break;
             box = wrapper;
             ratios = [...ratios, ...edges(box, backdrop(box.parentElement))];
@@ -10336,7 +10349,7 @@ var probes4 = [
             });
         }
         return { findings, seen };
-      });
+      }));
       return verdict3(out.findings, out.seen, "field");
     }
   }
@@ -11224,8 +11237,9 @@ var probes5 = [
     id: "UI-280",
     tier: "dom",
     calibration: { representable: true },
-    async run({ scope }) {
-      const outcome = await scope.evaluate((root) => {
+    async run({ page, scope }) {
+      const outcome = await withOpenCheck(page, () => scope.evaluate((root) => {
+        const floatingLayer = window.__loupeFloatingLayer;
         const name = (element) => `${element.tagName.toLowerCase()}${element.getAttribute("class") ? `.${String(element.getAttribute("class")).trim().split(/\s+/).join(".")}` : ""}`;
         const sides = ["Top", "Right", "Bottom", "Left"];
         const actions = "button, input[type='submit'], input[type='button'], [role='button']";
@@ -11387,6 +11401,19 @@ var probes5 = [
             port.scrollTo({ top: initial, behavior: "instant" });
           }
         };
+        const coveredByLayer = (front, back, stack) => {
+          const layer = floatingLayer?.(front.element, back.element);
+          if (!layer || floatingLayer?.(back.element, front.element))
+            return false;
+          return stack.slice(0, stack.indexOf(back.element)).some((node) => {
+            if (!layer.contains(node) || front.element.contains(node) || alpha(getComputedStyle(node).backgroundColor) < 0.9)
+              return false;
+            for (let up = node;up && !up.contains(back.element); up = up.parentElement)
+              if (parseFloat(getComputedStyle(up).opacity) < 0.9)
+                return false;
+            return true;
+          });
+        };
         visible.sort((a, b) => a.rect.top - b.rect.top);
         for (const [index, first] of visible.entries()) {
           for (let j = index + 1;j < visible.length; j++) {
@@ -11405,7 +11432,8 @@ var probes5 = [
             const stack = document.elementsFromPoint((left + right) / 2, (top + bottom) / 2);
             if (!stack.includes(first.element) || !stack.includes(second.element))
               continue;
-            if (stack.indexOf(first.element) < stack.indexOf(second.element) ? scrollsClear(first, second) : scrollsClear(second, first))
+            const [front, back] = stack.indexOf(first.element) < stack.indexOf(second.element) ? [first, second] : [second, first];
+            if (coveredByLayer(front, back, stack) || scrollsClear(front, back))
               continue;
             findings.push({
               element: name(first.element),
@@ -11457,7 +11485,7 @@ var probes5 = [
           }
         }
         return { measured, findings };
-      });
+      }));
       if (outcome.measured === 0)
         return {
           status: "not-applicable",

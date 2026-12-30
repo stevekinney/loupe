@@ -3901,7 +3901,7 @@
     "fix": "Give each control's edge, icon and checked mark at least 3:1 contrast against what sits behind it.",
     "detection": {
       "tier": "dom",
-      "check": "For every enabled text field, select, textarea and custom checkbox, radio or switch, compute the contrast of its border, outline, shadow and fill against the surface behind it. In a segmented control, measure the track around the segments and the chosen segment. An icon or a checked mark inside a control that has no text of its own is not measured: judge it by eye against the same 3:1.",
+      "check": "For every enabled text field, select, textarea and custom checkbox, radio or switch, compute the contrast of its border, outline, shadow and fill against the surface behind it. In a segmented control, measure the track around the segments and the chosen segment. A frame around one field counts as its edge, and the fields of a dialog or popover open over that frame don't make it a shared one. An icon or a checked mark inside a control that has no text of its own is not measured: judge it by eye against the same 3:1.",
       "threshold": "Each control has a border, outline, shadow or fill with contrast >= 3:1 against the surface behind it (WCAG 1.4.11 Non-text Contrast). Disabled controls are exempt.",
       "question": null,
       "alternatives": []
@@ -4131,7 +4131,7 @@
     "detection": {
       "tier": "dom",
       "check": "Check visible actions for overlapping hit areas, including nested groups. Compare row edges within each container. Inspect side-by-side columns separately. Separate a disclosure heading from its panel actions and check the expanded panel itself. A filled panel that insets its content on every side is a container. An icon-only control can be the visible end of a row.",
-      "threshold": "Beyond a shared border, actions must not cover each other. A container with actions in two or more rows has every row start at one left edge (within 2px) or end at one right edge (within 2px).",
+      "threshold": "Beyond a shared border, actions must not cover each other, unless one is in an open dialog or popover that floats over the other and hides it. A container with actions in two or more rows has every row start at one left edge (within 2px) or end at one right edge (within 2px).",
       "question": null,
       "alternatives": []
     }
