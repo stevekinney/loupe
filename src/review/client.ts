@@ -168,14 +168,32 @@ export function runTool(
 /** Sends one request body and returns the answer. Tests pass their own, so none of them reaches the network. */
 export type Transport = (body: unknown) => Promise<ApiResponse>;
 
-/** The company a call goes through. Anthropic serves the model on either one. */
+/** The company a call goes through. */
 export const routes = ["anthropic", "openrouter"] as const;
 export type Route = (typeof routes)[number];
 
-/** OpenRouter's names for the models a score uses. */
-const openRouterNames: Record<string, string> = {
-  "claude-sonnet-5-6": "anthropic/claude-sonnet-5.6",
-  "claude-opus-5-6": "anthropic/claude-opus-5.6",
+/** OpenRouter's name for each model a score uses, and the one company that may serve it. */
+const openRouterModels: Record<
+  string,
+  { name: string; host: string; provider: string; zdr?: true }
+> = {
+  "claude-sonnet-5-6": {
+    name: "anthropic/claude-sonnet-5.6",
+    host: "anthropic",
+    provider: "Anthropic",
+  },
+  "claude-opus-5-6": {
+    name: "anthropic/claude-opus-5.6",
+    host: "anthropic",
+    provider: "Anthropic",
+  },
+  // An open model that many companies serve, so it is held to one that keeps nothing it is sent.
+  "inkling-2-mini": {
+    name: "thinkingmachines/inkling-2-mini",
+    host: "deepinfra",
+    provider: "DeepInfra",
+    zdr: true,
+  },
 };
 
 /** The request that sends `body` through `route`, reading its key from `environment`. */
@@ -189,6 +207,8 @@ export function requestThrough(
     "anthropic-version": "2023-06-01",
   };
   if (route === "anthropic") {
+    if (!body.model.startsWith("claude-"))
+      throw new Error(`${body.model} is only served through openrouter`);
     const key = environment.ANTHROPIC_API_KEY;
     if (!key)
       throw new Error(
@@ -202,19 +222,20 @@ export function requestThrough(
   }
   const key = environment.OPENROUTER_API_KEY;
   if (!key) throw new Error("OPENROUTER_API_KEY is not set.");
-  const model = openRouterNames[body.model];
+  const model = openRouterModels[body.model];
   if (!model) throw new Error(`no OpenRouter name for the model ${body.model}`);
   return {
     url: "https://openrouter.ai/api/v1/messages",
     headers: { ...headers, authorization: `Bearer ${key}` },
     body: JSON.stringify({
       ...body,
-      model,
-      // Only Anthropic itself may serve it, and never a provider that keeps the images to train on.
+      model: model.name,
+      // Only the company named for it may serve it, and never one that keeps the images to train on.
       provider: {
-        only: ["anthropic"],
+        only: [model.host],
         allow_fallbacks: false,
         data_collection: "deny",
+        ...(model.zdr ? { zdr: true } : {}),
       },
       // The account's own defaults apply to anything left out, and each of these changes what is asked or answered.
       plugins: ["web", "response-healing", "context-compression"].map((id) => ({
@@ -225,12 +246,14 @@ export function requestThrough(
   };
 }
 
-/** Sends requests through `route`. An OpenRouter answer that anyone but Anthropic served is refused. */
+/** Sends requests through `route`. An OpenRouter answer from any company but the one named for the model is refused. */
 export const sendThrough =
   (route: Route): Transport =>
   async (body) => {
     const name = route === "anthropic" ? "Anthropic API" : "OpenRouter";
+    const { model } = body as { model: string };
     const request = requestThrough(route, body as { model: string });
+    const provider = openRouterModels[model]?.provider;
     for (let attempt = 0; ; attempt += 1) {
       let failure: string;
       try {
@@ -245,9 +268,9 @@ export const sendThrough =
             error?: unknown;
           };
           if (!answer.error) {
-            if (route === "anthropic" || answer.provider === "Anthropic")
+            if (route === "anthropic" || answer.provider === provider)
               return answer;
-            failure = `OpenRouter answered from ${answer.provider ?? "an unnamed provider"}, not Anthropic`;
+            failure = `OpenRouter answered from ${answer.provider ?? "an unnamed provider"}, not ${provider}`;
             attempt = 3;
           } else {
             // OpenRouter answers 200 with only an error when the provider fails late, which is worth another try.
@@ -454,6 +477,24 @@ const shipped: Setup = {
     `Give your first look at this page as it is now: ${page.whole}\n\n${attached}`,
 };
 
+const slices: Setup = {
+  ...shipped,
+  name: "slices",
+  images: (page) => [page.whole, ...page.parts],
+  task: (
+    page,
+  ) => `Give your first look at one page. These image files all show the same page as it is now:
+${[
+  `- The whole page (reaches you scaled down when it is tall): ${page.whole}`,
+  ...page.parts.map(
+    (part, index) =>
+      `- Screen-height piece ${index + 1} of ${page.parts.length}, at full size, counted from the top: ${part}`,
+  ),
+].join("\n")}
+
+${attached} Report on the page as one thing, not file by file: your blunt first sentence, one verdict (ship, fix or mess), and at most eight findings, worst first. For each finding say where on the page it is, what is wrong with the evidence you can see, and what it should be.`,
+};
+
 /** The setups a replay can name. */
 export const setups: Record<string, Setup> = {
   shipped,
@@ -464,22 +505,12 @@ export const setups: Record<string, Setup> = {
     model: null,
     effort: null,
   },
-  slices: {
-    ...shipped,
-    name: "slices",
-    images: (page) => [page.whole, ...page.parts],
-    task: (
-      page,
-    ) => `Give your first look at one page. These image files all show the same page as it is now:
-${[
-  `- The whole page (reaches you scaled down when it is tall): ${page.whole}`,
-  ...page.parts.map(
-    (part, index) =>
-      `- Screen-height piece ${index + 1} of ${page.parts.length}, at full size, counted from the top: ${part}`,
-  ),
-].join("\n")}
-
-${attached} Report on the page as one thing, not file by file: your blunt first sentence, one verdict (ship, fix or mess), and at most eight findings, worst first. For each finding say where on the page it is, what is wrong with the evidence you can see, and what it should be.`,
+  slices,
+  // The same request to a small open model, to see what the reviewer's price buys.
+  "slices-inkling-mini": {
+    ...slices,
+    name: "slices-inkling-mini",
+    model: "inkling-2-mini",
   },
 };
 

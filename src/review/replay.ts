@@ -58,10 +58,11 @@ import {
 const concurrency = 4;
 export const defaultCeiling = 6_000_000;
 
-/** Dollars for a million input and output tokens, at list price in December 2026. */
+/** Dollars for a million input and output tokens, at list price in December 2026. Inkling's is DeepInfra's. */
 const prices: Record<string, [number, number]> = {
   "claude-sonnet-5-6": [2, 10],
   "claude-opus-5-6": [4, 20],
+  "inkling-2-mini": [0.075, 0.3],
 };
 
 export function costOf(model: string | null, usage: Usage): number | null {
