@@ -28,6 +28,15 @@ There is one command, and you can also just say what you want.
 
 In Codex, ask in words: "verify this interface work with Loupe". Codex has no bundled reviewer agent, so the session runs the same review as a fresh read-only role.
 
+The agent picks the reviewer's model and effort, and the review counts against the subscription you are signed in with. To settle it yourself, say so: "have Opus at high effort take the first look".
+
+Codex has one catch. If `~/.codex/config.toml` gives the `default` agent type a `config_file` that fixes a model, that model wins over the one the agent picks, and nothing says so. A type of its own with no `config_file` leaves the choice to the agent:
+
+```toml
+[agents.loupe_reviewer]
+description = "Runs one of Loupe's read-only reviews on the model and effort the caller names."
+```
+
 ## What you need
 
 - **Playwright in the project**: the scripts use your project's own copy. When it is missing, the script prints the command to add it.

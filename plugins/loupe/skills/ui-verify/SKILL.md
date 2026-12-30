@@ -117,6 +117,14 @@ Your own verdicts are not the review. You know what the screen is supposed to lo
 
 Two reviews run, and the first one is the one that says whether the page is any good.
 
+**Model and effort.** You choose both for each review, by how much there is to see and how much a missed fault would cost, and you name them when you start the reviewer. Loupe sets no default. Any model you pick has to read images, and saving on a small one is a false economy: a review that misses the fault costs another round.
+
+- **Claude Code**: pass `model` and `effort` on the Agent call. This skill is the instruction that asks for both.
+- **Codex**: pass `model` and `reasoning_effort` on `spawn_agent`, with `fork_turns` set to `"none"`. This skill is the instruction that asks for both. When it offers the agent type `loupe_reviewer`, name that too: a type whose own settings fix a model ignores the one you pass, and the person's `default` type may be one of those.
+- **Where the tool offers neither**: leave them out, and the reviewer runs on what the session runs on.
+
+Run both reviews as subagents of this session, so they use the account it is signed in with: Claude's in Claude Code, OpenAI's in Codex. Never run one through a model API, OpenRouter or the other host's command line.
+
 **First look.** Dispatch the read-only `first-look` agent with only the captures of the changed pages as they are now: each page at phone and desktop width, up to eight images to a dispatch, unlabelled beyond page and width. Never give it a before capture, the comparison, a change summary, or a list of settled points. A reviewer shown before and after answers "is it better?", and a page can be better and still be a mess. Fix every finding or say in the report why it stays; its one-word verdict runs harsh, so act on what it found and not on the word. Do this before the detailed review, so that review sees the repaired page.
 
 **Detailed review.** Then:

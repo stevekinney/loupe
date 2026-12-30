@@ -38,6 +38,16 @@ test.each([
 );
 
 test.each(["ui-reviewer", "first-look"])(
+  "%s fixes no model or effort, so the agent that starts it chooses both",
+  async (agent) => {
+    const source = await Bun.file(join(agentsPath, `${agent}.md`)).text();
+    const frontmatter = source.match(/^---\n([\s\S]*?)\n---/)?.[1];
+    expect(frontmatter).toContain(`name: ${agent}`);
+    expect(frontmatter).not.toMatch(/^(model|effort):/m);
+  },
+);
+
+test.each(["ui-reviewer", "first-look"])(
   "%s is told to end its answer with a count of its findings that the review record can read",
   async (agent) => {
     const source = await Bun.file(join(agentsPath, `${agent}.md`)).text();
