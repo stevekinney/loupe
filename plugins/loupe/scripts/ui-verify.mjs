@@ -197,7 +197,7 @@ var plugin_default = {
   name: "loupe",
   displayName: "Loupe",
   icon: "./assets/icon.png",
-  version: "0.28.0",
+  version: "0.28.1",
   description: "Plan interfaces before building them, check rendered screens against a catalog of known defects, and review screenshots of each state. Every rule includes a fix and a way to verify it.",
   author: {
     name: "Lost Gradient",
@@ -7721,7 +7721,7 @@ var defects_default = [
     fix: "Start the description at the label's left edge, the same line the label text starts on, so the checkbox and its two lines of text make one block.",
     detection: {
       tier: "dom",
-      check: "For each checkbox, radio or switch, take the left edge of its label text (the first rendered line of its label, not counting the control) and the left edge of its description (the visible elements named by aria-describedby, or the label's own element that sits below the label text). Compare them when the description is below the label.",
+      check: "For each checkbox, radio or switch, compare the left edge of its label's first line of text with that of each visible description below it (named by aria-describedby, or the element in or after the label). A visible icon or image leading the description's first line is its start.",
       threshold: "The description's left edge is no more than 2px to the right of the label text's left edge.",
       question: null,
       alternatives: []
@@ -10808,10 +10808,15 @@ var probes2 = [
             range.selectNodeContents(node);
             const rect = [...range.getClientRects()].find((candidate) => candidate.width > 0);
             if (rect)
-              return { left: rect.left, bottom: rect.bottom };
+              return { left: rect.left, top: rect.top, bottom: rect.bottom };
           }
           return null;
         };
+        const descriptionStart = (element, line) => Math.min(line.left, ...[...element.querySelectorAll("svg, img")].filter((icon) => {
+          const rect = icon.getBoundingClientRect();
+          const overlap = Math.min(rect.bottom, line.bottom) - Math.max(rect.top, line.top);
+          return getComputedStyle(icon).visibility === "visible" && icon.checkVisibility({ opacityProperty: true }) && rect.width > 0 && rect.right <= line.left + 1 && overlap > Math.min(rect.height, line.bottom - line.top) / 2;
+        }).map((icon) => icon.getBoundingClientRect().left));
         const findings = [];
         let measured = 0;
         const choices = root.querySelectorAll("input[type='checkbox'], input[type='radio'], [role='checkbox'], [role='radio'], [role='switch']");
@@ -10842,7 +10847,7 @@ var probes2 = [
             if (!line || line.bottom <= labelLine.bottom)
               continue;
             measured++;
-            const indent = line.left - labelLine.left;
+            const indent = descriptionStart(description, line) - labelLine.left;
             if (indent > 2) {
               findings.push({
                 message: `the description starts ${indent.toFixed(0)}px to the right of its label's text; limit 2px`,
