@@ -3,7 +3,7 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import type { Review } from "../hold/store";
 import type { VerificationRecord } from "../verify/record";
-import type { Case } from "./corpus";
+import type { Case, OwnerCapture } from "./corpus";
 import { captureBytes } from "./feedback";
 import type { Attachment, Turn } from "./harvest-history";
 
@@ -43,7 +43,10 @@ export function feedbackUnits(turn: Turn, attachments: Attachment[]) {
     });
     if (sections.length) return sections.flatMap(({ number, evidence, text }, index) => {
       if (!text) return [];
-      const images = attachments.length === sections.length && attachments[index] ? [attachments[index]!] : [];
+      const target = /^Target: "(.*)"\s*$/m.exec(evidence)?.[1];
+      const image = attachments[index];
+      const images = attachments.length === sections.length && target && image?.browserTarget === target
+        ? [image] : [];
       return [{ turn: { ...turn, messageId: `${turn.messageId}#comment-${number}`, text,
         imageDigests: images.map((image) => image.digest) }, attachments: images, message: evidence.trim(), browser: true }];
     });
@@ -59,9 +62,27 @@ export function looksLikeFeedback(turn: Turn): boolean {
   return correction.test(turn.text) && (turn.imageDigests.length > 0 || visual.test(turn.text));
 }
 
+function sameThread(turn: Turn, review: Review) {
+  return turn.host === review.host && turn.session === review.session && review.at < turn.at;
+}
+
 export function sameSession(turn: Turn, review: Review) {
-  return turn.host === review.host && turn.session === review.session && review.at < turn.at &&
+  return sameThread(turn, review) &&
     Boolean(review.root && (turn.cwd === review.root || turn.cwd.startsWith(`${review.root}/`)));
+}
+
+export function ownerCapture(
+  image: string, sha256: string, message: string, messageId: string,
+): OwnerCapture {
+  const evidence: OwnerCapture = { image, sha256, source: "attachment" };
+  if (!/#comment-\d+$/.test(messageId)) return evidence;
+  const point = /^Node position: \((-?\d+), (-?\d+)\) in (\d+)x(\d+) viewport\s*$/m.exec(message);
+  const url = /^Page URL: (https?:\/\/[^\s]+)\s*$/m.exec(message)?.[1];
+  const target = /^Target: (.+)$/m.exec(message)?.[1]?.trim();
+  if (!point || !url || !target) return evidence;
+  const [, x, y, width, height] = point.map(Number) as [number, number, number, number, number];
+  if (width <= 0 || height <= 0 || x < 0 || y < 0 || x >= width || y >= height) return evidence;
+  return { ...evidence, source: "browser-comment", browser: { url, viewport: { width, height }, point: { x, y }, target } };
 }
 
 export function projectFor(turn: Turn, reviews: Review[]): string {
@@ -77,7 +98,7 @@ const digestCache = new Map<string, string>();
 
 /** A file name or the attachment's bytes can identify the screen. A nearby review alone cannot. */
 export function findCapture(turn: Turn, home: string, reviews: Review[]): Match {
-  const prior = reviews.filter((review) => sameSession(turn, review)).sort((a, b) => b.at.localeCompare(a.at));
+  const prior = reviews.filter((review) => sameThread(turn, review)).sort((a, b) => b.at.localeCompare(a.at));
   const nearby = prior.filter((review) => Date.parse(turn.at) - Date.parse(review.at) <= 24 * 60 * 60 * 1000);
   const reviewIds = nearby.slice(0, 5).map((review) => review.id);
   const picks = new Map<string, { record: string; cell: string; best: number; exactImage: boolean; reviewIds: string[] }>();
@@ -85,7 +106,8 @@ export function findCapture(turn: Turn, home: string, reviews: Review[]): Match 
   for (const review of prior) {
     for (const image of review.images) {
       const filename = basename(image.path);
-      const explicit = turn.text.includes(image.path) || (filename.includes("@") && turn.text.includes(filename));
+      const explicit = turn.text.includes(image.path) ||
+        (sameSession(turn, review) && filename.includes("@") && turn.text.includes(filename));
       let exactImage = false;
       if (turn.imageDigests.length && image.copy) {
         const copy = resolve(home, image.copy);
@@ -130,15 +152,15 @@ export function findCapture(turn: Turn, home: string, reviews: Review[]): Match 
     const { exactImage, ...pick } = first;
     return { ...pick, kind: "matched", reason: exactImage
       ? "The owner attachment matches the bytes of this saved review image."
-      : "The owner explicitly named this capture from an earlier review in the same checkout and session." };
+      : "The owner explicitly named this capture from an earlier review in the same session." };
   }
   return { kind: "flagged", reviewIds, reason: picks.size > 1
     ? "The evidence points to more than one capture."
     : namedEvidence
       ? "A named or matching review image was found, but its complete Loupe capture is unavailable."
       : nearby.length
-        ? "Earlier reviews exist, but the feedback does not uniquely identify their capture."
-        : "No earlier same-session review was found near the feedback." };
+        ? "Earlier same-thread reviews exist, but the feedback does not uniquely identify their capture."
+        : "No earlier same-thread review was found near the feedback." };
 }
 
 export function captureFor(turn: Turn, match: Extract<Match, { kind: "matched" }>) {
@@ -148,5 +170,5 @@ export function captureFor(turn: Turn, match: Extract<Match, { kind: "matched" }
     throw new Error("The reviewed capture is no longer available for this turn.");
   const whole = captureBytes(match.record, cell.capture, cell.sha256).bytes;
   const parts = (cell.slices ?? []).map((slice) => captureBytes(match.record, slice.capture, slice.sha256).bytes);
-  return { cell, whole, parts };
+  return { cell, whole, parts, createdAt: record.createdAt };
 }

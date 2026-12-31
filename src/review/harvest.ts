@@ -8,7 +8,7 @@ import { openCorpus, type Case, type Page } from "./corpus";
 import { storeFeedback } from "./feedback";
 import { scanHistory, type Turn } from "./harvest-history";
 import {
-  captureFor, caseId, duplicateOf, feedbackUnits, findCapture, looksLikeFeedback, normal, projectFor, sameSession, type Match,
+  captureFor, caseId, duplicateOf, feedbackUnits, findCapture, looksLikeFeedback, normal, ownerCapture, projectFor, sameSession, type Match,
 } from "./harvest-match";
 
 type Candidate = {
@@ -154,7 +154,7 @@ export function applyPlan(plan: Plan, corpusPath: string, home: string) {
       const path = join(corpus.root, ".cache", "harvest-images", `${digest}.${extension}`);
       if (!existsSync(path) || realpathSync(path) !== path ||
           createHash("sha256").update(readFileSync(path)).digest("hex") !== digest) return [];
-      return [{ path, name: `screenshot-${index + 1}.${extension}` }];
+      return [{ path, name: `screenshot-${index + 1}.${extension}`, digest }];
     });
     if (images.length < candidate.images.length)
       match.reason += " One or more owner attachments could not be verified in the local cache.";
@@ -165,7 +165,11 @@ export function applyPlan(plan: Plan, corpusPath: string, home: string) {
         bestImage: match.best > 0 ? page.parts[match.best - 1] ?? page.whole : page.whole,
       } : null,
       harvest: { host: turn.host, session: turn.session, messageId: turn.messageId,
-        match: match.kind, reason: match.reason, reviewIds: match.reviewIds },
+        match: match.kind, reason: match.reason, reviewIds: match.reviewIds,
+        ...(images.length ? { ownerCaptures: images.map(({ name, digest }) =>
+          ownerCapture(name, digest, candidate.message, turn.messageId)) } : {}),
+        ...(page && capture ? { loupeCapture: { page: page.key, cell: capture.cell.id, at: capture.createdAt, sha256: capture.cell.sha256 } } : {}),
+      },
     };
     storeFeedback(corpus.root, entry, images, page && capture ? { page, whole: capture.whole, parts: capture.parts } : null);
     corpus.cases.push(entry);

@@ -20,6 +20,18 @@ export const caseSets = ["december", "held-out"] as const;
 
 export const reviewOutcomes = ["unknown", "not-captured", "missed", "already-raised"] as const;
 
+export type OwnerCapture = {
+  image: string;
+  sha256: string;
+  source: "attachment" | "browser-comment";
+  browser?: {
+    url: string;
+    viewport: { width: number; height: number };
+    point: { x: number; y: number };
+    target: string;
+  };
+};
+
 export type Case = {
   id: string;
   /** The person's own words about the fault, which is what a judge is shown. */
@@ -58,6 +70,9 @@ export type Case = {
     match: "matched" | "flagged";
     reason: string;
     reviewIds: string[];
+    ownerCaptures?: OwnerCapture[];
+    /** A clean capture of the same observed state. It can be linked even if the complaint is too vague to score. */
+    loupeCapture?: { page: string; cell: string; at: string; sha256: string };
   };
   /** Where the fault is, for a case whose whole page was found. Only a located case can be scored. */
   located: null | {
@@ -199,7 +214,12 @@ export function openCorpus(root: string): Corpus {
     });
   const pages = new Map(load("pages", readPage));
   const cases = load("cases", readCase).map(([, value]) => value);
-  for (const { id, located } of cases) {
+  for (const { id, located, harvest, screenshots } of cases) {
+    for (const capture of harvest?.ownerCaptures ?? []) {
+      check(screenshots.includes(capture.image), `cases/${id}`, "owner capture is not an attached screenshot");
+    }
+    if (harvest?.loupeCapture)
+      check(pages.has(harvest.loupeCapture.page), `cases/${id}`, "linked Loupe capture is missing");
     if (!located) continue;
     const page = pages.get(located.page);
     check(page, `cases/${id}`, `its page ${located.page} is not in pages`);

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { tinyPng } from "../hold/test-support";
 import { openCorpus } from "./corpus";
 import { applyPlan, preview } from "./harvest";
-import { duplicateOf, findCapture } from "./harvest-match";
+import { duplicateOf, feedbackUnits, findCapture } from "./harvest-match";
 
 const temporary = realpathSync(mkdtempSync(join(tmpdir(), "loupe-harvest-test-")));
 afterAll(() => rmSync(temporary, { recursive: true, force: true }));
@@ -108,6 +108,11 @@ test("matches exact attachment bytes, archives a capture, and downgrades changed
   const [first, second] = plan.candidates.sort((a, b) => a.turn.messageId.localeCompare(b.turn.messageId));
   expect(first!.match).toMatchObject({ kind: "matched", cell });
   expect(second!.match).toMatchObject({ kind: "matched", cell });
+  const reviewRows = [review] as unknown as Parameters<typeof findCapture>[2];
+  expect(findCapture({ ...first!.turn, cwd: "/projects/agent-thread-root" }, state, reviewRows))
+    .toMatchObject({ kind: "matched", cell });
+  expect(findCapture({ ...second!.turn, cwd: "/projects/agent-thread-root" }, state, reviewRows))
+    .toMatchObject({ kind: "flagged", reviewIds: ["r-one"] });
   expect(findCapture({ ...first!.turn, text: "Why is the button so low?", imageDigests: [] }, state,
     [review] as unknown as Parameters<typeof findCapture>[2])).toMatchObject({ kind: "flagged" });
 
@@ -132,8 +137,9 @@ test("separates browser comments and preserves the owner image without treating 
   }));
   const feedback = [
     "# Browser comments:",
-    "## User Comment 1", "Page URL: https://example.test/settings", "Comment:", duplicate,
-    "## User Comment 2", "Page URL: https://example.test/settings", "Comment:", "Seriously?",
+    "## User Comment 1", "Page URL: https://example.test/settings", 'Target: "Help"', "Comment:", duplicate,
+    "## User Comment 2", "Page URL: https://example.test/settings",
+    "Node position: (160, 220) in 800x600 viewport", 'Target: "Apply"', "Comment:", "Seriously?",
     "## My request:", "",
   ].join("\n");
   lines(join(codex, "sessions/2026/12/28/local.jsonl"),
@@ -143,7 +149,9 @@ test("separates browser comments and preserves the owner image without treating 
         type: "message", role: "user", id: "browser",
         content: [
           { type: "input_text", text: feedback },
+          { type: "input_text", text: 'The element "Help" that the user selected is outlined in blue.' },
           { type: "input_image", image_url: `data:image/png;base64,${tinyPng.toString("base64")}` },
+          { type: "input_text", text: 'The element "Apply" that the user selected is outlined in blue.' },
           { type: "input_image", image_url: `data:image/png;base64,${tinyPng.toString("base64")}` },
         ],
       },
@@ -157,5 +165,18 @@ test("separates browser comments and preserves the owner image without treating 
   expect(applyPlan(plan, corpus, state).saved[0]).toMatchObject({ match: "flagged" });
   const saved = openCorpus(corpus).cases.find((entry) => entry.id === candidate.id)!;
   expect(saved.located).toBeNull();
+  expect(saved.harvest?.ownerCaptures).toMatchObject([{
+    source: "browser-comment", browser: { url: "https://example.test/settings", viewport: { width: 800, height: 600 },
+      point: { x: 160, y: 220 }, target: '"Apply"' },
+  }]);
   expect(readFileSync(join(corpus, "cases", saved.id, saved.screenshots[0]!)).equals(tinyPng)).toBe(true);
+});
+
+test("leaves an annotation unassigned when the image labels and comment targets disagree", () => {
+  const text = '# Browser comments:\n## User Comment 1\nTarget: "Apply"\nComment:\nThis button is hard to find.';
+  const turn = { host: "codex" as const, session: "thread", messageId: "msg",
+    cwd, at, text, imageDigests: ["image"] };
+  const [unit] = feedbackUnits(turn, [{ digest: "image", extension: "png", bytes: tinyPng, browserTarget: "Cancel" }]);
+  expect(unit?.turn.text).toBe("This button is hard to find.");
+  expect(unit?.attachments).toEqual([]);
 });

@@ -15,7 +15,7 @@ export type Turn = {
   imageDigests: string[];
 };
 
-export type Attachment = { digest: string; extension: string; bytes: Buffer };
+export type Attachment = { digest: string; extension: string; bytes: Buffer; browserTarget?: string };
 type ParsedTurn = Turn & { attachments: Attachment[] };
 
 type Fields = Record<string, unknown>;
@@ -94,7 +94,15 @@ export function codexTurn(row: Fields, context: CodexContext): ParsedTurn | null
   const at = timestamp(row.timestamp);
   const messageId = string(payload.id) || (typeof row.ordinal === "number" ? String(row.ordinal) : at);
   if (!at || !messageId) return null;
-  const attachments = content.filter((block) => block.type === "input_image").map(attachment).filter((image) => image !== null);
+  const attachments = content.flatMap((block, index) => {
+    if (block.type !== "input_image") return [];
+    const image = attachment(block);
+    if (!image) return [];
+    const wrapper = string(content[index - 1]?.text);
+    const target = /The element "(.*?)" that the user selected is outlined/.exec(wrapper)?.[1];
+    if (target) image.browserTarget = target;
+    return [image];
+  });
   return {
     host: "codex", session: context.session, cwd: context.cwd, at, messageId, text,
     attachments, imageDigests: attachments.map((image) => image.digest),
