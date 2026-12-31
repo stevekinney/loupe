@@ -92,3 +92,10 @@ Color that hides information or carries it alone. Each rule names the defect, th
 - **Fix**: Give the panel a distinct fill or a visible border.
 - **Check** (Rendered measurement): Compare an inset code panel’s rendered fill and complete outside border with the surrounding surface. Include a code toolbar or adjoining copy rail when it forms part of the frame. Ignore unrelated surrounding cards.
 - **Passes when**: The fill reaches 1.2:1 or the border reaches 1.5:1 against the surrounding surface.
+
+### UI-313 One chart cue with two meanings
+
+- **Why it fails**: Related timelines use the same darker fill for time remaining and for the selected interval, so people can carry the wrong meaning between views.
+- **Fix**: Keep the time cue consistent. Use a separate marker or outline for selection.
+- **Check** (Human judgment): Compare related charts for the same time and data. Identify what the shared visual treatment means in each view from its labels and states.
+- **Reviewer asks**: Does the same treatment mean different things when a person moves between these charts?
