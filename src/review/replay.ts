@@ -29,6 +29,7 @@ import { repositoryRoot } from "../generate/generate";
 import {
   efforts,
   look,
+  providerFor,
   routes,
   sendThrough,
   setups,
@@ -67,6 +68,7 @@ const prices: Record<string, [number, number]> = {
 };
 
 export function costOf(model: string | null, usage: Usage): number | null {
+  if (usage.billedCost !== undefined) return usage.billedCost;
   // Haiku prices each request by its input length.
   const longHaikuRequest = model === "claude-haiku-5-5" && usage.inputTokens > 100_000;
   const price = longHaikuRequest
@@ -98,6 +100,8 @@ async function each<T, R>(
 type Options = {
   corpus: Corpus;
   transport?: Transport;
+  reviewerTransport?: Transport;
+  reviewerRoute?: Route;
   /** What `transport` goes through, for the record. Anthropic when it is left out. */
   route?: Route;
   /** Starts no call once this many tokens are spent. Calls already under way still finish. */
@@ -127,9 +131,8 @@ class Spender {
     mkdirSync(this.folder, { recursive: true });
   }
 
-  private path(key: unknown): string {
+  private path(key: unknown, route = this.options.route ?? "anthropic"): string {
     // An answer from one route never stands in for one from another, so no replay mixes the two.
-    const { route = "anthropic" } = this.options;
     const hash = new Bun.CryptoHasher("sha256").update(
       JSON.stringify(route === "anthropic" ? key : [route, key]),
     );
@@ -144,7 +147,7 @@ class Spender {
     call: () => Promise<T>,
     reviewerModel?: string | null,
   ): Promise<T | { failed: string }> {
-    const path = this.path(key);
+    const path = this.path(key, who === "reviewer" ? this.options.reviewerRoute : undefined);
     let answer: T;
     if (existsSync(path)) {
       answer = JSON.parse(readFileSync(path, "utf8")) as T;
@@ -177,7 +180,7 @@ class Spender {
   }
 
   forget(key: unknown): void {
-    rmSync(this.path(key), { force: true });
+    rmSync(this.path(key, this.options.reviewerRoute), { force: true });
   }
 
   async judged<T>(
@@ -268,6 +271,7 @@ const finish = (
   runs: Run[],
   reviewed: boolean,
   route: Route = "anthropic",
+  judgeRoute: Route = route,
 ): Result => {
   const reviewer = reviewed ? spender.reviewerCost : 0;
   const judging = costOf(judge.model, spender.judge);
@@ -276,6 +280,7 @@ const finish = (
     setup,
     judge: { ...judge },
     ...(route === "openrouter" ? { route } : {}),
+    ...(judgeRoute !== route ? { judgeRoute } : {}),
     set,
     startedAt,
     runs,
@@ -336,7 +341,7 @@ export async function replay(
             { ...setup, brief: () => brief },
             page,
             join(corpus.root, folder, page.key),
-            { rules, transport },
+            { rules, transport: options.reviewerTransport ?? transport },
           ),
         setup.host === "codex" ? null : model,
       );
@@ -367,6 +372,7 @@ export async function replay(
         .join("-"),
       model: setup.model ?? setup.host,
       effort: setup.effort ?? "the host's own",
+      provider: providerFor(setup.host, setup.model, options.reviewerRoute ?? options.route ?? "anthropic"),
       brief,
       task: pages[0] ? setup.task(pages[0]) : "",
       ...(rules ? { rules } : {}),
@@ -376,6 +382,7 @@ export async function replay(
     startedAt,
     finished,
     true,
+    options.reviewerRoute ?? options.route,
     options.route,
   );
   if (spender.kept)
@@ -415,6 +422,7 @@ export async function regrade(
     false,
     // The reviews keep the route they came by.
     saved.route ?? options.route,
+    options.route,
   );
 }
 
@@ -607,7 +615,7 @@ export function briefFrom(reference: string): string {
 }
 
 const usage =
-  "usage: bun src/review/replay.ts --corpus <path> (--setup <name> [--reviewer-host <anthropic|codex> --reviewer-model <id> --reviewer-effort <level>] [--runs 3] [--brief-from <ref>] [--rules <file>] [--pages <key,key>] [--set <december|held-out>] | --regrade <result> | --check-judge | --compare <result> <result>) [--through <anthropic|openrouter>] [--ceiling <tokens>]";
+  "usage: bun src/review/replay.ts --corpus <path> (--setup <name> [--reviewer-host <anthropic|codex> --reviewer-model <id> --reviewer-effort <level>] [--runs 3] [--brief-from <ref>] [--rules <file>] [--pages <key,key>] [--set <december|held-out>] | --regrade <result> | --check-judge | --compare <result> <result>) [--through <anthropic|openrouter>] [--reviewer-through <anthropic|openrouter>] [--ceiling <tokens>]";
 
 export async function main(given: string[]): Promise<number> {
   const { values, positionals } = parseArgs({
@@ -628,6 +636,7 @@ export async function main(given: string[]): Promise<number> {
       "check-judge": { type: "boolean" },
       compare: { type: "boolean" },
       through: { type: "string", default: "anthropic" },
+      "reviewer-through": { type: "string" },
       ceiling: { type: "string", default: String(defaultCeiling) },
     },
   });
@@ -640,7 +649,8 @@ export async function main(given: string[]): Promise<number> {
   const load = (name: string) =>
     JSON.parse(readFileSync(join(results, `${name}.json`), "utf8")) as Result;
   const route = routes.find((one) => one === values.through);
-  if (!route) {
+  const reviewerRoute = routes.find((one) => one === (values["reviewer-through"] ?? route));
+  if (!route || !reviewerRoute) {
     console.error(usage);
     return 2;
   }
@@ -648,6 +658,8 @@ export async function main(given: string[]): Promise<number> {
   const options: Options = {
     corpus,
     transport: sendThrough(route),
+    reviewerTransport: sendThrough(reviewerRoute),
+    reviewerRoute,
     route,
     ceiling: Number(values.ceiling),
     meter,

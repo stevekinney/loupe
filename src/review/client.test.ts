@@ -323,8 +323,8 @@ test("a pinned Codex review passes model and effort to the CLI and captures turn
     const command = spawn.mock.calls[0]?.[0] as string[];
     expect(command.slice(command.indexOf("--model"), command.indexOf("--model") + 2))
       .toEqual(["--model", "gpt-example"]);
-    expect(command.slice(command.indexOf("--effort"), command.indexOf("--effort") + 2))
-      .toEqual(["--effort", "medium"]);
+    expect(command.slice(command.indexOf("-c"), command.indexOf("-c") + 2))
+      .toEqual(["-c", 'model_reasoning_effort="medium"']);
     expect(command).toContain(join(root, "part-1.png"));
     expect(result).toEqual({
       answer: { finished: true, model: "gpt-example", text: "The button is misaligned." },
@@ -332,5 +332,42 @@ test("a pinned Codex review passes model and effort to the CLI and captures turn
     });
   } finally {
     spawn.mockRestore();
+  }
+});
+
+test("an open-weight review pins the image endpoint and uses the billed cost", async () => {
+  const before = process.env.OPENROUTER_API_KEY;
+  process.env.OPENROUTER_API_KEY = "test-key";
+  const request = spyOn(globalThis, "fetch").mockImplementation((async (
+    url: string, init: RequestInit,
+  ) => {
+    expect(url).toBe("https://openrouter.ai/api/v1/chat/completions");
+    const body = JSON.parse(String(init.body));
+    expect(body).toMatchObject({
+      model: "google/gemma-4-26b-a4b-it",
+      provider: { only: ["coreweave/bf16"], allow_fallbacks: false, zdr: true },
+      reasoning: { enabled: true },
+    });
+    expect(body.messages[1].content.filter((block: { type: string }) => block.type === "image_url")).toHaveLength(3);
+    return Response.json({
+      model: body.model,
+      provider: "CoreWeave",
+      choices: [{ finish_reason: "stop", message: { content: "The row ends early." } }],
+      usage: { prompt_tokens: 200, completion_tokens: 60, cost: 0.000038 },
+    });
+  }) as typeof fetch);
+  try {
+    const result = await look(
+      { ...setups.slices!, model: "gemma-4-26b-a4b-it", effort: "on" },
+      page, root, { transport: sendThrough("openrouter") },
+    );
+    expect(result).toMatchObject({
+      answer: { finished: true },
+      usage: { inputTokens: 200, outputTokens: 60, billedCost: 0.000038 },
+    });
+  } finally {
+    request.mockRestore();
+    if (before === undefined) delete process.env.OPENROUTER_API_KEY;
+    else process.env.OPENROUTER_API_KEY = before;
   }
 });

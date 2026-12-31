@@ -63,7 +63,7 @@ type ApiResponse = {
   model: string;
   content: Block[];
   stop_reason: string;
-  usage: { input_tokens: number; output_tokens: number };
+  usage: { input_tokens: number; output_tokens: number; cost?: number };
 };
 
 export const tools = [
@@ -178,7 +178,13 @@ export type Route = (typeof routes)[number];
  */
 const openRouterModels: Record<
   string,
-  { name: string; host: string; provider: string; zdr?: true }
+  {
+    name: string;
+    host: string;
+    provider: string;
+    zdr?: boolean;
+    reasoning?: "effort" | "enabled";
+  }
 > = {
   "claude-sonnet-5-6": {
     name: "anthropic/claude-sonnet-5.6",
@@ -190,7 +196,83 @@ const openRouterModels: Record<
     host: "anthropic",
     provider: "Anthropic",
   },
+  "inkling-2-mini": {
+    name: "thinkingmachines/inkling-2-mini",
+    host: "deepinfra/fp4",
+    provider: "DeepInfra",
+    zdr: true,
+    reasoning: "effort",
+  },
+  "inkling-2-small": {
+    name: "thinkingmachines/inkling-2-small",
+    host: "deepinfra/fp4",
+    provider: "DeepInfra",
+    zdr: true,
+    reasoning: "effort",
+  },
+  "qwen4-35b-a3b": {
+    name: "qwen/qwen4-35b-a3b",
+    host: "deepinfra/fp4",
+    provider: "DeepInfra",
+    zdr: true,
+    reasoning: "effort",
+  },
+  "gemma-4-26b-a4b-it": {
+    name: "google/gemma-4-26b-a4b-it",
+    host: "coreweave/bf16",
+    provider: "CoreWeave",
+    zdr: true,
+    reasoning: "enabled",
+  },
+  "glm-4.6v": {
+    name: "z-ai/glm-4.6v",
+    host: "z-ai/fp8",
+    provider: "Z.AI",
+    zdr: true,
+    reasoning: "enabled",
+  },
 };
+
+export function providerFor(host: Setup["host"], model: string | null, route: Route): string {
+  if (host === "codex") return "OpenAI (Codex)";
+  if (route === "anthropic") return "Anthropic";
+  const endpoint = model ? openRouterModels[model] : undefined;
+  if (!endpoint) throw new Error(`no OpenRouter name for the model ${model}`);
+  return `${endpoint.host} via OpenRouter`;
+}
+
+type ReviewRequest = {
+  model: string;
+  max_tokens: number;
+  output_config: { effort: Effort };
+  system: string;
+  messages: { role: "user"; content: Block[] }[];
+};
+
+type ChatResponse = {
+  model: string;
+  provider?: string;
+  error?: unknown;
+  choices: {
+    finish_reason: string;
+    message: { content: string | null };
+  }[];
+  usage: { prompt_tokens: number; completion_tokens: number; cost?: number };
+};
+
+function chatAnswer(answer: ChatResponse): ApiResponse {
+  const choice = answer.choices[0];
+  return {
+    model: answer.model,
+    stop_reason: choice?.finish_reason === "stop" ? "end_turn" : choice?.finish_reason ?? "empty",
+    content: choice?.message.content ? [{ type: "text", text: choice.message.content }] : [],
+    usage: {
+      input_tokens: answer.usage.prompt_tokens,
+      output_tokens: answer.usage.completion_tokens,
+      cost: answer.usage.cost,
+    },
+  };
+}
 
 /** The request that sends `body` through `route`, reading its key from `environment`. */
 export function requestThrough(
@@ -220,25 +302,52 @@ export function requestThrough(
   if (!key) throw new Error("OPENROUTER_API_KEY is not set.");
   const model = openRouterModels[body.model];
   if (!model) throw new Error(`no OpenRouter name for the model ${body.model}`);
+  const provider = {
+    only: [model.host],
+    allow_fallbacks: false,
+    data_collection: "deny",
+    ...(model.zdr ? { zdr: true } : {}),
+    ...(model.reasoning ? { require_parameters: true } : {}),
+  };
+  const plugins = ["web", "response-healing", "context-compression"].map((id) => ({
+    id,
+    enabled: false,
+  }));
+  if (model.reasoning) {
+    const { system, messages, max_tokens, output_config } = body as ReviewRequest;
+    const reasoning = model.reasoning === "enabled"
+      ? { enabled: output_config.effort === "on" }
+      : { effort: output_config.effort };
+    if (model.reasoning === "enabled" && !["on", "off"].includes(output_config.effort))
+      throw new Error(`${body.model} requires an explicit effort of on or off`);
+    return {
+      url: "https://openrouter.ai/api/v1/chat/completions",
+      headers: { ...headers, authorization: `Bearer ${key}` },
+      body: JSON.stringify({
+        model: model.name,
+        provider,
+        plugins,
+        reasoning,
+        max_tokens,
+        messages: [
+          { role: "system", content: system },
+          ...messages.map(({ role, content }) => ({
+            role,
+            content: content.map((block) => {
+              if (block.type === "text") return block;
+              if (block.type !== "image") throw new Error("unexpected review content");
+              const { media_type, data } = block.source;
+              return { type: "image_url", image_url: { url: `data:${media_type};base64,${data}` } };
+            }),
+          })),
+        ],
+      }),
+    };
+  }
   return {
     url: "https://openrouter.ai/api/v1/messages",
     headers: { ...headers, authorization: `Bearer ${key}` },
-    body: JSON.stringify({
-      ...body,
-      model: model.name,
-      // Only the company named for it may serve it, and never one that keeps the images to train on.
-      provider: {
-        only: [model.host],
-        allow_fallbacks: false,
-        data_collection: "deny",
-        ...(model.zdr ? { zdr: true } : {}),
-      },
-      // The account's own defaults apply to anything left out, and each of these changes what is asked or answered.
-      plugins: ["web", "response-healing", "context-compression"].map((id) => ({
-        id,
-        enabled: false,
-      })),
-    }),
+    body: JSON.stringify({ ...body, model: model.name, provider, plugins }),
   };
 }
 
@@ -259,13 +368,12 @@ export const sendThrough =
           body: request.body,
         });
         if (response.ok) {
-          const answer = (await response.json()) as ApiResponse & {
-            provider?: string;
-            error?: unknown;
-          };
+          const answer = (await response.json()) as
+            | (ApiResponse & { provider?: string; error?: unknown })
+            | ChatResponse;
           if (!answer.error) {
             if (route === "anthropic" || answer.provider === provider)
-              return answer;
+              return "choices" in answer ? chatAnswer(answer) : answer;
             failure = `OpenRouter answered from ${answer.provider ?? "an unnamed provider"}, not ${provider}`;
             attempt = 3;
           } else {
@@ -337,6 +445,7 @@ export async function ask(
     usage: {
       inputTokens: response.usage.input_tokens,
       outputTokens: response.usage.output_tokens,
+  ...(response.usage.cost === undefined ? {} : { billedCost: response.usage.cost }),
     },
   };
 }
@@ -426,7 +535,7 @@ export async function codex(
         "--json",
         ...(selection?.model ? ["--ignore-user-config", "--ignore-rules"] : []),
         ...(selection?.model ? ["--model", selection.model] : []),
-        ...(selection?.effort ? ["--effort", selection.effort] : []),
+        ...(selection?.effort ? ["-c", `model_reasoning_effort=${JSON.stringify(selection.effort)}`] : []),
         "-o",
         output,
         ...images.flatMap((image) => ["-i", image]),
@@ -458,7 +567,7 @@ export async function codex(
   }
 }
 
-export const efforts = ["low", "medium", "high", "xhigh", "max", "ultra", "persistent"] as const;
+export const efforts = ["low", "medium", "high", "xhigh", "max", "ultra", "persistent", "on", "off"] as const;
 export type Effort = (typeof efforts)[number];
 
 /** One way of reviewing a page. Everything that can move a score is a field here, and the result file records it. */
@@ -529,6 +638,7 @@ const none: Usage = { inputTokens: 0, outputTokens: 0 };
 const usageOf = (response: ApiResponse): Usage => ({
   inputTokens: response.usage.input_tokens,
   outputTokens: response.usage.output_tokens,
+  ...(response.usage.cost === undefined ? {} : { billedCost: response.usage.cost }),
 });
 
 /** The answer's text, or why there is none to trust: it was cut off, refused, empty or stopped for another reason. */

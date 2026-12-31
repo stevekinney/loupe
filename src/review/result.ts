@@ -2,7 +2,7 @@
 export const grades = ["yes", "partly", "no"] as const;
 export type Grade = (typeof grades)[number];
 
-export type Usage = { inputTokens: number; outputTokens: number };
+export type Usage = { inputTokens: number; outputTokens: number; billedCost?: number };
 
 export type Finished = { finished: true; text: string; model: string };
 export type Unfinished = { finished: false; reason: string };
@@ -35,6 +35,7 @@ export type Result = {
     name: string;
     model: string;
     effort: string;
+    provider?: string;
     /** The reviewer's whole brief and the message sent with the images, so a result can be repeated. */
     brief: string;
     task: string;
@@ -46,6 +47,7 @@ export type Result = {
   judge: { model: string; effort: string; promptVersion: string };
   /** Set when any of its reviews or grades came through OpenRouter. `setup.model` and `judge.model` say which models answered. */
   route?: "openrouter";
+  judgeRoute?: "anthropic" | "openrouter";
   set: "december" | "held-out";
   startedAt: string;
   runs: Run[];
