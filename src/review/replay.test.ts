@@ -522,3 +522,43 @@ test("changing pinned model or effort cannot reuse an interrupted review", async
   expect(high.setup.effort).toBe("high");
   expect(haiku.costs?.reviewer).toBeCloseTo(0.00045, 6);
 });
+
+test("routing only the reviewer through OpenRouter keeps the judge on Anthropic", async () => {
+  const { transport } = model(() => "The row");
+  const requests: { host: string; judge: boolean }[] = [];
+  const network = spyOn(globalThis, "fetch").mockImplementation((async (
+    url: string,
+    request: { body: string },
+  ) => {
+    const body = JSON.parse(request.body);
+    const host = new URL(url).host;
+    requests.push({ host, judge: !body.system });
+    return Response.json({ ...await transport(body), provider: "Anthropic" });
+  }) as unknown as typeof fetch);
+  const printed = spyOn(console, "log").mockImplementation(() => {});
+  const before = { anthropic: process.env.ANTHROPIC_API_KEY, router: process.env.OPENROUTER_API_KEY };
+  process.env.ANTHROPIC_API_KEY = process.env.OPENROUTER_API_KEY = "test-key";
+  try {
+    expect(await main([
+      "--corpus", corpus.root, "--setup", "slices", "--runs", "1",
+      "--reviewer-through", "openrouter",
+    ])).toBe(0);
+    expect(requests.filter((one) => !one.judge).map((one) => one.host))
+      .toEqual(["openrouter.ai", "openrouter.ai", "openrouter.ai"]);
+    expect(requests.filter((one) => one.judge).map((one) => one.host))
+      .toEqual(Array(5).fill("api.anthropic.com"));
+    const results = join(corpus.root, "results");
+    const saved = JSON.parse(readFileSync(join(results, readdirSync(results)[0]!), "utf8"));
+    expect(saved).toMatchObject({
+      route: "openrouter", judgeRoute: "anthropic",
+      setup: { provider: "anthropic via OpenRouter" },
+    });
+  } finally {
+    network.mockRestore();
+    printed.mockRestore();
+    if (before.anthropic === undefined) delete process.env.ANTHROPIC_API_KEY;
+    else process.env.ANTHROPIC_API_KEY = before.anthropic;
+    if (before.router === undefined) delete process.env.OPENROUTER_API_KEY;
+    else process.env.OPENROUTER_API_KEY = before.router;
+  }
+});
