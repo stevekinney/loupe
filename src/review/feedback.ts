@@ -25,7 +25,7 @@ Use the rejected version. --record and --cell preserve the selected capture and 
 saved review from this checkout. If evidence is missing, omit its option and explain the gap.
 Configure an absolute private corpus path as "corpus" in Loupe's config.json to omit --corpus.`;
 
-function captureBytes(folder: string, path: string, checksum: string) {
+export function captureBytes(folder: string, path: string, checksum: string) {
   const source = realpathSync(resolve(folder, path));
   const offset = relative(folder, source);
   if (offset === ".." || offset.startsWith(`..${sep}`) || isAbsolute(offset))
@@ -64,13 +64,6 @@ export function feedbackMain(args: string[], io: Io = processIo()): number {
   const corpus = realpathSync(resolve(io.cwd, configured));
   refusePublicFolder(corpus);
   // A configured corpus must already exist. Never create one incidentally in the working checkout.
-  const cases = join(corpus, "cases");
-  const pages = join(corpus, "pages");
-  for (const directory of [cases, pages]) {
-    if (!statSync(directory, { throwIfNoEntry: false })?.isDirectory() || realpathSync(directory) !== directory)
-      throw new Error("The private corpus must contain real cases/ and pages/ directories.");
-  }
-
   const input: unknown = JSON.parse(io.input());
   if (!input || typeof input !== "object" || Array.isArray(input))
     throw new Error("Feedback must be a JSON object on standard input.");
@@ -163,6 +156,28 @@ export function feedbackMain(args: string[], io: Io = processIo()): number {
     },
   };
 
+  storeFeedback(corpus, entry, images, savedPage && whole
+    ? { page: savedPage, whole: whole.bytes, parts: parts.map(({ bytes }) => bytes) }
+    : null);
+  io.out(`Saved Loupe feedback ${id}.`);
+  return 0;
+}
+
+/** Publish a corpus case and its copies. Both intake paths use the same ordering and cleanup. */
+export function storeFeedback(
+  corpus: string,
+  entry: Case,
+  images: { path: string; name: string }[],
+  capture: { page: Page; whole: Buffer; parts: Buffer[] } | null,
+) {
+  const id = entry.id;
+  refusePublicFolder(corpus);
+  const cases = join(corpus, "cases");
+  const pages = join(corpus, "pages");
+  for (const directory of [cases, pages]) {
+    if (!statSync(directory, { throwIfNoEntry: false })?.isDirectory() || realpathSync(directory) !== directory)
+      throw new Error("The private corpus must contain real cases/ and pages/ directories.");
+  }
   // Publish the case last so the corpus reader never sees a case pointing to a page still being written.
   const temporary = mkdtempSync(join(corpus, ".feedback-"));
   const stagedCase = join(temporary, "case");
@@ -173,11 +188,11 @@ export function feedbackMain(args: string[], io: Io = processIo()): number {
     mkdirSync(stagedCase, { mode: 0o700 });
     for (const { path, name } of images) copyFileSync(path, join(stagedCase, name));
     writeJson(join(stagedCase, "case.json"), entry);
-    if (savedPage && whole) {
+    if (capture) {
       mkdirSync(stagedPage, { mode: 0o700 });
-      writeFileSync(join(stagedPage, savedPage.whole), whole.bytes);
-      parts.forEach(({ bytes }, index) => writeFileSync(join(stagedPage, partNames[index]!), bytes));
-      writeJson(join(stagedPage, "page.json"), savedPage);
+      writeFileSync(join(stagedPage, capture.page.whole), capture.whole);
+      capture.parts.forEach((bytes, index) => writeFileSync(join(stagedPage, capture.page.parts[index]!), bytes));
+      writeJson(join(stagedPage, "page.json"), capture.page);
       renameSync(stagedPage, destinationPage);
       pagePublished = true;
     }
@@ -188,6 +203,4 @@ export function feedbackMain(args: string[], io: Io = processIo()): number {
   } finally {
     rmSync(temporary, { recursive: true, force: true });
   }
-  io.out(`Saved Loupe feedback ${id}.`);
-  return 0;
 }

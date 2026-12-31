@@ -2016,12 +2016,6 @@ function feedbackMain(args, io = processIo()) {
     throw new Error('Set "corpus" in Loupe’s config.json or pass --corpus with the private corpus folder.');
   const corpus = realpathSync4(resolve5(io.cwd, configured));
   refusePublicFolder(corpus);
-  const cases = join10(corpus, "cases");
-  const pages = join10(corpus, "pages");
-  for (const directory of [cases, pages]) {
-    if (!statSync5(directory, { throwIfNoEntry: false })?.isDirectory() || realpathSync4(directory) !== directory)
-      throw new Error("The private corpus must contain real cases/ and pages/ directories.");
-  }
   const input = JSON.parse(io.input());
   if (!input || typeof input !== "object" || Array.isArray(input))
     throw new Error("Feedback must be a JSON object on standard input.");
@@ -2120,6 +2114,19 @@ function feedbackMain(args, io = processIo()) {
       ]
     }
   };
+  storeFeedback(corpus, entry, images, savedPage && whole ? { page: savedPage, whole: whole.bytes, parts: parts.map(({ bytes }) => bytes) } : null);
+  io.out(`Saved Loupe feedback ${id}.`);
+  return 0;
+}
+function storeFeedback(corpus, entry, images, capture) {
+  const id = entry.id;
+  refusePublicFolder(corpus);
+  const cases = join10(corpus, "cases");
+  const pages = join10(corpus, "pages");
+  for (const directory of [cases, pages]) {
+    if (!statSync5(directory, { throwIfNoEntry: false })?.isDirectory() || realpathSync4(directory) !== directory)
+      throw new Error("The private corpus must contain real cases/ and pages/ directories.");
+  }
   const temporary = mkdtempSync(join10(corpus, ".feedback-"));
   const stagedCase = join10(temporary, "case");
   const stagedPage = join10(temporary, "page");
@@ -2130,11 +2137,11 @@ function feedbackMain(args, io = processIo()) {
     for (const { path, name } of images)
       copyFileSync2(path, join10(stagedCase, name));
     writeJson(join10(stagedCase, "case.json"), entry);
-    if (savedPage && whole) {
+    if (capture) {
       mkdirSync3(stagedPage, { mode: 448 });
-      writeFileSync2(join10(stagedPage, savedPage.whole), whole.bytes);
-      parts.forEach(({ bytes }, index) => writeFileSync2(join10(stagedPage, partNames[index]), bytes));
-      writeJson(join10(stagedPage, "page.json"), savedPage);
+      writeFileSync2(join10(stagedPage, capture.page.whole), capture.whole);
+      capture.parts.forEach((bytes, index) => writeFileSync2(join10(stagedPage, capture.page.parts[index]), bytes));
+      writeJson(join10(stagedPage, "page.json"), capture.page);
       renameSync(stagedPage, destinationPage);
       pagePublished = true;
     }
@@ -2146,8 +2153,6 @@ function feedbackMain(args, io = processIo()) {
   } finally {
     rmSync2(temporary, { recursive: true, force: true });
   }
-  io.out(`Saved Loupe feedback ${id}.`);
-  return 0;
 }
 
 // src/cli/ui-verify.ts

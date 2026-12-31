@@ -50,6 +50,15 @@ export type Case = {
     }[];
     evidenceGaps: string[];
   };
+  /** Backfill provenance and the evidence for, or gap preventing, a capture match. */
+  harvest?: {
+    host: "claude" | "codex";
+    session: string;
+    messageId: string;
+    match: "matched" | "flagged";
+    reason: string;
+    reviewIds: string[];
+  };
   /** Where the fault is, for a case whose whole page was found. Only a located case can be scored. */
   located: null | {
     set: (typeof caseSets)[number];

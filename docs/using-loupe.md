@@ -252,3 +252,9 @@ The [capture reference](../plugins/loupe/skills/ui-verify/references/capture.md)
 ## Use it with Peanut Gallery
 
 Loupe knows what is generally wrong with interfaces. [Peanut Gallery](https://github.com/stevekinney/peanut-gallery) knows what your project agreed to build. When both are installed, the agent captures once with Loupe and hands the record to Peanut Gallery, which maps it to your design rows. Loupe's reviewers still look at the screens, because Peanut Gallery has none that does.
+
+## Backfill earlier design feedback
+
+From a Loupe checkout, run `bun src/review/harvest.ts --since YYYY-MM-DD --plan harvest-YYYY-MM-DD`. The command uses local Claude Code and Codex history, Loupe’s review records, and the existing private corpus configuration. It requires ripgrep on the path. It writes a preview under `results/` in the private corpus. The scan proposes feedback from wording and keeps available owner images in the private corpus cache. Read the candidates before importing them. Browser comments in one turn are reviewed individually.
+
+In the private plan, mark a candidate’s `decision` as `include` or `exclude`. Optionally supply `words` as an exact excerpt and `defect` as a short description. Run `bun src/review/harvest.ts --apply --plan harvest-YYYY-MM-DD` to import the included cases. Existing cases and earlier imports are checked again before writing. An exact attachment match or a capture explicitly named in the feedback can identify earlier review evidence. Cases without a unique verified capture are saved with a reason and stay out of reviewer scoring. Owner screenshots are kept as attachments even when they do not identify a Loupe capture.
