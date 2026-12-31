@@ -26,6 +26,8 @@ export type Case = {
   message: string;
   /** What was wrong, in one line. Empty where nobody wrote one, which only a case with no page may be. */
   defect: string;
+  /** Optional boundaries for the expected finding, kept out of the reviewer prompt. */
+  gradingNotes?: string;
   /** When they said it, as an ISO time. */
   at: string;
   project: string;
@@ -50,6 +52,8 @@ export type Page = {
   whole: string;
   /** Screen-height pieces of the page at full size, from the top. Empty for a page one screen high. */
   parts: string[];
+  /** Domain or house rules a reviewer actually receives for this page. */
+  rules?: string;
 };
 
 /** A screen counted as accepted. A fault in `complaints` that is still there is a real fault, not a false alarm. */
@@ -97,6 +101,7 @@ function readCase(folder: string, id: string): Case {
   for (const field of ["words", "message", "project"])
     check(isText(value[field]), path, `${field} is missing`);
   check(typeof value.defect === "string", path, "defect is missing");
+  check(value.gradingNotes === undefined || isText(value.gradingNotes), path, "gradingNotes is not text");
   check(
     isText(value.at) && !Number.isNaN(Date.parse(value.at)),
     path,
@@ -132,6 +137,7 @@ function readPage(folder: string, key: string): Page {
   );
   check(isFiles([value.whole]), path, "whole is not a file");
   check(isFiles(value.parts), path, "parts is not a list of files");
+  check(value.rules === undefined || isText(value.rules), path, "rules is not text");
   for (const file of [value.whole as string, ...(value.parts as string[])])
     check(existsSync(join(folder, file)), path, `${file} is missing`);
   return value as Page;

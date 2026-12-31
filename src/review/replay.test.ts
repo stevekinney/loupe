@@ -181,13 +181,14 @@ test("the token ceiling stops a replay, and running it again gets further", asyn
   expect(again.calls.named).toBe(2);
 });
 
-test("the judge is told the complaint and the review, and never which setup wrote it", async () => {
+test("the judge sees the expected finding and review without the raw complaint or reviewer setup", async () => {
   const { seen, transport } = model(() => "The row is off");
   await replay({ ...shipped, name: "secret-setup" }, "december", 1, {
     corpus,
     transport,
   });
-  expect(seen.some((text) => text.includes("Complaint 1"))).toBe(true);
+  expect(seen.some((text) => text.includes("Expected finding: The row starts away"))).toBe(true);
+  expect(seen.join("\n")).not.toContain("Complaint 1");
   expect(seen.join("\n")).not.toContain("secret-setup");
   expect(seen.join("\n")).not.toContain("demo-app");
 });
@@ -561,4 +562,24 @@ test("routing only the reviewer through OpenRouter keeps the judge on Anthropic"
     if (before.router === undefined) delete process.env.OPENROUTER_API_KEY;
     else process.env.OPENROUTER_API_KEY = before.router;
   }
+});
+
+test("page rules reach only the reviewer of the corresponding page and are recorded", async () => {
+  corpus.pages.get("aaaa")!.rules = "The primary controls stay visible.";
+  const { transport } = model(() => "The row");
+  const prompts: string[] = [];
+  const result = await replay(shipped, "december", 1, {
+    corpus,
+    rules: "Use sentence case.",
+    transport: async (raw) => {
+      const body = raw as Body;
+      if (body.system) {
+        prompts.push(body.messages[0]!.content.map((item) => item.text ?? "").join("\n"));
+      }
+      return transport(raw);
+    },
+  });
+  expect(prompts.filter((prompt) => prompt.includes("Use sentence case."))).toHaveLength(3);
+  expect(prompts.filter((prompt) => prompt.includes("The primary controls stay visible."))).toHaveLength(1);
+  expect(result.setup.pageRules).toEqual({ aaaa: "The primary controls stay visible." });
 });

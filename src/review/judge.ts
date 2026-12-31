@@ -13,7 +13,7 @@ import { grades, type Grade, type Sound, type Usage } from "./result";
 export const judge = {
   model: "claude-opus-5-6",
   effort: "medium",
-  promptVersion: "1",
+  promptVersion: "2",
 } as const;
 
 export type Judgement<T> = { value: T | null; reason: string; usage: Usage };
@@ -53,35 +53,23 @@ export async function judgeNamed(
       additionalProperties: false,
     },
     content: [
-      ...one.screenshots.flatMap((file, index) =>
-        labelled(
-          `The person's own screenshot ${index + 1}:`,
-          join(root, "cases", one.id, file),
-        ),
-      ),
-      ...labelled(
-        "The whole page, captured shortly before the person complained:",
-        join(folder, page.whole),
-      ),
+      ...labelled("The reviewer's whole-page capture:", join(folder, page.whole)),
       ...(best === page.whole
         ? []
-        : labelled(
-            "The part of that page where the fault shows best:",
-            join(folder, best),
-          )),
+        : labelled("A slice from the reviewer's capture:", join(folder, best))),
       {
         type: "text",
-        text: `You are judging whether a reviewer noticed what a person later complained about.
+        text: `Score one expected finding. Only the expected finding below defines the target.
 
-What the person said: ${one.words}
-What was wrong: ${one.defect}
+Expected finding: ${one.defect}
 Where it is on the page: ${one.located.whereOnPage}
+${one.gradingNotes ? `Scoring boundaries: ${one.gradingNotes}\n` : ""}
+Check the finding against the capture and review. Read the entire review, including the opening and explanations. A match can span sentences or separate findings in the same review. Do not infer a finding from the image alone.
 
-Look at the images and find the fault yourself first. Below is a review of that same captured page. The reviewer saw only images of the page and knew nothing about the complaint.
-
-Answer:
-- named: yes when a finding in the review describes the same problem in the same place, even in different words. partly when the review points at the same element or area for a different or vaguer reason, or names only one of two things the person complained about. no otherwise. Be strict: a general remark that the page is cluttered or messy does not count as naming it.
-- note: at most 25 words on why.
+- named: yes when the review describes the same specific problem on the same control or region. Credit paraphrases, concrete symptoms, and a proposed change when its explanation makes the same problem clear. The main heading or preferred fix need not match. Do not require other complaints about the page.
+- named: partly when the review identifies a real component of this finding but leaves its defining symptom ambiguous or incomplete.
+- named: no when the review only points at the same place for a different problem, merely lists or describes the control, praises it, or omits it.
+- note: at most 25 words stating what the review did or did not identify.
 
 ${data}
 

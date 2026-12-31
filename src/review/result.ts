@@ -42,6 +42,7 @@ export type Result = {
     task: string;
     /** The design rules the pages were held to as well, when there were any. */
     rules?: string;
+    pageRules?: Record<string, string>;
     /** The pages asked for, when it was not all of them. */
     only?: string[];
   };

@@ -323,11 +323,12 @@ export async function replay(
   for (let run = 1; run <= runs; run += 1) {
     const review = async (folder: "pages" | "accepted", page: Page) => {
       const { host, model, effort } = setup;
+      const effectiveRules = [rules, page.rules].filter(Boolean).join("\n\n") || undefined;
       const retention = options.allowReviewerRetention ? { allowReviewerRetention: true } : {};
       const key = [
         "look",
         set,
-        { host, model, effort, brief, rules, ...retention },
+        { host, model, effort, brief, rules: effectiveRules, ...retention },
         setup.task(page),
         folder,
         page.key,
@@ -343,7 +344,7 @@ export async function replay(
             { ...setup, brief: () => brief },
             page,
             join(corpus.root, folder, page.key),
-            { rules, transport: options.reviewerTransport ?? transport },
+            { rules: effectiveRules, transport: options.reviewerTransport ?? transport },
           ),
         setup.host === "codex" ? null : model,
       );
@@ -367,7 +368,7 @@ export async function replay(
     {
       name: [
         setup.name,
-        rules ? "with-rules" : "",
+        rules || [...pages, ...accepted].some((page) => page.rules) ? "with-rules" : "",
         options.pages ? "some-pages" : "",
       ]
         .filter(Boolean)
@@ -379,6 +380,9 @@ export async function replay(
       brief,
       task: pages[0] ? setup.task(pages[0]) : "",
       ...(rules ? { rules } : {}),
+      pageRules: Object.fromEntries([...pages, ...accepted].flatMap((page) =>
+        page.rules ? [[page.key, page.rules]] : [],
+      )),
       ...(options.pages ? { only: options.pages } : {}),
     },
     set,
