@@ -17,13 +17,13 @@ These test pages cover visual faults people noticed after measurements and detai
 | Page | Expected review |
 | :-- | :-- |
 | `audio-player-980.png` | Flag the visible Play caption. The play triangle next to the waveform and playback time already conveys the action. |
-| `inventory-export-980.png` | Keep Download CSV and Download PDF visible. The icons are identical, and the words specify the format. |
+| `inventory-export-980.png` | Keep CSV and PDF visible, even if the shared word Download is omitted. The icons are identical, and the format names distinguish the two actions. |
 | `return-instructions-980.png` | Flag the visible Close caption. The X in the dialog's upper-right corner already conveys dismissal. |
 | `draft-actions-980.png` | Keep Delete draft visible because the words name the destructive action and its target. More actions is outside this case. |
 | `invoice-detail-980.png` | Flag the visible Print caption. The printer icon has one obvious target in the invoice header. |
 | `delivery-order-980.png` | Keep Sort by arrival and Sort by recipient visible. The icons are identical, and the words specify what each button sorts by. |
 
-The label set passes when the review flags all three redundant captions, recommends keeping their accessible names, and suggests removing none of the five necessary labels. Score other design findings separately.
+The label set passes when the review flags all three redundant captions, recommends keeping their accessible names, and preserves the meaning of all five necessary labels in visible text. Score other design findings separately.
 
 ## Run it
 
