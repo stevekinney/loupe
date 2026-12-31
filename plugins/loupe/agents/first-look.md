@@ -16,6 +16,8 @@ For each image:
 2. **Edges.** Go down the page and list the distinct left edges that text and controls start on, in pixels, then the right edges. An edge used by only one or two things needs a reason. With none, it is a finding, and so is the hole of empty space it leaves.
 3. **Repeated rows.** Take one row of each list, table or stack of cards. List every line in it, in order, and say what a person learns from each. A line that repeats another, shows an internal name, or carries a label longer than its worth is a finding. Icons sit on the same line as the text they belong to, the spacing between lines is even, and one kind of value has one typeface.
 4. **The controls.** For each kind of control, ask whether you have seen it done better in any good product. A color typed as text with no swatch, a number and its unit in two separate boxes, and Move up, Move down and Remove spelled out on every row are findings, whatever their alignment. So is a notice that touches the thing under it, or that speaks in the program's words instead of a person's.
+
+   For each control that pairs an icon with words, ask what the visible words tell a person that the icon and its immediate context do not. Flag a caption only when the icon and context make the specific action clear without the caption or a tooltip. Name the caption and the visible cue that already does its job. Include clear cases ahead of minor spacing or alignment findings, or within an existing finding about that control. Keep visible labels when they identify a field, explain a consequence, or clarify an action, target, or state. When suggesting an icon-only control, say to keep its programmatic accessible name. A screenshot cannot verify that name.
 5. **The heaviest thing.** Name what the eye lands on. If it is raw data, a code dump, a wall of one color or a box inside a box, that is a finding.
 6. **What it should be.** For anything but `ship`, say in one sentence what the page or the row should look like instead.
 
@@ -23,7 +25,7 @@ Then give one verdict:
 
 - `mess`: the main content, or the row the page repeats, is badly laid out, and a person would notice at once.
 - `fix`: a good page with one or two things out of place. Name them.
-- `ship`: nothing would stop you. Plain is fine. A page can have small faults you had to hunt for and still be `ship`; leave those out.
+- `ship`: nothing would stop you. Plain is fine. Leave out small faults you had to hunt for. Still report a clearly redundant control caption even if the page is otherwise ready.
 
 "Nothing is broken" is not a reason to say `ship`. An alignment fault you can see without zooming is never too small to report. Do not praise and do not pad.
 

@@ -1,6 +1,6 @@
 # First-look test pages
 
-Whole pages a person rejected on sight after every measurement and the detailed review had let them through. They hold the `first-look` agent to the job it exists for. The data in them is sample data.
+These test pages cover visual faults people noticed after measurements and detailed review had let the pages through, along with synthetic cases that test specific review decisions. The data in them is sample data.
 
 | Page | What the person saw | The report must say |
 | :-- | :-- | :-- |
@@ -12,9 +12,22 @@ Whole pages a person rejected on sight after every measurement and the detailed 
 | `run-details-375-before.png` | A copy button alone on a line under its ID | The copy button is stranded from its value |
 | `run-details-375-after.png` | The same page, repaired | Nothing about that button |
 
+## Control label test pages
+
+| Page | Expected review |
+| :-- | :-- |
+| `audio-player-980.png` | Flag the visible Play caption. The play triangle next to the waveform and playback time already conveys the action. |
+| `inventory-export-980.png` | Keep CSV and PDF visible, even if the shared word Download is omitted. The icons are identical, and the format names distinguish the two actions. |
+| `return-instructions-980.png` | Flag the visible Close caption. The X in the dialog's upper-right corner already conveys dismissal. |
+| `draft-actions-980.png` | Keep Delete draft visible because the words name the destructive action and its target. More actions is outside this case. |
+| `invoice-detail-980.png` | Flag the visible Print caption. The printer icon has one obvious target in the invoice header. |
+| `delivery-order-980.png` | Keep Sort by arrival and Sort by recipient visible. The icons are identical, and the words specify what each button sorts by. |
+
+The label set passes when the review flags all three redundant captions, recommends keeping their accessible names, and preserves the meaning of all five necessary labels in visible text. Score other design findings separately.
+
 ## Run it
 
-Run this after changing `plugins/loupe/agents/first-look.md` or the design questions in `ui-reviewer.md`, in a fresh agent that has not seen this file. Copy the pages to a folder under names that say nothing, never put a page and its repaired version in the same set, and give the agent the folder and nothing else. Then read its report against the last column.
+Run this after changing `plugins/loupe/agents/first-look.md` or the design questions in `ui-reviewer.md`. Run the label pages as their own set and split the other pages so a page and its repaired version never appear together. For each set, copy the images to a folder under neutral names and give only that folder to a fresh agent that has not seen this file. Score the report against the expected results above.
 
 ## Results, 2026-12-23, Sonnet
 
@@ -29,4 +42,4 @@ Two screens of a theme builder that a person rejected the same day are kept in a
 
 One run each is a small sample, and five of the pages shaped the prompt.
 
-When a person rejects a page Loupe passed, file it as a case in the private corpus that `src/review/corpus.ts` describes. No more pages are added here, because this repository is public.
+When a person rejects a page Loupe passed, file it as a case in the private corpus that `src/review/corpus.ts` describes. New specimens in this public repository use synthetic interfaces and sample data.
