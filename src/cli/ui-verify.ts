@@ -10,11 +10,13 @@ import { renderReport } from "../verify/report";
  *   check      prints the report and exits 0 when ready, 1 when not
  *   handoff    prints the report line for the newest saved review of the checkout
  *   review     saves a reviewer's answer that no hook saved
+ *   feedback   saves one design concern in the private corpus
  *   hold       answers a host's hooks: logs unreviewed interface work and, in a live project, holds the stop
  */
 import { readProjectRules } from "./project-rules";
 import { holdMain } from "../hold/cli";
 import { handoffMain, reviewMain } from "../review/cli";
+import { feedbackMain } from "../review/feedback";
 import { handoff, sessionsFrom } from "../review/handoff";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -78,6 +80,8 @@ Commands:
   handoff    [--session <id>] (prints the report line: the newest saved review and what changed since)
   review     --import <file|-> [--reviewer first-look|ui-reviewer] [--image <path>] (repeat per image)
              (saves a reviewer's answer that no hook saved)
+  feedback   [--corpus <path>] [--record <folder> --cell <id>] [--image <path>] [--review <id>]
+             (saves owner feedback from JSON on standard input, see feedback --help)
   hold       --host claude|codex | --summary | --check-settings (the hold a host's hooks run; see hold --help)
 
 Each closed inline disclosure in scope also gets its own expanded capture and probes.
@@ -672,8 +676,9 @@ function check(
 
 async function main(): Promise<number> {
   const [command, ...rest] = process.argv.slice(2);
-  // These three take their own options, which the commands below do not know.
+  // These commands take their own options, which the commands below do not know.
   if (command === "hold") return holdMain(rest);
+  if (command === "feedback") return feedbackMain(rest);
   if (command === "handoff") return handoffMain(rest);
   if (command === "review") return reviewMain(rest);
   const { values } = parseArgs({

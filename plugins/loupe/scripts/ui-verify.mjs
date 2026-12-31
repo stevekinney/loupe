@@ -566,7 +566,7 @@ import {
   readSync
 } from "node:fs";
 import { homedir } from "node:os";
-import { dirname as dirname2, join as join3 } from "node:path";
+import { dirname as dirname2, isAbsolute, join as join3 } from "node:path";
 
 // src/hold/patterns.ts
 var defaultPatterns = {
@@ -651,6 +651,12 @@ function readSettings(home) {
     else
       problems.push("live must be a list of checkout paths.");
   }
+  if (entries.corpus !== undefined) {
+    if (typeof entries.corpus === "string" && isAbsolute(entries.corpus))
+      settings.corpus = entries.corpus;
+    else
+      problems.push("corpus must be an absolute path to the private corpus.");
+  }
   const patterns = entries.interfaceFiles;
   if (patterns !== undefined) {
     const given = patterns;
@@ -724,7 +730,7 @@ var readReviews = (home, everything = false) => readRows(reviewsFile(home), ever
 
 // src/review/transcript.ts
 import { closeSync as closeSync2, existsSync as existsSync3, fstatSync as fstatSync2, openSync as openSync2, readSync as readSync2 } from "node:fs";
-import { isAbsolute, join as join4 } from "node:path";
+import { isAbsolute as isAbsolute2, join as join4 } from "node:path";
 var nothingOpened = { images: [], unlisted: false, model: null, effort: null };
 var imageFile = /\.(?:png|jpe?g|webp|gif)$/i;
 var roleFile = /loupe[^\s"'`<>]*[\\/]agents[\\/](first-look|ui-reviewer)\.md/i;
@@ -848,14 +854,14 @@ function imagesInScript(source, workingDirectory) {
     if (text)
       literals.push(unquote(text));
   }
-  const folders = literals.filter((text) => isAbsolute(text) && !imageFile.test(text));
+  const folders = literals.filter((text) => isAbsolute2(text) && !imageFile.test(text));
   if (workingDirectory)
     folders.push(workingDirectory);
   const images = [];
   for (const text of literals) {
     if (!imageFile.test(text))
       continue;
-    if (isAbsolute(text)) {
+    if (isAbsolute2(text)) {
       images.push(text);
       continue;
     }
@@ -1152,10 +1158,10 @@ function saveReview(input) {
 }
 
 // src/hold/state.ts
-import { isAbsolute as isAbsolute2, join as join6, relative } from "node:path";
+import { isAbsolute as isAbsolute3, join as join6, relative } from "node:path";
 var inside = (path, folder) => {
   const from = relative(folder, path);
-  return from === "" || !from.startsWith("..") && !isAbsolute2(from);
+  return from === "" || !from.startsWith("..") && !isAbsolute3(from);
 };
 function reviewsOf(home, root) {
   const saved = new Set;
@@ -1923,13 +1929,234 @@ function reviewMain(args, io = processIo()) {
   return 0;
 }
 
+// src/review/feedback.ts
+import { createHash as createHash3, randomUUID } from "node:crypto";
+import {
+  copyFileSync as copyFileSync2,
+  existsSync as existsSync7,
+  mkdirSync as mkdirSync3,
+  mkdtempSync,
+  readFileSync as readFileSync7,
+  realpathSync as realpathSync4,
+  renameSync,
+  rmSync as rmSync2,
+  statSync as statSync5,
+  writeFileSync as writeFileSync2
+} from "node:fs";
+import { extname, isAbsolute as isAbsolute4, join as join10, relative as relative2, resolve as resolve5, sep } from "node:path";
+import { parseArgs as parseArgs2 } from "node:util";
+
+// src/review/corpus.ts
+import { existsSync as existsSync6, readdirSync as readdirSync2, readFileSync as readFileSync6, realpathSync as realpathSync3 } from "node:fs";
+import { dirname as dirname5, join as join9 } from "node:path";
+var reviewOutcomes = ["unknown", "not-captured", "missed", "already-raised"];
+function refusePublicFolder(path) {
+  let folder = path;
+  while (!existsSync6(folder))
+    folder = dirname5(folder);
+  folder = realpathSync3(folder);
+  for (;; ) {
+    if (existsSync6(join9(folder, "plugins", "loupe", "agents")))
+      throw new Error(`${path} is inside a Loupe checkout, which is public. Keep the corpus in its own private repository.`);
+    if (dirname5(folder) === folder)
+      return;
+    folder = dirname5(folder);
+  }
+}
+
+// src/review/feedback.ts
+var usage = `ui-verify feedback [--corpus <private corpus>] [--record <folder> --cell <id>]
+                   [--image <file>]... [--review <id>]...
+
+Saves one design concern locally and prints its case ID. Pass a JSON object on standard input:
+  words, message, defect, project, page, state (non-empty strings)
+  whereOnPage (optional, defaults to defect)
+  reviewOutcome (optional: unknown, not-captured, missed, already-raised)
+  evidenceNote (optional explanation of missing evidence)
+
+Use the rejected version. --record and --cell preserve the selected capture and its slices.
+--image preserves a screenshot or mockup outside a Loupe capture. --review links a specific
+saved review from this checkout. If evidence is missing, omit its option and explain the gap.
+Configure an absolute private corpus path as "corpus" in Loupe's config.json to omit --corpus.`;
+function captureBytes(folder, path, checksum) {
+  const source = realpathSync4(resolve5(folder, path));
+  const offset = relative2(folder, source);
+  if (offset === ".." || offset.startsWith(`..${sep}`) || isAbsolute4(offset))
+    throw new Error("A capture must be inside its record folder.");
+  if (!statSync5(source).isFile())
+    throw new Error("A capture must be a file.");
+  const bytes = readFileSync7(source);
+  if (createHash3("sha256").update(bytes).digest("hex") !== checksum)
+    throw new Error(`Capture changed since capture: ${path}. Supply the original or record the evidence gap.`);
+  return { source, bytes };
+}
+function writeJson(path, value) {
+  writeFileSync2(path, `${JSON.stringify(value, null, 2)}
+`, { mode: 384 });
+}
+function feedbackMain(args, io = processIo()) {
+  const { values } = parseArgs2({
+    args,
+    options: {
+      corpus: { type: "string" },
+      record: { type: "string" },
+      cell: { type: "string" },
+      image: { type: "string", multiple: true },
+      review: { type: "string", multiple: true },
+      help: { type: "boolean" }
+    }
+  });
+  if (values.help) {
+    io.out(usage);
+    return 0;
+  }
+  const home = loupeHome(io.env);
+  const configured = values.corpus ?? readSettings(home).settings.corpus;
+  if (!configured)
+    throw new Error('Set "corpus" in Loupe’s config.json or pass --corpus with the private corpus folder.');
+  const corpus = realpathSync4(resolve5(io.cwd, configured));
+  refusePublicFolder(corpus);
+  const cases = join10(corpus, "cases");
+  const pages = join10(corpus, "pages");
+  for (const directory of [cases, pages]) {
+    if (!statSync5(directory, { throwIfNoEntry: false })?.isDirectory() || realpathSync4(directory) !== directory)
+      throw new Error("The private corpus must contain real cases/ and pages/ directories.");
+  }
+  const input = JSON.parse(io.input());
+  if (!input || typeof input !== "object" || Array.isArray(input))
+    throw new Error("Feedback must be a JSON object on standard input.");
+  const fields = input;
+  function field(name) {
+    const value = fields[name];
+    if (typeof value !== "string" || !value.trim())
+      throw new Error(`Feedback needs a non-empty ${name}.`);
+    return value;
+  }
+  const words = field("words");
+  const message = field("message");
+  const defect = field("defect");
+  const project = field("project");
+  const page = field("page");
+  const state = field("state");
+  const whereOnPage = fields.whereOnPage === undefined ? defect : field("whereOnPage");
+  const evidenceNote = fields.evidenceNote === undefined ? null : field("evidenceNote");
+  const reviewOutcome = fields.reviewOutcome === undefined ? "unknown" : field("reviewOutcome");
+  const outcome = reviewOutcomes.find((candidate) => candidate === reviewOutcome);
+  if (!outcome)
+    throw new Error(`reviewOutcome must be one of ${reviewOutcomes.join(", ")}.`);
+  if (Boolean(values.record) !== Boolean(values.cell))
+    throw new Error("Pass --record and --cell together.");
+  const recordFolder = values.record ? realpathSync4(resolve5(io.cwd, values.record)) : null;
+  const record = recordFolder ? JSON.parse(readFileSync7(join10(recordFolder, "record.json"), "utf8")) : null;
+  const cell = record?.cells.find((entry) => entry.id === values.cell);
+  if (recordFolder && (!cell || !Number.isFinite(cell.width) || cell.width <= 0))
+    throw new Error("The named capture cell with a valid width was not found.");
+  const whole = cell && recordFolder ? captureBytes(recordFolder, cell.capture, cell.sha256) : null;
+  const parts = cell && recordFolder ? (cell.slices ?? []).map((slice) => captureBytes(recordFolder, slice.capture, slice.sha256)) : [];
+  const images = (values.image ?? []).map((argument, index) => {
+    const path = resolve5(io.cwd, argument);
+    const extension = extname(path).toLowerCase();
+    if (![".png", ".jpg", ".jpeg", ".webp"].includes(extension) || !statSync5(path, { throwIfNoEntry: false })?.isFile())
+      throw new Error(`--image must name a PNG, JPEG or WebP file: ${argument}`);
+    return { path, name: `screenshot-${index + 1}${extension}` };
+  });
+  const reviewIds = [...new Set(values.review ?? [])];
+  const checkout = reviewIds.length ? checkoutAt(io.cwd) : null;
+  const saved = reviewIds.length ? readReviews(home, true) : [];
+  const captures = whole ? [whole, ...parts] : [];
+  const evidencePaths = new Map(captures.map(({ source, bytes }) => [source, bytes]));
+  if (reviewIds.length) {
+    for (const { path } of images)
+      evidencePaths.set(realpathSync4(path), readFileSync7(path));
+  }
+  const reviews = reviewIds.map((id) => {
+    const review = saved.find((entry) => entry.kind === "review" && entry.id === id);
+    if (review?.kind !== "review" || !checkout || review.root !== checkout.root)
+      throw new Error(`Review ${id} was not found in this checkout.`);
+    const openedCapture = review.images.some((image) => {
+      if (!image.copy)
+        return false;
+      const copy = join10(home, image.copy);
+      const source = existsSync7(image.path) ? realpathSync4(image.path) : image.path;
+      const original = evidencePaths.get(source);
+      return original !== undefined && existsSync7(copy) && readFileSync7(copy).equals(original);
+    });
+    return {
+      id,
+      at: review.at,
+      host: review.host,
+      reviewer: review.reviewer,
+      revision: review.head,
+      openedCapture,
+      words: review.words
+    };
+  });
+  if ((reviewOutcome === "missed" || reviewOutcome === "already-raised") && !reviews.length)
+    throw new Error("Link a saved review before marking what it missed or already raised.");
+  const id = `feedback-${randomUUID()}`;
+  const partNames = parts.map((_, index) => `part-${index + 1}.png`);
+  const savedPage = cell ? { key: id, project, width: cell.width, whole: "whole.png", parts: partNames } : null;
+  const entry = {
+    id,
+    words,
+    message,
+    defect,
+    project,
+    at: now(io.env).toISOString(),
+    screenshots: images.map(({ name }) => name),
+    located: savedPage ? { set: "held-out", page: savedPage.key, whereOnPage, bestImage: savedPage.whole } : null,
+    intake: {
+      page,
+      state,
+      reviewOutcome: outcome,
+      capture: cell ? { cell: cell.id, width: cell.width, theme: cell.theme, revision: record?.commit ?? null } : null,
+      reviews,
+      evidenceGaps: [
+        ...!cell ? ["No Loupe capture was supplied."] : [],
+        ...!cell && !images.length ? ["No screenshot was supplied."] : [],
+        ...!reviews.length ? ["No review was linked."] : [],
+        ...cell && reviews.length && !reviews.some((review) => review.openedCapture) ? ["The saved review images could not be matched to the selected capture."] : [],
+        ...evidenceNote ? [evidenceNote] : []
+      ]
+    }
+  };
+  const temporary = mkdtempSync(join10(corpus, ".feedback-"));
+  const stagedCase = join10(temporary, "case");
+  const stagedPage = join10(temporary, "page");
+  const destinationPage = join10(pages, id);
+  let pagePublished = false;
+  try {
+    mkdirSync3(stagedCase, { mode: 448 });
+    for (const { path, name } of images)
+      copyFileSync2(path, join10(stagedCase, name));
+    writeJson(join10(stagedCase, "case.json"), entry);
+    if (savedPage && whole) {
+      mkdirSync3(stagedPage, { mode: 448 });
+      writeFileSync2(join10(stagedPage, savedPage.whole), whole.bytes);
+      parts.forEach(({ bytes }, index) => writeFileSync2(join10(stagedPage, partNames[index]), bytes));
+      writeJson(join10(stagedPage, "page.json"), savedPage);
+      renameSync(stagedPage, destinationPage);
+      pagePublished = true;
+    }
+    renameSync(stagedCase, join10(cases, id));
+  } catch (error) {
+    if (pagePublished)
+      rmSync2(destinationPage, { recursive: true, force: true });
+    throw error;
+  } finally {
+    rmSync2(temporary, { recursive: true, force: true });
+  }
+  io.out(`Saved Loupe feedback ${id}.`);
+  return 0;
+}
+
 // src/cli/ui-verify.ts
 import { spawnSync as spawnSync2 } from "node:child_process";
-import { createHash as createHash4 } from "node:crypto";
-import { existsSync as existsSync7, mkdirSync as mkdirSync3, readdirSync as readdirSync3, readFileSync as readFileSync8, statSync as statSync6, writeFileSync as writeFileSync3 } from "node:fs";
+import { createHash as createHash5 } from "node:crypto";
+import { existsSync as existsSync9, mkdirSync as mkdirSync4, readdirSync as readdirSync4, readFileSync as readFileSync10, statSync as statSync7, writeFileSync as writeFileSync4 } from "node:fs";
 import { arch, platform, release } from "node:os";
-import { join as join13, relative as relative2, resolve as resolve6 } from "node:path";
-import { parseArgs as parseArgs2 } from "node:util";
+import { join as join15, relative as relative3, resolve as resolve7 } from "node:path";
+import { parseArgs as parseArgs3 } from "node:util";
 
 // src/probes/not-found.ts
 async function missingPageProblems(page) {
@@ -2274,9 +2501,9 @@ function measureVideoPosters(scope) {
 }
 
 // src/verify/capture-cell.ts
-import { createHash as createHash3 } from "node:crypto";
-import { writeFileSync as writeFileSync2 } from "node:fs";
-import { join as join9 } from "node:path";
+import { createHash as createHash4 } from "node:crypto";
+import { writeFileSync as writeFileSync3 } from "node:fs";
+import { join as join11 } from "node:path";
 
 // src/verify/boxes.ts
 function collectBoxes(limit) {
@@ -3251,8 +3478,8 @@ async function captureCell(browser, folder, page, width, theme, panels = [], dis
       caret: "hide"
     });
     const evidence = steps.every((step) => step.ok) && readiness?.visible !== false ? id : `${id}.unverified`;
-    const capture = join9("captures", `${evidence}.png`);
-    writeFileSync2(join9(folder, capture), image);
+    const capture = join11("captures", `${evidence}.png`);
+    writeFileSync3(join11(folder, capture), image);
     const pageHeight = await tab.evaluate(() => document.documentElement.scrollHeight);
     const tops = modalOpen ? [] : sliceTops(pageHeight);
     const slices = [];
@@ -3263,9 +3490,9 @@ async function captureCell(browser, folder, page, width, theme, panels = [], dis
         animations: "disabled",
         caret: "hide"
       });
-      const path = join9("captures", `${evidence}.slice-${String(index + 1).padStart(2, "0")}.png`);
-      writeFileSync2(join9(folder, path), slice);
-      slices.push({ capture: path, top, sha256: createHash3("sha256").update(slice).digest("hex") });
+      const path = join11("captures", `${evidence}.slice-${String(index + 1).padStart(2, "0")}.png`);
+      writeFileSync3(join11(folder, path), slice);
+      slices.push({ capture: path, top, sha256: createHash4("sha256").update(slice).digest("hex") });
     }
     const blank = await tab.evaluate(() => {
       const visible = (element) => {
@@ -3290,7 +3517,7 @@ async function captureCell(browser, folder, page, width, theme, panels = [], dis
       page.observe(id, await root.evaluate(observeControls));
     const column = await tab.evaluate(measureColumn);
     const { boxes, truncated } = await tab.evaluate(collectBoxes, 5000);
-    writeFileSync2(join9(folder, "boxes", `${id}.json`), `${JSON.stringify({ truncated, boxes }, null, 2)}
+    writeFileSync3(join11(folder, "boxes", `${id}.json`), `${JSON.stringify({ truncated, boxes }, null, 2)}
 `);
     return {
       id,
@@ -3299,7 +3526,7 @@ async function captureCell(browser, folder, page, width, theme, panels = [], dis
       width,
       theme,
       capture,
-      sha256: createHash3("sha256").update(image).digest("hex"),
+      sha256: createHash4("sha256").update(image).digest("hex"),
       status: response && page.url.startsWith("http") ? response.status() : null,
       blank,
       ...expected404 ? { expected404 } : {},
@@ -3321,8 +3548,8 @@ async function captureCell(browser, folder, page, width, theme, panels = [], dis
 
 // src/verify/canvas-boards.ts
 import { createServer } from "node:http";
-import { existsSync as existsSync6, readFileSync as readFileSync6, statSync as statSync5 } from "node:fs";
-import { basename as basename3, extname, join as join10, resolve as resolve5, sep } from "node:path";
+import { existsSync as existsSync8, readFileSync as readFileSync8, statSync as statSync6 } from "node:fs";
+import { basename as basename3, extname as extname2, join as join12, resolve as resolve6, sep as sep2 } from "node:path";
 var boardSuffix = /\.dc\.html$/;
 function parseBoards(entries) {
   const boards = entries.map((entry) => {
@@ -3351,11 +3578,11 @@ var types = {
   ".woff2": "font/woff2"
 };
 async function serveBoards(root, runtime) {
-  const folder = resolve5(root);
-  if (!statSync5(folder, { throwIfNoEntry: false })?.isDirectory())
+  const folder = resolve6(root);
+  if (!statSync6(folder, { throwIfNoEntry: false })?.isDirectory())
     throw new Error(`--board-root ${root} is not a folder.`);
-  const runtimeFile = runtime ? resolve5(runtime) : join10(folder, "support.js");
-  if (!existsSync6(runtimeFile))
+  const runtimeFile = runtime ? resolve6(runtime) : join12(folder, "support.js");
+  if (!existsSync8(runtimeFile))
     throw new Error(`No canvas runtime at ${runtimeFile}. The canvas host serves support.js and it is not in the design's files: pass --runtime <path to a copy of support.js>.`);
   const server = createServer((request, response) => {
     let path;
@@ -3366,17 +3593,17 @@ async function serveBoards(root, runtime) {
       response.end();
       return;
     }
-    const own = resolve5(join10(folder, path));
-    const asksForRuntime = path === "/support.js" || basename3(path) === "support.js" && (runtime !== undefined || !statSync5(own, { throwIfNoEntry: false })?.isFile());
+    const own = resolve6(join12(folder, path));
+    const asksForRuntime = path === "/support.js" || basename3(path) === "support.js" && (runtime !== undefined || !statSync6(own, { throwIfNoEntry: false })?.isFile());
     const file = asksForRuntime ? runtimeFile : own;
-    const inside = file === runtimeFile || file.startsWith(folder + sep);
-    if (!inside || !statSync5(file, { throwIfNoEntry: false })?.isFile()) {
+    const inside = file === runtimeFile || file.startsWith(folder + sep2);
+    if (!inside || !statSync6(file, { throwIfNoEntry: false })?.isFile()) {
       response.statusCode = 404;
       response.end();
       return;
     }
-    response.setHeader("content-type", types[extname(file)] ?? "application/octet-stream");
-    response.end(readFileSync6(file));
+    response.setHeader("content-type", types[extname2(file)] ?? "application/octet-stream");
+    response.end(readFileSync8(file));
   });
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const address = server.address();
@@ -3388,8 +3615,8 @@ async function serveBoards(root, runtime) {
 }
 
 // src/verify/linux-listener.ts
-import { readFileSync as readFileSync7, readdirSync as readdirSync2, readlinkSync } from "node:fs";
-import { join as join11 } from "node:path";
+import { readFileSync as readFileSync9, readdirSync as readdirSync3, readlinkSync } from "node:fs";
+import { join as join13 } from "node:path";
 var attempt = (read, otherwise) => {
   try {
     return read();
@@ -3399,23 +3626,23 @@ var attempt = (read, otherwise) => {
 };
 function linuxListener(port, processes = "/proc") {
   const suffix = `:${port.toString(16).toUpperCase().padStart(4, "0")}`;
-  const sockets = new Set(["net/tcp", "net/tcp6"].flatMap((table) => attempt(() => readFileSync7(join11(processes, table), "utf8"), "").split(`
+  const sockets = new Set(["net/tcp", "net/tcp6"].flatMap((table) => attempt(() => readFileSync9(join13(processes, table), "utf8"), "").split(`
 `)).map((line) => line.trim().split(/\s+/)).filter((columns) => columns[1]?.endsWith(suffix) && columns[3] === "0A").map((columns) => `socket:[${columns[9]}]`));
   if (!sockets.size)
     return { reason: `no listener found on port ${port}` };
-  const pid = attempt(() => readdirSync2(processes), []).filter((name) => /^\d+$/.test(name)).map(Number).sort((a, b) => a - b).find((id) => {
-    const files = join11(processes, String(id), "fd");
-    return attempt(() => readdirSync2(files), []).some((file) => sockets.has(attempt(() => readlinkSync(join11(files, file)), "")));
+  const pid = attempt(() => readdirSync3(processes), []).filter((name) => /^\d+$/.test(name)).map(Number).sort((a, b) => a - b).find((id) => {
+    const files = join13(processes, String(id), "fd");
+    return attempt(() => readdirSync3(files), []).some((file) => sockets.has(attempt(() => readlinkSync(join13(files, file)), "")));
   });
   if (pid === undefined)
     return { reason: `the process listening on port ${port} is not readable by this user` };
-  const directory = attempt(() => readlinkSync(join11(processes, String(pid), "cwd")), "");
+  const directory = attempt(() => readlinkSync(join13(processes, String(pid), "cwd")), "");
   return directory ? { pid, directory } : { reason: `could not read the working folder of process ${pid}` };
 }
 
 // src/cli/run-probes.ts
 import { createRequire } from "node:module";
-import { join as join12 } from "node:path";
+import { join as join14 } from "node:path";
 
 // src/catalog/categories.json
 var categories_default = [
@@ -33977,7 +34204,7 @@ async function reachState(page, url, options, discover) {
 }
 var titleOf = (id) => defects.find((defect) => defect.id === id)?.title ?? "";
 function resolveFrom(directory) {
-  const requireFrom = createRequire(join12(directory, "package.json"));
+  const requireFrom = createRequire(join14(directory, "package.json"));
   const beside = (entry) => () => createRequire(requireFrom.resolve(entry))("playwright");
   const attempts = [
     () => requireFrom("playwright"),
@@ -34146,7 +34373,7 @@ function probeExitCode(rows) {
 }
 
 // src/cli/ui-verify.ts
-var usage = `Usage: ui-verify <command> [options]
+var usage2 = `Usage: ui-verify <command> [options]
 
 Commands:
   capture    --page <name>=<url> (repeat for each page and state) [--tier quick|full]
@@ -34168,6 +34395,8 @@ Commands:
   handoff    [--session <id>] (prints the report line: the newest saved review and what changed since)
   review     --import <file|-> [--reviewer first-look|ui-reviewer] [--image <path>] (repeat per image)
              (saves a reviewer's answer that no hook saved)
+  feedback   [--corpus <path>] [--record <folder> --cell <id>] [--image <path>] [--review <id>]
+             (saves owner feedback from JSON on standard input, see feedback --help)
   hold       --host claude|codex | --summary | --check-settings (the hold a host's hooks run; see hold --help)
 
 Each closed inline disclosure in scope also gets its own expanded capture and probes.
@@ -34189,8 +34418,8 @@ var run = (command, args) => {
   const result = spawnSync2(command, args, { encoding: "utf8" });
   return result.status === 0 ? result.stdout.trim() : null;
 };
-var readJson = (path) => JSON.parse(readFileSync8(path, "utf8"));
-var writeJson = (path, value) => writeFileSync3(path, `${JSON.stringify(value, null, 2)}
+var readJson = (path) => JSON.parse(readFileSync10(path, "utf8"));
+var writeJson2 = (path, value) => writeFileSync4(path, `${JSON.stringify(value, null, 2)}
 `);
 function checkoutAt2(directory) {
   const root = run("git", ["-C", directory, "rev-parse", "--show-toplevel"]);
@@ -34198,7 +34427,7 @@ function checkoutAt2(directory) {
   return root && sha ? { root, sha } : null;
 }
 var within = (checkout, directory) => {
-  const inside = relative2(checkout, directory);
+  const inside = relative3(checkout, directory);
   return inside === "" || !inside.startsWith("..") && !inside.startsWith("/");
 };
 function lsofListener(port) {
@@ -34339,14 +34568,14 @@ async function capture(values) {
     weakenedChecks = findWeakenedChecks(diff);
   }
   const createdAt = new Date().toISOString();
-  const folder = resolve6(values.out ?? join13(".loupe", "verify", createdAt.replaceAll(":", "-")));
-  mkdirSync3(folder, { recursive: true });
-  if (readdirSync3(folder).length !== 0) {
+  const folder = resolve7(values.out ?? join15(".loupe", "verify", createdAt.replaceAll(":", "-")));
+  mkdirSync4(folder, { recursive: true });
+  if (readdirSync4(folder).length !== 0) {
     console.error("Choose a new or empty output folder. Each capture needs its own record and verdicts.");
     return 2;
   }
-  mkdirSync3(join13(folder, "captures"));
-  mkdirSync3(join13(folder, "boxes"));
+  mkdirSync4(join15(folder, "captures"));
+  mkdirSync4(join15(folder, "boxes"));
   const origins = [
     ...new Set(pages.filter((page) => page.url.startsWith("http") && !boardWidths.has(page.name)).map((page) => new URL(page.url).origin))
   ];
@@ -34357,7 +34586,7 @@ async function capture(values) {
     for (const page of pages)
       if (page.url.startsWith("board:")) {
         const file = page.url.slice("board:".length);
-        if (!existsSync7(resolve6(boardRoot, file))) {
+        if (!existsSync9(resolve7(boardRoot, file))) {
           await boardServer.close();
           throw new Error(`Board ${file} is not in ${boardRoot}.`);
         }
@@ -34471,8 +34700,8 @@ async function capture(values) {
         steppedPages: [...steps.keys()]
       })
     };
-    writeJson(join13(folder, "record.json"), record);
-    writeJson(join13(folder, "ledger.json"), emptyLedger());
+    writeJson2(join15(folder, "record.json"), record);
+    writeJson2(join15(folder, "ledger.json"), emptyLedger());
   } finally {
     await closeBrowser?.();
     await boardServer?.close();
@@ -34481,9 +34710,9 @@ async function capture(values) {
   console.log(`
 Cells to judge cold, one verdict each, before opening any reference:`);
   for (const cell of cells) {
-    console.log(`  ${cell.id}  ${join13(folder, cell.capture)}`);
+    console.log(`  ${cell.id}  ${join15(folder, cell.capture)}`);
     for (const slice of cell.slices ?? [])
-      console.log(`    slice at ${slice.top} px  ${join13(folder, slice.capture)}`);
+      console.log(`    slice at ${slice.top} px  ${join15(folder, slice.capture)}`);
     for (const step of cell.steps ?? [])
       if (!step.ok)
         console.log(`    step failed: ${step.action}: ${step.error}`);
@@ -34494,13 +34723,13 @@ Read every slice of a cell before its verdict. The full-page image shows the lay
   return 0;
 }
 function loadRecord(folder) {
-  const recordPath = join13(folder, "record.json");
-  if (!existsSync7(recordPath))
+  const recordPath = join15(folder, "record.json");
+  if (!existsSync9(recordPath))
     throw new Error(`No record.json in ${folder}. Run capture first.`);
-  const ledgerPath = join13(folder, "ledger.json");
+  const ledgerPath = join15(folder, "ledger.json");
   return {
     record: readJson(recordPath),
-    ledger: existsSync7(ledgerPath) ? readJson(ledgerPath) : emptyLedger()
+    ledger: existsSync9(ledgerPath) ? readJson(ledgerPath) : emptyLedger()
   };
 }
 function verdict14(values) {
@@ -34519,7 +34748,7 @@ function verdict14(values) {
     return 2;
   }
   ledger.verdicts[cell] = { result, note, at: new Date().toISOString() };
-  writeJson(join13(folder, "ledger.json"), ledger);
+  writeJson2(join15(folder, "ledger.json"), ledger);
   const left = record.cells.filter((candidate) => !ledger.verdicts[candidate.id]).length;
   console.log(`${cell}: ${result}. ${left} cell${left === 1 ? "" : "s"} left to judge.`);
   return 0;
@@ -34538,7 +34767,7 @@ function reference(values) {
     return 1;
   }
   ledger.references.push({ path, at: new Date().toISOString() });
-  writeJson(join13(folder, "ledger.json"), ledger);
+  writeJson2(join15(folder, "ledger.json"), ledger);
   console.log(`Recorded. Open ${path} now.`);
   return 0;
 }
@@ -34558,7 +34787,7 @@ function compare(values) {
       lines.push(`- ${cell.id}: identical to the base.`);
       continue;
     }
-    const read = (folder) => readJson(join13(folder, "boxes", `${cell.id}.json`)).boxes;
+    const read = (folder) => readJson(join15(folder, "boxes", `${cell.id}.json`)).boxes;
     const changes = diffBoxes(read(baseFolder), read(candidateFolder));
     lines.push(`- ${cell.id}: pixels differ; ${changes.length} box${changes.length === 1 ? "" : "es"} changed.`);
     for (const change of changes.slice(0, 40))
@@ -34566,7 +34795,7 @@ function compare(values) {
     if (changes.length > 40)
       lines.push(`  - and ${changes.length - 40} more (see the box maps).`);
   }
-  writeFileSync3(join13(candidateFolder, "comparison.md"), `${lines.join(`
+  writeFileSync4(join15(candidateFolder, "comparison.md"), `${lines.join(`
 `)}
 `);
   console.log(lines.join(`
@@ -34599,32 +34828,32 @@ function check(values) {
     readiness.blockers.push("Capture again from a clean checkout at a stable revision for an exact-revision report.");
   }
   for (const cell of record.cells) {
-    const expected = join13("captures", `${cell.id}.png`);
+    const expected = join15("captures", `${cell.id}.png`);
     if (!/^[\w.@-]+$/.test(cell.id) || cell.capture !== expected) {
       readiness.blockers.push(`${cell.id}: invalid capture path.`);
       continue;
     }
-    const path = join13(folder, expected);
-    if (!statSync6(path, { throwIfNoEntry: false })?.isFile()) {
+    const path = join15(folder, expected);
+    if (!statSync7(path, { throwIfNoEntry: false })?.isFile()) {
       readiness.blockers.push(`${cell.id}: capture is missing.`);
-    } else if (createHash4("sha256").update(readFileSync8(path)).digest("hex") !== cell.sha256) {
+    } else if (createHash5("sha256").update(readFileSync10(path)).digest("hex") !== cell.sha256) {
       readiness.blockers.push(`${cell.id}: capture changed after it was recorded.`);
     }
     for (const [index, slice] of (cell.slices ?? []).entries()) {
-      const slicePath = join13("captures", `${cell.id}.slice-${String(index + 1).padStart(2, "0")}.png`);
-      const file = join13(folder, slicePath);
-      if (slice.capture !== slicePath || !statSync6(file, { throwIfNoEntry: false })?.isFile())
+      const slicePath = join15("captures", `${cell.id}.slice-${String(index + 1).padStart(2, "0")}.png`);
+      const file = join15(folder, slicePath);
+      if (slice.capture !== slicePath || !statSync7(file, { throwIfNoEntry: false })?.isFile())
         readiness.blockers.push(`${cell.id}: slice ${index + 1} is missing.`);
-      else if (createHash4("sha256").update(readFileSync8(file)).digest("hex") !== slice.sha256)
+      else if (createHash5("sha256").update(readFileSync10(file)).digest("hex") !== slice.sha256)
         readiness.blockers.push(`${cell.id}: slice ${index + 1} changed after it was recorded.`);
     }
   }
   readiness.ready = readiness.blockers.length === 0;
-  const comparisonPath = join13(folder, "comparison.md");
-  const comparisons = existsSync7(comparisonPath) ? readFileSync8(comparisonPath, "utf8").trimEnd().split(`
+  const comparisonPath = join15(folder, "comparison.md");
+  const comparisons = existsSync9(comparisonPath) ? readFileSync10(comparisonPath, "utf8").trimEnd().split(`
 `) : [];
   const report = renderReport(record, readiness, ledger, comparisons);
-  writeFileSync3(join13(folder, "report.md"), report);
+  writeFileSync4(join15(folder, "report.md"), report);
   console.log(report);
   try {
     console.log(handoff(process.cwd(), sessionsFrom(undefined)).line);
@@ -34635,11 +34864,13 @@ async function main() {
   const [command, ...rest] = process.argv.slice(2);
   if (command === "hold")
     return holdMain(rest);
+  if (command === "feedback")
+    return feedbackMain(rest);
   if (command === "handoff")
     return handoffMain(rest);
   if (command === "review")
     return reviewMain(rest);
-  const { values } = parseArgs2({
+  const { values } = parseArgs3({
     args: rest,
     options: {
       page: { type: "string", multiple: true },
@@ -34670,7 +34901,7 @@ async function main() {
     }
   });
   if (command === "--help" || values.help || !command) {
-    console.log(usage);
+    console.log(usage2);
     return command || values.help ? 0 : 2;
   }
   if (command !== "capture" && values["expect-404"])
@@ -34687,7 +34918,7 @@ async function main() {
     case "check":
       return check(values);
     default:
-      console.error(usage);
+      console.error(usage2);
       return 2;
   }
 }

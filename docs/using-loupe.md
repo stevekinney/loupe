@@ -225,6 +225,16 @@ Add `ui.rules.md` at the repository root. The agent reads it before the rule car
 - **Accepted debt** records a rule you are knowingly breaking, where, and when you will look again.
 - **Accessibility floors** don't yield: contrast ratios, target sizes, visible focus, accessible names and keyboard operation stay as the cards state them.
 
+## Save design feedback
+
+Set `corpus` in Loupe’s user configuration (`~/.loupe/config.json` by default) to the absolute path of the existing private corpus. When you give an agent a design correction, it can save each distinct concern to that corpus before it edits the screen.
+
+```bash
+node "<Loupe plugin root>/scripts/ui-verify.mjs" feedback --help
+```
+
+The command reads one concern as JSON on standard input. The agent can link a Loupe capture cell and saved reviews, attach an original screenshot, or record a gap when evidence is unavailable. It prints the case ID for the handoff. A case with a Loupe capture can be replayed through the reviewer tooling.
+
 ## Run the scripts yourself
 
 Both scripts run on Node.js 20 or later, or Bun, from your project's root. The plugin root is the installed plugin's folder; in a checkout of Loupe it is `plugins/loupe`.

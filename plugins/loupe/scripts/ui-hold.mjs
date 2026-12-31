@@ -374,7 +374,7 @@ import {
   readSync
 } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join as join2 } from "node:path";
+import { dirname, isAbsolute, join as join2 } from "node:path";
 
 // src/hold/patterns.ts
 var defaultPatterns = {
@@ -459,6 +459,12 @@ function readSettings(home) {
     else
       problems.push("live must be a list of checkout paths.");
   }
+  if (entries.corpus !== undefined) {
+    if (typeof entries.corpus === "string" && isAbsolute(entries.corpus))
+      settings.corpus = entries.corpus;
+    else
+      problems.push("corpus must be an absolute path to the private corpus.");
+  }
   const patterns = entries.interfaceFiles;
   if (patterns !== undefined) {
     const given = patterns;
@@ -532,7 +538,7 @@ var readReviews = (home, everything = false) => readRows(reviewsFile(home), ever
 
 // src/review/transcript.ts
 import { closeSync as closeSync2, existsSync as existsSync2, fstatSync as fstatSync2, openSync as openSync2, readSync as readSync2 } from "node:fs";
-import { isAbsolute, join as join3 } from "node:path";
+import { isAbsolute as isAbsolute2, join as join3 } from "node:path";
 var nothingOpened = { images: [], unlisted: false, model: null, effort: null };
 var imageFile = /\.(?:png|jpe?g|webp|gif)$/i;
 var roleFile = /loupe[^\s"'`<>]*[\\/]agents[\\/](first-look|ui-reviewer)\.md/i;
@@ -656,14 +662,14 @@ function imagesInScript(source, workingDirectory) {
     if (text)
       literals.push(unquote(text));
   }
-  const folders = literals.filter((text) => isAbsolute(text) && !imageFile.test(text));
+  const folders = literals.filter((text) => isAbsolute2(text) && !imageFile.test(text));
   if (workingDirectory)
     folders.push(workingDirectory);
   const images = [];
   for (const text of literals) {
     if (!imageFile.test(text))
       continue;
-    if (isAbsolute(text)) {
+    if (isAbsolute2(text)) {
       images.push(text);
       continue;
     }
@@ -960,10 +966,10 @@ function saveReview(input) {
 }
 
 // src/hold/state.ts
-import { isAbsolute as isAbsolute2, join as join5, relative } from "node:path";
+import { isAbsolute as isAbsolute3, join as join5, relative } from "node:path";
 var inside = (path, folder) => {
   const from = relative(folder, path);
-  return from === "" || !from.startsWith("..") && !isAbsolute2(from);
+  return from === "" || !from.startsWith("..") && !isAbsolute3(from);
 };
 function reviewsOf(home, root) {
   const saved = new Set;

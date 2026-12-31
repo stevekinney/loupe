@@ -14,7 +14,7 @@ import {
   readSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { type Patterns, defaultPatterns } from "./patterns";
 
 export type Host = "claude" | "codex";
@@ -143,6 +143,8 @@ export type HoldRow = {
 };
 
 export type Settings = {
+  /** Local path to the existing private feedback corpus. */
+  corpus?: string;
   interfaceFiles: Patterns;
   /** Main checkouts where the hold sends an agent back. Everywhere else it only logs. */
   live: string[];
@@ -179,6 +181,10 @@ export function readSettings(home: string): { settings: Settings; problems: stri
   if (entries.live !== undefined) {
     if (isStringList(entries.live)) settings.live = entries.live;
     else problems.push("live must be a list of checkout paths.");
+  }
+  if (entries.corpus !== undefined) {
+    if (typeof entries.corpus === "string" && isAbsolute(entries.corpus)) settings.corpus = entries.corpus;
+    else problems.push("corpus must be an absolute path to the private corpus.");
   }
   const patterns = entries.interfaceFiles;
   if (patterns !== undefined) {

@@ -18,6 +18,8 @@ export type ComplaintState = (typeof complaintStates)[number];
 
 export const caseSets = ["december", "held-out"] as const;
 
+export const reviewOutcomes = ["unknown", "not-captured", "missed", "already-raised"] as const;
+
 export type Case = {
   id: string;
   /** The person's own words about the fault, which is what a judge is shown. */
@@ -31,6 +33,23 @@ export type Case = {
   project: string;
   /** Screenshots the person attached, as file names beside case.json. */
   screenshots: string[];
+  /** Present on feedback saved in a working session. Historical imported cases have no intake metadata. */
+  intake?: {
+    page: string;
+    state: string;
+    reviewOutcome: (typeof reviewOutcomes)[number];
+    capture: { cell: string; width: number; theme: string; revision: { sha: string; dirty: boolean } | null } | null;
+    reviews: {
+      id: string;
+      at: string;
+      host: string;
+      reviewer: string;
+      revision: string | null;
+      openedCapture: boolean;
+      words: string;
+    }[];
+    evidenceGaps: string[];
+  };
   /** Where the fault is, for a case whose whole page was found. Only a located case can be scored. */
   located: null | {
     set: (typeof caseSets)[number];

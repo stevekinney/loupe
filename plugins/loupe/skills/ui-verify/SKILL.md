@@ -193,7 +193,11 @@ The person can also have Loupe hold a hand-off or a publish when no reviewer has
 
 ## When a person says it looks wrong
 
-Their screen is the ground truth, even when your capture looks fine. Don't answer with a measurement from your environment.
+Their screen is the ground truth, even when your capture looks fine. Preserve the rejected version before editing.
+
+- For each distinct concern, run `node "<Loupe plugin root>/scripts/ui-verify.mjs" feedback --help`, then use `feedback` to save a private case. Send JSON on standard input with `words` (the exact concern), `message` (the full owner message), `defect` (one observable problem), `project`, `page`, and `state`. Run from the project checkout.
+- Choose the capture of the version the owner saw. Supply its record folder and cell with `--record` and `--cell`, or pass the owner’s screenshot or original mockup with `--image`. Link a saved review with `--review` only after checking which screen it reviewed. Read its findings before setting `reviewOutcome` to `missed` or `already-raised`. Use `not-captured` when the original review omitted the relevant screen or state, and `unknown` when you cannot tell.
+- Save the words even if evidence is missing. Omit unavailable options and explain the gap in `evidenceNote`. Read the returned case ID and include it before the Loupe report line. The case goes to the configured private corpus.
 
 - Reproduce in their environment: ask for, or match, their viewport width, device, browser, zoom, theme, and the build they were looking at (local, preview, or production).
 - If you can't reproduce it, ask for a screenshot and say exactly what you need: the full window, the URL, and the width.
