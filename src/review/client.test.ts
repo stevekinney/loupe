@@ -296,3 +296,41 @@ test("an error sent with status 200 is tried again and reported in its own words
   expect(never.calls).toBe(4);
   expect(never.result).toContain("Overloaded");
 });
+
+test("a pinned Codex review passes model and effort to the CLI and captures turn usage", async () => {
+  const spawn = spyOn(Bun, "spawn").mockImplementation(((
+    command: string[],
+  ) => {
+    const output = command[command.indexOf("-o") + 1]!;
+    writeFileSync(output, "The button is misaligned.");
+    return {
+      stdout: new Blob([
+        JSON.stringify({
+          type: "turn.completed",
+          usage: { input_tokens: 300, output_tokens: 50 },
+        }),
+      ]),
+      stderr: new Blob(),
+      exited: Promise.resolve(0),
+    };
+  }) as unknown as typeof Bun.spawn);
+  try {
+    const result = await look(
+      { ...setups.slices!, host: "codex", model: "gpt-example", effort: "medium" },
+      page,
+      root,
+    );
+    const command = spawn.mock.calls[0]?.[0] as string[];
+    expect(command.slice(command.indexOf("--model"), command.indexOf("--model") + 2))
+      .toEqual(["--model", "gpt-example"]);
+    expect(command.slice(command.indexOf("--effort"), command.indexOf("--effort") + 2))
+      .toEqual(["--effort", "medium"]);
+    expect(command).toContain(join(root, "part-1.png"));
+    expect(result).toEqual({
+      answer: { finished: true, model: "gpt-example", text: "The button is misaligned." },
+      usage: { inputTokens: 300, outputTokens: 50 },
+    });
+  } finally {
+    spawn.mockRestore();
+  }
+});

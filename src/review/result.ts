@@ -52,6 +52,7 @@ export type Result = {
   usage: { reviewer: Usage; judge: Usage };
   /** Dollars at list price, or null where the host doesn't say. */
   cost: number | null;
+  costs?: { reviewer: number | null; judge: number | null };
 };
 
 export const countNamed = (run: Run) => ({

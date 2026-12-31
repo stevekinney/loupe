@@ -452,12 +452,15 @@ test("--through openrouter sends every call there, saves the route, and counts e
 
   const { transport } = model((call) => `The row, ${call}`);
   const hosts = new Set<string>();
+  const reviewerSelections = new Set<string>();
   const network = spyOn(globalThis, "fetch").mockImplementation((async (
     url: string,
     request: { body: string },
   ) => {
     hosts.add(new URL(url).host);
-    const answer = await transport(JSON.parse(request.body));
+    const body = JSON.parse(request.body);
+    if (body.system) reviewerSelections.add(`${body.model}:${body.output_config.effort}`);
+    const answer = await transport(body);
     return Response.json({ ...answer, provider: "Anthropic" });
   }) as unknown as typeof fetch);
   const printed: string[] = [];
@@ -470,7 +473,10 @@ test("--through openrouter sends every call there, saves the route, and counts e
   try {
     const command = ["--corpus", corpus.root, "--setup", "shipped"];
     expect(
-      await main([...command, "--runs", "1", "--through", "openrouter"]),
+      await main([
+        ...command, "--runs", "1", "--through", "openrouter",
+        "--reviewer-model", "claude-opus-5-6", "--reviewer-effort", "high",
+      ]),
     ).toBe(0);
     expect(await main([...command, "--through", "elsewhere"])).toBe(2);
   } finally {
@@ -479,13 +485,40 @@ test("--through openrouter sends every call there, saves the route, and counts e
     else process.env.OPENROUTER_API_KEY = before;
   }
   expect([...hosts]).toEqual(["openrouter.ai"]);
+  expect([...reviewerSelections]).toEqual(["anthropic/claude-opus-5.6:high"]);
   const results = join(corpus.root, "results");
   const saved = readdirSync(results).map(
     (name) => JSON.parse(readFileSync(join(results, name), "utf8")) as Result,
   );
   expect(saved.map((one) => one.route)).toEqual(["openrouter", "openrouter"]);
+  expect(saved[0]?.setup).toMatchObject({ model: "claude-opus-5-6", effort: "high" });
   // Two reviews and three grades for each set, at 1,100 tokens a call.
   expect(
     printed.map((text) => /asked for just now: (\d+)/.exec(text)?.[1]),
   ).toEqual(["5500", "5500"]);
+});
+
+test("changing pinned model or effort cannot reuse an interrupted review", async () => {
+  const stopped = model((call) => (call === 1 ? null : "The row"));
+  await replay(shipped, "december", 1, { corpus, transport: stopped.transport });
+
+  const newModel = model(() => "A row");
+  const newEffort = model(() => "Another row");
+  const haiku = await replay(
+    { ...shipped, model: "claude-haiku-5-5" },
+    "december",
+    1,
+    { corpus, transport: newModel.transport },
+  );
+  const high = await replay(
+    { ...shipped, effort: "high" },
+    "december",
+    1,
+    { corpus, transport: newEffort.transport },
+  );
+  expect(newModel.calls.reviews).toBe(3);
+  expect(newEffort.calls.reviews).toBe(3);
+  expect(haiku.setup).toMatchObject({ model: "claude-haiku-5-5", effort: "medium" });
+  expect(high.setup.effort).toBe("high");
+  expect(haiku.costs?.reviewer).toBeCloseTo(0.00045, 6);
 });

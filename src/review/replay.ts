@@ -27,6 +27,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { repositoryRoot } from "../generate/generate";
 import {
+  efforts,
   look,
   routes,
   sendThrough,
@@ -60,15 +61,20 @@ export const defaultCeiling = 6_000_000;
 
 /** Dollars for a million input and output tokens, at list price in December 2026. */
 const prices: Record<string, [number, number]> = {
+  "claude-haiku-5-5": [0.10, 0.50],
   "claude-sonnet-5-6": [2, 10],
   "claude-opus-5-6": [4, 20],
 };
 
 export function costOf(model: string | null, usage: Usage): number | null {
-  const price = model ? prices[model] : undefined;
-  return price
-    ? (usage.inputTokens * price[0] + usage.outputTokens * price[1]) / 1e6
-    : null;
+  // Haiku prices each request by its input length.
+  const longHaikuRequest = model === "claude-haiku-5-5" && usage.inputTokens > 100_000;
+  const price = longHaikuRequest
+    ? ([0.50, 2.50] as const)
+    : model ? prices[model] : undefined;
+  if (!price) return null;
+  const [input, output] = price;
+  return (usage.inputTokens * input + usage.outputTokens * output) / 1e6;
 }
 
 /** Runs `work` over `items`, a few at a time, keeping their order. */
@@ -106,6 +112,7 @@ type Options = {
  * that was stopped picks up where it was and no review is ever graded twice.
  */
 class Spender {
+  reviewerCost: number | null = 0;
   reviewer: Usage = { inputTokens: 0, outputTokens: 0 };
   judge: Usage = { inputTokens: 0, outputTokens: 0 };
   /** Answers taken from a stopped replay instead of asked for. */
@@ -135,6 +142,7 @@ class Spender {
     key: unknown,
     keep: (answer: T) => boolean,
     call: () => Promise<T>,
+    reviewerModel?: string | null,
   ): Promise<T | { failed: string }> {
     const path = this.path(key);
     let answer: T;
@@ -155,6 +163,13 @@ class Spender {
         writeFileSync(`${path}.part`, JSON.stringify(answer));
         renameSync(`${path}.part`, path);
       }
+    }
+    if (who === "reviewer") {
+      const cost = costOf(reviewerModel ?? null, answer.usage);
+      this.reviewerCost =
+        cost === null || this.reviewerCost === null
+          ? null
+          : this.reviewerCost + cost;
     }
     this[who].inputTokens += answer.usage.inputTokens;
     this[who].outputTokens += answer.usage.outputTokens;
@@ -254,7 +269,7 @@ const finish = (
   reviewed: boolean,
   route: Route = "anthropic",
 ): Result => {
-  const reviewer = reviewed ? costOf(setup.model, spender.reviewer) : 0;
+  const reviewer = reviewed ? spender.reviewerCost : 0;
   const judging = costOf(judge.model, spender.judge);
   return {
     version: 1,
@@ -265,6 +280,7 @@ const finish = (
     startedAt,
     runs,
     usage: { reviewer: spender.reviewer, judge: spender.judge },
+    costs: { reviewer, judge: judging },
     cost: reviewer === null || judging === null ? null : reviewer + judging,
   };
 };
@@ -322,6 +338,7 @@ export async function replay(
             join(corpus.root, folder, page.key),
             { rules, transport },
           ),
+        setup.host === "codex" ? null : model,
       );
       return [
         page.key,
@@ -508,14 +525,21 @@ export function summarize(result: Result): string {
   const named = result.runs.map((run) => countNamed(run).yes);
   const { reviewer, judge: judging } = result.usage;
   const unfinished = ungraded(result);
+  const listPrice = (cost: number | null) =>
+    cost === null ? "unavailable" : `$${cost.toFixed(2)}`;
   return [
-    `${result.setup.name}, ${result.setup.model}, ${result.set} set${result.route ? `, through ${result.route}` : ""}`,
+    `${result.setup.name}, ${result.setup.model}, ${result.setup.effort} effort, ${result.set} set${result.route ? `, through ${result.route}` : ""}`,
     ...result.runs.map(
       (run, index) => `  run ${index + 1}: ${describeRun(run)}`,
     ),
     unfinished
       ? `  named in full: no average, because ${unfinished} grades are unfinished. Run it again to finish them`
       : `  named in full: ${round(mean(named))} on average, ${spread(named)} between the best and worst run`,
+    ...(result.costs
+      ? [
+          `  list price: reviewer ${listPrice(result.costs.reviewer)}, judge ${listPrice(result.costs.judge)}`,
+        ]
+      : []),
     `  tokens: ${total(Object.values(reviewer))} reviewing, ${total(Object.values(judging))} judging; cost: ${result.cost === null ? "the reviewer's host doesn't say" : `$${result.cost.toFixed(2)}`}`,
   ].join("\n");
 }
@@ -583,7 +607,7 @@ export function briefFrom(reference: string): string {
 }
 
 const usage =
-  "usage: bun src/review/replay.ts --corpus <path> (--setup <name> [--runs 3] [--brief-from <ref>] [--rules <file>] [--pages <key,key>] [--set <december|held-out>] | --regrade <result> | --check-judge | --compare <result> <result>) [--through <anthropic|openrouter>] [--ceiling <tokens>]";
+  "usage: bun src/review/replay.ts --corpus <path> (--setup <name> [--reviewer-host <anthropic|codex> --reviewer-model <id> --reviewer-effort <level>] [--runs 3] [--brief-from <ref>] [--rules <file>] [--pages <key,key>] [--set <december|held-out>] | --regrade <result> | --check-judge | --compare <result> <result>) [--through <anthropic|openrouter>] [--ceiling <tokens>]";
 
 export async function main(given: string[]): Promise<number> {
   const { values, positionals } = parseArgs({
@@ -592,6 +616,9 @@ export async function main(given: string[]): Promise<number> {
     options: {
       corpus: { type: "string" },
       setup: { type: "string" },
+      "reviewer-host": { type: "string" },
+      "reviewer-model": { type: "string" },
+      "reviewer-effort": { type: "string" },
       runs: { type: "string", default: "3" },
       "brief-from": { type: "string" },
       rules: { type: "string" },
@@ -671,11 +698,32 @@ export async function main(given: string[]): Promise<number> {
     console.error(`${usage}\nsetups: ${Object.keys(setups).join(", ")}`);
     return 2;
   }
+  const host = values["reviewer-host"] ?? named.host;
+  const model = values["reviewer-model"];
+  const effort = efforts.find((level) => level === values["reviewer-effort"]);
+  const overriding = ["reviewer-host", "reviewer-model", "reviewer-effort"].some(
+    (flag) => Object.hasOwn(values, flag),
+  );
+  if (
+    overriding &&
+    ((host !== "anthropic" && host !== "codex") ||
+      !model || !/^[a-z0-9][a-z0-9._-]*$/.test(model) || !effort)
+  ) {
+    console.error("Pin a reviewer with --reviewer-model and --reviewer-effort. The host must be anthropic or codex.");
+    return 2;
+  }
   const reference = values["brief-from"];
   const older = reference ? briefFrom(reference) : null;
-  const setup: Setup = older
-    ? { ...named, name: `${named.name}-${reference}`, brief: () => older }
-    : named;
+  const setup: Setup = {
+    ...named,
+    ...(model && effort && (host === "anthropic" || host === "codex")
+      ? { host, model, effort, name: `${named.name}-${host}-${model}-${effort}` }
+      : {}),
+  };
+  if (older) {
+    setup.name = `${setup.name}-${reference}`;
+    setup.brief = () => older;
+  }
   const sets = [...caseSets]
     .reverse()
     .filter((set) => !values.set || values.set === set)

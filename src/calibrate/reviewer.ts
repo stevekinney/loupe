@@ -48,7 +48,7 @@ type Outcome = Capture & {
   describesDefect: boolean | null;
   /** The report has a HIGH or MEDIUM finding of any kind. */
   seriousFinding: boolean;
-  /** Input and output tokens spent on this capture (0 under Codex, which does not report them). */
+  /** Input and output tokens spent on this capture (including Codex CLI turn usage). */
   tokens: number;
   /** The reviewer's findings table, kept so a judge's call can be checked by hand. */
   findings?: string;
@@ -80,12 +80,12 @@ async function review(capture: Capture, folder: string): Promise<Outcome> {
     const task = `Review the capture at ${join(folder, capture.file)}. It shows one component rendered on its own, light theme. You have no record folder, references or source.`;
     const instructions = agentBrief("ui-reviewer");
     const report = useCodex
-      ? {
-          result: await codex(`${instructions}\n\n${task}`, folder, [
-            join(folder, capture.file),
-          ]),
-          tokens: 0,
-        }
+      ? await codex(`${instructions}\n\n${task}`, folder, [
+          join(folder, capture.file),
+        ]).then(({ text, usage }) => ({
+          result: text,
+          tokens: usage.inputTokens + usage.outputTokens,
+        }))
       : await anthropicReview({
           model: reviewerModel,
           system: instructions,
@@ -99,7 +99,10 @@ async function review(capture: Capture, folder: string): Promise<Outcome> {
     const findings = findingsSection(report.result);
     const judgePrompt = `A reviewer wrote these findings about a screenshot:\n\n${findings || "(no findings section)"}\n\nDoes any finding describe this specific defect, in substance if not in words?\n\nDefect: ${defect.title}. ${defect.why}\n\nAnswer with one word: yes or no.`;
     const judge = useCodex
-      ? { result: await codex(judgePrompt, folder), tokens: 0 }
+      ? await codex(judgePrompt, folder).then(({ text, usage }) => ({
+          result: text,
+          tokens: usage.inputTokens + usage.outputTokens,
+        }))
       : await ask(judgeModel, judgePrompt).then(({ text, usage }) => ({
           result: text,
           tokens: usage.inputTokens + usage.outputTokens,

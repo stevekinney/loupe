@@ -408,7 +408,8 @@ export async function codex(
   prompt: string,
   cwd: string,
   images: string[] = [],
-): Promise<string> {
+  selection?: Pick<Setup, "model" | "effort">,
+): Promise<{ text: string; usage: Usage }> {
   const folder = mkdtempSync(join(tmpdir(), "loupe-codex-out-"));
   const output = join(folder, "message.md");
   try {
@@ -422,13 +423,18 @@ export async function codex(
         cwd,
         "--skip-git-repo-check",
         "--ephemeral",
+        "--json",
+        ...(selection?.model ? ["--ignore-user-config", "--ignore-rules"] : []),
+        ...(selection?.model ? ["--model", selection.model] : []),
+        ...(selection?.effort ? ["--effort", selection.effort] : []),
         "-o",
         output,
         ...images.flatMap((image) => ["-i", image]),
       ],
-      { stdin: new Blob([prompt]), stdout: "ignore", stderr: "pipe" },
+      { stdin: new Blob([prompt]), stdout: "pipe", stderr: "pipe" },
     );
-    const [stderr, code] = await Promise.all([
+    const [events, stderr, code] = await Promise.all([
+      new Response(child.stdout).text(),
       new Response(child.stderr).text(),
       child.exited,
     ]);
@@ -436,13 +442,24 @@ export async function codex(
       throw new Error(
         `codex exited ${code}: ${stderr.trim().split("\n").at(-1)}`,
       );
-    return await Bun.file(output).text();
+    const completed = events
+      .split("\n")
+      .filter((line) => line.startsWith("{"))
+      .map((line) => JSON.parse(line))
+      .findLast((event) => event.type === "turn.completed");
+    if (!completed?.usage)
+      throw new Error("Codex did not report a completed turn with usage");
+    return {
+      text: await Bun.file(output).text(),
+      usage: usageOf(completed),
+    };
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
 }
 
-export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
+export const efforts = ["low", "medium", "high", "xhigh", "max", "ultra", "persistent"] as const;
+export type Effort = (typeof efforts)[number];
 
 /** One way of reviewing a page. Everything that can move a score is a field here, and the result file records it. */
 export type Setup = {
@@ -539,14 +556,19 @@ export async function look(
     ? `Hold the page to these standing design rules as well as to your own eye. A broken rule is a finding even when the page looks tidy, and it outranks a fault you had to hunt for.\n\n${options.rules}\n\n${setup.task(page)}`
     : setup.task(page);
   if (setup.host === "codex") {
-    const text = (
-      await codex(`${setup.brief()}\n\n${task}`, folder, files)
-    ).trim();
+    const emptyDirectory = mkdtempSync(join(tmpdir(), "loupe-codex-input-"));
+    const result = await codex(
+      `${setup.brief()}\n\n${task}`,
+      emptyDirectory,
+      files,
+      setup,
+    ).finally(() => rmSync(emptyDirectory, { recursive: true, force: true }));
+    const text = result.text.trim();
     return {
       answer: text
-        ? { finished: true, text, model: "codex" }
+        ? { finished: true, text, model: setup.model ?? "codex" }
         : { finished: false, reason: "the answer was empty" },
-      usage: none,
+      usage: result.usage,
     };
   }
   const response = await (options.transport ?? post)({
