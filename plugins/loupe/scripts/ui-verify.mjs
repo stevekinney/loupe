@@ -197,7 +197,7 @@ var plugin_default = {
   name: "loupe",
   displayName: "Loupe",
   icon: "./assets/icon.png",
-  version: "0.28.2",
+  version: "0.28.3",
   description: "Plan interfaces before building them, check rendered screens against a catalog of known defects, and review screenshots of each state. Every rule includes a fix and a way to verify it.",
   author: {
     name: "Lost Gradient",
@@ -8287,6 +8287,48 @@ var defects_default = [
       check: "List the word-only buttons in toolbars, card headers and rows. Leave out the main action, dialog and form buttons, and any action with no widely known icon.",
       threshold: null,
       question: "In tight spaces, does every secondary action with a widely known icon (copy, undo, save, restart, favorite, settings, delete) use that icon?",
+      alternatives: []
+    }
+  },
+  {
+    id: "UI-311",
+    category: "data",
+    title: "A schedule block with no identifying label",
+    why: "A price or code alone leaves people guessing what is scheduled.",
+    fix: "Name each item on the chart or in a visible key or list.",
+    detection: {
+      tier: "judgment",
+      check: "Inspect a comparison schedule at rest, including unselected blocks. Match each block to its label.",
+      threshold: null,
+      question: "Can you tell what each block represents without selecting it?",
+      alternatives: []
+    }
+  },
+  {
+    id: "UI-312",
+    category: "i18n",
+    title: "A clock scale that hides the change from pm to am",
+    why: "Bare hours on a 12-hour scale make a schedule hard to read, especially across noon or midnight.",
+    fix: "Name the starting period and mark each change on the scale. A 24-hour scale or explicit day boundary can also make the timing clear.",
+    detection: {
+      tier: "judgment",
+      check: "Read the visible ticks and any shared period or day labels. Check a range that crosses noon or midnight if the product supports it.",
+      threshold: null,
+      question: "Can you tell which side of noon or midnight each block falls on without guessing from nearby content?",
+      alternatives: []
+    }
+  },
+  {
+    id: "UI-313",
+    category: "color",
+    title: "One chart cue with two meanings",
+    why: "Related timelines use the same darker fill for time remaining and for the selected interval, so people can carry the wrong meaning between views.",
+    fix: "Keep the time cue consistent. Use a separate marker or outline for selection.",
+    detection: {
+      tier: "judgment",
+      check: "Compare related charts for the same time and data. Identify what the shared visual treatment means in each view from its labels and states.",
+      threshold: null,
+      question: "Does the same treatment mean different things when a person moves between these charts?",
       alternatives: []
     }
   }

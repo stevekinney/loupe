@@ -1,6 +1,6 @@
 # The Loupe catalog
 
-Every defect Loupe looks for: 307 rules in 25 areas. Each rule names the defect, why it fails the person using the screen, and the fix, with a picture of the defect on the left and the fixed version on the right. This page is generated from `src/catalog/defects.json`; don't edit it by hand.
+Every defect Loupe looks for: 310 rules in 25 areas. Each rule names the defect, why it fails the person using the screen, and the fix, with a picture of the defect on the left and the fixed version on the right. This page is generated from `src/catalog/defects.json`; don't edit it by hand.
 
 The pictures are screenshots of `fixtures/specimens.html`, which holds every rule as a planted defect beside its fixed control. Open it from a checkout to try the ones that respond to hover, focus or typing. A still can't show a defect that only appears on interaction, at another width, or over time, so some pairs look alike.
 
@@ -12,7 +12,7 @@ The pictures are screenshots of `fixtures/specimens.html`, which holds every rul
 | Rendered measurement | 128 |
 | Accessibility engine | 11 |
 | Scripted interaction | 117 |
-| Human judgment | 36 |
+| Human judgment | 39 |
 
 A source pattern is a search over the changed files. A rendered measurement reads values from the page in a real browser. An accessibility engine check is a named axe-core rule. A scripted interaction drives the page with keyboard, pointer, network or clock, then asserts. A human judgment is a yes-or-no question a reviewer answers from the rendered screen.
 
@@ -23,17 +23,17 @@ A source pattern is a search over the changed files. A rendered measurement read
 | [Overflow and clipping](#overflow-and-clipping) | 15 | Content that escapes, gets cut off, or pushes its neighbors around. |
 | [Alignment and spacing](#alignment-and-spacing) | 17 | Edges, gaps, and rhythm that drift because nothing shared a system. |
 | [Typography](#typography) | 13 | Text that is harder to read than it needs to be. |
-| [Color and contrast](#color-and-contrast) | 12 | Color that hides information or carries it alone. |
+| [Color and contrast](#color-and-contrast) | 13 | Color that hides information or carries it alone. |
 | [Forms](#forms) | 13 | Inputs that make people guess, retype, or fail. |
 | [Buttons and controls](#buttons-and-controls) | 13 | Actions that are hard to find, hit, or trust. |
 | [Feedback and states](#feedback-and-states) | 12 | Empty, loading, saving, and error moments left unhandled. |
 | [Navigation and layout](#navigation-and-layout) | 17 | Wayfinding and page chrome that get in the way. |
-| [Tables and data](#tables-and-data) | 15 | Numbers, dates, and charts that mislead or slow reading. |
+| [Tables and data](#tables-and-data) | 16 | Numbers, dates, and charts that mislead or slow reading. |
 | [Anti-patterns](#anti-patterns) | 10 | Designs that work against the person using them. |
 | [Modals and overlays](#modals-and-overlays) | 10 | Layers that trap people, cover things, or throw away their work. |
 | [Accessibility](#accessibility) | 12 | Interfaces that only work for people who see, point, and move like the designer. |
 | [Touch and mobile](#touch-and-mobile) | 11 | Desktop assumptions that fall apart on a phone. |
-| [Internationalization](#internationalization) | 11 | Text, names, and numbers that only work in one language or country. |
+| [Internationalization](#internationalization) | 12 | Text, names, and numbers that only work in one language or country. |
 | [Images and media](#images-and-media) | 10 | Pictures, video, and icons that crop, blur, blare, or clash. |
 | [Microcopy](#microcopy) | 17 | Words in the interface that confuse, blame, or say nothing. |
 | [Keyboard and focus](#keyboard-and-focus) | 12 | Focus that gets clipped, hidden, lost, or sent somewhere the person can't see. |
@@ -403,6 +403,12 @@ The text field's border is a pale gray on a near-white page, so nothing shows wh
 Near-identical surfaces and a faint border leave the extent of the output hard to see. The fix: Give the panel a distinct fill or a visible border. Checked by: rendered measurement.
 
 ![An inset code panel disappears into its surroundings: the defect on the left, the fix on the right](fixtures/catalog/UI-300.png)
+
+### UI-313 One chart cue with two meanings
+
+Related timelines use the same darker fill for time remaining and for the selected interval, so people can carry the wrong meaning between views. The fix: Keep the time cue consistent. Use a separate marker or outline for selection. Checked by: human judgment.
+
+![One chart cue with two meanings: the defect on the left, the fix on the right](fixtures/catalog/UI-313.png)
 
 ## Forms
 
@@ -844,6 +850,12 @@ There's no print stylesheet, so the printout is two pages of navigation, a cooki
 
 ![Printing the page prints everything but the content: the defect on the left, the fix on the right](fixtures/catalog/UI-213.png)
 
+### UI-311 A schedule block with no identifying label
+
+A price or code alone leaves people guessing what is scheduled. The fix: Name each item on the chart or in a visible key or list. Checked by: human judgment.
+
+![A schedule block with no identifying label: the defect on the left, the fix on the right](fixtures/catalog/UI-311.png)
+
 ## Anti-patterns
 
 Designs that work against the person using them. The checks and pass conditions are in the [Anti-patterns card](plugins/loupe/skills/ui-rules/references/patterns.md).
@@ -1187,6 +1199,12 @@ A plain sort compares character codes, so every accented name lands after Z. The
 Someone typing Japanese presses Enter to confirm a word, and the chat box sends the unfinished message, because the keydown handler treats every Enter as send. The fix: Return early from the Enter handler while event.isComposing is true, so the Enter that confirms a word only confirms it. Checked by: source pattern.
 
 ![Enter sends a half-typed message: the defect on the left, the fix on the right](fixtures/catalog/UI-269.png)
+
+### UI-312 A clock scale that hides the change from pm to am
+
+Bare hours on a 12-hour scale make a schedule hard to read, especially across noon or midnight. The fix: Name the starting period and mark each change on the scale. A 24-hour scale or explicit day boundary can also make the timing clear. Checked by: human judgment.
+
+![A clock scale that hides the change from pm to am: the defect on the left, the fix on the right](fixtures/catalog/UI-312.png)
 
 ## Images and media
 
