@@ -3,16 +3,20 @@ import {
   copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync,
   rmSync, statSync, writeFileSync,
 } from "node:fs";
-import { extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { extname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { checkoutAt } from "../hold/git";
 import { type Io, processIo } from "../hold/io";
 import { loupeHome, now, readReviews, readSettings } from "../hold/store";
+import { captureBytes } from "./capture-bytes";
+import { browserFrame, browserPair, codexBrowserPair } from "./browser-feedback";
 import type { VerificationRecord } from "../verify/record";
 import { type Case, type Page, refusePublicFolder, reviewOutcomes } from "./corpus";
 
 const usage = `ui-verify feedback [--corpus <private corpus>] [--record <folder> --cell <id>]
                    [--image <file>]... [--review <id>]...
+                   [--browser-shot <token> --browser-comment <number> --same-visible-state]
+                   [--clean-viewport <file> --annotated-viewport <file> --same-visible-state]
 
 Saves one design concern locally and prints its case ID. Pass a JSON object on standard input:
   words, message, defect, project, page, state (non-empty strings)
@@ -23,19 +27,12 @@ Saves one design concern locally and prints its case ID. Pass a JSON object on s
 Use the rejected version. --record and --cell preserve the selected capture and its slices.
 --image preserves a screenshot or mockup outside a Loupe capture. --review links a specific
 saved review from this checkout. If evidence is missing, omit its option and explain the gap.
+For Codex browser comments, pass a screenshot token from your live-tab capture and the
+owner's comment number. Both images are read from the current thread. Verify that the
+viewport still shows the commented state before passing --same-visible-state.
+For an explicit pair of image files, also pass browserViewport on standard input with
+url, width, height, scrollX, scrollY and capturedAt. Use PNG or JPEG viewport images.
 Configure an absolute private corpus path as "corpus" in Loupe's config.json to omit --corpus.`;
-
-export function captureBytes(folder: string, path: string, checksum: string) {
-  const source = realpathSync(resolve(folder, path));
-  const offset = relative(folder, source);
-  if (offset === ".." || offset.startsWith(`..${sep}`) || isAbsolute(offset))
-    throw new Error("A capture must be inside its record folder.");
-  if (!statSync(source).isFile()) throw new Error("A capture must be a file.");
-  const bytes = readFileSync(source);
-  if (createHash("sha256").update(bytes).digest("hex") !== checksum)
-    throw new Error(`Capture changed since capture: ${path}. Supply the original or record the evidence gap.`);
-  return { source, bytes };
-}
 
 function writeJson(path: string, value: unknown) {
   writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
@@ -50,6 +47,11 @@ export function feedbackMain(args: string[], io: Io = processIo()): number {
       cell: { type: "string" },
       image: { type: "string", multiple: true },
       review: { type: "string", multiple: true },
+      "browser-shot": { type: "string" },
+      "browser-comment": { type: "string" },
+      "same-visible-state": { type: "boolean" },
+      "clean-viewport": { type: "string" },
+      "annotated-viewport": { type: "string" },
       help: { type: "boolean" },
     },
   });
@@ -87,6 +89,23 @@ export function feedbackMain(args: string[], io: Io = processIo()): number {
     throw new Error(`reviewOutcome must be one of ${reviewOutcomes.join(", ")}.`);
 
   if (Boolean(values.record) !== Boolean(values.cell)) throw new Error("Pass --record and --cell together.");
+  const shot = values["browser-shot"];
+  const comment = values["browser-comment"];
+  const cleanViewport = values["clean-viewport"];
+  const annotatedViewport = values["annotated-viewport"];
+  if (Boolean(shot) !== Boolean(comment) || Boolean(cleanViewport) !== Boolean(annotatedViewport))
+    throw new Error("Pass --browser-shot with --browser-comment, or both viewport image files.");
+  if ((shot && cleanViewport) || ((shot || cleanViewport) && values.record))
+    throw new Error("Choose one source for the replay capture.");
+  if ((shot || cleanViewport) && !values["same-visible-state"])
+    throw new Error("Confirm the clean viewport shows the commented state with --same-visible-state.");
+  const browser = shot && comment ? codexBrowserPair(shot, comment, io.env) : null;
+  if (browser && !browser.commentWords.includes(words.trim()))
+    throw new Error("The recorded words must be an exact excerpt of the selected browser comment.");
+  const pair = browser ?? (cleanViewport && annotatedViewport ? browserPair(
+      readFileSync(resolve(io.cwd, cleanViewport)), readFileSync(resolve(io.cwd, annotatedViewport)),
+      browserFrame(fields.browserViewport, (fields.browserViewport as { capturedAt?: unknown } | undefined)?.capturedAt),
+    ) : null);
   const recordFolder = values.record ? realpathSync(resolve(io.cwd, values.record)) : null;
   const record: VerificationRecord | null = recordFolder
     ? JSON.parse(readFileSync(join(recordFolder, "record.json"), "utf8"))
@@ -136,18 +155,23 @@ export function feedbackMain(args: string[], io: Io = processIo()): number {
 
   const id = `feedback-${randomUUID()}`;
   const partNames = parts.map((_, index) => `part-${index + 1}.png`);
-  const savedPage: Page | null = cell ? { key: id, project, width: cell.width, whole: "whole.png", parts: partNames } : null;
+  const savedPage: Page | null = pair ? {
+    key: id, project, width: pair.frame.width, whole: pair.clean.name, parts: [],
+    viewport: { url: pair.frame.url, height: pair.frame.height, scrollX: pair.frame.scrollX,
+      scrollY: pair.frame.scrollY, capturedAt: pair.frame.capturedAt },
+  } : cell ? { key: id, project, width: cell.width, whole: "whole.png", parts: partNames } : null;
+  const attachments: FeedbackImage[] = pair ? [pair.annotated, ...images] : images;
   const entry: Case = {
     id, words, message, defect, project, at: now(io.env).toISOString(),
-    screenshots: images.map(({ name }) => name),
+    screenshots: attachments.map(({ name }) => name),
     located: savedPage ? { set: "held-out", page: savedPage.key, whereOnPage, bestImage: savedPage.whole } : null,
     intake: {
       page, state, reviewOutcome: outcome,
       capture: cell ? { cell: cell.id, width: cell.width, theme: cell.theme, revision: record?.commit ?? null } : null,
       reviews,
       evidenceGaps: [
-        ...(!cell ? ["No Loupe capture was supplied."] : []),
-        ...(!cell && !images.length ? ["No screenshot was supplied."] : []),
+        ...(!savedPage ? ["No clean capture was supplied."] : []),
+        ...(!savedPage && !attachments.length ? ["No screenshot was supplied."] : []),
         ...(!reviews.length ? ["No review was linked."] : []),
         ...(cell && reviews.length && !reviews.some((review) => review.openedCapture)
           ? ["The saved review images could not be matched to the selected capture."] : []),
@@ -156,18 +180,20 @@ export function feedbackMain(args: string[], io: Io = processIo()): number {
     },
   };
 
-  storeFeedback(corpus, entry, images, savedPage && whole
-    ? { page: savedPage, whole: whole.bytes, parts: parts.map(({ bytes }) => bytes) }
+  storeFeedback(corpus, entry, attachments, savedPage && (pair || whole)
+    ? { page: savedPage, whole: pair?.clean.bytes ?? whole!.bytes, parts: parts.map(({ bytes }) => bytes) }
     : null);
   io.out(`Saved Loupe feedback ${id}.`);
   return 0;
 }
 
+type FeedbackImage = { path: string; name: string } | { bytes: Buffer; name: string };
+
 /** Publish a corpus case and its copies. Both intake paths use the same ordering and cleanup. */
 export function storeFeedback(
   corpus: string,
   entry: Case,
-  images: { path: string; name: string }[],
+  images: FeedbackImage[],
   capture: { page: Page; whole: Buffer; parts: Buffer[] } | null,
 ) {
   const id = entry.id;
@@ -186,7 +212,11 @@ export function storeFeedback(
   let pagePublished = false;
   try {
     mkdirSync(stagedCase, { mode: 0o700 });
-    for (const { path, name } of images) copyFileSync(path, join(stagedCase, name));
+    for (const image of images) {
+      const destination = join(stagedCase, image.name);
+      if ("bytes" in image) writeFileSync(destination, image.bytes, { mode: 0o600 });
+      else copyFileSync(image.path, destination);
+    }
     writeJson(join(stagedCase, "case.json"), entry);
     if (capture) {
       mkdirSync(stagedPage, { mode: 0o700 });

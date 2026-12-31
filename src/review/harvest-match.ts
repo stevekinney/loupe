@@ -4,7 +4,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import type { Review } from "../hold/store";
 import type { VerificationRecord } from "../verify/record";
 import type { Case, OwnerCapture } from "./corpus";
-import { captureBytes } from "./feedback";
+import { captureBytes } from "./capture-bytes";
 import type { Attachment, Turn } from "./harvest-history";
 
 export const normal = (value: string) =>

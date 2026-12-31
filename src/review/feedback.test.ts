@@ -8,6 +8,7 @@ import { tinyPng } from "../hold/test-support";
 import { openCorpus } from "./corpus";
 import { feedbackMain } from "./feedback";
 import { saveReview } from "./record";
+import { setups } from "./client";
 
 const temporary = mkdtempSync(join(tmpdir(), "loupe-feedback-test-"));
 afterAll(() => rmSync(temporary, { recursive: true, force: true }));
@@ -35,10 +36,10 @@ function setup() {
     corpus,
     home,
     output,
-    run: (args: string[] = [], input: object = feedback) =>
+    run: (args: string[] = [], input: object = feedback, env: NodeJS.ProcessEnv = {}) =>
       feedbackMain(args, {
         cwd: root,
-        env: { LOUPE_HOME: home, LOUPE_NOW: "2026-12-31T00:00:00Z" },
+        env: { LOUPE_HOME: home, LOUPE_NOW: "2026-12-31T00:00:00Z", ...env },
         input: () => JSON.stringify(input),
         out: (line) => output.push(line),
         err: (line) => output.push(line),
@@ -71,7 +72,7 @@ test("saves exact feedback and reports a case ID even without a capture or revie
   const [stored] = openCorpus(corpus).cases;
   expect(stored).toMatchObject({ words: feedback.words, message: feedback.message, defect: feedback.defect, project: feedback.project, located: null, screenshots: [], intake: {
     page: feedback.page, state: feedback.state, reviewOutcome: "unknown",
-    evidenceGaps: ["No Loupe capture was supplied.", "No screenshot was supplied.", "No review was linked."],
+    evidenceGaps: ["No clean capture was supplied.", "No screenshot was supplied.", "No review was linked."],
   }});
   expect(output).toEqual([`Saved Loupe feedback ${stored?.id}.`]);
 });
@@ -133,4 +134,69 @@ test("links the saved review to the exact copied image and retains its findings"
     reviewOutcome: "missed", reviews: [{ id: review.id, openedCapture: true, words: review.words }],
     evidenceGaps: [],
   });
+});
+
+const viewport = { url: "https://example.test/settings", width: 320, height: 320, scrollX: 0, scrollY: 12 };
+const capturedAt = "2026-12-30T23:58:00Z";
+const annotation = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3a0AAAAASUVORK5CYII=", "base64");
+
+test("pairs the viewport and marked image, while replay receives only the clean viewport", () => {
+  const { corpus, root, run } = setup();
+  const clean = join(root, "clean.png");
+  const annotated = join(root, "marked.png");
+  writeFileSync(clean, tinyPng);
+  writeFileSync(annotated, annotation);
+  const args = ["--clean-viewport", clean, "--annotated-viewport", annotated];
+  const input = { ...feedback, browserViewport: { ...viewport, capturedAt } };
+  expect(() => run(args, input)).toThrow("Confirm the clean viewport");
+  expect(run([...args, "--same-visible-state"], input)).toBe(0);
+  const loaded = openCorpus(corpus);
+  const entry = loaded.cases[0]!;
+  const page = loaded.pages.get(entry.located!.page)!;
+  expect(page.viewport).toMatchObject({ url: viewport.url, height: 320, scrollY: 12, capturedAt });
+  expect(setups.slices!.images(page)).toEqual(["viewport.png"]);
+  expect(setups.slices!.task(page)).toContain("visible browser viewport");
+  expect(setups.slices!.task(page)).not.toContain("annotated");
+  expect(readFileSync(join(corpus, "pages", page.key, page.whole))).toEqual(tinyPng);
+  expect(readFileSync(join(corpus, "cases", entry.id, entry.screenshots[0]!))).toEqual(annotation);
+});
+
+test("reads one trusted browser-tool frame and its owner annotation from the current Codex thread", () => {
+  const { corpus, root, run } = setup();
+  const codexHome = join(root, "codex");
+  const directory = join(codexHome, "sessions/2026/12/30");
+  mkdirSync(directory, { recursive: true });
+  const thread = "12345678-1234-1234-1234-123456789abc";
+  const path = join(directory, `rollout-${thread}.jsonl`);
+  const token = "fixture-shot-001";
+  const env = { CODEX_HOME: codexHome, CODEX_THREAD_ID: thread };
+  const image = (bytes: Buffer) => ({
+    type: "input_image", image_url: `data:image/png;base64,${bytes.toString("base64")}`,
+  });
+  const row = (payload: object) => ({ type: "response_item", timestamp: capturedAt, payload });
+  const user = row({ type: "message", role: "user", id: "comment-turn", content: [
+    { type: "input_text", text: `# Browser comments:\n## User Comment 1\nPage URL: ${viewport.url}\nNode position: (21, 19) in 320x320 viewport\nTarget: "Apply"\nComment:\n${feedback.words}\n## My request:` },
+    { type: "input_text", text: 'The element "Apply" that the user selected is outlined in blue.' },
+    image(annotation),
+  ] });
+  const screenshot = (url: string) => row({ type: "function_call_output", call_id: "shot", output: [
+    { type: "input_text", text: "loupe-viewport " + JSON.stringify({ id: token, ...viewport, url }) },
+    image(tinyPng),
+  ] });
+  const save = (namespace: string, url: string) => writeFileSync(path, [user,
+    row({ type: "function_call", namespace, name: "js", call_id: "shot" }), screenshot(url),
+  ].map((value) => JSON.stringify(value)).join("\n") + "\n");
+  const args = ["--browser-shot", token, "--browser-comment", "1", "--same-visible-state"];
+  save("mcp__unrelated", viewport.url);
+  expect(() => run(args, feedback, env)).toThrow("No browser screenshot");
+  save("mcp__cua_repl", "https://example.test/other");
+  expect(() => run(args, feedback, env)).toThrow("URL or viewport differs");
+  save("mcp__cua_repl", viewport.url);
+  expect(() => run(args, { ...feedback, words: "The wrong comment." }, env)).toThrow("exact excerpt");
+  expect(openCorpus(corpus).cases).toHaveLength(0);
+  expect(run(args, feedback, env)).toBe(0);
+  const loaded = openCorpus(corpus);
+  const entry = loaded.cases[0]!;
+  expect(loaded.pages.get(entry.located!.page)?.whole).toBe("viewport.png");
+  expect(readFileSync(join(corpus, "cases", entry.id, "annotated.png"))).toEqual(annotation);
 });

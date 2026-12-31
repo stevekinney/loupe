@@ -81,7 +81,7 @@ Commands:
   review     --import <file|-> [--reviewer first-look|ui-reviewer] [--image <path>] (repeat per image)
              (saves a reviewer's answer that no hook saved)
   feedback   [--corpus <path>] [--record <folder> --cell <id>] [--image <path>] [--review <id>]
-             (saves owner feedback from JSON on standard input, see feedback --help)
+             (saves owner feedback and can pair a clean browser viewport with the annotation, see feedback --help)
   hold       --host claude|codex | --summary | --check-settings (the hold a host's hooks run; see hold --help)
 
 Each closed inline disclosure in scope also gets its own expanded capture and probes.

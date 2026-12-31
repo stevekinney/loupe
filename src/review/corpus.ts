@@ -84,13 +84,23 @@ export type Case = {
   };
 };
 
+/** The visible browser state at intake, rather than a full-document capture. */
+export type BrowserViewport = {
+  url: string;
+  height: number;
+  scrollX: number;
+  scrollY: number;
+  capturedAt: string;
+};
+
 export type Page = {
   key: string;
   project: string;
   /** The width of the browser window the page was captured at. */
   width: number;
-  /** The whole page, as a file name beside page.json. */
+  /** The clean capture, as a file name beside page.json. */
   whole: string;
+  viewport?: BrowserViewport;
   /** Screen-height pieces of the page at full size, from the top. Empty for a page one screen high. */
   parts: string[];
 };
@@ -175,6 +185,15 @@ function readPage(folder: string, key: string): Page {
   );
   check(isFiles([value.whole]), path, "whole is not a file");
   check(isFiles(value.parts), path, "parts is not a list of files");
+  if (value.viewport !== undefined) {
+    const viewport = value.viewport as Fields | null;
+    check(viewport && isText(viewport.url) && /^https?:\/\//.test(viewport.url) &&
+      typeof viewport.height === "number" && Number.isSafeInteger(viewport.height) && viewport.height > 0 &&
+      typeof viewport.scrollX === "number" && Number.isFinite(viewport.scrollX) &&
+      typeof viewport.scrollY === "number" && Number.isFinite(viewport.scrollY) &&
+      isText(viewport.capturedAt) && Number.isFinite(Date.parse(viewport.capturedAt)) &&
+      (value.parts as string[]).length === 0, path, "invalid browser viewport capture");
+  }
   for (const file of [value.whole as string, ...(value.parts as string[])])
     check(existsSync(join(folder, file)), path, `${file} is missing`);
   return value as Page;

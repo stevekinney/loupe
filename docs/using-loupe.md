@@ -233,6 +233,8 @@ Set `corpus` in Loupe’s user configuration (`~/.loupe/config.json` by default)
 node "<Loupe plugin root>/scripts/ui-verify.mjs" feedback --help
 ```
 
+For Codex browser comments, agents can save a clean viewport from the existing tab alongside the original annotation before making edits. The viewport is what the blind reviewer sees. Loupe preserves the annotation for grading and records any gap when the original state has changed. [Browser comment intake](../plugins/loupe/skills/ui-verify/references/capture.md#save-a-browser-comment)
+
 The command reads one concern as JSON on standard input. The agent can link a Loupe capture cell and saved reviews, attach an original screenshot, or record a gap when evidence is unavailable. It prints the case ID for the handoff. A case with a Loupe capture can be replayed through the reviewer tooling.
 
 ## Run the scripts yourself

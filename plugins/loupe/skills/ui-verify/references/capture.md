@@ -120,3 +120,32 @@ In CI, repeat the expected `--require-probe <page>=<ids>` and `--probe-scope <pa
 | `report.md` | `check` | The report: captures, steps, probes, blockers, and Not verified |
 
 `check` recomputes the hash of every screenshot and slice, so an image changed after capture is a blocker.
+
+
+## Save a browser comment
+
+Before changing the interface, find the existing tab that produced the comment. Keep its current URL, scroll position, viewport, and interactive state. Check that the commented element and problem still appear as they did in the marked screenshot. Save a viewport image without the comment outlines. A page recreated in another tab can lose a dialog, selection, or scroll position.
+
+In Codex, use the supported browser runtime. With the existing `tab` bound, use a fresh token for this screenshot. Capture the whole visible viewport in one browser tool call and emit exactly one image.
+
+```js
+const readViewport = () => tab.playwright.evaluate(() => ({
+  url: location.href,
+  width: innerWidth,
+  height: innerHeight,
+  scrollX,
+  scrollY,
+}));
+const before = await readViewport();
+const clean = await tab.screenshot({ fullPage: false });
+const after = await readViewport();
+if (JSON.stringify(before) !== JSON.stringify(after)) {
+  throw new Error("The browser viewport moved during capture.");
+}
+nodeRepl.write("loupe-viewport " + JSON.stringify({ id: token, ...before }));
+await nodeRepl.emitImage({ bytes: clean, mimeType: "image/jpeg" });
+```
+
+Compare the emitted image with the original. If the relevant state is still visible and the clean image has no comment overlays, run `feedback --browser-shot <token> --browser-comment <number> --same-visible-state` with the usual JSON on standard input. Use the number under `User Comment` in the turn. Loupe reads the original annotation and clean image from the current Codex transcript and checks that their URL and viewport agree. Pass the same token for other comments only if their marked screenshots show that same state.
+
+When the host gives you clean and annotated image files directly, run `feedback --clean-viewport <file> --annotated-viewport <file> --same-visible-state`. Include `browserViewport` in the input JSON with `url`, `width`, `height`, `scrollX`, `scrollY`, and the ISO `capturedAt`. Use the dimensions in CSS pixels. Loupe sends only the clean image to the blind reviewer and describes the scope as one viewport. The grader still sees your original annotation.

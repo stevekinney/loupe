@@ -470,7 +470,7 @@ const shipped: Setup = {
   brief: () => agentBrief("first-look"),
   images: (page) => [page.whole],
   task: (page) =>
-    `Give your first look at this page as it is now: ${page.whole}\n\n${attached}`,
+    `Give your first look at ${page.viewport ? "the visible browser viewport" : "this page as it is now"}: ${page.whole}\n\n${attached}`,
 };
 
 const slices: Setup = {
@@ -479,7 +479,9 @@ const slices: Setup = {
   images: (page) => [page.whole, ...page.parts],
   task: (
     page,
-  ) => `Give your first look at one page. These image files all show the same page as it is now:
+  ) => page.viewport
+    ? `Give your first look at the visible browser viewport: ${page.whole}. Discuss what is visible in this state.\n\n${attached}`
+    : `Give your first look at one page. These image files all show the same page as it is now:
 ${[
   `- The whole page (reaches you scaled down when it is tall): ${page.whole}`,
   ...page.parts.map(

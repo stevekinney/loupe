@@ -1930,33 +1930,316 @@ function reviewMain(args, io = processIo()) {
 }
 
 // src/review/feedback.ts
-import { createHash as createHash3, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import {
   copyFileSync as copyFileSync2,
   existsSync as existsSync7,
   mkdirSync as mkdirSync3,
   mkdtempSync,
-  readFileSync as readFileSync7,
-  realpathSync as realpathSync4,
+  readFileSync as readFileSync8,
+  realpathSync as realpathSync5,
   renameSync,
   rmSync as rmSync2,
-  statSync as statSync5,
+  statSync as statSync6,
   writeFileSync as writeFileSync2
 } from "node:fs";
-import { extname, isAbsolute as isAbsolute4, join as join10, relative as relative2, resolve as resolve5, sep } from "node:path";
+import { extname, join as join11, resolve as resolve6 } from "node:path";
 import { parseArgs as parseArgs2 } from "node:util";
 
+// src/review/capture-bytes.ts
+import { createHash as createHash3 } from "node:crypto";
+import { readFileSync as readFileSync6, realpathSync as realpathSync3, statSync as statSync5 } from "node:fs";
+import { isAbsolute as isAbsolute4, relative as relative2, resolve as resolve5, sep } from "node:path";
+function captureBytes(folder, path, checksum) {
+  const source = realpathSync3(resolve5(folder, path));
+  const offset = relative2(folder, source);
+  if (offset === ".." || offset.startsWith(`..${sep}`) || isAbsolute4(offset))
+    throw new Error("A capture must be inside its record folder.");
+  if (!statSync5(source).isFile())
+    throw new Error("A capture must be a file.");
+  const bytes = readFileSync6(source);
+  if (createHash3("sha256").update(bytes).digest("hex") !== checksum)
+    throw new Error(`Capture changed since capture: ${path}. Supply the original or record the evidence gap.`);
+  return { source, bytes };
+}
+
+// src/review/browser-feedback.ts
+import { closeSync as closeSync3, fstatSync as fstatSync3, openSync as openSync3, readdirSync as readdirSync2, readSync as readSync4 } from "node:fs";
+import { homedir as homedir2 } from "node:os";
+import { join as join9 } from "node:path";
+
+// src/review/harvest-history.ts
+import { createHash as createHash4 } from "node:crypto";
+var object = (value) => value && typeof value === "object" ? value : {};
+var string = (value) => typeof value === "string" ? value : "";
+var array = (value) => Array.isArray(value) ? value : [];
+var timestamp = (value) => {
+  const at = Date.parse(string(value));
+  return Number.isFinite(at) ? new Date(at).toISOString() : "";
+};
+function attachment(content) {
+  const source = object(content.source);
+  const tagged = string(content.image_url).match(/^data:image\/(png|jpeg|webp);base64,([\s\S]+)$/);
+  const format = string(source.media_type).replace(/^image\//, "") || tagged?.[1];
+  const data = string(source.data) || tagged?.[2];
+  if (!data || !format || !["png", "jpeg", "webp"].includes(format))
+    return null;
+  const bytes = Buffer.from(data, "base64");
+  if (!bytes.length)
+    return null;
+  return { digest: createHash4("sha256").update(bytes).digest("hex"), extension: format, bytes };
+}
+function visibleText(text) {
+  return text.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, "").trim();
+}
+function codexTurn(row, context) {
+  const payload = object(row.payload);
+  if (row.type === "session_meta") {
+    context.session = string(payload.id) || string(payload.session_id);
+    context.cwd = string(payload.cwd);
+    context.inheritedThrough = typeof payload.forked_from_ordinal_exclusive === "number" ? payload.forked_from_ordinal_exclusive - 1 : -1;
+    context.child = Boolean(payload.parent_thread_id || payload.agent_role || object(payload.source).subagent || ["exec", "review", "subagent"].includes(string(payload.source)));
+    return null;
+  }
+  if (row.type === "turn_context") {
+    context.cwd = string(payload.cwd) || context.cwd;
+    return null;
+  }
+  if (context.child || !context.session || !context.cwd || typeof row.ordinal === "number" && row.ordinal <= context.inheritedThrough)
+    return null;
+  if (row.type !== "response_item" || payload.type !== "message" || payload.role !== "user")
+    return null;
+  const kinds = array(object(payload.internal_chat_message_metadata_passthrough).content_item_kinds);
+  const content = array(payload.content).map(object);
+  const textBlocks = content.filter((block, index) => block.type === "input_text" && (!kinds.length || kinds[index] === "user.text"));
+  const text = visibleText(textBlocks.map((block) => string(block.text)).join(`
+`));
+  if (!text || /^\s*(?:# AGENTS\.md instructions|<environment_context>|<send_user_message_question_reply>|<subagent_notification>|<user_action>|<turn_aborted>)/i.test(text))
+    return null;
+  const at = timestamp(row.timestamp);
+  const messageId = string(payload.id) || (typeof row.ordinal === "number" ? String(row.ordinal) : at);
+  if (!at || !messageId)
+    return null;
+  const attachments = content.flatMap((block, index) => {
+    if (block.type !== "input_image")
+      return [];
+    const image = attachment(block);
+    if (!image)
+      return [];
+    const wrapper = string(content[index - 1]?.text);
+    const target = /The element "(.*?)" that the user selected is outlined/.exec(wrapper)?.[1];
+    if (target)
+      image.browserTarget = target;
+    return [image];
+  });
+  return {
+    host: "codex",
+    session: context.session,
+    cwd: context.cwd,
+    at,
+    messageId,
+    text,
+    attachments,
+    imageDigests: attachments.map((image) => image.digest)
+  };
+}
+
+// src/review/harvest-match.ts
+function feedbackUnits(turn, attachments) {
+  if (turn.text.startsWith("# Browser comments:")) {
+    const browser = turn.text.split(/^## My request:/m, 1)[0] ?? "";
+    const units = browser.split(/^## User Comment (\d+)\s*$/m).slice(1);
+    const sections = Array.from({ length: Math.floor(units.length / 2) }, (_, index) => {
+      const number = units[index * 2];
+      const evidence = units[index * 2 + 1];
+      const text = evidence.split(/^Comment:\s*$/m, 2)[1]?.trim();
+      return { number, evidence, text };
+    });
+    if (sections.length)
+      return sections.flatMap(({ number, evidence, text }, index) => {
+        if (!text)
+          return [];
+        const target = /^Target: "(.*)"\s*$/m.exec(evidence)?.[1];
+        const image = attachments[index];
+        const images = attachments.length === sections.length && target && image?.browserTarget === target ? [image] : [];
+        return [{ turn: {
+          ...turn,
+          messageId: `${turn.messageId}#comment-${number}`,
+          text,
+          imageDigests: images.map((image) => image.digest)
+        }, attachments: images, message: evidence.trim(), browser: true }];
+      });
+  }
+  const request = turn.text.startsWith("# Files mentioned by the user:") ? turn.text.split(/^## My request:\s*$/m, 2)[1] : undefined;
+  return [{ turn: request?.trim() ? { ...turn, text: request.trim() } : turn, attachments, message: turn.text, browser: false }];
+}
+function ownerCapture(image, sha256, message, messageId) {
+  const evidence = { image, sha256, source: "attachment" };
+  if (!/#comment-\d+$/.test(messageId))
+    return evidence;
+  const point = /^Node position: \((-?\d+), (-?\d+)\) in (\d+)x(\d+) viewport\s*$/m.exec(message);
+  const url = /^Page URL: (https?:\/\/[^\s]+)\s*$/m.exec(message)?.[1];
+  const target = /^Target: (.+)$/m.exec(message)?.[1]?.trim();
+  if (!point || !url || !target)
+    return evidence;
+  const [, x, y, width, height] = point.map(Number);
+  if (width <= 0 || height <= 0 || x < 0 || y < 0 || x >= width || y >= height)
+    return evidence;
+  return { ...evidence, source: "browser-comment", browser: { url, viewport: { width, height }, point: { x, y }, target } };
+}
+var digestCache = new Map;
+
+// src/review/browser-feedback.ts
+function object2(value) {
+  return value && typeof value === "object" ? value : {};
+}
+function browserFrame(value, capturedAt) {
+  const data = object2(value);
+  const { url, width, height, scrollX: scrollX2, scrollY: scrollY2 } = data;
+  if (typeof url !== "string" || !/^https?:\/\//.test(url) || typeof width !== "number" || !Number.isSafeInteger(width) || width <= 0 || typeof height !== "number" || !Number.isSafeInteger(height) || height <= 0 || typeof scrollX2 !== "number" || !Number.isFinite(scrollX2) || typeof scrollY2 !== "number" || !Number.isFinite(scrollY2) || typeof capturedAt !== "string" || !Number.isFinite(Date.parse(capturedAt)))
+    throw new Error("A browser frame needs its URL, CSS viewport, scroll position and capture time.");
+  return { url: new URL(url).href, width, height, scrollX: scrollX2, scrollY: scrollY2, capturedAt };
+}
+function dimensions(bytes) {
+  if (bytes.length >= 24 && bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) && bytes.toString("ascii", 12, 16) === "IHDR")
+    return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20), extension: "png" };
+  if (bytes[0] === 255 && bytes[1] === 216) {
+    for (let offset = 2;offset + 4 < bytes.length; ) {
+      if (bytes[offset++] !== 255)
+        break;
+      while (bytes[offset] === 255)
+        offset++;
+      const marker = bytes[offset++];
+      if (marker === 218 || marker === 217 || offset + 2 > bytes.length)
+        break;
+      const length = bytes.readUInt16BE(offset);
+      if (length < 2 || offset + length > bytes.length)
+        break;
+      if ([192, 193, 194, 195, 197, 198, 199, 201, 202, 203, 205, 206, 207].includes(marker) && length >= 8)
+        return { height: bytes.readUInt16BE(offset + 3), width: bytes.readUInt16BE(offset + 5), extension: "jpg" };
+      offset += length;
+    }
+  }
+  throw new Error("Browser feedback images must be PNG or JPEG screenshots.");
+}
+function browserPair(clean, annotated, frame) {
+  if (clean.equals(annotated))
+    throw new Error("The clean and annotated viewport images are identical.");
+  function image(bytes, label) {
+    const size = dimensions(bytes);
+    const roundingError = Math.abs(size.width * frame.height - size.height * frame.width);
+    if (size.width <= 0 || size.height <= 0 || roundingError > Math.max(frame.width, frame.height))
+      throw new Error(`The ${label} screenshot does not fit the reported browser viewport.`);
+    return { bytes, name: `${label}.${size.extension}` };
+  }
+  return { frame, clean: image(clean, "viewport"), annotated: image(annotated, "annotated") };
+}
+function findTranscript(folder, thread, levels) {
+  let entries;
+  try {
+    entries = readdirSync2(folder, { withFileTypes: true });
+  } catch (error) {
+    if (error.code === "ENOENT")
+      return [];
+    throw error;
+  }
+  return entries.flatMap((entry) => {
+    const path = join9(folder, entry.name);
+    if (entry.isDirectory() && levels > 0)
+      return findTranscript(path, thread, levels - 1);
+    return entry.isFile() && entry.name.endsWith(`-${thread}.jsonl`) ? [path] : [];
+  });
+}
+function transcriptTail(path) {
+  const descriptor = openSync3(path, "r");
+  try {
+    const size = fstatSync3(descriptor).size;
+    const bytes = Buffer.alloc(Math.min(size, 32 * 1024 * 1024));
+    const start = size - bytes.length;
+    const read = readSync4(descriptor, bytes, 0, bytes.length, start);
+    return bytes.toString("utf8", 0, read).split(`
+`).slice(start > 0 ? 1 : 0);
+  } finally {
+    closeSync3(descriptor);
+  }
+}
+function codexBrowserPair(token, comment, env) {
+  const thread = env.CODEX_THREAD_ID;
+  if (!thread || !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(thread))
+    throw new Error("A browser screenshot must come from the current Codex thread.");
+  if (!/^[a-zA-Z\d-]{8,80}$/.test(token) || !/^[1-9]\d*$/.test(comment))
+    throw new Error("Provide a Loupe browser screenshot token and a positive browser comment number.");
+  const codexHome = env.CODEX_HOME ?? join9(homedir2(), ".codex");
+  const paths = findTranscript(join9(codexHome, "sessions"), thread, 3);
+  if (paths.length !== 1)
+    throw new Error("The current Codex transcript is unavailable or ambiguous.");
+  const context = { session: thread, cwd: ".", child: false, inheritedThrough: -1 };
+  let user = null;
+  let found = null;
+  const browserCalls = new Set;
+  for (const line of transcriptTail(paths[0])) {
+    if (!line.includes('"response_item"'))
+      continue;
+    let row;
+    try {
+      row = object2(JSON.parse(line));
+    } catch {
+      continue;
+    }
+    if (row.type !== "response_item")
+      continue;
+    const payload = object2(row.payload);
+    if (payload.type === "function_call" && payload.namespace === "mcp__cua_repl" && payload.name === "js" && typeof payload.call_id === "string")
+      browserCalls.add(payload.call_id);
+    if (payload.type === "message" && payload.role === "user") {
+      const typed = codexTurn(row, context);
+      if (typed)
+        user = typed;
+    }
+    if (payload.type !== "function_call_output" || typeof payload.call_id !== "string" || !browserCalls.has(payload.call_id) || !line.includes(token) || !Array.isArray(payload.output))
+      continue;
+    const content = payload.output.map(object2);
+    const marker = content.filter((part) => part.type === "input_text" && typeof part.text === "string").flatMap((part) => String(part.text).split(`
+`)).find((text) => text.trimStart().startsWith("loupe-viewport ") && text.includes(token));
+    if (!marker)
+      continue;
+    const data = object2(JSON.parse(marker.trimStart().slice("loupe-viewport ".length)));
+    if (data.id !== token)
+      continue;
+    if (found)
+      throw new Error("That browser screenshot token occurs more than once.");
+    if (!user?.text.startsWith("# Browser comments:"))
+      throw new Error("The screenshot does not follow a browser comment from the owner.");
+    const unit = feedbackUnits(user, user.attachments).find((entry) => entry.turn.messageId === `${user.messageId}#comment-${comment}`);
+    const annotated = unit?.attachments[0]?.bytes;
+    const expected = unit && ownerCapture("", "", unit.message, unit.turn.messageId).browser;
+    const frame = browserFrame(data, row.timestamp);
+    if (!unit || !annotated || !expected)
+      throw new Error("The original annotated screenshot could not be tied to that comment.");
+    if (frame.url !== new URL(expected.url).href || frame.width !== expected.viewport.width || frame.height !== expected.viewport.height)
+      throw new Error("The live tab URL or viewport differs from the original browser comment.");
+    const images = content.filter((part) => part.type === "input_image");
+    const encoded = typeof images[0]?.image_url === "string" && /^data:image\/(?:png|jpeg);base64,([a-zA-Z0-9+/=]+)$/.exec(images[0].image_url);
+    if (images.length !== 1 || !encoded)
+      throw new Error("The browser result must contain exactly one clean viewport image.");
+    found = { ...browserPair(Buffer.from(encoded[1], "base64"), annotated, frame), commentWords: unit.turn.text };
+  }
+  if (!found)
+    throw new Error("No browser screenshot with that token was found in this thread.");
+  return found;
+}
+
 // src/review/corpus.ts
-import { existsSync as existsSync6, readdirSync as readdirSync2, readFileSync as readFileSync6, realpathSync as realpathSync3 } from "node:fs";
-import { dirname as dirname5, join as join9 } from "node:path";
+import { existsSync as existsSync6, readdirSync as readdirSync3, readFileSync as readFileSync7, realpathSync as realpathSync4 } from "node:fs";
+import { dirname as dirname5, join as join10 } from "node:path";
 var reviewOutcomes = ["unknown", "not-captured", "missed", "already-raised"];
 function refusePublicFolder(path) {
   let folder = path;
   while (!existsSync6(folder))
     folder = dirname5(folder);
-  folder = realpathSync3(folder);
+  folder = realpathSync4(folder);
   for (;; ) {
-    if (existsSync6(join9(folder, "plugins", "loupe", "agents")))
+    if (existsSync6(join10(folder, "plugins", "loupe", "agents")))
       throw new Error(`${path} is inside a Loupe checkout, which is public. Keep the corpus in its own private repository.`);
     if (dirname5(folder) === folder)
       return;
@@ -1967,6 +2250,8 @@ function refusePublicFolder(path) {
 // src/review/feedback.ts
 var usage = `ui-verify feedback [--corpus <private corpus>] [--record <folder> --cell <id>]
                    [--image <file>]... [--review <id>]...
+                   [--browser-shot <token> --browser-comment <number> --same-visible-state]
+                   [--clean-viewport <file> --annotated-viewport <file> --same-visible-state]
 
 Saves one design concern locally and prints its case ID. Pass a JSON object on standard input:
   words, message, defect, project, page, state (non-empty strings)
@@ -1977,19 +2262,12 @@ Saves one design concern locally and prints its case ID. Pass a JSON object on s
 Use the rejected version. --record and --cell preserve the selected capture and its slices.
 --image preserves a screenshot or mockup outside a Loupe capture. --review links a specific
 saved review from this checkout. If evidence is missing, omit its option and explain the gap.
+For Codex browser comments, pass a screenshot token from your live-tab capture and the
+owner's comment number. Both images are read from the current thread. Verify that the
+viewport still shows the commented state before passing --same-visible-state.
+For an explicit pair of image files, also pass browserViewport on standard input with
+url, width, height, scrollX, scrollY and capturedAt. Use PNG or JPEG viewport images.
 Configure an absolute private corpus path as "corpus" in Loupe's config.json to omit --corpus.`;
-function captureBytes(folder, path, checksum) {
-  const source = realpathSync4(resolve5(folder, path));
-  const offset = relative2(folder, source);
-  if (offset === ".." || offset.startsWith(`..${sep}`) || isAbsolute4(offset))
-    throw new Error("A capture must be inside its record folder.");
-  if (!statSync5(source).isFile())
-    throw new Error("A capture must be a file.");
-  const bytes = readFileSync7(source);
-  if (createHash3("sha256").update(bytes).digest("hex") !== checksum)
-    throw new Error(`Capture changed since capture: ${path}. Supply the original or record the evidence gap.`);
-  return { source, bytes };
-}
 function writeJson(path, value) {
   writeFileSync2(path, `${JSON.stringify(value, null, 2)}
 `, { mode: 384 });
@@ -2003,6 +2281,11 @@ function feedbackMain(args, io = processIo()) {
       cell: { type: "string" },
       image: { type: "string", multiple: true },
       review: { type: "string", multiple: true },
+      "browser-shot": { type: "string" },
+      "browser-comment": { type: "string" },
+      "same-visible-state": { type: "boolean" },
+      "clean-viewport": { type: "string" },
+      "annotated-viewport": { type: "string" },
       help: { type: "boolean" }
     }
   });
@@ -2014,7 +2297,7 @@ function feedbackMain(args, io = processIo()) {
   const configured = values.corpus ?? readSettings(home).settings.corpus;
   if (!configured)
     throw new Error('Set "corpus" in Loupe’s config.json or pass --corpus with the private corpus folder.');
-  const corpus = realpathSync4(resolve5(io.cwd, configured));
+  const corpus = realpathSync5(resolve6(io.cwd, configured));
   refusePublicFolder(corpus);
   const input = JSON.parse(io.input());
   if (!input || typeof input !== "object" || Array.isArray(input))
@@ -2040,17 +2323,31 @@ function feedbackMain(args, io = processIo()) {
     throw new Error(`reviewOutcome must be one of ${reviewOutcomes.join(", ")}.`);
   if (Boolean(values.record) !== Boolean(values.cell))
     throw new Error("Pass --record and --cell together.");
-  const recordFolder = values.record ? realpathSync4(resolve5(io.cwd, values.record)) : null;
-  const record = recordFolder ? JSON.parse(readFileSync7(join10(recordFolder, "record.json"), "utf8")) : null;
+  const shot = values["browser-shot"];
+  const comment = values["browser-comment"];
+  const cleanViewport = values["clean-viewport"];
+  const annotatedViewport = values["annotated-viewport"];
+  if (Boolean(shot) !== Boolean(comment) || Boolean(cleanViewport) !== Boolean(annotatedViewport))
+    throw new Error("Pass --browser-shot with --browser-comment, or both viewport image files.");
+  if (shot && cleanViewport || (shot || cleanViewport) && values.record)
+    throw new Error("Choose one source for the replay capture.");
+  if ((shot || cleanViewport) && !values["same-visible-state"])
+    throw new Error("Confirm the clean viewport shows the commented state with --same-visible-state.");
+  const browser = shot && comment ? codexBrowserPair(shot, comment, io.env) : null;
+  if (browser && !browser.commentWords.includes(words.trim()))
+    throw new Error("The recorded words must be an exact excerpt of the selected browser comment.");
+  const pair = browser ?? (cleanViewport && annotatedViewport ? browserPair(readFileSync8(resolve6(io.cwd, cleanViewport)), readFileSync8(resolve6(io.cwd, annotatedViewport)), browserFrame(fields.browserViewport, fields.browserViewport?.capturedAt)) : null);
+  const recordFolder = values.record ? realpathSync5(resolve6(io.cwd, values.record)) : null;
+  const record = recordFolder ? JSON.parse(readFileSync8(join11(recordFolder, "record.json"), "utf8")) : null;
   const cell = record?.cells.find((entry) => entry.id === values.cell);
   if (recordFolder && (!cell || !Number.isFinite(cell.width) || cell.width <= 0))
     throw new Error("The named capture cell with a valid width was not found.");
   const whole = cell && recordFolder ? captureBytes(recordFolder, cell.capture, cell.sha256) : null;
   const parts = cell && recordFolder ? (cell.slices ?? []).map((slice) => captureBytes(recordFolder, slice.capture, slice.sha256)) : [];
   const images = (values.image ?? []).map((argument, index) => {
-    const path = resolve5(io.cwd, argument);
+    const path = resolve6(io.cwd, argument);
     const extension = extname(path).toLowerCase();
-    if (![".png", ".jpg", ".jpeg", ".webp"].includes(extension) || !statSync5(path, { throwIfNoEntry: false })?.isFile())
+    if (![".png", ".jpg", ".jpeg", ".webp"].includes(extension) || !statSync6(path, { throwIfNoEntry: false })?.isFile())
       throw new Error(`--image must name a PNG, JPEG or WebP file: ${argument}`);
     return { path, name: `screenshot-${index + 1}${extension}` };
   });
@@ -2061,7 +2358,7 @@ function feedbackMain(args, io = processIo()) {
   const evidencePaths = new Map(captures.map(({ source, bytes }) => [source, bytes]));
   if (reviewIds.length) {
     for (const { path } of images)
-      evidencePaths.set(realpathSync4(path), readFileSync7(path));
+      evidencePaths.set(realpathSync5(path), readFileSync8(path));
   }
   const reviews = reviewIds.map((id) => {
     const review = saved.find((entry) => entry.kind === "review" && entry.id === id);
@@ -2070,10 +2367,10 @@ function feedbackMain(args, io = processIo()) {
     const openedCapture = review.images.some((image) => {
       if (!image.copy)
         return false;
-      const copy = join10(home, image.copy);
-      const source = existsSync7(image.path) ? realpathSync4(image.path) : image.path;
+      const copy = join11(home, image.copy);
+      const source = existsSync7(image.path) ? realpathSync5(image.path) : image.path;
       const original = evidencePaths.get(source);
-      return original !== undefined && existsSync7(copy) && readFileSync7(copy).equals(original);
+      return original !== undefined && existsSync7(copy) && readFileSync8(copy).equals(original);
     });
     return {
       id,
@@ -2089,7 +2386,21 @@ function feedbackMain(args, io = processIo()) {
     throw new Error("Link a saved review before marking what it missed or already raised.");
   const id = `feedback-${randomUUID()}`;
   const partNames = parts.map((_, index) => `part-${index + 1}.png`);
-  const savedPage = cell ? { key: id, project, width: cell.width, whole: "whole.png", parts: partNames } : null;
+  const savedPage = pair ? {
+    key: id,
+    project,
+    width: pair.frame.width,
+    whole: pair.clean.name,
+    parts: [],
+    viewport: {
+      url: pair.frame.url,
+      height: pair.frame.height,
+      scrollX: pair.frame.scrollX,
+      scrollY: pair.frame.scrollY,
+      capturedAt: pair.frame.capturedAt
+    }
+  } : cell ? { key: id, project, width: cell.width, whole: "whole.png", parts: partNames } : null;
+  const attachments = pair ? [pair.annotated, ...images] : images;
   const entry = {
     id,
     words,
@@ -2097,7 +2408,7 @@ function feedbackMain(args, io = processIo()) {
     defect,
     project,
     at: now(io.env).toISOString(),
-    screenshots: images.map(({ name }) => name),
+    screenshots: attachments.map(({ name }) => name),
     located: savedPage ? { set: "held-out", page: savedPage.key, whereOnPage, bestImage: savedPage.whole } : null,
     intake: {
       page,
@@ -2106,46 +2417,51 @@ function feedbackMain(args, io = processIo()) {
       capture: cell ? { cell: cell.id, width: cell.width, theme: cell.theme, revision: record?.commit ?? null } : null,
       reviews,
       evidenceGaps: [
-        ...!cell ? ["No Loupe capture was supplied."] : [],
-        ...!cell && !images.length ? ["No screenshot was supplied."] : [],
+        ...!savedPage ? ["No clean capture was supplied."] : [],
+        ...!savedPage && !attachments.length ? ["No screenshot was supplied."] : [],
         ...!reviews.length ? ["No review was linked."] : [],
         ...cell && reviews.length && !reviews.some((review) => review.openedCapture) ? ["The saved review images could not be matched to the selected capture."] : [],
         ...evidenceNote ? [evidenceNote] : []
       ]
     }
   };
-  storeFeedback(corpus, entry, images, savedPage && whole ? { page: savedPage, whole: whole.bytes, parts: parts.map(({ bytes }) => bytes) } : null);
+  storeFeedback(corpus, entry, attachments, savedPage && (pair || whole) ? { page: savedPage, whole: pair?.clean.bytes ?? whole.bytes, parts: parts.map(({ bytes }) => bytes) } : null);
   io.out(`Saved Loupe feedback ${id}.`);
   return 0;
 }
 function storeFeedback(corpus, entry, images, capture) {
   const id = entry.id;
   refusePublicFolder(corpus);
-  const cases = join10(corpus, "cases");
-  const pages = join10(corpus, "pages");
+  const cases = join11(corpus, "cases");
+  const pages = join11(corpus, "pages");
   for (const directory of [cases, pages]) {
-    if (!statSync5(directory, { throwIfNoEntry: false })?.isDirectory() || realpathSync4(directory) !== directory)
+    if (!statSync6(directory, { throwIfNoEntry: false })?.isDirectory() || realpathSync5(directory) !== directory)
       throw new Error("The private corpus must contain real cases/ and pages/ directories.");
   }
-  const temporary = mkdtempSync(join10(corpus, ".feedback-"));
-  const stagedCase = join10(temporary, "case");
-  const stagedPage = join10(temporary, "page");
-  const destinationPage = join10(pages, id);
+  const temporary = mkdtempSync(join11(corpus, ".feedback-"));
+  const stagedCase = join11(temporary, "case");
+  const stagedPage = join11(temporary, "page");
+  const destinationPage = join11(pages, id);
   let pagePublished = false;
   try {
     mkdirSync3(stagedCase, { mode: 448 });
-    for (const { path, name } of images)
-      copyFileSync2(path, join10(stagedCase, name));
-    writeJson(join10(stagedCase, "case.json"), entry);
+    for (const image of images) {
+      const destination = join11(stagedCase, image.name);
+      if ("bytes" in image)
+        writeFileSync2(destination, image.bytes, { mode: 384 });
+      else
+        copyFileSync2(image.path, destination);
+    }
+    writeJson(join11(stagedCase, "case.json"), entry);
     if (capture) {
       mkdirSync3(stagedPage, { mode: 448 });
-      writeFileSync2(join10(stagedPage, capture.page.whole), capture.whole);
-      capture.parts.forEach((bytes, index) => writeFileSync2(join10(stagedPage, capture.page.parts[index]), bytes));
-      writeJson(join10(stagedPage, "page.json"), capture.page);
+      writeFileSync2(join11(stagedPage, capture.page.whole), capture.whole);
+      capture.parts.forEach((bytes, index) => writeFileSync2(join11(stagedPage, capture.page.parts[index]), bytes));
+      writeJson(join11(stagedPage, "page.json"), capture.page);
       renameSync(stagedPage, destinationPage);
       pagePublished = true;
     }
-    renameSync(stagedCase, join10(cases, id));
+    renameSync(stagedCase, join11(cases, id));
   } catch (error) {
     if (pagePublished)
       rmSync2(destinationPage, { recursive: true, force: true });
@@ -2157,10 +2473,10 @@ function storeFeedback(corpus, entry, images, capture) {
 
 // src/cli/ui-verify.ts
 import { spawnSync as spawnSync2 } from "node:child_process";
-import { createHash as createHash5 } from "node:crypto";
-import { existsSync as existsSync9, mkdirSync as mkdirSync4, readdirSync as readdirSync4, readFileSync as readFileSync10, statSync as statSync7, writeFileSync as writeFileSync4 } from "node:fs";
+import { createHash as createHash7 } from "node:crypto";
+import { existsSync as existsSync9, mkdirSync as mkdirSync4, readdirSync as readdirSync5, readFileSync as readFileSync11, statSync as statSync8, writeFileSync as writeFileSync4 } from "node:fs";
 import { arch, platform, release } from "node:os";
-import { join as join15, relative as relative3, resolve as resolve7 } from "node:path";
+import { join as join16, relative as relative3, resolve as resolve8 } from "node:path";
 import { parseArgs as parseArgs3 } from "node:util";
 
 // src/probes/not-found.ts
@@ -2506,9 +2822,9 @@ function measureVideoPosters(scope) {
 }
 
 // src/verify/capture-cell.ts
-import { createHash as createHash4 } from "node:crypto";
+import { createHash as createHash6 } from "node:crypto";
 import { writeFileSync as writeFileSync3 } from "node:fs";
-import { join as join11 } from "node:path";
+import { join as join12 } from "node:path";
 
 // src/verify/boxes.ts
 function collectBoxes(limit) {
@@ -3483,8 +3799,8 @@ async function captureCell(browser, folder, page, width, theme, panels = [], dis
       caret: "hide"
     });
     const evidence = steps.every((step) => step.ok) && readiness?.visible !== false ? id : `${id}.unverified`;
-    const capture = join11("captures", `${evidence}.png`);
-    writeFileSync3(join11(folder, capture), image);
+    const capture = join12("captures", `${evidence}.png`);
+    writeFileSync3(join12(folder, capture), image);
     const pageHeight = await tab.evaluate(() => document.documentElement.scrollHeight);
     const tops = modalOpen ? [] : sliceTops(pageHeight);
     const slices = [];
@@ -3495,9 +3811,9 @@ async function captureCell(browser, folder, page, width, theme, panels = [], dis
         animations: "disabled",
         caret: "hide"
       });
-      const path = join11("captures", `${evidence}.slice-${String(index + 1).padStart(2, "0")}.png`);
-      writeFileSync3(join11(folder, path), slice);
-      slices.push({ capture: path, top, sha256: createHash4("sha256").update(slice).digest("hex") });
+      const path = join12("captures", `${evidence}.slice-${String(index + 1).padStart(2, "0")}.png`);
+      writeFileSync3(join12(folder, path), slice);
+      slices.push({ capture: path, top, sha256: createHash6("sha256").update(slice).digest("hex") });
     }
     const blank = await tab.evaluate(() => {
       const visible = (element) => {
@@ -3522,7 +3838,7 @@ async function captureCell(browser, folder, page, width, theme, panels = [], dis
       page.observe(id, await root.evaluate(observeControls));
     const column = await tab.evaluate(measureColumn);
     const { boxes, truncated } = await tab.evaluate(collectBoxes, 5000);
-    writeFileSync3(join11(folder, "boxes", `${id}.json`), `${JSON.stringify({ truncated, boxes }, null, 2)}
+    writeFileSync3(join12(folder, "boxes", `${id}.json`), `${JSON.stringify({ truncated, boxes }, null, 2)}
 `);
     return {
       id,
@@ -3531,7 +3847,7 @@ async function captureCell(browser, folder, page, width, theme, panels = [], dis
       width,
       theme,
       capture,
-      sha256: createHash4("sha256").update(image).digest("hex"),
+      sha256: createHash6("sha256").update(image).digest("hex"),
       status: response && page.url.startsWith("http") ? response.status() : null,
       blank,
       ...expected404 ? { expected404 } : {},
@@ -3553,8 +3869,8 @@ async function captureCell(browser, folder, page, width, theme, panels = [], dis
 
 // src/verify/canvas-boards.ts
 import { createServer } from "node:http";
-import { existsSync as existsSync8, readFileSync as readFileSync8, statSync as statSync6 } from "node:fs";
-import { basename as basename3, extname as extname2, join as join12, resolve as resolve6, sep as sep2 } from "node:path";
+import { existsSync as existsSync8, readFileSync as readFileSync9, statSync as statSync7 } from "node:fs";
+import { basename as basename3, extname as extname2, join as join13, resolve as resolve7, sep as sep2 } from "node:path";
 var boardSuffix = /\.dc\.html$/;
 function parseBoards(entries) {
   const boards = entries.map((entry) => {
@@ -3583,10 +3899,10 @@ var types = {
   ".woff2": "font/woff2"
 };
 async function serveBoards(root, runtime) {
-  const folder = resolve6(root);
-  if (!statSync6(folder, { throwIfNoEntry: false })?.isDirectory())
+  const folder = resolve7(root);
+  if (!statSync7(folder, { throwIfNoEntry: false })?.isDirectory())
     throw new Error(`--board-root ${root} is not a folder.`);
-  const runtimeFile = runtime ? resolve6(runtime) : join12(folder, "support.js");
+  const runtimeFile = runtime ? resolve7(runtime) : join13(folder, "support.js");
   if (!existsSync8(runtimeFile))
     throw new Error(`No canvas runtime at ${runtimeFile}. The canvas host serves support.js and it is not in the design's files: pass --runtime <path to a copy of support.js>.`);
   const server = createServer((request, response) => {
@@ -3598,17 +3914,17 @@ async function serveBoards(root, runtime) {
       response.end();
       return;
     }
-    const own = resolve6(join12(folder, path));
-    const asksForRuntime = path === "/support.js" || basename3(path) === "support.js" && (runtime !== undefined || !statSync6(own, { throwIfNoEntry: false })?.isFile());
+    const own = resolve7(join13(folder, path));
+    const asksForRuntime = path === "/support.js" || basename3(path) === "support.js" && (runtime !== undefined || !statSync7(own, { throwIfNoEntry: false })?.isFile());
     const file = asksForRuntime ? runtimeFile : own;
     const inside = file === runtimeFile || file.startsWith(folder + sep2);
-    if (!inside || !statSync6(file, { throwIfNoEntry: false })?.isFile()) {
+    if (!inside || !statSync7(file, { throwIfNoEntry: false })?.isFile()) {
       response.statusCode = 404;
       response.end();
       return;
     }
     response.setHeader("content-type", types[extname2(file)] ?? "application/octet-stream");
-    response.end(readFileSync8(file));
+    response.end(readFileSync9(file));
   });
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const address = server.address();
@@ -3620,8 +3936,8 @@ async function serveBoards(root, runtime) {
 }
 
 // src/verify/linux-listener.ts
-import { readFileSync as readFileSync9, readdirSync as readdirSync3, readlinkSync } from "node:fs";
-import { join as join13 } from "node:path";
+import { readFileSync as readFileSync10, readdirSync as readdirSync4, readlinkSync } from "node:fs";
+import { join as join14 } from "node:path";
 var attempt = (read, otherwise) => {
   try {
     return read();
@@ -3631,23 +3947,23 @@ var attempt = (read, otherwise) => {
 };
 function linuxListener(port, processes = "/proc") {
   const suffix = `:${port.toString(16).toUpperCase().padStart(4, "0")}`;
-  const sockets = new Set(["net/tcp", "net/tcp6"].flatMap((table) => attempt(() => readFileSync9(join13(processes, table), "utf8"), "").split(`
+  const sockets = new Set(["net/tcp", "net/tcp6"].flatMap((table) => attempt(() => readFileSync10(join14(processes, table), "utf8"), "").split(`
 `)).map((line) => line.trim().split(/\s+/)).filter((columns) => columns[1]?.endsWith(suffix) && columns[3] === "0A").map((columns) => `socket:[${columns[9]}]`));
   if (!sockets.size)
     return { reason: `no listener found on port ${port}` };
-  const pid = attempt(() => readdirSync3(processes), []).filter((name) => /^\d+$/.test(name)).map(Number).sort((a, b) => a - b).find((id) => {
-    const files = join13(processes, String(id), "fd");
-    return attempt(() => readdirSync3(files), []).some((file) => sockets.has(attempt(() => readlinkSync(join13(files, file)), "")));
+  const pid = attempt(() => readdirSync4(processes), []).filter((name) => /^\d+$/.test(name)).map(Number).sort((a, b) => a - b).find((id) => {
+    const files = join14(processes, String(id), "fd");
+    return attempt(() => readdirSync4(files), []).some((file) => sockets.has(attempt(() => readlinkSync(join14(files, file)), "")));
   });
   if (pid === undefined)
     return { reason: `the process listening on port ${port} is not readable by this user` };
-  const directory = attempt(() => readlinkSync(join13(processes, String(pid), "cwd")), "");
+  const directory = attempt(() => readlinkSync(join14(processes, String(pid), "cwd")), "");
   return directory ? { pid, directory } : { reason: `could not read the working folder of process ${pid}` };
 }
 
 // src/cli/run-probes.ts
 import { createRequire } from "node:module";
-import { join as join14 } from "node:path";
+import { join as join15 } from "node:path";
 
 // src/catalog/categories.json
 var categories_default = [
@@ -34251,7 +34567,7 @@ async function reachState(page, url, options, discover) {
 }
 var titleOf = (id) => defects.find((defect) => defect.id === id)?.title ?? "";
 function resolveFrom(directory) {
-  const requireFrom = createRequire(join14(directory, "package.json"));
+  const requireFrom = createRequire(join15(directory, "package.json"));
   const beside = (entry) => () => createRequire(requireFrom.resolve(entry))("playwright");
   const attempts = [
     () => requireFrom("playwright"),
@@ -34443,7 +34759,7 @@ Commands:
   review     --import <file|-> [--reviewer first-look|ui-reviewer] [--image <path>] (repeat per image)
              (saves a reviewer's answer that no hook saved)
   feedback   [--corpus <path>] [--record <folder> --cell <id>] [--image <path>] [--review <id>]
-             (saves owner feedback from JSON on standard input, see feedback --help)
+             (saves owner feedback and can pair a clean browser viewport with the annotation, see feedback --help)
   hold       --host claude|codex | --summary | --check-settings (the hold a host's hooks run; see hold --help)
 
 Each closed inline disclosure in scope also gets its own expanded capture and probes.
@@ -34465,7 +34781,7 @@ var run = (command, args) => {
   const result = spawnSync2(command, args, { encoding: "utf8" });
   return result.status === 0 ? result.stdout.trim() : null;
 };
-var readJson = (path) => JSON.parse(readFileSync10(path, "utf8"));
+var readJson = (path) => JSON.parse(readFileSync11(path, "utf8"));
 var writeJson2 = (path, value) => writeFileSync4(path, `${JSON.stringify(value, null, 2)}
 `);
 function checkoutAt2(directory) {
@@ -34615,14 +34931,14 @@ async function capture(values) {
     weakenedChecks = findWeakenedChecks(diff);
   }
   const createdAt = new Date().toISOString();
-  const folder = resolve7(values.out ?? join15(".loupe", "verify", createdAt.replaceAll(":", "-")));
+  const folder = resolve8(values.out ?? join16(".loupe", "verify", createdAt.replaceAll(":", "-")));
   mkdirSync4(folder, { recursive: true });
-  if (readdirSync4(folder).length !== 0) {
+  if (readdirSync5(folder).length !== 0) {
     console.error("Choose a new or empty output folder. Each capture needs its own record and verdicts.");
     return 2;
   }
-  mkdirSync4(join15(folder, "captures"));
-  mkdirSync4(join15(folder, "boxes"));
+  mkdirSync4(join16(folder, "captures"));
+  mkdirSync4(join16(folder, "boxes"));
   const origins = [
     ...new Set(pages.filter((page) => page.url.startsWith("http") && !boardWidths.has(page.name)).map((page) => new URL(page.url).origin))
   ];
@@ -34633,7 +34949,7 @@ async function capture(values) {
     for (const page of pages)
       if (page.url.startsWith("board:")) {
         const file = page.url.slice("board:".length);
-        if (!existsSync9(resolve7(boardRoot, file))) {
+        if (!existsSync9(resolve8(boardRoot, file))) {
           await boardServer.close();
           throw new Error(`Board ${file} is not in ${boardRoot}.`);
         }
@@ -34747,8 +35063,8 @@ async function capture(values) {
         steppedPages: [...steps.keys()]
       })
     };
-    writeJson2(join15(folder, "record.json"), record);
-    writeJson2(join15(folder, "ledger.json"), emptyLedger());
+    writeJson2(join16(folder, "record.json"), record);
+    writeJson2(join16(folder, "ledger.json"), emptyLedger());
   } finally {
     await closeBrowser?.();
     await boardServer?.close();
@@ -34757,9 +35073,9 @@ async function capture(values) {
   console.log(`
 Cells to judge cold, one verdict each, before opening any reference:`);
   for (const cell of cells) {
-    console.log(`  ${cell.id}  ${join15(folder, cell.capture)}`);
+    console.log(`  ${cell.id}  ${join16(folder, cell.capture)}`);
     for (const slice of cell.slices ?? [])
-      console.log(`    slice at ${slice.top} px  ${join15(folder, slice.capture)}`);
+      console.log(`    slice at ${slice.top} px  ${join16(folder, slice.capture)}`);
     for (const step of cell.steps ?? [])
       if (!step.ok)
         console.log(`    step failed: ${step.action}: ${step.error}`);
@@ -34770,10 +35086,10 @@ Read every slice of a cell before its verdict. The full-page image shows the lay
   return 0;
 }
 function loadRecord(folder) {
-  const recordPath = join15(folder, "record.json");
+  const recordPath = join16(folder, "record.json");
   if (!existsSync9(recordPath))
     throw new Error(`No record.json in ${folder}. Run capture first.`);
-  const ledgerPath = join15(folder, "ledger.json");
+  const ledgerPath = join16(folder, "ledger.json");
   return {
     record: readJson(recordPath),
     ledger: existsSync9(ledgerPath) ? readJson(ledgerPath) : emptyLedger()
@@ -34795,7 +35111,7 @@ function verdict14(values) {
     return 2;
   }
   ledger.verdicts[cell] = { result, note, at: new Date().toISOString() };
-  writeJson2(join15(folder, "ledger.json"), ledger);
+  writeJson2(join16(folder, "ledger.json"), ledger);
   const left = record.cells.filter((candidate) => !ledger.verdicts[candidate.id]).length;
   console.log(`${cell}: ${result}. ${left} cell${left === 1 ? "" : "s"} left to judge.`);
   return 0;
@@ -34814,7 +35130,7 @@ function reference(values) {
     return 1;
   }
   ledger.references.push({ path, at: new Date().toISOString() });
-  writeJson2(join15(folder, "ledger.json"), ledger);
+  writeJson2(join16(folder, "ledger.json"), ledger);
   console.log(`Recorded. Open ${path} now.`);
   return 0;
 }
@@ -34834,7 +35150,7 @@ function compare(values) {
       lines.push(`- ${cell.id}: identical to the base.`);
       continue;
     }
-    const read = (folder) => readJson(join15(folder, "boxes", `${cell.id}.json`)).boxes;
+    const read = (folder) => readJson(join16(folder, "boxes", `${cell.id}.json`)).boxes;
     const changes = diffBoxes(read(baseFolder), read(candidateFolder));
     lines.push(`- ${cell.id}: pixels differ; ${changes.length} box${changes.length === 1 ? "" : "es"} changed.`);
     for (const change of changes.slice(0, 40))
@@ -34842,7 +35158,7 @@ function compare(values) {
     if (changes.length > 40)
       lines.push(`  - and ${changes.length - 40} more (see the box maps).`);
   }
-  writeFileSync4(join15(candidateFolder, "comparison.md"), `${lines.join(`
+  writeFileSync4(join16(candidateFolder, "comparison.md"), `${lines.join(`
 `)}
 `);
   console.log(lines.join(`
@@ -34875,32 +35191,32 @@ function check(values) {
     readiness.blockers.push("Capture again from a clean checkout at a stable revision for an exact-revision report.");
   }
   for (const cell of record.cells) {
-    const expected = join15("captures", `${cell.id}.png`);
+    const expected = join16("captures", `${cell.id}.png`);
     if (!/^[\w.@-]+$/.test(cell.id) || cell.capture !== expected) {
       readiness.blockers.push(`${cell.id}: invalid capture path.`);
       continue;
     }
-    const path = join15(folder, expected);
-    if (!statSync7(path, { throwIfNoEntry: false })?.isFile()) {
+    const path = join16(folder, expected);
+    if (!statSync8(path, { throwIfNoEntry: false })?.isFile()) {
       readiness.blockers.push(`${cell.id}: capture is missing.`);
-    } else if (createHash5("sha256").update(readFileSync10(path)).digest("hex") !== cell.sha256) {
+    } else if (createHash7("sha256").update(readFileSync11(path)).digest("hex") !== cell.sha256) {
       readiness.blockers.push(`${cell.id}: capture changed after it was recorded.`);
     }
     for (const [index, slice] of (cell.slices ?? []).entries()) {
-      const slicePath = join15("captures", `${cell.id}.slice-${String(index + 1).padStart(2, "0")}.png`);
-      const file = join15(folder, slicePath);
-      if (slice.capture !== slicePath || !statSync7(file, { throwIfNoEntry: false })?.isFile())
+      const slicePath = join16("captures", `${cell.id}.slice-${String(index + 1).padStart(2, "0")}.png`);
+      const file = join16(folder, slicePath);
+      if (slice.capture !== slicePath || !statSync8(file, { throwIfNoEntry: false })?.isFile())
         readiness.blockers.push(`${cell.id}: slice ${index + 1} is missing.`);
-      else if (createHash5("sha256").update(readFileSync10(file)).digest("hex") !== slice.sha256)
+      else if (createHash7("sha256").update(readFileSync11(file)).digest("hex") !== slice.sha256)
         readiness.blockers.push(`${cell.id}: slice ${index + 1} changed after it was recorded.`);
     }
   }
   readiness.ready = readiness.blockers.length === 0;
-  const comparisonPath = join15(folder, "comparison.md");
-  const comparisons = existsSync9(comparisonPath) ? readFileSync10(comparisonPath, "utf8").trimEnd().split(`
+  const comparisonPath = join16(folder, "comparison.md");
+  const comparisons = existsSync9(comparisonPath) ? readFileSync11(comparisonPath, "utf8").trimEnd().split(`
 `) : [];
   const report = renderReport(record, readiness, ledger, comparisons);
-  writeFileSync4(join15(folder, "report.md"), report);
+  writeFileSync4(join16(folder, "report.md"), report);
   console.log(report);
   try {
     console.log(handoff(process.cwd(), sessionsFrom(undefined)).line);

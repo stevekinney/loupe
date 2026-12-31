@@ -60,7 +60,9 @@ export async function judgeNamed(
         ),
       ),
       ...labelled(
-        "The whole page, captured shortly before the person complained:",
+        page.viewport
+          ? "The clean browser viewport captured for this feedback:"
+          : "The whole page, captured shortly before the person complained:",
         join(folder, page.whole),
       ),
       ...(best === page.whole
