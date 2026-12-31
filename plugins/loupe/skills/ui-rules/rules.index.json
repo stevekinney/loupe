@@ -2147,5 +2147,26 @@
     "category": "controls",
     "tier": "judgment",
     "card": "references/controls.md"
+  },
+  {
+    "id": "UI-311",
+    "title": "A schedule block with no identifying label",
+    "category": "data",
+    "tier": "judgment",
+    "card": "references/data.md"
+  },
+  {
+    "id": "UI-312",
+    "title": "A clock scale that hides the change from pm to am",
+    "category": "i18n",
+    "tier": "judgment",
+    "card": "references/i18n.md"
+  },
+  {
+    "id": "UI-313",
+    "title": "One chart cue with two meanings",
+    "category": "color",
+    "tier": "judgment",
+    "card": "references/color.md"
   }
 ]

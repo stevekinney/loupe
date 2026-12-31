@@ -113,3 +113,10 @@ Numbers, dates, and charts that mislead or slow reading. Each rule names the def
 - **Fix**: Add @media print rules that hide chrome, remove backgrounds, and show link URLs where they matter.
 - **Check** (Rendered measurement): Call page.emulateMedia with media print on each printable page (receipt, invoice), then check that navigation and overlay regions are hidden and that the main content starts on the first printed page, using page.pdf to get a Letter or A4 page.
 - **Passes when**: Under print media, nav, [role=banner], [role=dialog] and known cookie and chat widgets compute to display none; the main content's top offset is less than one page height (1056px Letter, 1123px A4 at 96dpi); and the generated PDF has the content on page 1.
+
+### UI-311 A schedule block with no identifying label
+
+- **Why it fails**: A price or code alone leaves people guessing what is scheduled.
+- **Fix**: Name each item on the chart or in a visible key or list.
+- **Check** (Human judgment): Inspect a comparison schedule at rest, including unselected blocks. Match each block to its label.
+- **Reviewer asks**: Can you tell what each block represents without selecting it?
