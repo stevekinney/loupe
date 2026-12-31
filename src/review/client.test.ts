@@ -371,3 +371,16 @@ test("an open-weight review pins the image endpoint and uses the billed cost", a
     else process.env.OPENROUTER_API_KEY = before;
   }
 });
+
+test("the reviewer retention opt-in keeps the provider and data collection restriction", () => {
+  const request = JSON.parse(requestThrough(
+    "openrouter",
+    { model: "glm-4.6v", output_config: { effort: "on" }, messages: [] } as { model: string },
+    { OPENROUTER_API_KEY: "test-key" },
+    true,
+  ).body);
+  expect(request.provider).toEqual({
+    only: ["z-ai/fp8"], allow_fallbacks: false,
+    data_collection: "deny", require_parameters: true,
+  });
+});

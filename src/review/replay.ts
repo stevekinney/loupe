@@ -102,6 +102,7 @@ type Options = {
   transport?: Transport;
   reviewerTransport?: Transport;
   reviewerRoute?: Route;
+  allowReviewerRetention?: boolean;
   /** What `transport` goes through, for the record. Anthropic when it is left out. */
   route?: Route;
   /** Starts no call once this many tokens are spent. Calls already under way still finish. */
@@ -322,10 +323,11 @@ export async function replay(
   for (let run = 1; run <= runs; run += 1) {
     const review = async (folder: "pages" | "accepted", page: Page) => {
       const { host, model, effort } = setup;
+      const retention = options.allowReviewerRetention ? { allowReviewerRetention: true } : {};
       const key = [
         "look",
         set,
-        { host, model, effort, brief, rules },
+        { host, model, effort, brief, rules, ...retention },
         setup.task(page),
         folder,
         page.key,
@@ -373,6 +375,7 @@ export async function replay(
       model: setup.model ?? setup.host,
       effort: setup.effort ?? "the host's own",
       provider: providerFor(setup.host, setup.model, options.reviewerRoute ?? options.route ?? "anthropic"),
+      ...(options.allowReviewerRetention ? { allowReviewerRetention: true } : {}),
       brief,
       task: pages[0] ? setup.task(pages[0]) : "",
       ...(rules ? { rules } : {}),
@@ -615,7 +618,7 @@ export function briefFrom(reference: string): string {
 }
 
 const usage =
-  "usage: bun src/review/replay.ts --corpus <path> (--setup <name> [--reviewer-host <anthropic|codex> --reviewer-model <id> --reviewer-effort <level>] [--runs 3] [--brief-from <ref>] [--rules <file>] [--pages <key,key>] [--set <december|held-out>] | --regrade <result> | --check-judge | --compare <result> <result>) [--through <anthropic|openrouter>] [--reviewer-through <anthropic|openrouter>] [--ceiling <tokens>]";
+  "usage: bun src/review/replay.ts --corpus <path> (--setup <name> [--reviewer-host <anthropic|codex> --reviewer-model <id> --reviewer-effort <level>] [--runs 3] [--brief-from <ref>] [--rules <file>] [--pages <key,key>] [--set <december|held-out>] | --regrade <result> | --check-judge | --compare <result> <result>) [--through <anthropic|openrouter>] [--reviewer-through <anthropic|openrouter>] [--allow-reviewer-retention] [--ceiling <tokens>]";
 
 export async function main(given: string[]): Promise<number> {
   const { values, positionals } = parseArgs({
@@ -637,6 +640,7 @@ export async function main(given: string[]): Promise<number> {
       compare: { type: "boolean" },
       through: { type: "string", default: "anthropic" },
       "reviewer-through": { type: "string" },
+      "allow-reviewer-retention": { type: "boolean" },
       ceiling: { type: "string", default: String(defaultCeiling) },
     },
   });
@@ -654,11 +658,17 @@ export async function main(given: string[]): Promise<number> {
     console.error(usage);
     return 2;
   }
+  const allowReviewerRetention = values["allow-reviewer-retention"];
+  if (allowReviewerRetention && reviewerRoute !== "openrouter") {
+    console.error("--allow-reviewer-retention requires an OpenRouter reviewer");
+    return 2;
+  }
   const meter = { spent: 0 };
   const options: Options = {
     corpus,
     transport: sendThrough(route),
-    reviewerTransport: sendThrough(reviewerRoute),
+    reviewerTransport: sendThrough(reviewerRoute, allowReviewerRetention),
+    allowReviewerRetention,
     reviewerRoute,
     route,
     ceiling: Number(values.ceiling),

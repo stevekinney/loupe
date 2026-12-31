@@ -36,6 +36,7 @@ export type Result = {
     model: string;
     effort: string;
     provider?: string;
+    allowReviewerRetention?: boolean;
     /** The reviewer's whole brief and the message sent with the images, so a result can be repeated. */
     brief: string;
     task: string;

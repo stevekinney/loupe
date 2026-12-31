@@ -279,6 +279,7 @@ export function requestThrough(
   route: Route,
   body: { model: string },
   environment: Record<string, string | undefined> = process.env,
+  allowRetention = false,
 ): { url: string; headers: Record<string, string>; body: string } {
   const headers = {
     "content-type": "application/json",
@@ -306,7 +307,7 @@ export function requestThrough(
     only: [model.host],
     allow_fallbacks: false,
     data_collection: "deny",
-    ...(model.zdr ? { zdr: true } : {}),
+    ...(model.zdr && !allowRetention ? { zdr: true } : {}),
     ...(model.reasoning ? { require_parameters: true } : {}),
   };
   const plugins = ["web", "response-healing", "context-compression"].map((id) => ({
@@ -353,11 +354,11 @@ export function requestThrough(
 
 /** Sends requests through `route`. An OpenRouter answer from any company but the one named for the model is refused. */
 export const sendThrough =
-  (route: Route): Transport =>
+  (route: Route, allowRetention = false): Transport =>
   async (body) => {
     const name = route === "anthropic" ? "Anthropic API" : "OpenRouter";
     const { model } = body as { model: string };
-    const request = requestThrough(route, body as { model: string });
+    const request = requestThrough(route, body as { model: string }, process.env, allowRetention);
     const provider = openRouterModels[model]?.provider;
     for (let attempt = 0; ; attempt += 1) {
       let failure: string;
