@@ -47,6 +47,9 @@ test("a paired control uses one pinned Mini request with the logical states and 
         zdr: true,
       });
       expect(body.reasoning.effort).toBe("medium");
+      expect(body.messages[0].content).toContain(
+        "Preserve every property you have not independently shown to be defective",
+      );
       const content = body.messages[1].content;
       expect(
         content
