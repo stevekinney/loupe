@@ -36,12 +36,8 @@ def travel(centers, width):
     slack = max(2, width * 0.075)
     if abs(a - b) <= slack:
         return "stationary"
-    if (
-        a < -slack
-        or b > width + slack
-        or b - width / 2 > width / 2 - a + slack
-        and b > width * 0.85
-    ):
+    # Compare insets symmetrically. Some controls intentionally protrude at both ends.
+    if abs(a + b - width) > slack and (a < 0 or b > width):
         return "overshoot"
     if a >= width / 2 or b <= width / 2 or abs(a + b - width) > slack:
         return "short travel"
@@ -134,6 +130,18 @@ def locate(path):
 
 
 def boxes(image, region):
+    result = scan_boxes(image, region)
+    if result["checkboxPresence"] != "present":
+        return result
+    # Anchor both scans on the named box. An adjacent duplicate can be on either side.
+    x, y, w, h = region
+    other = scan_boxes(image[:, ::-1], [image.shape[1] - x - w, y, w, h])
+    left = other["visibleCheckboxMarks"] or []
+    result["visibleCheckboxMarks"].extend(left[1:])
+    return result
+
+
+def scan_boxes(image, region):
     x, y, w, h = region
     unknown = {"checkboxPresence": "unknown", "visibleCheckboxMarks": None}
     if (
@@ -175,7 +183,18 @@ def boxes(image, region):
             ink = np.abs(inner - shade).max(axis=2) > 48
             ys, xs = np.where(ink)
             if len(xs) < 0.025 * ink.size:
-                marks.append("empty" if np.max(abs(shade - surface)) < 48 else "solid")
+                # An unchecked native box may have a white interior even on a dark page.
+                # Look for a contrasting outline around the blank interior.
+                rim = patch[v : v + b, left:right]
+                edges = (rim[0], rim[-1], rim[:, 0], rim[:, -1])
+                outlined = all(
+                    np.median(np.abs(edge - shade).max(axis=1)) > 32 for edge in edges
+                )
+                marks.append(
+                    "empty"
+                    if outlined or np.max(abs(shade - surface)) < 48
+                    else "solid"
+                )
             else:
                 marks.append(
                     "horizontal dash" if np.ptp(xs) > 2 * np.ptp(ys) else "tick"
