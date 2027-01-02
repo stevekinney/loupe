@@ -80,6 +80,18 @@ A Claude Design canvas board has no URL, so capture it with `--board <file>.dc.h
 
 The default is the quick tier: 375 and 1280 px in the light theme. When the change touches layout, add a width past the project's widest layout breakpoint, such as `--widths 375,1280,1600`: a rule that applies only to wide screens is never seen at 1280. [The capture reference](references/capture.md) covers the full tier, required probes, probe regions, comparing against a base capture, the served-tree check, and exact-revision handoffs.
 
+## Review paired checkboxes and switches
+
+For a checkbox or switch reviewed in both states, default to one Inkling 2 Mini call per pair. Keep the usual page reviews for the rest of the interface. Use only a disposable test state where clicking is safe and the screenshots are approved for OpenRouter and DeepInfra. The command needs `OPENROUTER_API_KEY` and `uv` for local measurements. It pins medium effort and zero data retention with no fallback. If unavailable, report that the pair was unreviewed.
+
+```sh
+node "<plugin root>/scripts/ui-verify.mjs" review-control --kind switch --label "Grid" --url "$TEST_URL" --selector '#grid' --caption '#grid-caption' --thumb '.thumb' --out .loupe/grid-pair
+```
+
+Select the native checkbox or element with `aria-checked`. Use `--widget` for a separate visible box or rail, and select just the caption text with `--caption`. For a switch, give the thumb selector relative to the rail or use `::before` or `::after`. For a checkbox use `--kind checkbox` and omit `--thumb`. Repeat `--step` with capture actions to reach the control. The command captures A, clicks once, verifies the opposite state, and captures B. Save its JSON receipt with the findings. Exit 0 means clean, 1 means defect, and 2 means unreviewed.
+
+To review a saved pair, keep the kind and label and replace live capture options with `--on A` or `--on B` from `pair.json` and four `--image` paths in order (A, B, A-detail, B-detail). Keep the adjacent `.region` files and switch background PNGs.
+
 ## Judge each capture cold
 
 Open each capture the script lists and write one verdict for it before you open anything to compare it with: the design, the prototype, the base capture, the issue's screenshots, or your own list of what you changed. Comparing first teaches you what to expect, and then you see that instead of the screen.

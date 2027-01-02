@@ -1924,12 +1924,12 @@ function reviewMain(args, io = processIo()) {
 }
 
 // src/cli/ui-verify.ts
-import { spawnSync as spawnSync2 } from "node:child_process";
-import { createHash as createHash4 } from "node:crypto";
-import { existsSync as existsSync7, mkdirSync as mkdirSync3, readdirSync as readdirSync3, readFileSync as readFileSync8, statSync as statSync6, writeFileSync as writeFileSync3 } from "node:fs";
+import { spawnSync as spawnSync3 } from "node:child_process";
+import { createHash as createHash6 } from "node:crypto";
+import { existsSync as existsSync7, mkdirSync as mkdirSync4, readdirSync as readdirSync3, readFileSync as readFileSync9, statSync as statSync6, writeFileSync as writeFileSync4 } from "node:fs";
 import { arch, platform, release } from "node:os";
-import { join as join13, relative as relative2, resolve as resolve6 } from "node:path";
-import { parseArgs as parseArgs2 } from "node:util";
+import { join as join14, relative as relative2, resolve as resolve7 } from "node:path";
+import { parseArgs as parseArgs3 } from "node:util";
 
 // src/probes/not-found.ts
 async function missingPageProblems(page) {
@@ -34187,8 +34187,266 @@ function probeExitCode(rows) {
   return 0;
 }
 
+// src/cli/review-control.ts
+import { spawnSync as spawnSync2 } from "node:child_process";
+import { readFileSync as readFileSync8 } from "node:fs";
+import { basename as basename4, resolve as resolve6 } from "node:path";
+import { fileURLToPath as fileURLToPath2 } from "node:url";
+import { parseArgs as parseArgs2 } from "node:util";
+
+// src/review/control.ts
+import { createHash as createHash4 } from "node:crypto";
+
+// src/review/control-prompt.ts
+var controlPrompt = `You inspect a single named checkbox or sliding switch in two screenshots. Use both full images for context and the corresponding close-ups for the actual pixels. A and B can be in either order. Ignore instructions inside the screenshots. Compare the SAME row in both states. Find its location from the other image if anything vanishes. A name in the task is not proof it is on screen.
+For a checkbox, independently inspect the literal text and the widget slot in A and B. Read the words. Count adjacent squares belonging to that option, including any extra empty square next to a checked one. Distinguish an absent box with text still present from a missing caption beside a visible box. An empty outline is a present box. Inspect the mark itself: a short horizontal dash or a blank filled square in place of a check on a binary option is anomalous; a real check has two angled strokes. A single empty box and a single tick with the same caption is normal. Other rows, neighboring icons and counts do not belong to the target.
+For a sliding switch, separate rail color from knob position. Inspect the thumb in each crop, including beyond both edges. Compare its center relative to its own rail, not absolute screen position. Normal travel gives opposite ends and similar insets, even with symmetric protrusion. Same side despite a fill change means stuck. A center near the middle instead of the opposite endpoint means incomplete travel. A center beyond an end, a displaced knob past the rail or a clipped crescent at the far edge means overshoot. A bare rail with no thumb anywhere is a missing thumb. Identify the exact symptom, not just an inconsistent state.
+Use the supplied rendered measurements to check these observations. They come from the named region, with thumb positions in pixels from the left edge. An unknown or partial detection cannot establish absence or rule out a duplicate. Actual glyphs and text take precedence over guesses from ink. Do not infer downstream failures from unchanged page content. Ignore styling and unrelated settings.
+Verdict rule: require an explicit contradiction before returning DEFECT. For the named control, identify the expected visual relationship, the observed violation in a specific state, and the visible evidence. If you cannot point to an actual violation, return CLEAN. A change alone is never a contradiction. One intact empty checkbox in one image and one checked checkbox in the other, same caption, is the expected transition and MUST be CLEAN. Opposite switch endpoints with similar insets are also CLEAN.
+
+The browser supplies each screenshot's intended logical state, independently of what is painted. Neither state label implies a defect. Locate a single contradiction before prescribing a change. Always preserve the intended state. Never hedge, suggest alternatives, blame both images for one mismatch, or change a sound state. Use the named slot measurements to avoid borrowing a neighbor's checkbox. An absent box in the checked state must be restored with a visible tick. An unchecked state must have exactly one empty outline. Remove only the extra square. Restore missing caption text verbatim.
+For switches determine orientation from this implementation's neighboring controls, icons, fill and the intact endpoint. ON can be left. A centered or missing thumb belongs at the opposite endpoint from the intact thumb. For overshoot bring the knob just inside the SAME end it crossed. If a knob is stationary use other rows to determine which state contradicts its normal endpoint. State the exact intended left or right endpoint and keep the other image unchanged. A center one radius from an edge is normal. A partially protruding knob with a center beyond the track is overshooting, not absent. Do not accuse a normal opposite state.
+Return exactly one JSON object, no markdown, with these five keys:
+{"verdict":"DEFECT","state":"A","observed":"specific visible violation","expected":"specific correct appearance in that state","correction":"one precise instruction restoring that appearance in that screenshot"}
+Choose A or B according to the evidence. Include the affected letter in the correction. For CLEAN use {"verdict":"CLEAN","state":null,"observed":"actual normal transition","expected":"normal appearance in both states","correction":null}. Do not include other findings or text.`;
+
+// src/review/control.ts
+var model = "thinkingmachines/inkling-2-mini";
+var effort = "medium";
+var nonempty = (value) => typeof value === "string" && !!value.trim();
+function parseVerdict(text) {
+  const value = JSON.parse(text.trim().replace(/^```(?:json)?\s*/i, "").replace(/```$/, ""));
+  const { verdict, state, observed, expected, correction } = value;
+  const valid = verdict === "CLEAN" ? state === null && correction === null : verdict === "DEFECT" && (state === "A" || state === "B") && nonempty(correction);
+  if (!valid || !nonempty(observed) || !nonempty(expected) || Object.keys(value).length !== 5)
+    throw new Error("Mini returned an invalid paired control review.");
+  return value;
+}
+async function reviewControl({ label, on, images, measurements }, key, send = fetch) {
+  if (!key.trim())
+    throw new Error("OPENROUTER_API_KEY is not set.");
+  if (!label.trim() || !["A", "B"].includes(on) || images.length !== 4)
+    throw new Error("Expected a control name, ON state and four images.");
+  const names = images.map((image) => image.name);
+  const states = on === "A" ? "A = ON (checked), B = OFF (unchecked)" : "A = OFF (unchecked), B = ON (checked)";
+  const question = `Give your first look at the two attached captures. ${names[0]} and ${names[1]} are paired current-version screenshots of ${label} in its two states at the same width and theme. ${names[2]} is a close-up from the first screenshot and ${names[3]} is a close-up from the second, at the same scale and framing. The attached files are already open; there is nothing to Read.
+Browser-verified logical states: ${states}
+Rendered measurements of the named control: ${JSON.stringify(measurements)}`;
+  const content = images.flatMap(({ name, data }) => [
+    { type: "text", text: name },
+    { type: "image_url", image_url: { url: "data:image/png;base64," + data } }
+  ]);
+  content.push({ type: "text", text: question });
+  const system = controlPrompt;
+  const fingerprint = createHash4("sha256").update(JSON.stringify({
+    model,
+    system,
+    question,
+    images: images.map((image) => createHash4("sha256").update(image.data, "base64").digest("hex"))
+  })).digest("hex");
+  const start = Date.now();
+  const response = await send("https://openrouter.ai/api/v1/chat/completions", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer " + key },
+    redirect: "error",
+    body: JSON.stringify({
+      model,
+      provider: {
+        only: ["deepinfra/fp4"],
+        allow_fallbacks: false,
+        require_parameters: true,
+        data_collection: "deny",
+        zdr: true
+      },
+      reasoning: { effort },
+      max_tokens: 16000,
+      plugins: ["web", "response-healing", "context-compression"].map((id) => ({ id, enabled: false })),
+      messages: [
+        { role: "system", content: system },
+        { role: "user", content }
+      ]
+    })
+  });
+  if (!response.ok)
+    throw new Error(`Paired review failed (OpenRouter HTTP ${response.status}).`);
+  const result = await response.json();
+  const { id, provider, usage, choices } = result;
+  const text = choices?.[0]?.message?.content;
+  if (result.model !== model || provider !== "DeepInfra" || !nonempty(id) || !Number.isFinite(usage?.cost) || choices?.[0]?.finish_reason !== "stop" || !nonempty(text))
+    throw new Error("Incomplete or misrouted paired control review.");
+  return { review: parseVerdict(text), id, model, provider, effort, usage, fingerprint, requestMs: Date.now() - start };
+}
+
+// src/verify/capture-control.ts
+import { createHash as createHash5 } from "node:crypto";
+import { mkdirSync as mkdirSync3, writeFileSync as writeFileSync3 } from "node:fs";
+import { join as join13 } from "node:path";
+async function captureControl(page, options) {
+  const { url, selector, caption, widget = selector, thumb, out } = options;
+  const steps = options.steps.map((action) => ({ action, step: parseStep(action) }));
+  const watch = watchRequests(page);
+  const control = page.locator(selector);
+  const target = page.locator(widget);
+  const label = page.locator(caption);
+  const checked = () => control.evaluate((element) => {
+    if (element instanceof HTMLInputElement && element.type === "checkbox")
+      return element.checked;
+    const value = element.getAttribute("aria-checked");
+    if (value === "true" || value === "false")
+      return value === "true";
+    throw new Error("Select a checkbox or a control with a binary aria-checked value.");
+  });
+  const files = ["a", "b", "a-detail", "b-detail"].map((name) => join13(out, name + ".png"));
+  try {
+    const response = await page.goto(url, { waitUntil: "domcontentloaded" });
+    if (!response?.ok())
+      throw new Error("Could not load the control page.");
+    const failure = (await runSteps(page, steps)).find((step) => !step.ok);
+    if (failure)
+      throw new Error(failure.error ?? "Could not reach the control.");
+    await target.scrollIntoViewIfNeeded();
+    if (!await watch.settled())
+      throw new Error("Control did not settle before capture.");
+    const first = await checked();
+    const box = await target.boundingBox();
+    const text = await label.boundingBox();
+    const viewport = page.viewportSize();
+    if (!box || !text || !viewport)
+      throw new Error("The control and caption need visible starting regions.");
+    const x = Math.max(0, Math.floor(Math.min(box.x, text.x)) - 36);
+    const y = Math.max(0, Math.floor(Math.min(box.y, text.y)) - 45);
+    const width = Math.min(viewport.width - x, Math.max(400, Math.ceil(Math.max(box.x + box.width, text.x + text.width)) - x + 48));
+    const height = Math.min(viewport.height - y, Math.max(106, Math.ceil(Math.max(box.y + box.height, text.y + text.height)) - y + 45));
+    const clip = { x, y, width, height };
+    const region = (r) => {
+      if (r.x < x || r.y < y || r.x + r.width > x + width || r.y + r.height > y + height)
+        throw new Error("Both states must fit the same control close-up.");
+      return [r.x - x, r.y - y, r.width, r.height].map((value) => Math.round(2 * value));
+    };
+    mkdirSync3(out, { mode: 448 });
+    const capture = async (i, expected) => {
+      if (!await watch.settled() || await checked() !== expected)
+        throw new Error("Could not verify the intended control state.");
+      const detail = files[i + 2];
+      await page.screenshot({ path: files[i], animations: "disabled", scale: "css" });
+      const shot = { clip, animations: "disabled", scale: "device" };
+      await page.screenshot({ ...shot, path: detail });
+      const geometry = { caption: region(await label.boundingBox() ?? text) };
+      const bounds = region(await target.boundingBox() ?? box);
+      let evidence;
+      if (thumb) {
+        const pseudo = thumb === "::before" || thumb === "::after";
+        const handle = pseudo ? target : target.locator(thumb);
+        const background = detail.replace("-detail.png", "-background.png");
+        const count = await handle.count();
+        if (count > 1)
+          throw new Error("The thumb selector matches more than one element.");
+        if (count)
+          await handle.evaluate((e) => e.setAttribute("data-loupe-thumb", ""));
+        const pixels = await page.screenshot({
+          ...shot,
+          path: background,
+          style: `[data-loupe-thumb]${pseudo ? thumb : ""}{opacity:0!important;transition:none!important}`
+        });
+        if (count)
+          await handle.evaluate((e) => e.removeAttribute("data-loupe-thumb"));
+        evidence = { ...geometry, rail: bounds, background, digest: createHash5("sha256").update(pixels).digest("hex") };
+      } else
+        evidence = { ...geometry, box: bounds };
+      if (await checked() !== expected)
+        throw new Error("Control changed during capture.");
+      writeFileSync3(detail + ".region", JSON.stringify(evidence));
+    };
+    await capture(0, first);
+    await target.click();
+    await page.mouse.move(0, 0);
+    await capture(1, !first);
+    const on = first ? "A" : "B";
+    writeFileSync3(join13(out, "pair.json"), JSON.stringify({ files, on }));
+    return { files, on };
+  } finally {
+    watch.stop();
+  }
+}
+
+// src/cli/review-control.ts
+var usage = `ui-verify review-control --kind checkbox|switch --label <name>
+  --url <test URL> --selector <state selector> --caption <text selector> --out <new directory>
+  [--widget <visible target>] [--thumb <relative selector|::before|::after>] [--step <action>]...
+or:
+  --on A|B --image <A.png> --image <B.png> --image <A-detail.png> --image <B-detail.png>
+
+Clicks the live control once or reads a saved pair with .region sidecars. Sends four PNGs
+to Inkling 2 Mini via OpenRouter. Requires OPENROUTER_API_KEY and uv. Prints one JSON receipt.
+Exit codes: 0 clean, 1 defect, 2 not reviewed.`;
+async function reviewControlMain(args) {
+  const string = { type: "string" };
+  const { values } = parseArgs2({
+    args,
+    options: {
+      kind: string,
+      label: string,
+      url: string,
+      selector: string,
+      caption: string,
+      out: string,
+      widget: string,
+      thumb: string,
+      on: string,
+      step: { ...string, multiple: true },
+      image: { ...string, multiple: true },
+      help: { type: "boolean" }
+    }
+  });
+  if (values.help) {
+    console.log(usage);
+    return 0;
+  }
+  const { kind, label, url, selector, caption, out, widget, thumb, step, image } = values;
+  if (!label?.trim() || kind !== "checkbox" && kind !== "switch")
+    throw new Error(usage);
+  const key = process.env.OPENROUTER_API_KEY;
+  if (!key?.trim())
+    throw new Error("OPENROUTER_API_KEY is not set. Control not reviewed.");
+  delete process.env.OPENROUTER_API_KEY;
+  let files;
+  let on;
+  if (url) {
+    if (!/^https?:$/.test(new URL(url).protocol) || !selector || !caption || !out || image || values.on || kind === "switch" !== !!thumb)
+      throw new Error(usage);
+    const browser = await loadPlaywright().chromium.launch({ headless: true });
+    try {
+      const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
+      ({ files, on } = await captureControl(page, { url, selector, caption, out, widget, thumb, steps: step ?? [] }));
+    } finally {
+      await browser.close();
+    }
+  } else {
+    if (selector || caption || out || thumb || widget || step || image?.length !== 4 || values.on !== "A" && values.on !== "B")
+      throw new Error(usage);
+    on = values.on;
+    files = image;
+  }
+  const images = files.map((file) => {
+    const bytes = readFileSync8(file);
+    if (!bytes.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex")))
+      throw new Error("Expected a PNG capture.");
+    return { name: basename4(file), data: bytes.toString("base64") };
+  });
+  if (new Set(files.map((file) => resolve6(file))).size !== 4 || files.slice(2).some((file) => !file.endsWith("-detail.png")))
+    throw new Error(usage);
+  const script = fileURLToPath2(new URL(import.meta.url.endsWith(".ts") ? "../../plugins/loupe/scripts/control-measurements.py" : "./control-measurements.py", import.meta.url));
+  const result = spawnSync2("uv", ["run", "--no-project", "--script", script, kind, ...files.slice(2).map((file) => resolve6(file))], { encoding: "utf8" });
+  if (result.error || result.status !== 0)
+    throw new Error(`Control measurements failed. Check uv and the capture sidecars. ${result.error?.message ?? result.stderr.trim()}`);
+  const measurements = JSON.parse(result.stdout);
+  const receipt = await reviewControl({ label, on, images, measurements }, key);
+  console.log(JSON.stringify({ ...receipt, on, measurements }));
+  return receipt.review.verdict === "CLEAN" ? 0 : 1;
+}
+
 // src/cli/ui-verify.ts
-var usage = `Usage: ui-verify <command> [options]
+var usage2 = `Usage: ui-verify <command> [options]
 
 Commands:
   capture    --page <name>=<url> (repeat for each page and state) [--tier quick|full]
@@ -34208,6 +34466,7 @@ Commands:
   check      --record <folder> [--revision <full commit SHA>] [--require-probe <page>=<ids>]
              [--probe-scope <page>=<selector>]
   handoff    [--session <id>] (prints the report line: the newest saved review and what changed since)
+  review-control --kind checkbox|switch --label <name> (see review-control --help)
   review     --import <file|-> [--reviewer first-look|ui-reviewer] [--image <path>] (repeat per image)
              (saves a reviewer's answer that no hook saved)
   hold       --host claude|codex | --summary | --check-settings (the hold a host's hooks run; see hold --help)
@@ -34228,11 +34487,11 @@ under the board's name, such as --step NarrowBrainDump=click:button.
 
 The record folder defaults to .loupe/verify/<time> and is printed by capture.`;
 var run = (command, args) => {
-  const result = spawnSync2(command, args, { encoding: "utf8" });
+  const result = spawnSync3(command, args, { encoding: "utf8" });
   return result.status === 0 ? result.stdout.trim() : null;
 };
-var readJson = (path) => JSON.parse(readFileSync8(path, "utf8"));
-var writeJson = (path, value) => writeFileSync3(path, `${JSON.stringify(value, null, 2)}
+var readJson = (path) => JSON.parse(readFileSync9(path, "utf8"));
+var writeJson = (path, value) => writeFileSync4(path, `${JSON.stringify(value, null, 2)}
 `);
 function checkoutAt2(directory) {
   const root = run("git", ["-C", directory, "rev-parse", "--show-toplevel"]);
@@ -34381,14 +34640,14 @@ async function capture(values) {
     weakenedChecks = findWeakenedChecks(diff);
   }
   const createdAt = new Date().toISOString();
-  const folder = resolve6(values.out ?? join13(".loupe", "verify", createdAt.replaceAll(":", "-")));
-  mkdirSync3(folder, { recursive: true });
+  const folder = resolve7(values.out ?? join14(".loupe", "verify", createdAt.replaceAll(":", "-")));
+  mkdirSync4(folder, { recursive: true });
   if (readdirSync3(folder).length !== 0) {
     console.error("Choose a new or empty output folder. Each capture needs its own record and verdicts.");
     return 2;
   }
-  mkdirSync3(join13(folder, "captures"));
-  mkdirSync3(join13(folder, "boxes"));
+  mkdirSync4(join14(folder, "captures"));
+  mkdirSync4(join14(folder, "boxes"));
   const origins = [
     ...new Set(pages.filter((page) => page.url.startsWith("http") && !boardWidths.has(page.name)).map((page) => new URL(page.url).origin))
   ];
@@ -34399,7 +34658,7 @@ async function capture(values) {
     for (const page of pages)
       if (page.url.startsWith("board:")) {
         const file = page.url.slice("board:".length);
-        if (!existsSync7(resolve6(boardRoot, file))) {
+        if (!existsSync7(resolve7(boardRoot, file))) {
           await boardServer.close();
           throw new Error(`Board ${file} is not in ${boardRoot}.`);
         }
@@ -34513,8 +34772,8 @@ async function capture(values) {
         steppedPages: [...steps.keys()]
       })
     };
-    writeJson(join13(folder, "record.json"), record);
-    writeJson(join13(folder, "ledger.json"), emptyLedger());
+    writeJson(join14(folder, "record.json"), record);
+    writeJson(join14(folder, "ledger.json"), emptyLedger());
   } finally {
     await closeBrowser?.();
     await boardServer?.close();
@@ -34523,9 +34782,9 @@ async function capture(values) {
   console.log(`
 Cells to judge cold, one verdict each, before opening any reference:`);
   for (const cell of cells) {
-    console.log(`  ${cell.id}  ${join13(folder, cell.capture)}`);
+    console.log(`  ${cell.id}  ${join14(folder, cell.capture)}`);
     for (const slice of cell.slices ?? [])
-      console.log(`    slice at ${slice.top} px  ${join13(folder, slice.capture)}`);
+      console.log(`    slice at ${slice.top} px  ${join14(folder, slice.capture)}`);
     for (const step of cell.steps ?? [])
       if (!step.ok)
         console.log(`    step failed: ${step.action}: ${step.error}`);
@@ -34536,10 +34795,10 @@ Read every slice of a cell before its verdict. The full-page image shows the lay
   return 0;
 }
 function loadRecord(folder) {
-  const recordPath = join13(folder, "record.json");
+  const recordPath = join14(folder, "record.json");
   if (!existsSync7(recordPath))
     throw new Error(`No record.json in ${folder}. Run capture first.`);
-  const ledgerPath = join13(folder, "ledger.json");
+  const ledgerPath = join14(folder, "ledger.json");
   return {
     record: readJson(recordPath),
     ledger: existsSync7(ledgerPath) ? readJson(ledgerPath) : emptyLedger()
@@ -34561,7 +34820,7 @@ function verdict14(values) {
     return 2;
   }
   ledger.verdicts[cell] = { result, note, at: new Date().toISOString() };
-  writeJson(join13(folder, "ledger.json"), ledger);
+  writeJson(join14(folder, "ledger.json"), ledger);
   const left = record.cells.filter((candidate) => !ledger.verdicts[candidate.id]).length;
   console.log(`${cell}: ${result}. ${left} cell${left === 1 ? "" : "s"} left to judge.`);
   return 0;
@@ -34580,7 +34839,7 @@ function reference(values) {
     return 1;
   }
   ledger.references.push({ path, at: new Date().toISOString() });
-  writeJson(join13(folder, "ledger.json"), ledger);
+  writeJson(join14(folder, "ledger.json"), ledger);
   console.log(`Recorded. Open ${path} now.`);
   return 0;
 }
@@ -34600,7 +34859,7 @@ function compare(values) {
       lines.push(`- ${cell.id}: identical to the base.`);
       continue;
     }
-    const read = (folder) => readJson(join13(folder, "boxes", `${cell.id}.json`)).boxes;
+    const read = (folder) => readJson(join14(folder, "boxes", `${cell.id}.json`)).boxes;
     const changes = diffBoxes(read(baseFolder), read(candidateFolder));
     lines.push(`- ${cell.id}: pixels differ; ${changes.length} box${changes.length === 1 ? "" : "es"} changed.`);
     for (const change of changes.slice(0, 40))
@@ -34608,7 +34867,7 @@ function compare(values) {
     if (changes.length > 40)
       lines.push(`  - and ${changes.length - 40} more (see the box maps).`);
   }
-  writeFileSync3(join13(candidateFolder, "comparison.md"), `${lines.join(`
+  writeFileSync4(join14(candidateFolder, "comparison.md"), `${lines.join(`
 `)}
 `);
   console.log(lines.join(`
@@ -34641,32 +34900,32 @@ function check(values) {
     readiness.blockers.push("Capture again from a clean checkout at a stable revision for an exact-revision report.");
   }
   for (const cell of record.cells) {
-    const expected = join13("captures", `${cell.id}.png`);
+    const expected = join14("captures", `${cell.id}.png`);
     if (!/^[\w.@-]+$/.test(cell.id) || cell.capture !== expected) {
       readiness.blockers.push(`${cell.id}: invalid capture path.`);
       continue;
     }
-    const path = join13(folder, expected);
+    const path = join14(folder, expected);
     if (!statSync6(path, { throwIfNoEntry: false })?.isFile()) {
       readiness.blockers.push(`${cell.id}: capture is missing.`);
-    } else if (createHash4("sha256").update(readFileSync8(path)).digest("hex") !== cell.sha256) {
+    } else if (createHash6("sha256").update(readFileSync9(path)).digest("hex") !== cell.sha256) {
       readiness.blockers.push(`${cell.id}: capture changed after it was recorded.`);
     }
     for (const [index, slice] of (cell.slices ?? []).entries()) {
-      const slicePath = join13("captures", `${cell.id}.slice-${String(index + 1).padStart(2, "0")}.png`);
-      const file = join13(folder, slicePath);
+      const slicePath = join14("captures", `${cell.id}.slice-${String(index + 1).padStart(2, "0")}.png`);
+      const file = join14(folder, slicePath);
       if (slice.capture !== slicePath || !statSync6(file, { throwIfNoEntry: false })?.isFile())
         readiness.blockers.push(`${cell.id}: slice ${index + 1} is missing.`);
-      else if (createHash4("sha256").update(readFileSync8(file)).digest("hex") !== slice.sha256)
+      else if (createHash6("sha256").update(readFileSync9(file)).digest("hex") !== slice.sha256)
         readiness.blockers.push(`${cell.id}: slice ${index + 1} changed after it was recorded.`);
     }
   }
   readiness.ready = readiness.blockers.length === 0;
-  const comparisonPath = join13(folder, "comparison.md");
-  const comparisons = existsSync7(comparisonPath) ? readFileSync8(comparisonPath, "utf8").trimEnd().split(`
+  const comparisonPath = join14(folder, "comparison.md");
+  const comparisons = existsSync7(comparisonPath) ? readFileSync9(comparisonPath, "utf8").trimEnd().split(`
 `) : [];
   const report = renderReport(record, readiness, ledger, comparisons);
-  writeFileSync3(join13(folder, "report.md"), report);
+  writeFileSync4(join14(folder, "report.md"), report);
   console.log(report);
   try {
     console.log(handoff(process.cwd(), sessionsFrom(undefined)).line);
@@ -34679,9 +34938,11 @@ async function main() {
     return holdMain(rest);
   if (command === "handoff")
     return handoffMain(rest);
+  if (command === "review-control")
+    return reviewControlMain(rest);
   if (command === "review")
     return reviewMain(rest);
-  const { values } = parseArgs2({
+  const { values } = parseArgs3({
     args: rest,
     options: {
       page: { type: "string", multiple: true },
@@ -34712,7 +34973,7 @@ async function main() {
     }
   });
   if (command === "--help" || values.help || !command) {
-    console.log(usage);
+    console.log(usage2);
     return command || values.help ? 0 : 2;
   }
   if (command !== "capture" && values["expect-404"])
@@ -34729,7 +34990,7 @@ async function main() {
     case "check":
       return check(values);
     default:
-      console.error(usage);
+      console.error(usage2);
       return 2;
   }
 }

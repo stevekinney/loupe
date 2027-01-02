@@ -55,6 +55,7 @@ import {
   selectProbes,
   unknownCategories,
 } from "./run-probes";
+import { reviewControlMain } from "./review-control";
 
 const usage = `Usage: ui-verify <command> [options]
 
@@ -76,6 +77,7 @@ Commands:
   check      --record <folder> [--revision <full commit SHA>] [--require-probe <page>=<ids>]
              [--probe-scope <page>=<selector>]
   handoff    [--session <id>] (prints the report line: the newest saved review and what changed since)
+  review-control --kind checkbox|switch --label <name> (see review-control --help)
   review     --import <file|-> [--reviewer first-look|ui-reviewer] [--image <path>] (repeat per image)
              (saves a reviewer's answer that no hook saved)
   hold       --host claude|codex | --summary | --check-settings (the hold a host's hooks run; see hold --help)
@@ -672,9 +674,10 @@ function check(
 
 async function main(): Promise<number> {
   const [command, ...rest] = process.argv.slice(2);
-  // These three take their own options, which the commands below do not know.
+  // These commands take their own options, which the commands below do not know.
   if (command === "hold") return holdMain(rest);
   if (command === "handoff") return handoffMain(rest);
+  if (command === "review-control") return reviewControlMain(rest);
   if (command === "review") return reviewMain(rest);
   const { values } = parseArgs({
     args: rest,
