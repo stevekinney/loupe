@@ -28,9 +28,12 @@ test("paired capture reads both logical directions and rejects a click with no s
     });
     expect(rail.on).toBe("B");
     expect(JSON.parse(readFileSync(rail.files[3] + ".region", "utf8")).digest).toHaveLength(64);
-    await expect(
-      captureControl(page, { ...common, selector: "button:last-of-type", out: join(root, "static") }),
-    ).rejects.toThrow("intended control state");
+    const failure = await captureControl(page, {
+      ...common,
+      selector: "button:last-of-type",
+      out: join(root, "static"),
+    }).catch((error: Error) => error.message);
+    expect(failure).toBe("Could not verify the intended control state.");
   } finally {
     await browser.close();
     rmSync(root, { recursive: true, force: true });
